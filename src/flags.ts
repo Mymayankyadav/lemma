@@ -194,6 +194,6 @@ export function currentEffectiveShell(): EffectiveShell {
 // foundation here; OAuth authorization and policy remain owned by the consent entry.
 if (typeof window !== 'undefined' && /\/oauth\/consent\/?$/.test(window.location.pathname) && isFlagOn('v8Look')) {
   void import('./styles/v8-consent').then(({setupV8ConsentAppearance}) => {
-    if (isFlagOn('v8Look')) setupV8ConsentAppearance();
+    if (isFlagOn('v8Look')) setupV8ConsentAppearance(isFlagOn('v12Look'));
   }).catch(() => {/* The existing consent page remains usable if optional styling cannot load. */});
 }

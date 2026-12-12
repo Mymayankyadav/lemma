@@ -84,6 +84,15 @@ describe('V12 artwork', () => {
     }
   });
 
+  it('ships a manifest with the ID, title, alt text and category of every shipped scene', () => {
+    const manifest = JSON.parse(readFileSync('public/artwork/v12/manifest.json', 'utf8')) as Array<Record<string, string>>;
+    expect(manifest.map(entry => entry.id)).toEqual([...V12_SCENES].sort());
+    for (const entry of manifest) {
+      expect(Object.keys(entry).sort(), entry.id).toEqual(['alt', 'category', 'id', 'title']);
+      for (const field of ['title', 'alt', 'category']) expect(entry[field].trim().length, `${entry.id} ${field}`).toBeGreaterThan(0);
+    }
+  });
+
   it('keeps Show artwork on by default and remembers turning it off', () => {
     expect(readShowArtwork()).toBe(true);
     chooseShowArtwork(false);

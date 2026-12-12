@@ -2,13 +2,13 @@
    static frames to the app: the bar sticks to the top of the page instead of sitting under a drawn status bar).
    Phone below 900 px, tablet from 900, desktop from 1200. */
 
-/* The mark. Fallbacks keep it right outside data-v12 (the kit page). */
-.v12-mark { display: block; flex: none; }
-.v12-mark-tile { fill: var(--v12-mark-tile, #F3E4E8); }
-.v12-mark-ink { stroke: var(--v12-mark-ink, #A8476D); }
-.v12-lockup { display: inline-flex; align-items: center; gap: 12px; color: var(--v12-text, #141413); }
-.v12-wordmark { font: 500 30px/1 var(--v12-font-display, Georgia, serif); letter-spacing: -.01em; }
-.v12-lockup[data-v12-lockup="40"] .v12-wordmark { font-size: 24px; }
+/* The mark (V11-01: every rule is scoped to the v12 look). */
+html[data-v8][data-v12] .v12-mark { display: block; flex: none; }
+html[data-v8][data-v12] .v12-mark-tile { fill: var(--v12-mark-tile); }
+html[data-v8][data-v12] .v12-mark-ink { stroke: var(--v12-mark-ink); }
+html[data-v8][data-v12] .v12-lockup { display: inline-flex; align-items: center; gap: 12px; color: var(--v12-text); }
+html[data-v8][data-v12] .v12-wordmark { font: 500 30px/1 var(--v12-font-display); letter-spacing: -.01em; }
+html[data-v8][data-v12] .v12-lockup[data-v12-lockup="40"] .v12-wordmark { font-size: 24px; }
 
 /* The app bar. */
 html[data-v8][data-v12] .v12-appbar {

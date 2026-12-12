@@ -4969,6 +4969,7 @@
     "day": {
       "page": {"$type": "color", "$value": "#FAF9F5"},
       "surface": {"$type": "color", "$value": "#FFFFFF"},
+      "lifted": {"$type": "color", "$value": "#FFFFFF", "$description": "A popover or menu above a sheet (Day keeps surface; the border and shadow lift it)."},
       "sunken": {"$type": "color", "$value": "#F0EEE6"},
       "border": {"$type": "color", "$value": "#D4D1C9"},
       "hairline": {"$type": "color", "$value": "#E3E0D7"},
@@ -4992,6 +4993,7 @@
     "night": {
       "page": {"$type": "color", "$value": "#262624"},
       "surface": {"$type": "color", "$value": "#30302E"},
+      "lifted": {"$type": "color", "$value": "#3D3D3A", "$description": "A popover or menu above a sheet: one step lighter than surface, so it lifts in Night."},
       "sunken": {"$type": "color", "$value": "#1F1E1D"},
       "border": {"$type": "color", "$value": "#50504D"},
       "hairline": {"$type": "color", "$value": "#3D3D3A"},
@@ -5017,7 +5019,7 @@
       "card": "surface",
       "raised": "surface",
       "overlay": "surface",
-      "popover": "surface",
+      "popover": "lifted",
       "border": "border",
       "control": "control-border",
       "ink": "text",

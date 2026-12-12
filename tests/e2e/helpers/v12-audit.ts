@@ -61,7 +61,8 @@ export function measureV12(): V12Finding[] {
   }
 
   // One header component; bars 56 (phone) or 64 (tablet and desktop) high; bar icons 22.
-  const bars = [...document.querySelectorAll('header.v12-appbar')].filter(shown);
+  // The kit's specimens (its tier samples and the v8 AppBar sample) are not the page's bar.
+  const bars = [...document.querySelectorAll('header.v12-appbar')].filter(bar => shown(bar) && !bar.closest('.v8-kit-panel'));
   if (!modal && bars.length !== 1) findings.push({rule: 'one-bar', element: bars.map(describe).join(' | ') || 'none', detail: `${bars.length} bars`});
   for (const bar of [...bars, ...[...document.querySelectorAll('.v12-sheet-head')].filter(shown)]) {
     const height = Math.round(bar.getBoundingClientRect().height);
@@ -73,9 +74,15 @@ export function measureV12(): V12Finding[] {
     }
   }
 
-  // The mark: in the phone hub bar only; on tablet and desktop only in the rail.
+  // A hub bar names the hub, never the section (spec section 6).
+  for (const bar of bars.filter(bar => bar.getAttribute('data-tier') === 'hub')) {
+    const title = (bar.querySelector('.v12-title')?.textContent ?? '').trim();
+    if (!['Today', 'Study', 'Calendar', 'Life', 'Progress'].includes(title)) findings.push({rule: 'hub-name', element: describe(bar), detail: title || 'no title'});
+  }
+
+  // The mark: in the phone hub bar only; on tablet and desktop only in the rail. The v9.4 ℓ and wordmarks count too.
   const hub = bars.some(bar => bar.getAttribute('data-tier') === 'hub');
-  const marks = [...document.querySelectorAll('.v12-mark, .v7-brand-mark, .v7-wordmark')].filter(drawn);
+  const marks = [...document.querySelectorAll('.v12-mark, .v7-brand-mark, .v7-wordmark, .v7-signin-mark')].filter(mark => drawn(mark) && !mark.closest('.v8-kit-panel'));
   const barMarks = marks.filter(mark => mark.closest('header.v12-appbar'));
   const railMarks = marks.filter(mark => mark.closest('.v12-rail'));
   const elsewhere = marks.filter(mark => !barMarks.includes(mark) && !railMarks.includes(mark) && !mark.closest('.v7-welcome, .v12-lockup-page'));

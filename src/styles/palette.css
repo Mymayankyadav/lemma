@@ -404,7 +404,8 @@ html[data-v8][data-v12] {
   --v12-font-display: "Lemma v7 Newsreader", Newsreader, Georgia, serif;
   --v12-font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --v12-page: var(--v8-page);
-  --v12-surface: var(--v8-popover);
+  --v12-surface: var(--v8-overlay);
+  --v12-lifted: var(--v8-popover);
   --v12-border: var(--v8-border);
   --v12-control-border: var(--v8-control);
   --v12-text: var(--v8-ink);
@@ -449,6 +450,7 @@ html[data-v8][data-v12][data-colour-theme="warm-paper"]:not([data-contrast="high
 html[data-v8][data-v12]:not([data-contrast="high"]) [data-v8-theme="warm-paper"] {
   --v12-page: #FAF9F5;
   --v12-surface: #FFFFFF;
+  --v12-lifted: #FFFFFF;
   --v12-sunken: #F0EEE6;
   --v12-border: #D4D1C9;
   --v12-hairline: #E3E0D7;
@@ -492,6 +494,7 @@ html[data-v8][data-v12][data-colour-theme="warm-graphite"]:not([data-contrast="h
 html[data-v8][data-v12]:not([data-contrast="high"]) [data-v8-theme="warm-graphite"] {
   --v12-page: #262624;
   --v12-surface: #30302E;
+  --v12-lifted: #3D3D3A;
   --v12-sunken: #1F1E1D;
   --v12-border: #50504D;
   --v12-hairline: #3D3D3A;
@@ -515,7 +518,7 @@ html[data-v8][data-v12]:not([data-contrast="high"]) [data-v8-theme="warm-graphit
   --v8-card: #30302E;
   --v8-raised: #30302E;
   --v8-overlay: #30302E;
-  --v8-popover: #30302E;
+  --v8-popover: #3D3D3A;
   --v8-border: #50504D;
   --v8-control: #9C9A92;
   --v8-ink: #FAF9F5;

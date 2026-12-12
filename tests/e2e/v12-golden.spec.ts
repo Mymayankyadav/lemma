@@ -1,13 +1,19 @@
 import {mkdirSync} from 'node:fs';
-import {expect, test} from '@playwright/test';
+import {expect, test, type Page} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
 import {V12_FLAGS} from './helpers/v12-audit';
 
 // Owner approval candidates only, named after the v12 reference frame each matches
 // (lemma-control assets-v12, v12/png/<day|night>/<name>-phone.png). The approved docs/v7/golden directory is never written.
 const output = 'docs/v7/golden-candidates/v12';
-const screens: Array<{name: string; route: string; tier: 'hub' | 'detail'}> = [
-  {name: 'today', route: '/', tier: 'hub'},
+// Every tier has candidates (V11-03): hub, detail, focus (tutor-checkpoint) and a sheet head over its screen (capture-task).
+const screens: Array<{name: string; route: string; tier: 'hub' | 'detail' | 'focus'; sheet?: (page: Page) => Promise<void>}> = [
+  {name: 'today-after', route: '/', tier: 'hub'},
+  {name: 'capture-task', route: '/', tier: 'hub', sheet: async page => {
+    await page.getByRole('button', {name: /^Capture/}).first().click();
+    await page.getByRole('menuitem', {name: 'Task', exact: true}).click();
+  }},
+  {name: 'tutor-checkpoint', route: '/p/real-analysis/cp/CP4/tutor', tier: 'focus'},
   {name: 'paths', route: '/projects', tier: 'hub'},
   {name: 'path', route: '/p/real-analysis', tier: 'detail'},
   {name: 'review', route: '/review', tier: 'hub'},
@@ -40,6 +46,12 @@ for (const screen of screens) for (const scheme of ['light', 'dark'] as const) {
     const bar = page.locator('header.v12-appbar');
     await expect(bar).toHaveCount(1);
     await expect(bar).toHaveAttribute('data-tier', screen.tier);
+    if (screen.sheet) {
+      await screen.sheet(page);
+      await expect(page.locator('dialog[open] .v12-sheet-head')).toBeVisible();
+    }
+    // The Atlas draws its map after "Arranging the sky…"; capture the map, not the loading line.
+    await expect(page.getByText(/Arranging the sky/)).toHaveCount(0, {timeout: 15_000});
     await page.waitForTimeout(400);
     mkdirSync(output, {recursive: true});
     const path = `${output}/${screen.name}-phone-${mode}.png`;

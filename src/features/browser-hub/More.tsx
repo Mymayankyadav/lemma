@@ -9,6 +9,8 @@ import {isFlagOn} from '../../flags';
 import {recentSession} from '../../ui/v7/recentScope';
 import {toast} from '../../ui/Toast';
 import './more.css';
+import {v12On} from '../../ui/v12/flag';
+import {useDetailBack} from '../../app/v7/useDetailBack';
 
 const destinations: readonly {
   to: string;
@@ -29,6 +31,7 @@ const destinations: readonly {
 
 function MoreDestinations() {
   const counts = useNavigationAttention();
+  const v12 = v12On(), goBack = useDetailBack('/');
   const navigate = useNavigate(), scope = recentSession(), opening = useRef(false);
   const location = useLocation(), visit = useRef<object | null>(null);
   useLayoutEffect(() => {
@@ -49,7 +52,8 @@ function MoreDestinations() {
     }).finally(() => {opening.current = false;});
   }
   return <main id="main-content" className="v7-page workspace-more">
-    <AppBar title="More" actions={[{label: 'Search', icon: <Search/>, onClick: openSearch}]}/>
+    {/* V12 (frame more): a detail screen with Back. */}
+    <AppBar title="More" onBack={v12 ? goBack : undefined} actions={[{label: 'Search', icon: <Search/>, onClick: openSearch}]}/>
     <p className="workspace-more-intro">Your spaces and workspace settings</p>
     <section className="workspace-more-browser" aria-labelledby="more-browser-title">
       <div className="workspace-more-browser-heading"><Globe aria-hidden="true"/>

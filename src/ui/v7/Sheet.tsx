@@ -112,7 +112,7 @@ function EmbeddedSheet({host,...props}: SheetProps & {host: HTMLDialogElement}) 
   },[host,id]);
   return createPortal(<SheetHost.Provider value={host}>
     <div ref={ref} className="v7-choice-step" data-v7-layer="overlay" role={props.surfaceRole === 'S5' ? 'alertdialog' : 'group'} aria-labelledby={id}>
-      <SheetHeader {...props} id={id} onBack={props.onBack??props.onClose} ownBack={props.onBack}
+      <SheetHeader {...props} id={id} onBack={props.onBack??props.onClose}
         onClose={() => {if(ref.current)requestLayerClose(ref.current,'close');}}/>
       <div className="v7-sheet-body"><SheetEyebrow label={props.eyebrow}/>{props.children}</div>
       {props.footer && <footer className="v7-sheet-footer">{props.footer}</footer>}
@@ -222,11 +222,10 @@ function SheetEyebrow({label}: {label?: string}) {
   return label && uiBeta ? <span className="v7-sheet-eyebrow">{label}</span> : null;
 }
 
-export function SheetHeader({title,id,onBack,onClose,closeLabel='Close',hideTitle,eyebrow,ownBack}: Pick<SheetProps,'title'|'onBack'|'closeLabel'|'hideTitle'|'eyebrow'> & {id:string;onClose?:()=>void;
- /** V12: the sheet's own Back (a step inside the sheet), as opposed to Back standing in for Close. */
- ownBack?:()=>void}) {
+export function SheetHeader({title,id,onBack,onClose,closeLabel='Close',hideTitle,eyebrow}: Pick<SheetProps,'title'|'onBack'|'closeLabel'|'hideTitle'|'eyebrow'> & {id:string;onClose?:()=>void}) {
  const uiBeta=useSurfaceBeta();
- if(v12On())return <SheetHead id={id} title={title} hideTitle={hideTitle} onBack={ownBack} onClose={onClose??onBack} closeLabel={closeLabel}/>;
+ // V12: the sheet head keeps every Back the v7 head has (a step inside a sheet, a chooser over its editor).
+ if(v12On())return <SheetHead id={id} title={title} hideTitle={hideTitle} onBack={onBack} onClose={onClose} closeLabel={closeLabel}/>;
   return <header className="v7-sheet-header">
     {onBack&&<IconButton label="Back" onClick={onBack}><ChevronLeft aria-hidden="true"/></IconButton>}
     <div className="v7-sheet-heading">

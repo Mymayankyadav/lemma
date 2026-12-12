@@ -44,6 +44,8 @@ export interface V12BarProps {
   headingRef?: Ref<HTMLHeadingElement>;
   className?: string;
   ref?: Ref<HTMLElement>;
+  /** A bar that hides while the page is in a focused mode (the tutor's hidden header) is inert meanwhile. */
+  inert?: boolean;
 }
 
 /** Trailing controls per tier (spec section 6); the More menu counts as one. */
@@ -60,7 +62,7 @@ const ACTION_ICON: Record<string, V12IconName> = {Search: 'search', Edit: 'edit'
   Help: 'help', Download: 'download', Undo: 'undo', Settings: 'settings', Timer: 'timer', Bookmark: 'bookmark', Reload: 'reload'};
 
 export function V12Bar({tier, title, sub, onBack, onClose, leading, actions = [], trailing = [], menu, menuLabel = 'More',
-  titleAs = 'h1', headingRef, className = '', ref}: V12BarProps) {
+  titleAs = 'h1', headingRef, className = '', ref, inert}: V12BarProps) {
   if (tier !== 'sheet') ensureViewportWidth();
   const shown = trailingFor(tier, actions.length, trailing.length, !!menu?.length);
   const lead = leading ?? (tier === 'hub' ? <span className="v12-slot v12-slot-mark"><Mark size={28} decorative/></span>
@@ -74,7 +76,7 @@ export function V12Bar({tier, title, sub, onBack, onClose, leading, actions = []
     : <div className="v12-title">{title}</div>;
   const close = tier === 'sheet' && onClose ? <BarSlot icon="close" label="Close" onClick={onClose}/> : null;
   return <header ref={ref} className={`${tier === 'sheet' ? 'v12-sheet-head' : 'v12-appbar'} ${className}`.trim()}
-    data-tier={tier} data-lead={leadKind} data-v12-chrome="">
+    data-tier={tier} data-lead={leadKind} data-v12-chrome="" inert={inert || undefined}>
     {tier === 'sheet' && <span className="v12-grabber" aria-hidden="true"/>}
     {tier === 'focus' ? <div data-v12-lead="">{lead}</div> : lead && <div data-v12-lead="" className="v12-lead">{lead}</div>}
     <div className="v12-titles">

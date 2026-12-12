@@ -1,7 +1,9 @@
 import {useSyncExternalStore} from 'react';
 import './artwork.css';
 
-/** V12 · artwork comes only from the catalogue (lemma-control assets-v12, v12/frames/assets/art/L####.svg, 4:3) and
+/** V12 · artwork comes only from the catalogue (lemma-control assets-v12, v12/frames/assets/art/L####.svg, 4:3; the
+ *  shipped scenes' ID, title, alt text and category are in public/artwork/v12/manifest.json, from the catalogue's
+ *  source/artwork/manifest.json) and
  *  only in the page body (spec section 10): welcome, sign-in and first use, empty states, a free day, the end of a
  *  round or session, and milestones. Never in a bar, rail, navigation band or sheet head, never behind text or maths,
  *  never in the tutor or a running focus timer. */
@@ -53,7 +55,7 @@ export function V12Art({scene, size, className = ''}: {scene: V12Scene; size: V1
   const shown = useShowArtwork();
   if (!shown) return null;
   return <figure className={`v12-art-slot v12-art-slot-${size} ${className}`.trim()} data-v12-art="slot" aria-hidden="true">
-    <img className={`v12-art v12-art-${size}`} src={sceneUrl(scene)} alt="" data-v12-art-id={scene} decoding="async"
+    <img className={`v12-art v12-art-${size}`} src={sceneUrl(scene)} alt="" data-v12-art-id={scene} loading="lazy" decoding="async"
       width={size === 'hero' ? 240 : 180} height={size === 'hero' ? 180 : 135}/>
   </figure>;
 }
