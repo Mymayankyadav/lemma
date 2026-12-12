@@ -9,6 +9,8 @@ import { isFlagOn } from '../../flags';
 import { ListRow } from '../../ui/v8';
 import { hiddenAmount, maskMoney, moneyClock, moneyDate, moneyText } from './format';
 import { toast } from '../../ui/Toast';
+import { SCENE_FOR, V12Art } from '../../ui/v12/Artwork';
+import { v12On } from '../../ui/v12/flag';
 import { amountCheckName, amountPasskeyOfferDeclined, amountPasskeySupport, concealAmounts, confirmAmountPasskey, declineAmountPasskeyOffer,
   hasAmountPasskey, probeAmountPasskey, setUpAmountPasskey, useAmountsRevealed } from './amountReveal';
 
@@ -266,7 +268,7 @@ export function MoneyLoading() {
 }
 
 export function MoneyEmpty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
-  return <div className="v7-card v7-empty-state money-empty"><h2 className="v7-card-title">{title}</h2>{children && <p>{children}</p>}{action}</div>;
+  return <div className="v7-card v7-empty-state money-empty">{v12On() && <V12Art scene={SCENE_FOR.money} size="empty"/>}<h2 className="v7-card-title">{title}</h2>{children && <p>{children}</p>}{action}</div>;
 }
 
 export function MoneyError({ children, retry }: { children: ReactNode; retry?: () => void }) {

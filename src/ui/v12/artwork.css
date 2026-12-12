@@ -1,0 +1,36 @@
+/* V12 section 10 · catalogue scenes: hero 240, empty 180, 4:3, centred in the page body. Night: on the surface panel at
+   85% brightness. Show artwork off removes every scene. */
+html[data-v8][data-v12] .v12-art-slot {
+  display: block;
+  margin: 16px auto;
+  padding: 0;
+  max-inline-size: 100%;
+}
+html[data-v8][data-v12] .v12-art-slot-hero { inline-size: 240px; }
+html[data-v8][data-v12] .v12-art-slot-empty { inline-size: 180px; }
+html[data-v8][data-v12] .v12-art {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 4 / 3;
+  box-sizing: border-box;
+  border-radius: var(--v12-r-md, 12px);
+  background: var(--v12-art-panel, transparent);
+  filter: var(--v12-art-filter, none);
+}
+html[data-v8][data-v12][data-v12-artwork-off] .v12-art-slot { display: none; }
+
+/* Every other decorative picture goes (spec section 10): the grounds behind each page, card thumbnails and covers,
+   subject pictures in rows, the emblem behind the focus timer, plates on first use and checkpoints, and any picture in a
+   bar. What remains of each layout closes up so the text takes the width. */
+html[data-v8][data-v12] { --v8-ground-image: none !important; }
+html[data-v8][data-v12] :is(
+  .v7-today-next-tile, .v7-today-tile-cover, .v7-today-hero-emblem, .v7-paths-cover, .v7-inbox-plan-cover,
+  .v7-path-emblem, .v7-signin-rose, .v7-focus-emblem, .v7-il-plate.v7-first-art, .v7-il-plate.v7-topic-plate,
+  .money-outlook-emblem, .v12-appbar .v7-emblem, .v12-appbar .v7-emblem-art
+) { display: none !important; }
+html[data-v8][data-v12] .v7-path-head:has(> .v7-path-emblem) { grid-template-columns: minmax(0, 1fr); }
+html[data-v8][data-v12] .v7-path-head > :is(.v7-hub-title, .v7-path-heading) { grid-column: 1 / -1; }
+html[data-v8][data-v12] :is(.v7-paths-card:has(> .v7-paths-cover), .v7-inbox-plan-head:has(> .v7-inbox-plan-cover)) {
+  grid-template-columns: minmax(0, 1fr);
+}

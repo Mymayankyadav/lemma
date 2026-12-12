@@ -1,0 +1,256 @@
+/* V12 · the chrome: mark, app bar, sheet head (lemma-control assets-v12, v12/frames/styles/v12.css, adapted from the
+   static frames to the app: the bar sticks to the top of the page instead of sitting under a drawn status bar).
+   Phone below 900 px, tablet from 900, desktop from 1200. */
+
+/* The mark (V11-01: every rule is scoped to the v12 look). */
+html[data-v8][data-v12] .v12-mark { display: block; flex: none; }
+html[data-v8][data-v12] .v12-mark-tile { fill: var(--v12-mark-tile); }
+html[data-v8][data-v12] .v12-mark-ink { stroke: var(--v12-mark-ink); }
+html[data-v8][data-v12] .v12-lockup { display: inline-flex; align-items: center; gap: 12px; color: var(--v12-text); }
+html[data-v8][data-v12] .v12-wordmark { font: 500 30px/1 var(--v12-font-display); letter-spacing: -.01em; }
+html[data-v8][data-v12] .v12-lockup[data-v12-lockup="40"] .v12-wordmark { font-size: 24px; }
+
+/* The app bar. */
+html[data-v8][data-v12] .v12-appbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  inline-size: auto;
+  block-size: var(--v12-bar-h);
+  text-align: start;
+  min-block-size: var(--v12-bar-h);
+  margin: 0;
+  padding: 0 var(--v12-inset);
+  border: 0;
+  border-block-end: 1px solid var(--v12-hairline);
+  border-radius: 0;
+  background: var(--v12-page);
+  color: var(--v12-text);
+  box-shadow: none;
+  backdrop-filter: none;
+  font-family: var(--v12-font-ui);
+}
+html[data-v8][data-v12] :is(.v12-appbar, .v12-sheet-head) .v12-lead { display: contents; }
+html[data-v8][data-v12] :is(.v12-appbar, .v12-sheet-head, .v12-nav, .v12-rail) * { min-block-size: 0; }
+html[data-v8][data-v12] .v12-slot {
+  position: relative;
+  display: inline-grid;
+  flex: 0 0 var(--v12-slot);
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: var(--v12-slot);
+  min-inline-size: var(--v12-slot);
+  block-size: var(--v12-slot);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--v12-r-sm);
+  background: transparent;
+  box-shadow: none;
+  color: var(--v12-text);
+  text-decoration: none;
+  cursor: pointer;
+}
+html[data-v8][data-v12] .v12-slot:hover { background: var(--v12-sunken); }
+html[data-v8][data-v12] .v12-slot-mark { cursor: default; }
+html[data-v8][data-v12] .v12-slot-mark:hover { background: transparent; }
+html[data-v8][data-v12] .v12-slot :is(.v12-icon, .v8-icon, .v8-icon > svg) { inline-size: var(--v12-icon); block-size: var(--v12-icon); }
+html[data-v8][data-v12] .v12-slot .v8-icon { display: grid; place-items: center; }
+html[data-v8][data-v12] .v12-slot .v12-mark { inline-size: var(--v12-mark-bar); block-size: var(--v12-mark-bar); }
+html[data-v8][data-v12] :is(.v12-slot, .v12-nav-item, .v12-rail-item, .v12-fab, .v12-strip-date, .v12-strip-view, .v12-strip-today):focus-visible {
+  outline: 2px solid var(--v12-focus);
+  outline-offset: 2px;
+}
+html[data-v8][data-v12] .v12-badge {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 24px;
+  min-inline-size: 18px;
+  block-size: 18px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border-radius: var(--v12-r-pill);
+  background: var(--v12-accent);
+  box-shadow: 0 0 0 2px var(--v12-page);
+  color: var(--v12-on-accent);
+  font: 700 12px/18px var(--v12-font-ui);
+  letter-spacing: 0;
+  text-align: center;
+}
+html[data-v8][data-v12] .v12-more { position: relative; display: inline-grid; }
+html[data-v8][data-v12] .v12-dot {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 10px;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--v12-accent);
+  pointer-events: none;
+}
+html[data-v8][data-v12] .v12-titles {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  min-inline-size: 0;
+  padding: 0 4px;
+}
+html[data-v8][data-v12] :is(.v12-title, .v12-sub) {
+  overflow: hidden;
+  max-inline-size: 100%;
+  margin: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-v8][data-v12] .v12-title { color: var(--v12-text); font: 600 18px/24px var(--v12-font-ui); letter-spacing: 0; }
+html[data-v8][data-v12] .v12-title:is(:focus, :focus-visible) { outline: none; box-shadow: none; }
+html[data-v8][data-v12] .v12-sub { color: var(--v12-muted); font: 400 12px/16px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 0; margin-inline-start: auto; }
+html[data-v8][data-v12] .v12-actions:empty { display: none; }
+html[data-v8][data-v12] .v12-appbar[data-tier="detail"] .v12-title { font-size: 17px; line-height: 22px; }
+
+/* Focus: a three-column grid keeps the title centred whatever sits beside it. */
+html[data-v8][data-v12] .v12-appbar[data-tier="focus"] { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; column-gap: 4px; }
+html[data-v8][data-v12] .v12-appbar[data-tier="focus"] > [data-v12-lead] { display: flex; grid-column: 1; justify-self: start; }
+html[data-v8][data-v12] .v12-appbar[data-tier="focus"] > .v12-titles { grid-column: 2; align-items: stretch; min-inline-size: 0; text-align: center; }
+html[data-v8][data-v12] .v12-appbar[data-tier="focus"] > .v12-actions { display: flex; grid-column: 3; justify-self: end; justify-content: flex-end; min-inline-size: var(--v12-slot); margin: 0; }
+html[data-v8][data-v12] .v12-appbar[data-tier="focus"] .v12-title { font-size: 15px; line-height: 20px; }
+html[data-v8][data-v12] .v12-action-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  block-size: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--v12-border);
+  border-radius: var(--v12-r-pill);
+  background: var(--v12-surface);
+  color: var(--v12-text);
+  font: 500 13px/1 var(--v12-font-mono);
+}
+html[data-v8][data-v12] .v12-action-chip .v12-icon { inline-size: 16px; block-size: 16px; }
+/* In a bar the chip stays the frames' 32 px pill: the v8 screens' 48 px control minimum (v8-screens.css) would make it
+   a 48 px disc. Its hit area is at least 44 by 44 (spec section 12): the insets are measured from the padding box, inside
+   the 1 px border, so they grow it to 44 whatever the chip's size. */
+html[data-v8][data-v12] .v12-appbar .v12-action-chip { position: relative; min-inline-size: 0; min-block-size: 0; }
+html[data-v8][data-v12] .v12-appbar .v12-action-chip::before {
+  content: ""; position: absolute; inset: min(0px, (100% - 44px) / 2);
+}
+
+/* Sheet head: grabber, title left, Close right. */
+html[data-v8][data-v12] .v12-sheet-head {
+  position: relative;
+  text-align: start;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  block-size: var(--v12-bar-h);
+  padding: 0 var(--v12-inset) 0 16px;
+  border-block-end: 1px solid var(--v12-hairline);
+  border-radius: var(--v12-r-xl) var(--v12-r-xl) 0 0;
+  background: var(--v12-surface);
+  color: var(--v12-text);
+  font-family: var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v12-sheet-head .v12-title { padding-block-start: 6px; font-size: 18px; }
+html[data-v8][data-v12] .v12-sheet-head .v12-titles { padding-inline-start: 0; }
+html[data-v8][data-v12] .v12-grabber {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-start: 50%;
+  inline-size: 36px;
+  block-size: 4px;
+  margin-inline-start: -18px;
+  border-radius: 2px;
+  background: var(--v12-border);
+}
+
+/* Tablet and desktop: 64 high, 24 inset, 21 px titles; the mark lives in the rail, never in the bar. */
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .v12-appbar { block-size: var(--v12-bar-h-lg); min-block-size: var(--v12-bar-h-lg); padding: 0 14px 0 var(--v12-inset-lg); }
+  html[data-v8][data-v12] .v12-appbar .v12-title { font-size: 21px; line-height: 28px; }
+  html[data-v8][data-v12] .v12-appbar[data-tier="focus"] .v12-title { font-size: 17px; line-height: 22px; }
+  html[data-v8][data-v12] .v12-appbar[data-tier="hub"] > [data-v12-lead] { display: none; }
+  html[data-v8][data-v12] .v12-grabber { display: none; }
+  html[data-v8][data-v12] .v12-sheet-head .v12-title { padding-block-start: 0; }
+}
+
+/* Page-supplied bar actions (v7 buttons and links) take the slot look. */
+html[data-v8][data-v12] .v12-appbar .v7-page-actions { display: contents; }
+html[data-v8][data-v12] .v12-appbar :is(.v7-page-actions, [data-v12-lead]) > :is(a, button):not(.v12-slot) {
+  position: relative;
+  display: inline-grid;
+  flex: 0 0 var(--v12-slot);
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: var(--v12-slot);
+  min-inline-size: var(--v12-slot);
+  block-size: var(--v12-slot);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--v12-r-sm);
+  background: transparent;
+  box-shadow: none;
+  color: var(--v12-text);
+}
+html[data-v8][data-v12] .v12-appbar :is(.v7-page-actions, [data-v12-lead]) > :is(a, button) svg { inline-size: var(--v12-icon); block-size: var(--v12-icon); }
+html[data-v8][data-v12] .v12-appbar .v7-page-actions :is(.v7-shortcut-hint, kbd) { display: none; }
+html[data-v8][data-v12] .v12-appbar .v7-count-badge {
+  position: absolute; inset-block-start: 3px; inset-inline-start: 24px; inline-size: auto; min-inline-size: 18px; block-size: 18px;
+  padding: 0 5px; border-radius: var(--v12-r-pill); background: var(--v12-accent); color: var(--v12-on-accent);
+  font: 700 12px/18px var(--v12-font-ui); box-shadow: 0 0 0 2px var(--v12-page);
+}
+
+/* A sheet with detents keeps its resize handle: a 44 px target drawn as the 36 x 4 grabber. */
+html[data-v8][data-v12] .v12-grabber-slot {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  margin-inline-start: -22px;
+}
+html[data-v8][data-v12] .v12-grabber-slot > button {
+  display: grid;
+  place-items: start center;
+  inline-size: 44px;
+  block-size: 20px;
+  margin: 0;
+  padding: 6px 0 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: grab;
+}
+html[data-v8][data-v12] .v12-grabber-slot > button > span {
+  display: block;
+  inline-size: 36px;
+  block-size: 4px;
+  border-radius: 2px;
+  background: var(--v12-border);
+}
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .v12-grabber-slot { display: none; }
+}
+/* The v12 sheet head draws the grabber; the v7 sheet's own grabber row would make two. The head keeps the drag. */
+html[data-v8][data-v12] .v7-sheet > .v7-grabber { display: none; }
+
+/* Edge to edge: the bar and the hub tab row span the content area (beside the rail on tablet and desktop), not just
+   the page's centred column. --v12-vw is the layout viewport's width without a scrollbar (viewport.ts). */
+html[data-v8][data-v12] .v7-shell { overflow-x: clip; }
+html[data-v8][data-v12] :is(.v12-appbar, .v12-hub-extra > nav, .v12-money-page > nav.money-tabs[aria-label="Money"], .life-v8-tabs) {
+  margin-inline: calc(50% - (var(--v12-vw, 100vw) - var(--v7-rail-width, 0px)) / 2);
+  inline-size: auto;
+  max-inline-size: none;
+  align-self: stretch;
+  justify-self: stretch;
+}
+html[data-v8][data-v12] .v7-welcome:has(> .v12-appbar) { padding-block-start: 0; }
+/* A pop-out window (popout/PopOutSurface) copies the opener's root style, its --v12-vw included; a bar in the window
+   measures the window. */
+html[data-v8][data-v12] .lemma-popout-window { --v12-vw: 100vw; }

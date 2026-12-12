@@ -38,6 +38,9 @@ import {useRouteGround} from '../../ui/v7/grounds';
 import {OFFLINE_SETUP_MESSAGE,offlineSetupFailed,subscribeOfflineSetup} from '../pwa-notice';
 import {EllMark} from '../../ui/v7/marks';
 import {useMinWidth} from './useMinWidth';
+import {V12Navigation} from '../v12/Navigation';
+import {v12On} from '../../ui/v12/flag';
+import {V12Icon} from '../../ui/v12/icons';
 import {openSearch} from './PageHeaders';
 import {useSubjectColours} from './subjectColours';
 import {useSettings} from '../../data/hooks';
@@ -143,7 +146,7 @@ const legacyCaptureFocusStyles = `
 
 /** F. Capture: a tap follows the current destination, and a 350 ms press opens the picker. N302 (Owner): with captureMenu a
  *  tap opens a small menu instead, and the drawer then opens for the one thing chosen. */
-function Capture({v8=false}:{v8?:boolean}){
+function Capture({v8=false,v12=false}:{v8?:boolean;v12?:boolean}){
  const uiBeta=useSurfaceBeta();
  const [{mode,visit},setCapture]=useState<{mode:CaptureMode;visit:number}>(()=>({mode:peekCaptureText()?'sheet':'closed',visit:0}));
  const setMode=useCallback((select:CaptureMode|((mode:CaptureMode)=>CaptureMode))=>{
@@ -200,15 +203,15 @@ function Capture({v8=false}:{v8?:boolean}){
  }
  return <>
   {sheetOpen&&<style href="lemma-v7-capture-focus" precedence="components">{legacyCaptureFocusStyles}</style>}
-  <button ref={opener} type="button" className={v8?'v7-capture v8-shell-capture':'v7-capture'} aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={onMoney?undefined:menuTap?'menu':'dialog'} aria-expanded={menuTap?mode==='menu':undefined} aria-keyshortcuts={onMoney?'N Shift+F10':screens&&!onCards?'N':undefined}
+  <button ref={opener} type="button" className={v12?'v12-fab':v8?'v7-capture v8-shell-capture':'v7-capture'} aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={onMoney?undefined:menuTap?'menu':'dialog'} aria-expanded={menuTap?mode==='menu':undefined} aria-keyshortcuts={onMoney?'N Shift+F10':screens&&!onCards?'N':undefined}
    onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
    onContextMenu={onMoney?event=>{event.preventDefault();up();if(!long.current){long.current=true;openPicker();}}:undefined}
    onClick={event=>{if(long.current&&event.detail>0){long.current=false;return;}long.current=false;if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}if(onMoney){void navigate('/money/log');return;}
     if(menuTap){setMode(current=>current==='menu'?'closed':'menu');return;}setMode('sheet');}}
-   onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();openPicker();}}}><Plus aria-hidden="true"/>
+   onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();openPicker();}}}>{v12?<V12Icon name="plus"/>:<Plus aria-hidden="true"/>}
    {/* N252: shown only as the iPad's wide rail row (ipad.css). */}
-   <span className="v7-capture-label" aria-hidden="true">{onMoney?'Log money':'Capture'}</span>{screens&&!onCards&&<ShortcutHint keys="N"/>}</button>
+   <span className={v12?'v12-fab-label':'v7-capture-label'} aria-hidden="true">{onMoney?'Log money':'Capture'}</span>{screens&&!onCards&&!v12&&<ShortcutHint keys="N"/>}</button>
   {mode==='menu'&&<CaptureMenu anchor={()=>opener.current} items={captureMenuItems({money:isFlagOn('money'),supplies:isFlagOn('moneySupplies'),quick:true})}
    onPick={pick} onClose={()=>setMode(current=>current==='menu'?'closed':current)}/>}
   {mode==='quick'&&<LazyOverlay key={'quick:'+visit} title="Quick capture" onClose={close} source={quickCaptureModule} returnTarget={()=>opener.current}
@@ -366,7 +369,9 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  const v8=isFlagOn('v8Look'),beside=popOutEnabled();
  const v8Navigation=v8WorkspaceNavigationEnabled();
  const moneyEnabled=isFlagOn('money');
- const destinations=osNavigation==='B'?(v8Navigation?(moneyEnabled?optionBV8:optionBV8MoneyOff):(moneyEnabled?optionBV7:optionBV7MoneyOff)):osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
+ const v12=v12On();
+ // V12: the bottom navigation and rails are Today, Study, Calendar, Life, Progress (spec section 8).
+ const destinations=v12?optionA:osNavigation==='B'?(v8Navigation?(moneyEnabled?optionBV8:optionBV8MoneyOff):(moneyEnabled?optionBV7:optionBV7MoneyOff)):osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome();
  const universalSearch=isFlagOn('universalSearch');
  const browserDestination=!universalSearch&&v8Navigation&&!!matchPath(browserPath,location.pathname);
@@ -652,7 +657,9 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   {searching?.key===key&&searching.scope===navigationScope&&<SearchOverlay key={key} title={universalSearch?'Lemma bar':searching.moneyOnly?'Search Money':'Search'} full className={'v7-search-dialog'+(universalSearch?' lemma-bar-dialog':'')}
    onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule} onNavigate={navigate} getLocation={()=>searchLocation.current}
    bodyProps={{onPick:pickSearchItem,initial:searching.initial,moneyOnly:searching.moneyOnly,browserDestination}}/>}
-  {!immersive&&<Dock className={v8?`v7-dock v8-shell-dock ${wide?'v8-shell-shared-rail':'v8-shell-mobile v8-shell-fixed'}`:'v7-dock'} navigation
+  {!immersive&&v12&&<V12Navigation destinations={destinations} due={home.data?.due??0}
+   capture={capture?<Capture key={mountedScope} v8 v12/>:undefined} session={entry?<SessionRow entry={entry}/>:undefined}/>}
+  {!immersive&&!v12&&<Dock className={v8?`v7-dock v8-shell-dock ${wide?'v8-shell-shared-rail':'v8-shell-mobile v8-shell-fixed'}`:'v7-dock'} navigation
    workspaceNavigation={Boolean(osNavigation)} v8={v8?{rail:wide,routeKey:location.key}:undefined} role="complementary" aria-label="App controls">
    <div className="v7-rail-head"><Link to="/" className={v8?'v7-rail-brand v8-shell-brand':'v7-rail-brand'} aria-label="Lemma home"><EllMark size={22}/><span>Lemma</span></Link>
     {v8?<UniversalBarSlot placeholder="Search" command="⌘ K"/>:<button type="button" data-v7-search-opener="" onClick={openSearch} aria-keyshortcuts={screens?'Control+K Meta+K':undefined}><Search aria-hidden="true"/><span>Search</span>{screens?<ShortcutHint keys="⌘ / Ctrl K"/>:<kbd>⌘ / Ctrl K</kbd>}</button>}</div>

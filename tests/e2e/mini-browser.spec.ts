@@ -91,7 +91,8 @@ test('Beta Settings search opens Browser preferences and waits for a tap before 
 test('the Browser dock resumes the last tab and its destination keeps the mini-browser Search action', async ({page}) => {
   await fakeNativeHost(page);
   await setBetaTesting(page);
-  const flags = 'v7Shell,v6Shell,osNav,v8Look,miniBrowser,browserLinks,-universalSearch';
+  // V12: this spec tests the v8 look with Beta testing on, so it pins -v12Look (as OS-L50 pinned -v8Look).
+  const flags = 'v7Shell,v6Shell,osNav,v8Look,-v12Look,miniBrowser,browserLinks,-universalSearch';
   await page.goto(`https://localhost/lemma/?demo=1&flags=${flags}#/review`);
   await page.getByRole('navigation', {name: 'Main navigation'}).getByRole('link', {name: 'Browser', exact: true}).click();
   const nativeOpens = () => page.evaluate(() => (window as MiniWindow).__miniHost.calls.filter(call => call.method === 'browserOpen'));

@@ -6,6 +6,8 @@ import {Button,IconButton} from './Controls';
 import {dismissTopLayer, isLayerHandoff, layerLauncher, registerLayer, requestLayerClose, topLayerElement, type DismissReason} from './layers';
 import {finishChoiceExit, finishSheetExit, prepareSheetStep, retainSheetExit} from './sheetPresence';
 import './layers.css';
+import {SheetHead} from '../v12/BarSlot';
+import {v12On} from '../v12/flag';
 
 /** A phone selection step can render alongside the editor, outside its scrolling body, without losing its state. */
 export const SheetHost = createContext<HTMLDialogElement | null>(null);
@@ -222,6 +224,8 @@ function SheetEyebrow({label}: {label?: string}) {
 
 export function SheetHeader({title,id,onBack,onClose,closeLabel='Close',hideTitle,eyebrow}: Pick<SheetProps,'title'|'onBack'|'closeLabel'|'hideTitle'|'eyebrow'> & {id:string;onClose?:()=>void}) {
  const uiBeta=useSurfaceBeta();
+ // V12: the sheet head keeps every Back the v7 head has (a step inside a sheet, a chooser over its editor).
+ if(v12On())return <SheetHead id={id} title={title} hideTitle={hideTitle} onBack={onBack} onClose={onClose} closeLabel={closeLabel}/>;
   return <header className="v7-sheet-header">
     {onBack&&<IconButton label="Back" onClick={onBack}><ChevronLeft aria-hidden="true"/></IconButton>}
     <div className="v7-sheet-heading">

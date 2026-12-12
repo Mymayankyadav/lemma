@@ -1,7 +1,8 @@
 import {expect, type Locator, type Page} from '@playwright/test';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './live-tutor';
 
-export const LIFE_V8_FLAGS = 'v7Shell,v6Shell,v8Look,v7Paper,life,lifeBriefing,osNav,browserLinks,-captureMenu';
+// V12: these specs test the v8 look; navigation B turns Beta testing on, so the list pins -v12Look (as OS-L50 pinned -v8Look).
+export const LIFE_V8_FLAGS = 'v7Shell,v6Shell,v8Look,-v12Look,v7Paper,life,lifeBriefing,osNav,browserLinks,-captureMenu';
 export const LIFE_NOW = new Date('2026-12-08T08:00:00Z');
 
 export const lifeRoute = (path: string, live = false, extraFlags = '') =>

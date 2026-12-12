@@ -29,6 +29,9 @@ import {layoutKey,type LayoutResult} from './layout';
 import {alphabetical,atlasSummary,buildAtlasModel,checkpointName,searchStars,starCounts,stateLabel,type AtlasModel,type StarState} from './model';
 import './atlas.css';
 import {isFlagOn} from '../../../flags';
+import {v12On} from '../../../ui/v12/flag';
+import {BarSlot, V12Bar} from '../../../ui/v12/AppBar';
+import {V12Icon} from '../../../ui/v12/icons';
 import {matchesFilter,type AtlasFilter} from './filters';
 import {rememberRoomItem} from '../../../ui/v7/room';
 import {recentSessionForMountedView} from '../../../ui/v7/recentScope';
@@ -211,6 +214,8 @@ function InspectorContent({children,reduced}:{children:ReactNode;reduced:boolean
 /** R2 · F12: past this many concepts or links the map becomes a hairball on a phone, so the list is the default. */
 const TYPED_LINKS_KEY='lemma.atlas.typed-links';
 export function atlasTooDense(stars:number,edges:number):boolean{return stars>250||edges>600;}
+/** V12: the bar's Search and list buttons, where focus returns after a search or the list closes. */
+const V12_ATLAS_SEARCH='.v12-appbar button[aria-label="Search the Atlas"]',V12_ATLAS_LIST='.v12-appbar button[aria-label="Show as a list"]';
 /** v7 Atlas (PLAN §6.12): a seeded, searchable star map with a list view for assistive technology. */
 export default function AtlasV7(){
  const studyRepair=useStudyUi();
@@ -255,7 +260,7 @@ export default function AtlasV7(){
  const view=urlView==='list'||(dense&&urlView!=='map')?'list':'map';
  const mapVisible=atlasView==='map'&&view==='map';
  const displayedView=!model||query.error?'status':!model.stars.length?'empty':mapVisible?'map':'list';
- const v8=isFlagOn('v8Look');
+ const v8=isFlagOn('v8Look'),v12=v12On();
  useLayoutEffect(()=>{
   if(v8)syncV8Appearance();
  },[v8,displayedView]);
@@ -348,7 +353,7 @@ export default function AtlasV7(){
  },[location.key,mapVisible,model,selected]);
  const closeSearch=()=>{
   setSearching(false);setTerm('');
-  requestAnimationFrame(()=>searchButton.current?.focus());
+  requestAnimationFrame(()=>(searchButton.current??document.querySelector<HTMLButtonElement>(V12_ATLAS_SEARCH))?.focus());
  };
  const pickSearchResult=(index:number)=>{
   if(!model)return;
@@ -400,7 +405,7 @@ export default function AtlasV7(){
  useEffect(()=>{
   if(mapVisible&&returnFocusToList.current){
    returnFocusToList.current=false;
-   (screens||optionsShown?listButton.current:optionToggle.current)?.focus();
+   (screens||optionsShown?listButton.current??document.querySelector<HTMLButtonElement>(V12_ATLAS_LIST):optionToggle.current)?.focus();
   }
  },[mapVisible,optionsShown,screens]);
  const openList=()=>{setSearching(false);setTerm('');if(!repair&&!screens&&requestedLayer!=='map')setAtlasView('map');update({view:'list'});};
@@ -425,17 +430,25 @@ export default function AtlasV7(){
  const closeSearchButton=<IconButton label="Close search" onClick={closeSearch}><X aria-hidden="true"/></IconButton>;
  const listControl=<button type="button" ref={listButton} className="v7-icon-button" data-v7-state="icon" aria-label="List" title="Concept list"
   onClick={openList} disabled={!model?.stars.length}><List aria-hidden="true"/></button>;
- const header=<header className="v7-atlas-bar">
-  <h1 className="v7-sr-only">Atlas</h1>
+ // V12 (frame atlas-phone): a detail bar, Back to Study, with Search and the list or map switch; the map controls stay
+ // in the page. While searching, the v8 search row takes the bar's place.
+ const v12Bar=v12&&screens&&!searching;
+ const bar=v12Bar?<V12Bar tier="detail" title="Atlas" sub="Study"
+  leading={<BarSlot icon="back" label={mapVisible||location.state?.atlasInspectorNeighbour?'Back to Study':'Back to map'} onClick={back}/>}
+  actions={[{label:'Search the Atlas',icon:<V12Icon name="search"/>,onClick:()=>setSearching(true),disabled:!model?.stars.length},
+   view==='list'&&atlasView==='map'?{label:'Show map',icon:<V12Icon name="map"/>,onClick:back}
+    :{label:'Show as a list',icon:<V12Icon name="list"/>,onClick:openList,disabled:!model?.stars.length}]}/>:null;
+ const header=<>{bar}<header className="v7-atlas-bar" data-v12-bar={v12Bar||undefined}>
+  {!v12Bar&&<h1 className="v7-sr-only">Atlas</h1>}
   {screens?<div className="v7-atlas-toolbar">
-   <div className="v7-atlas-search-bar" data-searching={searching||undefined} onKeyDown={searching?onSearchKey:undefined}>
+   {!v12Bar&&<div className="v7-atlas-search-bar" data-searching={searching||undefined} onKeyDown={searching?onSearchKey:undefined}>
     {backControl}
     {searching?<div className="v7-atlas-inline-search" role="search">{searchField}</div>:
      <button type="button" ref={searchButton} className="v7-atlas-search-trigger" data-v7-state="row" aria-expanded={false}
       onClick={()=>setSearching(true)} disabled={!model?.stars.length}>Search the Atlas</button>}
     {searching?closeSearchButton:view==='list'&&atlasView==='map'?
      <IconButton label="Show map" onClick={back}><MapIcon aria-hidden="true"/></IconButton>:listControl}
-   </div>
+   </div>}
    <div ref={toolbarActions} className="v7-atlas-toolbar-actions" role="group" aria-label="Map controls">
     <button type="button" ref={layerButton} className="v7-icon-button" data-v7-state="icon" aria-label="Layers" title="Layers"
      aria-haspopup="dialog" aria-expanded={layers} disabled={!model?.stars.length} onClick={()=>setLayers(true)}><Layers2 aria-hidden="true"/></button>
@@ -485,7 +498,7 @@ export default function AtlasV7(){
      </button></li>)}</ul>
    </div>
   </div>}
- </header>;
+ </header></>;
  if(query.isPending)return <main id="main-content" className="v7-atlas" aria-label="Atlas" data-view={v8?displayedView:undefined} aria-busy="true">{header}
   <p role="status" className="v7-atlas-state">Loading the Atlas…</p></main>;
  if(query.error||!model)return <main id="main-content" className="v7-atlas" aria-label="Atlas" data-view={v8?displayedView:undefined}>{header}

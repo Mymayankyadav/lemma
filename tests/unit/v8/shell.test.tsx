@@ -133,7 +133,8 @@ it.each([['#//','first-terrace'],['#//[','bindery-press']])('keeps unusual hash-
 it.each([['A','/calendar'],[null,'/money']] as const)('retains tablet navigation keys below the visual rail breakpoint, stored choice: %s',async(choice,destination)=>{
   vi.stubGlobal('matchMedia',(query:string)=>({matches:Number(query.match(/min-width:\s*(\d+)/)?.[1]??Infinity)<=800,
     media:query,onchange:null,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){},dispatchEvent(){return true;}}));
-  history.replaceState({},'','/?demo=1&flags=v7Shell,v8Look');
+  // The v8 navigation (v12Look off): the stored choice still picks its destinations. V12 has its own test below.
+  history.replaceState({},'','/?demo=1&flags=v7Shell,v8Look,-v12Look');
   setSurfaceBeta(true);
   if(choice)localStorage.setItem('lemma.os-navigation',choice);
   const router=createMemoryRouter([{element:<AppShell/>,children:[
@@ -149,6 +150,35 @@ it.each([['A','/calendar'],[null,'/money']] as const)('retains tablet navigation
     await act(async()=>window.dispatchEvent(key));
     expect(key.defaultPrevented).toBe(true);
     expect(router.state.location.pathname).toBe(destination);
+  }finally{router.dispose();vi.unstubAllGlobals();}
+});
+
+it.each([['A'],[null]] as const)('V12 · the bottom navigation is Today, Study, Calendar, Life, Progress with keys 1 to 5, stored choice: %s',async choice=>{
+  vi.stubGlobal('matchMedia',(query:string)=>({matches:Number(query.match(/min-width:\s*(\d+)/)?.[1]??Infinity)<=800,
+    media:query,onchange:null,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){},dispatchEvent(){return true;}}));
+  history.replaceState({},'','/?demo=1&flags=v7Shell,v8Look,v12Look');
+  setSurfaceBeta(true);
+  if(choice)localStorage.setItem('lemma.os-navigation',choice);
+  const page=(path:string,name:string)=>({path,element:<main id="main-content"><h1>{name}</h1></main>});
+  const router=createMemoryRouter([{element:<AppShell/>,children:[
+    page('/money','Money'),page('/calendar','Calendar'),page('/settings','Settings'),
+  ]}],{initialEntries:['/money']});
+  try{
+    await act(async()=>root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+    await act(async()=>vi.dynamicImportSettled());
+    const nav=host.querySelector('nav.v12-nav[aria-label="Main navigation"]')!;
+    const links=[...nav.querySelectorAll('a')];
+    expect(links.map(link=>[link.getAttribute('aria-keyshortcuts'),link.getAttribute('href')]))
+      .toEqual([['1','/'],['2','/review'],['3','/calendar'],['4','/life'],['5','/insights']]);
+    // Money belongs to Life: exactly one item is current.
+    expect(links.filter(link=>link.getAttribute('aria-current')==='page').map(link=>link.textContent)).toEqual(['Life']);
+    const key=new KeyboardEvent('keydown',{key:'3',bubbles:true,cancelable:true});
+    await act(async()=>window.dispatchEvent(key));
+    expect(key.defaultPrevented).toBe(true);
+    expect(router.state.location.pathname).toBe('/calendar');
+    // The Settings stack hides the phone navigation.
+    await act(async()=>{await router.navigate('/settings');});
+    expect(host.querySelector('nav.v12-nav')).toBeNull();
   }finally{router.dispose();vi.unstubAllGlobals();}
 });
 

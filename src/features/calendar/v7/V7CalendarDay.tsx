@@ -46,6 +46,9 @@ import './calendar.css';
 import {isFlagOn} from '../../../flags';
 import {RulerSlider} from '../../../ui/v7/RulerSlider';
 import {AnimatedCalendarTransition} from './transitionChunk';
+import {v12On} from '../../../ui/v12/flag';
+import {BarSlot} from '../../../ui/v12/AppBar';
+import {V12Icon} from '../../../ui/v12/icons';
 
 const views=['Day','Week','Month','Agenda'] as const;
 const noBlocks:CalendarBlockRecord[]=[],noEntries:StudyEntryRecord[]=[];
@@ -72,6 +75,7 @@ export default function V7CalendarDay(){
  const firstDay=settings.data?.weekStart??1,clock24h=settings.data?.clock24h??true;
  const desktop=useMinWidth(1100),wideControls=useMinWidth(700),compactWeek=!useMinWidth(WEEK_COMPACT_BREAKPOINT);
  const raw=params.get('date'),today=dayKey(new Date(),zone),date=validDayKey(raw)?raw:today,view=parseView(params.get('view')??(desktop?'week':'day'));
+ const v12=v12On();
  const compactHeader=beta&&!wideControls&&(view==='day'||view==='month');
  useEffect(()=>{if(view!=='day')viewChunks[view].warm();},[view]);
  const compactWindow=view==='week'&&compactWeek;
@@ -322,6 +326,11 @@ export default function V7CalendarDay(){
  const taskCount=overdueTasks.data?.filter(task=>task.status==='backlog'||task.status==='in_progress').length??0;
  const dateText=view==='month'?monthWord:formatShortDate(date,{zone});
  const dateButtonText=view==='month'?monthLabel(date,'short'):dateText;
+ // V12: the strip names the whole period the view shows (spec 7.3; frames cal10-01..05).
+ const stripStart=view==='week'?(compactWindow?weekWindowStart(date):weekStartDay(date,firstDay)):date;
+ const stripEnd=view==='week'?(compactWindow?shiftDay(date,1):shiftDay(stripStart,6)):view==='agenda'?shiftDay(date,13):date;
+ const stripText=view==='month'?monthWord:view==='day'?dateText:civilRangeLabel(stripStart,stripEnd);
+ const inPeriod=view==='month'?today.slice(0,7)===date.slice(0,7):today>=stripStart&&today<=stripEnd;
  const calendarActions:ActionItem[]=[
   {label:'Go to today',icon:<RotateCcw/>,onClick:()=>go('date',today)},
   {label:'Browse day',icon:<Clock/>,onClick:()=>{if(view!=='day')openDay(date);setBrowse(true);}},
@@ -359,11 +368,11 @@ export default function V7CalendarDay(){
  return <main id="main-content" className="v7-page v7-cal" aria-label="Calendar" data-calendar-view={view}
   data-calendar-continuity={continuity||undefined} data-compact-header={compactHeader||undefined}>
   <HubHeader title="Calendar" titleFollowsTab={false}
-   titleControl={compactHeader&&<button type="button" className="v7-cal-date-picker" data-v7-state="button"
+   titleControl={!v12&&compactHeader&&<button type="button" className="v7-cal-date-picker" data-v7-state="button"
     aria-label={'Choose date: '+dateText} aria-haspopup="dialog" aria-expanded={!!pickingDate}
     onClick={event=>{event.currentTarget.focus({preventScroll:true});setPickingDate(true);}}><span>{dateButtonText}</span><ChevronDown aria-hidden="true"/></button>}
-   control={compactHeader&&<CalendarViewControls value={viewLabel(view)} onChange={chooseView} wide={false} continuity={continuity} actions={compactActions}/>}
-   extraAction={!compactHeader&&<MoreActions label="Calendar actions" title="Calendar" items={[
+   control={!v12&&compactHeader&&<CalendarViewControls value={viewLabel(view)} onChange={chooseView} wide={false} continuity={continuity} actions={compactActions}/>}
+   extraAction={(v12||!compactHeader)&&<MoreActions label="Calendar actions" title="Calendar" items={[
     ...calendarActions,{label:'Choose date',icon:<CalendarDays/>,onClick:()=>setPickingDate(true)},
    ]}/>}>
    <nav className="v7-hub-tabs" aria-label="Calendar sections">
@@ -371,7 +380,17 @@ export default function V7CalendarDay(){
     <Link to="/tasks" aria-label={compactHeader&&taskCount?'Tasks, '+taskCount+' open':undefined}>Tasks{compactHeader&&taskCount>0&&<> {taskCount}</>}</Link>
    </nav>
   </HubHeader>
-  {!compactHeader&&<div className="v7-cal-toolbar" role="group" aria-label="Calendar navigation">
+  {v12&&<div className="v12-strip" role="toolbar" aria-label="Calendar controls" data-v12-chrome="strip">
+   <button type="button" className="v12-strip-date" aria-label={'Choose date, '+stripText} aria-haspopup="dialog" aria-expanded={!!pickingDate}
+    onClick={event=>{event.currentTarget.focus({preventScroll:true});setPickingDate(true);}}>{stripText}<V12Icon name="chevron-down" size={16}/></button>
+   <BarSlot icon="chevron-left" label={'Previous '+periodName} onClick={()=>movePeriod(-1)}/>
+   <BarSlot icon="chevron-right" label={'Next '+periodName} onClick={()=>movePeriod(1)}/>
+   {loadingAt!==null&&shown&&!showSkeleton&&<span className="v7-sr-only" role="status">Updating calendar…</span>}
+   <span className="v12-strip-gap" aria-hidden="true"/>
+   {!inPeriod&&<button type="button" className="v12-strip-today" onClick={()=>go('date',today)}>Today</button>}
+   <div className="v12-strip-view"><CalendarViewControls value={viewLabel(view)} onChange={chooseView} wide={false} continuity={continuity}/></div>
+  </div>}
+  {!v12&&!compactHeader&&<div className="v7-cal-toolbar" role="group" aria-label="Calendar navigation">
    <CalendarViewControls value={viewLabel(view)} onChange={chooseView} wide={wideControls} continuity={continuity}/>
    {compactWindow&&<span className="v7-cal-period-label" aria-live="polite">{civilRangeLabel(weekWindowStart(date),shiftDay(date,1))}</span>}
    {loadingAt!==null&&shown&&!showSkeleton&&<span className="v7-cal-updating v7-meta" role="status">Updating…</span>}
@@ -381,7 +400,7 @@ export default function V7CalendarDay(){
    <IconButton label={'Next '+periodName} onClick={()=>movePeriod(1)}><ChevronRight aria-hidden="true"/></IconButton>
   </div>}
   {isFlagOn('money')&&<MoneyCalendar date={date} view={view} firstDay={firstDay}/>}
-  {compactHeader&&loadingAt!==null&&shown&&!showSkeleton&&<span className="v7-sr-only" role="status">Updating calendar…</span>}
+  {!v12&&compactHeader&&loadingAt!==null&&shown&&!showSkeleton&&<span className="v7-sr-only" role="status">Updating calendar…</span>}
   {pickingDate!==null&&<Suspense fallback={null}><DatePicker hideTrigger compact open={pickingDate} onOpenChange={setPickingDate} label="Calendar date" value={date} today={today} onChange={day=>go('date',day)}/></Suspense>}
   {desktop&&<aside className="v7-cal-desktop-panel" data-v7-layer="raised" aria-label="Selected day">
    <h2 className="v7-headline">{monthWord}</h2>

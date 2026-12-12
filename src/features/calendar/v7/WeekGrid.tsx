@@ -1,5 +1,6 @@
 import {useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {CSSProperties,RefObject} from 'react';
+import {v12On} from '../../../ui/v12/flag';
 import {Plus} from 'lucide-react';
 import type {CalendarBlockRecord,StudyEntryRecord} from '../../../data/study/contract';
 import {calendarRange,dayCapacity} from '../model';
@@ -13,6 +14,8 @@ import {fromEdge} from '../../../ui/v7/edges';
 import {useSurfaceBeta} from '../../../app/surfaceBeta';
 
 export const WEEK_HOUR_PX=48;
+/** V12: the v12 Week view is 88 px an hour. */
+export const weekHourPx=()=>v12On()?88:WEEK_HOUR_PX;
 const MINUTE=60_000;
 const NO_SUGGESTIONS:readonly SuggestedBlock[]=[];
 /** Week shows a three-day window around the selected date on phones. */
@@ -60,7 +63,7 @@ export default function WeekGrid({weekStart,date,today,zone,clock,entries,blocks
    const sessions=sessionGroups.filter(within);
    const inputs=[...planned.filter(within),...openings.filter(item=>Date.parse(item.start)>=start&&Date.parse(item.end)<=end),
     ...sessions.map(session=>({id:session.id,start:session.start,end:session.end}))];
-   return {cell,range,whole:dayMinutes(range),items:layoutDayIntervals(inputs,range,WEEK_HOUR_PX),sessions:new Map(sessions.map(session=>[session.id,session])),capacity:dayCapacity(cell.day,zone,entries,blocks)};
+   return {cell,range,whole:dayMinutes(range),items:layoutDayIntervals(inputs,range,weekHourPx()),sessions:new Map(sessions.map(session=>[session.id,session])),capacity:dayCapacity(cell.day,zone,entries,blocks)};
   });
  },[startDay,dayCount,cells,zone,blocks,entries,suggested]);
  const anchor=columns.find(column=>column.cell.day===date)?.range.start??columns[0].range.start;
@@ -69,7 +72,7 @@ export default function WeekGrid({weekStart,date,today,zone,clock,entries,blocks
  const anchored=useMemo(()=>openingAnchor!=null?elapsedMinuteAt(date,zone,from,openingAnchor):null,[date,zone,from,openingAnchor]);
  const first=Math.min(anchored===null?360:Math.floor(anchored/60)*60,360,...columns.flatMap(column=>column.items.map(item=>Math.floor(item.startMinute/60)*60)));
  const whole=Math.max(...columns.map(column=>column.whole));
- const height=(whole-first)*WEEK_HOUR_PX/60;
+ const height=(whole-first)*weekHourPx()/60;
  const ticks=Array.from({length:Math.ceil((whole-first)/60)+1},(_,index)=>first+index*60).filter(minute=>minute<whole);
  const byId=useMemo(()=>new Map(blocks.map(block=>[block.id,block])),[blocks]);
  useLayoutEffect(()=>{
@@ -77,10 +80,10 @@ export default function WeekGrid({weekStart,date,today,zone,clock,entries,blocks
   if(textList){node.scrollTop=0;return;}
   const current=timeAnchor?.current;
   const minute=current==null?450:current===openingAnchor&&anchored!==null?anchored:elapsedMinuteAt(date,zone,from,current);
-  node.scrollTop=Math.max(0,(minute-first)*WEEK_HOUR_PX/60);
+  node.scrollTop=Math.max(0,(minute-first)*weekHourPx()/60);
   const applied=node.scrollTop;
   programmaticScroll.current=applied;
-  if(!screens&&timeAnchor&&timeAnchor.current==null)timeAnchor.current=wallMinuteAt(from+(first+applied*60/WEEK_HOUR_PX)*MINUTE,zone);
+  if(!screens&&timeAnchor&&timeAnchor.current==null)timeAnchor.current=wallMinuteAt(from+(first+applied*60/weekHourPx())*MINUTE,zone);
  },[weekStart,date,zone,from,first,timeAnchor,openingAnchor,anchored,screens,textList]);
  return <section className="v7-wk" aria-label="Week calendar" ref={week} data-compact={compact||undefined} data-text-list={textList||undefined}>
   {screens&&<span ref={fontMeasure} className="v7-wk-font-measure" aria-hidden="true"/>}
@@ -117,23 +120,23 @@ export default function WeekGrid({weekStart,date,today,zone,clock,entries,blocks
     const scrollTop=event.currentTarget.scrollTop;
     if(programmaticScroll.current===scrollTop){programmaticScroll.current=null;return;}
     programmaticScroll.current=null;
-    if(timeAnchor)timeAnchor.current=wallMinuteAt(from+(first+scrollTop*60/WEEK_HOUR_PX)*MINUTE,zone);
+    if(timeAnchor)timeAnchor.current=wallMinuteAt(from+(first+scrollTop*60/weekHourPx())*MINUTE,zone);
    }}>
    <div className="v7-wk-plane" style={textList?undefined:{height}}>
     {!textList&&<div className="v7-wk-gutter" aria-hidden="true">{ticks.map(minute=>{const at=new Date(Date.parse(anchor)+minute*MINUTE).toISOString();
-     return <time key={minute} dateTime={at} style={{top:(minute-first)*WEEK_HOUR_PX/60-7}}>{clock(at)}</time>;})}</div>}
+     return <time key={minute} dateTime={at} style={{top:(minute-first)*weekHourPx()/60-7}}>{clock(at)}</time>;})}</div>}
     <div className="v7-wk-cols">
-     {!textList&&ticks.map(minute=><i key={minute} aria-hidden="true" style={{top:(minute-first)*WEEK_HOUR_PX/60}}/>)}
+     {!textList&&ticks.map(minute=><i key={minute} aria-hidden="true" style={{top:(minute-first)*weekHourPx()/60}}/>)}
      {columns.map(({cell,range,whole:dayLength,items,sessions})=><div key={cell.day} className="v7-wk-col" data-day={cell.day} data-today={cell.day===today?'true':'false'}>
       {textList&&<><h3 className="v7-subhead">{cell.long}</h3>{items.length===0&&<p className="v7-meta">Nothing planned</p>}</>}
       {items.map(item=>{
-       const top=item.top-first*WEEK_HOUR_PX/60;
+       const top=item.top-first*weekHourPx()/60;
        const laneWidth=100/item.lanes;
        const style:CSSProperties|undefined=textList?undefined:{top,height:item.height,insetInlineStart:laneWidth*(item.lane+.015)+'%',width:laneWidth*.97+'%'};
        const time=clock(item.start)+'–'+clock(item.end);
        const suggestion=candidates.get(item.id);
        if(suggestion){
-        if(style)style.height=Math.min(Math.max(22,item.height),(dayLength-item.startMinute)*WEEK_HOUR_PX/60);
+        if(style)style.height=Math.min(Math.max(22,item.height),(dayLength-item.startMinute)*weekHourPx()/60);
         const className="v7-wk-block v7-cal-suggested";
         const copy=textList?<><span className="v7-wk-title">{suggestion.title}</span><small>Suggested · {time}</small></>:<Plus aria-hidden="true"/>;
         return suggestion.onAccept?<button key={item.id} type="button" className={className} data-kind="suggested" data-accept="" data-v7-state="icon"
@@ -153,7 +156,7 @@ export default function WeekGrid({weekStart,date,today,zone,clock,entries,blocks
         className={'v7-wk-block '+look.subjectClass} style={style} onClick={()=>{if(block.id!==pendingId)onEdit(block);}}>{inner}</button>
        :session?<button key={item.id} type="button" data-logged-entry={session.entry.id} data-kind={kind} data-past={past?'true':'false'} data-v7-state="row" aria-label={spoken+'. Open for details.'}
         className={'v7-wk-block '+look.subjectClass} style={style} onClick={()=>onOpenEntry?.(session.entry)}>
-        {!textList&&<SessionGaps session={session} from={Math.max(Date.parse(range.start),Date.parse(session.start))} height={item.height} hourPx={WEEK_HOUR_PX}/>}{inner}</button>
+        {!textList&&<SessionGaps session={session} from={Math.max(Date.parse(range.start),Date.parse(session.start))} height={item.height} hourPx={weekHourPx()}/>}{inner}</button>
        :<div key={item.id} role="img" aria-label={spoken} data-kind={kind} className={'v7-wk-block '+look.subjectClass} style={style}>{inner}</div>;
       })}
      </div>)}

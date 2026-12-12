@@ -285,9 +285,11 @@ describe('v8 Life mail actions', () => {
     expect(host.querySelector('h1')?.textContent).toBe('Life · Mail');
     expect(host.querySelector('button[aria-label="Add Algebraic topology seminar to calendar"]')).toBeTruthy();
     expect(host.querySelector('.v8-list-row')).toBeNull();
-    // The header reads Home lazily. Finish that request while Mail's flag settings still apply.
+    // The header reads Home lazily. Finish that request while Mail's flag settings still apply. A query's promise
+    // exists only while it is in flight; on a busy runner the demo request can already have finished, so read its data.
     const home = queries.getQueryCache().find({queryKey: ['home'], exact: true});
-    await expect(home?.promise).resolves.toMatchObject({pendingProposals: expect.any(Number)});
+    expect(home).toBeDefined();
+    await expect(home!.promise ?? Promise.resolve(home!.state.data)).resolves.toMatchObject({pendingProposals: expect.any(Number)});
   });
 });
 

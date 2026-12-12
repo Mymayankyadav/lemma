@@ -10,7 +10,11 @@ import {ShortcutHint} from '../../ui/KeyHints';
 import {EllMark} from '../../ui/v7/marks';
 import {SyncMark} from '../../ui/v7/SyncMark';
 import {useDetailBack} from './useDetailBack';
+import {StudyTabs} from './StudyTabs';
 import './shellAppearance';
+import {BarSlot,V12Bar} from '../../ui/v12/AppBar';
+import {v12On} from '../../ui/v12/flag';
+import {SearchSlot,useHubTrailing} from '../../ui/v12/HubActions';
 
 export const openSearch=(event:MouseEvent<HTMLButtonElement>)=>window.dispatchEvent(new CustomEvent('v7:search',{detail:event.currentTarget}));
 
@@ -21,6 +25,47 @@ export function HubHeader({title,date,settings=false,inbox=true,display=false,co
  headingRef?:RefObject<HTMLHeadingElement|null>;
  /** N161: one compact control beside the title (Calendar's view menu on a phone). */
  control?:ReactNode;titleControl?:ReactNode;children?:ReactNode;titleFollowsTab?:boolean;extraAction?:ReactNode}){
+ // V12: the hub tier names the hub (never the selected tab) and carries exactly Search, Inbox and More.
+ if(v12On()&&!display)return <V12HubHeader title={title} inbox={inbox} headingRef={headingRef} control={control} titleControl={titleControl} extraAction={extraAction}>{children}</V12HubHeader>;
+ return <V7HubHeader {...{title,date,settings,inbox,display,control,titleControl,children,headingRef,titleFollowsTab,extraAction}}/>;
+}
+function V12HubHeader({title,inbox,headingRef,control,titleControl,extraAction,children}:{title:string;inbox:boolean;headingRef?:RefObject<HTMLHeadingElement|null>;control?:ReactNode;titleControl?:ReactNode;extraAction?:ReactNode;children?:ReactNode}){
+ const {pathname}=useLocation();
+ const standard=useHubTrailing({inbox});
+ // A page's own "⋯" menu takes More's slot, so the bar never carries more than Search, Inbox and one menu.
+ const trailing=extraAction?[...standard.slice(0,-1),<span key="page-more" className="v12-more">{extraAction}</span>]:standard;
+ const below=control||titleControl;
+ return <>
+  <V12Bar tier="hub" title={hubName(children)??v12HubName(pathname)??title} trailing={trailing} headingRef={headingRef}/>
+  {children&&<div className="v7-hub-extra v12-hub-extra">{children}</div>}
+  {below&&<div className="v12-rescued">{titleControl}{control}</div>}
+ </>;
+}
+/** V12 · the hub a route belongs to, by the bottom navigation's own rules (Today, Study, Calendar, Life, Progress): a hub
+ *  bar names the hub, never the section (Paths, Cards and Atlas sit under "Study"). */
+export function v12HubName(path:string):string|undefined{
+ if(path==='/')return 'Today';
+ if(/^\/(?:projects|p|s|cards|atlas|review|practice|pad)(?:\/|$)/.test(path))return 'Study';
+ if(/^\/(?:calendar|tasks)(?:\/|$)/.test(path))return 'Calendar';
+ if(/^\/(?:life|money)(?:\/|$)/.test(path))return 'Life';
+ if(/^\/(?:insights|log)(?:\/|$)/.test(path))return 'Progress';
+}
+/** "Study" over the Study tabs, "Calendar" over Schedule · Tasks, "Progress" over its sections: the bar names the hub
+ *  and the tab names the section (placement rule 3). */
+export function hubName(nodes:ReactNode):string|undefined{
+ for(const node of Children.toArray(nodes)){
+  if(!isValidElement<{children?:ReactNode;className?:string;'aria-label'?:string}>(node))continue;
+  if(node.type===StudyTabs)return 'Study';
+  const label=node.props['aria-label'];
+  if(typeof node.props.className==='string'&&node.props.className.includes('v7-hub-tabs')&&label){
+   const hub=/^(Study|Calendar|Progress|Review) sections$/.exec(label)?.[1];
+   if(hub)return hub==='Review'?'Study':hub;
+  }
+  const nested=hubName(node.props.children);if(nested)return nested;
+ }
+}
+function V7HubHeader({title,date,settings=false,inbox=true,display=false,control,titleControl,children,headingRef,titleFollowsTab=true,extraAction}:{title:string;date?:string;settings?:boolean;inbox?:boolean;display?:boolean;
+ headingRef?:RefObject<HTMLHeadingElement|null>;control?:ReactNode;titleControl?:ReactNode;children?:ReactNode;titleFollowsTab?:boolean;extraAction?:ReactNode}){
  const uiBeta=useSurfaceBeta();
  const findSelected=(nodes:ReactNode):string|undefined=>{
   for(const node of Children.toArray(nodes)){
@@ -63,7 +108,9 @@ export function HubHeader({title,date,settings=false,inbox=true,display=false,co
  </header>;
 }
 /** B. Detail header: a sticky glass bar with Back, a short title and one action. */
-export function DetailHeader({title,back,action,extraAction,compact}:{title:string;back?:string;action?:ReactNode;extraAction?:ReactNode;
+export function DetailHeader({title,back,action,extraAction,compact,focus,step}:{title:string;back?:string;action?:ReactNode;extraAction?:ReactNode;
+ /** V12: a focus screen (checkpoint, tutor): Close, a centred title and step line, at most one action. */
+ focus?:boolean;step?:ReactNode;
  /** R2 · F11: shown beside the bar title once the page's large title has scrolled away (an emblem thumbnail, a progress ring). */
  compact?:ReactNode}){
  const goBack=useDetailBack(back),location=useLocation(),ref=useRef<HTMLElement>(null);
@@ -88,6 +135,22 @@ export function DetailHeader({title,back,action,extraAction,compact}:{title:stri
   else observe(56);
   return ()=>{size?.disconnect();observer?.disconnect();};
  },[title,location.pathname,location.search]);
+ // V12: the bar always shows the title, so a page heading that only repeats it is hidden on screen (kept for screen
+ // readers, where it stays the page's one h1; the bar title is aria-hidden).
+ useEffect(()=>{
+  if(!v12On())return;
+  const heading=ref.current?.parentElement?.querySelector<HTMLElement>('h1:not(.v7-sr-only)');
+  if(!heading||heading.textContent?.trim()!==title.trim())return;
+  heading.setAttribute('data-v12-hidden','');
+  return ()=>heading.removeAttribute('data-v12-hidden');
+ },[title,location.pathname,location.search]);
+ if(v12On()&&focus)return <V12Bar ref={ref} tier="focus" titleAs="p" title={title} sub={step}
+  leading={<BarSlot icon="close" label="Close" onClick={goBack}/>}
+  trailing={action||extraAction?[<nav key="actions" aria-label="Page actions" className="v7-page-actions">{action}{extraAction}</nav>]:[]}/>;
+ // V12: the bar holds the lead, the titles and the actions only; the compact emblem and progress ring stay in the page.
+ if(v12On())return <V12Bar ref={ref} tier="detail" titleAs="p" title={title}
+  leading={<BarSlot icon="back" label="Back" onClick={goBack}/>}
+  trailing={[<nav key="actions" aria-label="Page actions" className="v7-page-actions">{action??<SearchSlot/>}{extraAction}</nav>]}/>;
  return <header data-surface-role="S1" className="v7-detail-header" ref={ref} data-title-hidden={pageTitleVisible?'true':undefined}>
   <IconButton label="Back" onClick={goBack}><ChevronLeft aria-hidden="true"/></IconButton>
   <p className="v7-detail-title" aria-hidden="true">{compact&&<span className="v7-detail-compact">{compact}</span>}<span>{title}</span></p>
@@ -96,6 +159,8 @@ export function DetailHeader({title,back,action,extraAction,compact}:{title:stri
 }
 /** C. Immersive header: leave on the left, progress in the centre, more on the right. */
 export function ImmersiveHeader({leave,center,more}:{leave:ReactNode;center:ReactNode;more?:ReactNode}){
+ // V12: the focus tier: Close in the leading slot, the centred context, at most one action; no bottom navigation.
+ if(v12On())return <V12Bar tier="focus" titleAs="div" title={center} leading={leave} trailing={more?[<nav key="more" aria-label="Page actions" className="v7-page-actions">{more}</nav>]:[]}/>;
  return <header data-surface-role="S1" className="v7-immersive-header">
   {leave}<div className="v7-immersive-center">{center}</div>
   {/* SH3: no disabled, outlined "⋯" placeholder — a screen without a menu keeps an empty 44 px slot. */}
