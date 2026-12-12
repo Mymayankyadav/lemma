@@ -21,6 +21,9 @@ import {RulerSlider} from '../../../ui/v7/RulerSlider';
 import {formatDuration} from '../../../lib/format';
 import {Emblem} from '../../../ui/v7/Emblem';
 import {SubjectMark,subjectClass} from '../../../ui/v7/Subject';
+import {v12On} from '../../../ui/v12/flag';
+import {BarSlot, V12Bar} from '../../../ui/v12/AppBar';
+import {V12Icon} from '../../../ui/v12/icons';
 import {ImmersiveHeader} from '../../../app/v7/PageHeaders';
 import {useSignatureElement,useSignatureNavigation} from '../../../app/v7/signatureTransition';
 import {DriftCard} from './DriftCard';
@@ -199,7 +202,8 @@ export default function FocusV7(){
  const main={id:'main-content',className:'v7-focus','aria-label':'Focus'};
  if(loading)return <PopOutSurface title="Timer" page={main}>{()=><Loader className="v7-focus-empty" label="Opening your session…"/>}</PopOutSurface>;
  if(!entry)return <PopOutSurface title="Timer" page={main}>{()=><>
-  <ImmersiveHeader leave={<Link className="v7-icon-button" to="/" aria-label="Back to Today"><ChevronDown aria-hidden="true"/></Link>} center={<span className="v7-meta">Focus</span>}/>
+  {v12On()?<V12Bar tier="focus" titleAs="p" title="Focus" sub="No session running" leading={<BarSlot icon="close" label="Close" onClick={()=>{void navigate('/');}}/>}/>
+   :<ImmersiveHeader leave={<Link className="v7-icon-button" to="/" aria-label="Back to Today"><ChevronDown aria-hidden="true"/></Link>} center={<span className="v7-meta">Focus</span>}/>}
   <div className="v7-focus-empty"><h1 className="v7-hub-title">No session running</h1><p className="v7-meta">Start one from Today, from a study block, or with Quick focus.</p>
    <Link className="v7-button v7-primary" to="/"><span>Go to Today</span></Link></div>
  </>}</PopOutSurface>;
@@ -219,10 +223,15 @@ export default function FocusV7(){
  return <PopOutSurface title="Timer" pageEvents={interactions} page={{...main,className:main.className+' '+subjectClass(subject),'data-word':word,
   'data-desk':desk?'':undefined,'data-desk-controls':desk&&showChrome?'':undefined}}>{({button})=><>
   {desk&&<p className="v7-sr-only" role="status">Desk clock. Tap anywhere for the controls.</p>}
-  <ImmersiveHeader leave={<Link className="v7-icon-button" to="/" viewTransition={sharedNavigation} aria-label="Minimise"><ChevronDown aria-hidden="true"/></Link>}
+  {/* V12 (frames focus-running, focus-paused): Focus over its state and subject; Close leaves the timer running. */}
+  {v12On()?<V12Bar tier="focus" titleAs="p" title="Focus" sub={focusStepLine(word,project?(subject==='Other'?project.subject.name:subject):null)}
+   leading={<BarSlot icon="close" label="Close" onClick={()=>{void navigate('/',{viewTransition:sharedNavigation});}}/>}
+   trailing={[<div key="more" className="v7-focus-more">{button}<button type="button" className="v12-slot" aria-label="Timer details" aria-haspopup={popIn?'dialog':'menu'} aria-expanded={menu}
+    onClick={event=>{event.currentTarget.focus();setDeskControls(true);setMenu(true);}}><V12Icon name="more"/></button></div>]}/>
+  :<ImmersiveHeader leave={<Link className="v7-icon-button" to="/" viewTransition={sharedNavigation} aria-label="Minimise"><ChevronDown aria-hidden="true"/></Link>}
    center={project?<span className="v7-focus-subject"><span className={'v7-tag '+subjectClass(subject)}><SubjectMark subject={subject}/><span>{subject==='Other'?project.subject.name:subject}</span></span><span className="v7-meta">{project.title}</span></span>:<span className="v7-meta">Focus</span>}
    more={<div className="v7-focus-more">{button}<button type="button" className="v7-icon-button" aria-label="Timer details" aria-haspopup={popIn?'dialog':'menu'} aria-expanded={menu}
-    onClick={event=>{event.currentTarget.focus();setDeskControls(true);setMenu(true);}}><MoreHorizontal aria-hidden="true"/></button></div>}/>
+    onClick={event=>{event.currentTarget.focus();setDeskControls(true);setMenu(true);}}><MoreHorizontal aria-hidden="true"/></button></div>}/>}
   {popIn ? <Sheet open={menu} onClose={()=>setMenu(false)} title="Timer">
    {menuNote&&<p className="v7-action-note v7-meta">{menuNote}</p>}
    <div className="v7-action-list">
@@ -298,4 +307,10 @@ export default function FocusV7(){
    </div>
   </Sheet>}
  </>}</PopOutSurface>;
+}
+
+/** V12 (frames focus-running, focus-paused): the focus bar's step line, "Running · Real Analysis". */
+export function focusStepLine(word:'Focus'|'Break'|'Paused',subject:string|null):string{
+ const state=word==='Paused'?'Paused':word==='Break'?'On a break':'Running';
+ return subject?state+' · '+subject:state;
 }

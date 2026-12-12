@@ -47,7 +47,7 @@ function LegacyWelcome(){
  }
  return <main id="main-content" className="v7-welcome" aria-label="Welcome">
   {/* V12: every welcome step is a focus screen: centred title and step line, no navigation. */}
-  {v8&&(step===1||v12On())?<AppBar tier={v12On()?'focus':undefined} title={steps[step]} eyebrow={`Step ${step+1} of ${steps.length}`}/>:
+  {v8&&(step===1||v12On())?<AppBar tier={v12On()?'focus':undefined} title={steps[step]} eyebrow={`${v12On()?'Welcome · ':''}Step ${step+1} of ${steps.length}`}/>:
   <header className="v7-welcome-head">
    <p className="v7-eyebrow">{'Step '+(step+1)+' of 3'}</p>
    <ol className="v7-welcome-dots" aria-hidden="true">{steps.map((_,index)=><li key={index} data-done={index<=step||undefined}/>)}</ol>

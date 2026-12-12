@@ -109,3 +109,13 @@ describe('V12 Study tabs (frame reader-library)', () => {
     expect(tabs.filter(tab => tab.getAttribute('aria-current') === 'page').map(tab => tab.textContent)).toEqual(['Library']);
   });
 });
+
+describe('Focus bar step line (frames focus, focus-running, focus-paused)', () => {
+  it('names the timer’s state and its subject', async () => {
+    const {focusStepLine} = await import('../../../src/features/focus/v7/FocusV7');
+    expect(focusStepLine('Focus', 'Real Analysis')).toBe('Running · Real Analysis');
+    expect(focusStepLine('Paused', 'Real Analysis')).toBe('Paused · Real Analysis');
+    expect(focusStepLine('Break', null)).toBe('On a break');
+    expect(focusStepLine('Focus', null)).toBe('Running');
+  });
+});
