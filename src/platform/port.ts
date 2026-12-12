@@ -191,6 +191,28 @@ export function subscribeBrowserPeekCapability(notify: () => void): () => void {
   return () => {peekCapabilityObservers.delete(notify);};
 }
 
+type PhoneDataCheck = {host: NativeCapacitor; send: NonNullable<NativeCapacitor['nativePromise']>; promise: Promise<boolean>};
+let phoneDataCheck: PhoneDataCheck | undefined;
+
+/** OS-L61: the host can open a phone data screen. Only a host with a phone data provider (the Canary, A29) reports
+ *  one of its sources; the community app reports none. A refusal is not kept, so a later visit asks again. */
+export function phoneDataAvailable(): Promise<boolean> {
+  const transport = lifeTransport('lifeCapabilities');
+  if (!transport || !lifeTransport('phoneDataOpen')) return Promise.resolve(false);
+  if (phoneDataCheck?.host === transport.capacitor && phoneDataCheck.send === transport.send) return phoneDataCheck.promise;
+  const check: PhoneDataCheck = {host: transport.capacitor, send: transport.send, promise: Promise.resolve(false)};
+  phoneDataCheck = check;
+  check.promise = Promise.resolve().then(() => transport.send.call(transport.capacitor, lifePlugin, 'lifeCapabilities', {}))
+    .then(raw => {
+      const response = lifeRecord(raw), capabilities = lifeRecord(response?.capabilities);
+      return response?.ok === true && ['health', 'usage', 'imap'].some(name => lifeRecord(capabilities?.[name])?.available === true);
+    }).catch(() => false).then(available => {
+      if (!available && phoneDataCheck === check) phoneDataCheck = undefined;
+      return available;
+    });
+  return check.promise;
+}
+
 function supportsLife(method: PeekMethod): Promise<boolean>;
 function supportsLife(method: Exclude<LifeCapabilityMethod, PeekMethod>): boolean;
 function supportsLife(method: LifeCapabilityMethod): boolean | Promise<boolean>;
@@ -230,7 +252,7 @@ const browserPeek: LemmaLifePlugin['browserPeek'] = async options => {
   return unavailableLife;
 };
 
-async function browserCommand(method: 'browserPeekSet' | 'browserPeekClose' | 'browserSettingsOpen', options: unknown): Promise<NativeBrowserAcknowledgement> {
+async function browserCommand(method: 'browserPeekSet' | 'browserPeekClose' | 'browserSettingsOpen' | 'phoneDataOpen', options: unknown): Promise<NativeBrowserAcknowledgement> {
   const raw = await dispatchLife(method, options);
   const result = lifeRecord(raw);
   // Capacitor's resolve() omits the result. Some hosts acknowledge the command explicitly.
@@ -431,6 +453,7 @@ export const platformPort: PlatformPort = {
     browserPeekSet: options => browserCommand('browserPeekSet', options),
     browserPeekClose: () => browserCommand('browserPeekClose', {}),
     browserPeekContext, browserSettingsOpen: () => browserCommand('browserSettingsOpen', {}),
+    phoneDataOpen: () => browserCommand('phoneDataOpen', {}),
     addListener: addLifeListener, browserSessions, setSecureWindow, confirmAppLock, rulesGet, rulesSet,
   },
 };

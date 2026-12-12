@@ -28,6 +28,8 @@ export const FLAG_DEFAULTS = {
   browserLinks: false,
   /** OS-L48: open links in Android's mini browser from the workspace. */
   miniBrowser: false,
+  /** OS-L61: More › Phone data opens the Canary's phone data screen (A29); opt in on Beta testing devices. */
+  phoneDataEntry: false,
   /** OS-L49: desktop Open beside, iPad link hint and floating study views. */
   popOut: false,
   /** N261: Money is Build work. Each capability needs its own release qualification. */
@@ -122,7 +124,7 @@ export const FLAG_DEFAULTS = {
   oauthConsent: false,
 } as const satisfies Record<string, boolean>;
 /** Beta testing devices get features in Build. */
-const betaDefaults = {...FLAG_DEFAULTS, v8Look:true, v12Look:true, reader:true, researchRuns:true, browserLinks:true, miniBrowser:true, popOut:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
+const betaDefaults = {...FLAG_DEFAULTS, v8Look:true, v12Look:true, reader:true, researchRuns:true, browserLinks:true, miniBrowser:true, phoneDataEntry:true, popOut:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 Object.assign(betaDefaults, {universalSearch:true});
