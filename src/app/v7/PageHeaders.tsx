@@ -30,15 +30,25 @@ export function HubHeader({title,date,settings=false,inbox=true,display=false,co
  return <V7HubHeader {...{title,date,settings,inbox,display,control,titleControl,children,headingRef,titleFollowsTab,extraAction}}/>;
 }
 function V12HubHeader({title,inbox,headingRef,control,titleControl,extraAction,children}:{title:string;inbox:boolean;headingRef?:RefObject<HTMLHeadingElement|null>;control?:ReactNode;titleControl?:ReactNode;extraAction?:ReactNode;children?:ReactNode}){
+ const {pathname}=useLocation();
  const standard=useHubTrailing({inbox});
  // A page's own "⋯" menu takes More's slot, so the bar never carries more than Search, Inbox and one menu.
  const trailing=extraAction?[...standard.slice(0,-1),<span key="page-more" className="v12-more">{extraAction}</span>]:standard;
  const below=control||titleControl;
  return <>
-  <V12Bar tier="hub" title={hubName(children)??title} trailing={trailing} headingRef={headingRef}/>
+  <V12Bar tier="hub" title={hubName(children)??v12HubName(pathname)??title} trailing={trailing} headingRef={headingRef}/>
   {children&&<div className="v7-hub-extra v12-hub-extra">{children}</div>}
   {below&&<div className="v12-rescued">{titleControl}{control}</div>}
  </>;
+}
+/** V12 · the hub a route belongs to, by the bottom navigation's own rules (Today, Study, Calendar, Life, Progress): a hub
+ *  bar names the hub, never the section (Paths, Cards and Atlas sit under "Study"). */
+export function v12HubName(path:string):string|undefined{
+ if(path==='/')return 'Today';
+ if(/^\/(?:projects|p|s|cards|atlas|review|practice|pad)(?:\/|$)/.test(path))return 'Study';
+ if(/^\/(?:calendar|tasks)(?:\/|$)/.test(path))return 'Calendar';
+ if(/^\/(?:life|money)(?:\/|$)/.test(path))return 'Life';
+ if(/^\/(?:insights|log)(?:\/|$)/.test(path))return 'Progress';
 }
 /** "Study" over the Study tabs, "Calendar" over Schedule · Tasks, "Progress" over its sections: the bar names the hub
  *  and the tab names the section (placement rule 3). */

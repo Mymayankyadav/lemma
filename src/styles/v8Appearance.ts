@@ -3,6 +3,7 @@ import {parsePath} from 'react-router';
 import {SURFACE_BETA_CHANGED} from '../app/surfaceBetaPreference';
 import {applyPaper} from '../ui/v7/paper';
 import {applyV8RouteGround,clearV8RouteGround} from '../ui/v7/grounds';
+import {applyShowArtwork} from '../ui/v12/Artwork';
 
 function address() {
   // A hash-router path is not a URL authority. Even unusual paths such as //[
@@ -33,6 +34,7 @@ export function syncV8Appearance(pathname?: string, search = '') {
   root.toggleAttribute('data-v8', enabled);
   // V12: v12 builds on the v8 components, so it never applies without them.
   root.toggleAttribute('data-v12', enabled && isFlagOn('v12Look'));
+  if (enabled && isFlagOn('v12Look')) applyShowArtwork();
   applyPaper();
   if (enabled) {
     const route = pathname === undefined ? address() : {pathname, search};

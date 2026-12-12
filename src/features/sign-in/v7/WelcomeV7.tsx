@@ -15,6 +15,7 @@ import {formatDuration} from '../../../lib/format';
 import './welcome.css';
 import {isFlagOn} from '../../../flags';
 import RoomWelcome from './RoomWelcome';
+import {SCENE_FOR, V12Art} from '../../../ui/v12/Artwork';
 
 const steps=['Connect your tutor','Start your first path','Your day'] as const;
 
@@ -52,6 +53,7 @@ function LegacyWelcome(){
    <ol className="v7-welcome-dots" aria-hidden="true">{steps.map((_,index)=><li key={index} data-done={index<=step||undefined}/>)}</ol>
    <h1 className={foundations?'v7-welcome-title':'v7-learn-title'}>{steps[step]}</h1>
   </header>}
+  {v12On()&&step===0&&<V12Art scene={SCENE_FOR.welcome} size="hero"/>}
   {step===0&&<section className="v7-welcome-body" aria-label={steps[0]}>
    <p>Lemma works with your AI tutor. Add this address as a connector in Claude or ChatGPT, then ask your tutor to read your study record.</p>
    {data?<ConnectorAddress value={data.connectorUrl}/>:<p className="v7-meta">The address appears once your settings load.</p>}

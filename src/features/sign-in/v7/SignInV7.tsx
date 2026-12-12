@@ -6,6 +6,8 @@ import {Button} from '../../../ui/v7/components';
 import {Emblem} from '../../../ui/v7/Emblem';
 import {useToast} from '../../../ui/Toast';
 import './welcome.css';
+import {SCENE_FOR, V12Art} from '../../../ui/v12/Artwork';
+import {v12On} from '../../../ui/v12/flag';
 
 /** PLAN §6.15 Sign-in: a full-height sky with a rose drawing itself behind the content, the ℓ mark, "Lemma" in Display, one
  *  primary ("Continue with Google") and a visible way into the example workspace. */
@@ -19,7 +21,8 @@ export default function SignInV7(){
   catch{notify('Could not start Google sign-in.',{tone:'danger'});}
  }
  return <main id="main-content" className="v7-signin" aria-label="Sign in">
-  <span className="v7-signin-rose" aria-hidden="true"><Emblem subject="Lemma" kind="compass" seed="lemma-sign-in" size={420} animate={false}/></span>
+  {v12On()?<V12Art scene={SCENE_FOR.signIn} size="hero" className="v12-signin-art"/>
+   :<span className="v7-signin-rose" aria-hidden="true"><Emblem subject="Lemma" kind="compass" seed="lemma-sign-in" size={420} animate={false}/></span>}
   <div className="v7-signin-content">
    <span className="v7-signin-mark" aria-hidden="true">ℓ</span>
    <h1 className="v7-display">Lemma</h1>

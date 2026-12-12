@@ -256,3 +256,5 @@ html[data-v8][data-v12] .v12-hide-amounts:focus-visible { outline: 2px solid var
 
 /* Tab rows and chips scroll sideways with the current tab kept in view (section 7.1); the v8 edge arrows go. */
 html[data-v8][data-v12] .v8-shell-tab-scroll-button { display: none; }
+/* A tab row that opens the page sits directly under the bar; the page's top spacing goes below it (section 7.1). */
+html[data-v8][data-v12] .v12-hub-extra > nav:not(:last-child) { margin-block-end: 12px; }

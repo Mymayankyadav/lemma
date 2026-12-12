@@ -236,7 +236,7 @@ html[data-v8][data-v12] .v7-sheet > .v7-grabber { display: none; }
 /* Edge to edge: the bar and the hub tab row span the content area (beside the rail on tablet and desktop), not just
    the page's centred column. --v12-vw is the layout viewport's width without a scrollbar (viewport.ts). */
 html[data-v8][data-v12] .v7-shell { overflow-x: clip; }
-html[data-v8][data-v12] :is(.v12-appbar, .v12-hub-extra, .v12-money-page > nav.money-tabs[aria-label="Money"], .life-v8-tabs) {
+html[data-v8][data-v12] :is(.v12-appbar, .v12-hub-extra > nav, .v12-money-page > nav.money-tabs[aria-label="Money"], .life-v8-tabs) {
   margin-inline: calc(50% - (var(--v12-vw, 100vw) - var(--v7-rail-width, 0px)) / 2);
   inline-size: auto;
   max-inline-size: none;

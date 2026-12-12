@@ -13,6 +13,8 @@ import {
 } from './appearancePreferences';
 import {restoreChangedSettings, settingsValuesEqual, useSettingsAutoSave} from './useSettingsAutoSave';
 import {useSettingsUiEditor} from './settingsUi';
+import {chooseShowArtwork, useShowArtwork} from '../../../ui/v12/Artwork';
+import {v12On} from '../../../ui/v12/flag';
 
 const EFFECT_LABELS = {
   reduceEffects: 'Reduce effects and motion', haptics: 'Haptics', chime: 'Phase chime', sounds: 'Sounds',
@@ -97,6 +99,7 @@ export function Appearance({settings}: {settings: Settings}) {
   const demo = getMode() === 'demo';
   const account = useSettingsUiEditor();
   const {preferences, stored, muted} = useAppearancePreferences(demo ? undefined : account.ui);
+  const v12 = v12On(), showArtwork = useShowArtwork();
   const example = useDemoEffects(settings, stored);
   const effects = demo ? example.value : appearanceEffects(account.ui, stored);
   const effectsReady = demo || (!account.isPending && !account.isError);
@@ -128,6 +131,10 @@ export function Appearance({settings}: {settings: Settings}) {
       }});
   }
 
+  function toggleArtwork(next: boolean) {
+    undo({message: 'Saved', apply: () => chooseShowArtwork(next), revert: () => chooseShowArtwork(showArtwork)});
+  }
+
   function toggleMuted(next: boolean) {
     const set = (on: boolean) => {chooseMutedBackground(on); refreshAppearancePreferences();};
     undo({message: 'Saved', apply: () => set(next), revert: () => set(muted)});
@@ -154,8 +161,14 @@ export function Appearance({settings}: {settings: Settings}) {
       <div data-setting-id="reduce-motion"><Switch label={EFFECT_LABELS.reduceEffects} checked={effects.reduceEffects} disabled={!effectsReady}
         onChange={value => changeEffect('reduceEffects', value)} /></div>
       <div data-setting-id="high-contrast"><Switch label="High contrast" checked={preferences.highContrast} onChange={value => change('highContrast', value)} /></div>
-      <div data-setting-id="muted-background"><Switch label="Muted background" checked={muted} onChange={toggleMuted} /></div>
+      {!v12 && <div data-setting-id="muted-background"><Switch label="Muted background" checked={muted} onChange={toggleMuted} /></div>}
     </div>
+    {/* V12 (spec section 10): the grounds are gone; scenes stay only where they mean something, and can be turned off. */}
+    {v12 && <div className="settings-appearance-card" data-setting-id="show-artwork">
+      <h2>Grounds</h2>
+      <Switch label="Show artwork" checked={showArtwork} onChange={toggleArtwork} />
+      <p className="v7-meta">Empty states, first use, free days and milestones only.</p>
+    </div>}
     <div className="settings-appearance-card">
       <h2>Sound and touch</h2>
       {!demo && account.isError && <Banner kind="error" title="Could not load appearance preferences" onRetry={() => void account.refetch()}/>}
