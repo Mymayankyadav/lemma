@@ -375,7 +375,7 @@ for (const viewport of captureViewports) for (const mode of modes) {
       await prepare(page, mode);
       await openMoney(page, '/money');
       await expect(moneyPage(page).locator('.money-answer-actions')).toHaveCount(0);
-  await logAction(page).click();
+      await logAction(page).click();
       const dialog = page.getByRole('dialog', {name: 'Log money', exact: true});
       await expect(dialog).toBeVisible();
       await dialog.getByLabel('Amount (₹)', {exact: true}).fill('46.25');
