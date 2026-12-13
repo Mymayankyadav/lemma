@@ -6,6 +6,7 @@ import { Amount, MoneyError, MoneyLoading, PrivateText, useMoneyPrivacy } from '
 import { useBillCommitments } from './billCommitments';
 import { usePendingBill } from './BillsOverview';
 import { Forecast } from './Forecast';
+import { chartFromSnapshot, currentForecast } from './forecastPresentation';
 import { ForecastCeiling } from './ForecastCeiling';
 import { v12On } from '../../ui/v12/flag';
 import { moneyDate } from './format';
@@ -42,7 +43,7 @@ export function AnswerOverview({ snapshot, invest, supplies, proposals, reviewCo
         leading={<Hourglass/>} subtitle="Decision waiting" onOpen={() => void navigate(`/money/d/${row.id}`)}/>)}
       {waiting && <ListRow title={<PrivateText>{waiting.title}</PrivateText>} leading={<Hourglass/>}
         subtitle={`Wishlist · ${moneyDate(waiting.checkOn)}`} onOpen={() => void navigate('/money/wishlist')}/>}
-      {reviewCount > 0 && <ListRow title={redesigned ? 'Entries to check' : 'To review'} subtitle={`${reviewCount} ${reviewCount === 1 ? 'item' : 'items'}`}
+      {reviewCount > 0 && <ListRow title={redesigned ? 'To check' : 'To review'} subtitle={`${reviewCount} ${reviewCount === 1 ? 'item' : 'items'}`}
         leading={<ReceiptText/>} onOpen={() => void navigate('/money/to-review')}/>}
       {notices.slice(0, 3).map(notice => <ListRow key={notice.id} title={<PrivateText>{notice.label}</PrivateText>}
         subtitle={<PrivateText>{notice.detail}</PrivateText>} onOpen={() => void navigate(notice.href)}/>)}
@@ -70,7 +71,7 @@ export function AnswerOverview({ snapshot, invest, supplies, proposals, reviewCo
     </div> : balances}
     {redesigned ? <>
       <section className="money-answer-chart"><ul className="v12-rows"><li><Link className="v12-row" to="/money/forecast"><span className="v12-row-copy"><span className="v12-row-title">Forecast</span></span><span className="v12-row-end"><ChevronRight aria-hidden="true"/></span></Link></li></ul>
-      {!snapshot.forecast && <p className="money-meta">{snapshot.accounts.some(account => !account.archived) ? <Link to="/money/accounts">Confirm balances to see a forecast</Link> : <Link to="/money/accounts/new">Add an account to see a forecast</Link>}</p>}</section>
+      {(!currentForecast(snapshot) || !chartFromSnapshot(snapshot, snapshot.settings.certainty)) && <p className="money-meta">{snapshot.accounts.some(account => !account.archived) ? <Link to="/money/accounts">Confirm balances to see a forecast</Link> : <Link to="/money/accounts/new">Add an account to see a forecast</Link>}</p>}</section>
       {showNeeds && next}
       {!showNeeds && bills.error && <MoneyError retry={bills.retry}>Could not load current bills.</MoneyError>}
       {!showNeeds && bills.loading && <MoneyLoading/>}
