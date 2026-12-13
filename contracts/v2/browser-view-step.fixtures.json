@@ -81,6 +81,48 @@
     {
       "kind": "scroll_to",
       "element_id": "pm:lesson-table"
+    },
+    {
+      "kind": "say",
+      "text": "Watch the first example.",
+      "links": [
+        {
+          "tab_ref": "tab:lecture-7",
+          "label": "Lecture seven",
+          "seek_seconds": 751
+        },
+        {
+          "url": "https://courses.example.invalid/lecture",
+          "label": "Lecture notes"
+        }
+      ]
+    },
+    {
+      "kind": "ask_owner",
+      "id": "72051b5e-5095-4ae3-a60d-21ebb68d0427",
+      "question": "Which example should we work through?",
+      "choices": [
+        {
+          "id": "example",
+          "label": "First example"
+        },
+        {
+          "id": "proof",
+          "label": "Proof"
+        }
+      ],
+      "allow_text": true,
+      "expires_in": 1800,
+      "tab_ref": "tab:lecture-7"
+    },
+    {
+      "kind": "ask_owner",
+      "id": "72051b5e-5095-4ae3-a60d-21ebb68d0427",
+      "question": "Which example should we work through?",
+      "choices": [],
+      "allow_text": true,
+      "expires_in": 1800,
+      "tab_ref": "tab:lecture-7"
     }
   ],
   "invalid": [
@@ -345,6 +387,236 @@
           "target": {
             "element_id": "pm:lesson-table"
           }
+        }
+      ]
+    },
+    {
+      "kind": "ask_owner",
+      "id": "72051b5e-5095-4ae3-a60d-21ebb68d0427",
+      "question": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "choices": [
+        {
+          "id": "example",
+          "label": "First example"
+        },
+        {
+          "id": "proof",
+          "label": "Proof"
+        }
+      ],
+      "allow_text": true,
+      "expires_in": 1800,
+      "tab_ref": "tab:lecture-7"
+    },
+    {
+      "kind": "ask_owner",
+      "id": "72051b5e-5095-4ae3-a60d-21ebb68d0427",
+      "question": "Which example should we work through?",
+      "choices": [
+        {
+          "id": "c0",
+          "label": "Choice 0"
+        },
+        {
+          "id": "c1",
+          "label": "Choice 1"
+        },
+        {
+          "id": "c2",
+          "label": "Choice 2"
+        },
+        {
+          "id": "c3",
+          "label": "Choice 3"
+        }
+      ],
+      "allow_text": true,
+      "expires_in": 1800,
+      "tab_ref": "tab:lecture-7"
+    },
+    {
+      "kind": "ask_owner",
+      "id": "72051b5e-5095-4ae3-a60d-21ebb68d0427",
+      "question": "Which example should we work through?",
+      "choices": [
+        {
+          "id": "choice",
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ],
+      "allow_text": true,
+      "expires_in": 1800,
+      "tab_ref": "tab:lecture-7"
+    },
+    {
+      "kind": "ask_owner",
+      "id": "72051b5e-5095-4ae3-a60d-21ebb68d0427",
+      "question": "Which example should we work through?",
+      "choices": [
+        {
+          "id": "example",
+          "label": "First example"
+        },
+        {
+          "id": "proof",
+          "label": "Proof"
+        }
+      ],
+      "allow_text": true,
+      "expires_in": 1801,
+      "tab_ref": "tab:lecture-7"
+    },
+    {
+      "kind": "ask_owner",
+      "id": "72051b5e-5095-4ae3-a60d-21ebb68d0427",
+      "question": "Which example should we work through?",
+      "choices": [
+        {
+          "id": "example",
+          "label": "First example"
+        },
+        {
+          "id": "proof",
+          "label": "Proof"
+        }
+      ],
+      "allow_text": true,
+      "expires_in": 0,
+      "tab_ref": "tab:lecture-7"
+    },
+    {
+      "kind": "ask_owner",
+      "id": "not-an-id",
+      "question": "Which example should we work through?",
+      "choices": [
+        {
+          "id": "example",
+          "label": "First example"
+        },
+        {
+          "id": "proof",
+          "label": "Proof"
+        }
+      ],
+      "allow_text": true,
+      "expires_in": 1800,
+      "tab_ref": "tab:lecture-7"
+    },
+    {
+      "kind": "ask_owner",
+      "id": "72051b5e-5095-4ae3-a60d-21ebb68d0427",
+      "question": "Which example should we work through?",
+      "choices": [
+        {
+          "id": "example",
+          "label": "First example"
+        },
+        {
+          "id": "proof",
+          "label": "Proof"
+        }
+      ],
+      "allow_text": "yes",
+      "expires_in": 1800,
+      "tab_ref": "tab:lecture-7"
+    },
+    {
+      "kind": "say",
+      "text": "Watch the first example.",
+      "links": [
+        {
+          "label": "No target"
+        }
+      ]
+    },
+    {
+      "kind": "say",
+      "text": "Watch the first example.",
+      "links": [
+        {
+          "tab_ref": "tab:lecture-7",
+          "label": "Lecture seven",
+          "seek_seconds": 751,
+          "url": "https://courses.example.invalid"
+        }
+      ]
+    },
+    {
+      "kind": "say",
+      "text": "Watch the first example.",
+      "links": [
+        {
+          "tab_ref": "tab:lecture-7",
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "seek_seconds": 751
+        }
+      ]
+    },
+    {
+      "kind": "say",
+      "text": "Watch the first example.",
+      "links": [
+        {
+          "tab_ref": "tab:lecture-7",
+          "label": "<b>Lecture</b>",
+          "seek_seconds": 751
+        }
+      ]
+    },
+    {
+      "kind": "say",
+      "text": "Watch the first example.",
+      "links": [
+        {
+          "tab_ref": "tab:lecture-7",
+          "label": "Lecture seven",
+          "seek_seconds": -1
+        }
+      ]
+    },
+    {
+      "kind": "say",
+      "text": "Watch the first example.",
+      "links": [
+        {
+          "tab_ref": "tab:lecture-7",
+          "label": "Lecture seven",
+          "seek_seconds": 751
+        },
+        {
+          "tab_ref": "tab:lecture-7",
+          "label": "Lecture seven",
+          "seek_seconds": 751
+        },
+        {
+          "tab_ref": "tab:lecture-7",
+          "label": "Lecture seven",
+          "seek_seconds": 751
+        },
+        {
+          "tab_ref": "tab:lecture-7",
+          "label": "Lecture seven",
+          "seek_seconds": 751
+        },
+        {
+          "tab_ref": "tab:lecture-7",
+          "label": "Lecture seven",
+          "seek_seconds": 751
+        },
+        {
+          "tab_ref": "tab:lecture-7",
+          "label": "Lecture seven",
+          "seek_seconds": 751
+        }
+      ]
+    },
+    {
+      "kind": "say",
+      "text": "Watch the first example.",
+      "links": [
+        {
+          "url": "javascript:alert(1)",
+          "label": "Lecture"
         }
       ]
     }
