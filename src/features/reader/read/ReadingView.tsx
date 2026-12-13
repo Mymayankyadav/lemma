@@ -482,6 +482,10 @@ export default function ReadingView(props: Props) {
         <div className="reader-v8-layers"><Segmented label="Reading layer" value={layer}
           options={READER_LAYERS.map(choice => ({value: choice, label: LAYER_TITLE[choice]}))}
           onChange={choice => {if (choice !== layer) visit({sectionId: section.id, page}, choice, 'layer');}}/></div>
+        {/* V12: the bar has room for Search and the Reading tools menu only, so Read with Claude (and its connector opt-in)
+            keeps a visible button under it, besides the menu item. */}
+        {v12On() && <button type="button" className="reader-v12-share v8-control v8-action-button" aria-haspopup="dialog"
+          data-connected={sharing.attached || undefined} onClick={share}><BookOpen size={16} aria-hidden="true"/>Read with Claude</button>}
       </div>
       <div className="reader-v8-progress" role="progressbar" aria-label="Book progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
         <span style={{width: `${percent}%`}}/>

@@ -147,3 +147,9 @@ the page, as on main. Pages on phones stop above the bottom navigation, which st
 pages); the navigation is inert while a page is open, because the page is a modal dialog. Checks: tsc pass; design lint
 124 / 118 / 43; Playwright Chromium `--trace off` on os-l56-settings, v8-foundation, v12-audit and the calendar specs: 287 of 288
 on the first run (the dock-clearance check on Life failed once, then 17 of 17 and again on re-run; the known timing flake).
+
+**Fast-gate fixes (head after round 3b)**: the Settings unit test now expects the sections list and Search settings (round 3b);
+Import investments reads "Check holdings before adding…" (the Money specs reject the word "preview"); the Advanced page keeps
+its title "Advanced" (os-l56-captures); the reader keeps a visible "Read with Claude" button under the bar besides the Reading
+tools menu item (reader-ask). Verified: os-f6-money, os-l56-captures, reader-ask, reader-crash-plan, os-l56-settings and
+v12-audit, 376 of 376; vitest on settings-v8, money, reader and v12 pass; tsc and design lint at baseline.

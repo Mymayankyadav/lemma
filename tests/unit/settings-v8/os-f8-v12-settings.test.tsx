@@ -59,14 +59,14 @@ describe('OS-F8 · V12 Settings (Q10, frames settings-*)', () => {
     expect(document.activeElement).toBe(input);
   });
 
-  it('opens each page on its own, titled as the frames, under the Settings parent line', async () => {
+  it('opens each page titled as the frames, under the Settings parent line, with the sections list beside it from 900 px', async () => {
     wide = true;
     await render('/settings?section=tutor');
     expect(host.querySelector('.v12-title')?.textContent).toBe('Tutor settings');
     expect(host.querySelector('.v12-sub')?.textContent).toBe('Settings');
     expect(host.querySelector('button[aria-label="Back to Settings"]')).not.toBeNull();
-    expect(host.querySelector('.settings-v12-index, .settings-index')).toBeNull();
-    expect(host.querySelector('header.v12-appbar button[aria-label="Search settings"]')).toBeNull();
+    expect(host.querySelector('nav[aria-label="Settings sections"]')).not.toBeNull();
+    expect(host.querySelector('header.v12-appbar button[aria-label="Search settings"]')).not.toBeNull();
   });
 
   it('gives Beta a page of its own', async () => {

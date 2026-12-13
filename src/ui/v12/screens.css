@@ -777,3 +777,6 @@ html[data-v8][data-v12] .life-v8-workspace-row .life-v8-muted { display: block; 
   html[data-v8][data-v12] .life-v8-activity > [aria-labelledby="life-needs-you"], html[data-v8][data-v12] .life-v8-activity > [aria-labelledby="life-this-week"] { grid-column: 1; }
   html[data-v8][data-v12] .life-v8-activity > .life-v8-workspace { grid-column: 2; grid-row: 1 / span 2; }
 }
+
+/* Reader: the visible Read with Claude button under the bar. */
+html[data-v8][data-v12] .reader-v12-share { display: inline-flex; align-items: center; gap: 6px; margin: 4px 16px 8px; min-block-size: 44px; }

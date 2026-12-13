@@ -131,7 +131,7 @@ const v12IndexGroups: ReadonlyArray<{title: string; rows: readonly V12IndexRow[]
 ];
 /** V12 (Q10): the bar titles of the pages that differ from their index names. */
 const v12SectionTitles: Partial<Record<SettingSection, string>> = {
-  tutor: 'Tutor settings', study: 'Study settings', advanced: 'Advanced settings', integrations: 'Connections',
+  tutor: 'Tutor settings', study: 'Study settings', integrations: 'Connections',
 };
 
 export default function SettingsV8({beta}: {beta: boolean}) {

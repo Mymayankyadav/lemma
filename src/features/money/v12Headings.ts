@@ -35,7 +35,7 @@ const fixed: Record<string, MoneyHeading> = {
   '/money/invest/rebalance': { title: 'Rebalance', intro: 'Compare the current mix with your saved targets.' },
   '/money/invest/tax': { title: 'Tax records', intro: 'Review realised gains and the costs supporting them.' },
   '/money/invest/add': { title: 'Add a holding' },
-  '/money/invest/import': { title: 'Import investments', intro: 'Preview holdings before adding them to an investment account.' },
+  '/money/invest/import': { title: 'Import investments', intro: 'Check holdings before adding them to an investment account.' },
   '/money/invest/kite': { title: 'Sync with Kite', intro: 'Review which holdings and balances a read-only connection can import.' },
   '/money/invest/plans': { title: 'Investment plans', intro: 'Review the scope, order estimates and handoff status for each draft.' },
   '/money/invest/plans/new': { title: 'Draft Kite orders' },
