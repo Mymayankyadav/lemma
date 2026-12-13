@@ -1,7 +1,8 @@
 import {useEffect,useState} from 'react';
 import {readDeviceSession} from '../data/deviceSession'
 import {authOwner,authSignedOut} from '../data/authBoundary'
-import {hydrateOfflineSnapshot,forgetOfflineCursor} from '../lib/offline-cache'
+import {forgetOfflineCursor} from '../lib/offline-cache'
+import {prepareNotebookSnapshot} from './useNotebookSnapshot'
 import {surfaceBetaEnabled} from './surfaceBeta';
 import {subscribeSurfaceBeta} from './surfaceBetaPreference';
 import {StudyUiRelease} from '../data/StudyUiRelease';
@@ -55,8 +56,7 @@ const returningSession=(()=>{
 })()
 const returningSessionCurrent=()=>!!returningSession&&!authSignedOut()&&(!authOwner()||authOwner()===returningSession.ownerId)&&
  readDeviceSession()?.ownerId===returningSession.ownerId&&readDeviceSession()?.sessionId===returningSession.sessionId
-const notebookReady=returningSession?hydrateOfflineSnapshot(returningSession.ownerId,queryClient,Date.now(),
- {canHydrate:returningSessionCurrent,acceptKey:key=>key[0]!=='settings'}):Promise.resolve(null)
+const notebookReady=returningSession?prepareNotebookSnapshot(returningSession,queryClient):Promise.resolve(null)
 const allowKit=import.meta.env.DEV||import.meta.env.MODE==='test'||import.meta.env.VITE_ALLOW_FLAG_OVERRIDES==='1';
 const v7=isFlagOn('v7Shell');
 const routes = [{element: <AuthGate><StudyUiRelease><AppShell /></StudyUiRelease></AuthGate>, errorElement: <RouteError />, HydrateFallback:()=>null,children: [

@@ -1,9 +1,22 @@
 import {useLayoutEffect} from 'react'
-import {useQueryClient} from '@tanstack/react-query'
+import {useQueryClient,type QueryClient} from '@tanstack/react-query'
 import {authGeneration,authOwner,authSignedOut,onAccountChange} from '../data/authBoundary'
 import {readDeviceSession} from '../data/deviceSession'
 import {clearOfflineHandoff,deleteOfflineSnapshot,forgetOfflineCursor,hydrateOfflineSnapshot,isOfflineKey,saveOfflineSnapshot,stageOfflineHandoff} from '../lib/offline-cache'
 import {invalidatePreBootSnapshot} from '../features/home/v7/lifeWorkspaceBoot'
+
+type NotebookSession=NonNullable<ReturnType<typeof readDeviceSession>>
+const prepared=new WeakMap<QueryClient,{session:NotebookSession;promise:Promise<number|null>}>()
+/** The router and auth shell share one hydration, tied to the saved login. */
+export function prepareNotebookSnapshot(session:NotebookSession,client:QueryClient):Promise<number|null>{
+ const prior=prepared.get(client)
+ if(prior?.session.ownerId===session.ownerId&&prior.session.sessionId===session.sessionId)return prior.promise
+ const canRead=()=>!authSignedOut()&&(!authOwner()||authOwner()===session.ownerId)&&
+  readDeviceSession()?.ownerId===session.ownerId&&readDeviceSession()?.sessionId===session.sessionId
+ const promise=hydrateOfflineSnapshot(session.ownerId,client,Date.now(),{canHydrate:canRead,acceptKey:key=>key[0]!=='settings'}).catch(()=>null)
+ prepared.set(client,{session,promise})
+ return promise
+}
 
 export function useNotebookSnapshot(owner:string):void {
  const client=useQueryClient()
@@ -17,7 +30,7 @@ export function useNotebookSnapshot(owner:string):void {
    return current?.ownerId===owner&&current.sessionId===session.sessionId
   }
   // Settings in the snapshot are a small projection, not a complete Settings response.
-  void hydrateOfflineSnapshot(owner,client,Date.now(),{canHydrate:canRead,acceptKey:key=>key[0]!=='settings'})
+  void prepareNotebookSnapshot(session,client)
    .then(()=>{if(canRead())invalidatePreBootSnapshot(client,owner)})
   const unwatch=client.getQueryCache().subscribe(event=>{
    if(event.type!=='updated'||event.action.type!=='success'||event.action.manual)return
@@ -34,6 +47,7 @@ export function useNotebookSnapshot(owner:string):void {
    if(user?.id===owner)return
    active=false
    clearOfflineHandoff(owner)
+   if(prepared.get(client)?.session.ownerId===owner)prepared.delete(client)
    forgetOfflineCursor(client,owner)
    void deleteOfflineSnapshot(owner).catch(()=>undefined)
   })

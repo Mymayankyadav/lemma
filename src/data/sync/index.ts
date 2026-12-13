@@ -22,6 +22,8 @@ let resetWasApplied = false
 // backlog drains, collect the touched resources and invalidate once at the end.
 let pendingResources: string[] = []
 let pendingReset = false
+// A failed checkpoint leaves the old disk cursor authoritative until reload.
+let persistenceBlocked=false
 let shared: { owner: string; client: QueryClient; subscribers: number; stop: () => void } | null = null
 
 /** Discard any account-specific cursor on sign-out or account switch. */
@@ -38,6 +40,7 @@ export function clearOwnerChangesCursor(): void {
  resetWasApplied = false
  pendingResources = []
  pendingReset = false
+ persistenceBlocked=false
 }
 
 function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges): () => void {
@@ -81,11 +84,12 @@ function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges
     const generation=authGeneration(),session=readDeviceSession()
     const canWrite=()=>!disposed&&activeOwner===owner&&activeClient===client&&!authSignedOut()&&authOwner()===owner&&
      authGeneration()===generation&&session?.ownerId===owner&&readDeviceSession()?.sessionId===session.sessionId
-    if(canWrite()&&(reset||resources.length||page.nextCursor!==restoredOfflineCursor(client,owner))){
+    if(!persistenceBlocked&&canWrite()&&(reset||resources.length||page.nextCursor!==restoredOfflineCursor(client,owner))){
      // A boot RPC may establish a checkpoint by returning an empty synthetic
      // page. Drop older disk-only projections in that case too.
      const jumped=!page.changes.length&&page.nextCursor>requestedCursor
-     await saveOfflineCheckpoint(owner,client,page.nextCursor,key=>jumped||affected(key),canWrite).catch(()=>false)
+     const written=await saveOfflineCheckpoint(owner,client,page.nextCursor,key=>jumped||affected(key),canWrite).catch(()=>false)
+     if(!written&&!disposed&&activeOwner===owner&&activeClient===client)persistenceBlocked=true
     }
     if(disposed||activeOwner!==owner)return
     pendingResources = []
@@ -154,6 +158,7 @@ export function subscribeOwnerChanges(
   resetWasApplied = false
   pendingResources = []
   pendingReset = false
+  persistenceBlocked=false
   activeOwner = owner
   activeClient=client
  }

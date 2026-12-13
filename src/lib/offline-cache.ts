@@ -44,8 +44,10 @@ export interface OfflineSnapshot {v:1;savedAt:number;entries:OfflineEntry[];chec
 // The checkpoint belongs to the exact snapshot hydrated into this client, not
 // merely to the account. A different tab may have a newer durable checkpoint.
 const clientCheckpoints=new WeakMap<QueryClient,{owner:string;checkpoint:OfflineCheckpoint}>()
-function checkpointOf(value:unknown):OfflineCheckpoint|undefined{
- const meta=(value as Partial<OfflineSnapshot>|null)?.checkpoint
+function checkpointOf(value:unknown,now=Date.now()):OfflineCheckpoint|undefined{
+ const snapshot=value as Partial<OfflineSnapshot>|null
+ if(snapshot?.v!==1||typeof snapshot.savedAt!=='number'||!Number.isFinite(snapshot.savedAt)||snapshot.savedAt>now||now-snapshot.savedAt>OFFLINE_MAX_AGE_MS||!Array.isArray(snapshot.entries))return undefined
+ const meta=snapshot.checkpoint
  return meta&&Number.isSafeInteger(meta.cursor)&&meta.cursor>=0&&Number.isSafeInteger(meta.revision)&&meta.revision>0?meta:undefined
 }
 function clientCheckpoint(client:QueryClient,owner:string):OfflineCheckpoint|undefined{
@@ -255,11 +257,14 @@ function openDb(userId:string):Promise<IDBDatabase>{
  if(typeof indexedDB==='undefined')return Promise.reject(Error('IndexedDB unavailable'))
  return new Promise((resolve,reject)=>{
   const req=indexedDB.open(OFFLINE_DB_PREFIX+userId,1)
+  let blocked=false
+  req.onblocked=()=>{blocked=true;reject(Error('Offline snapshot is blocked'))}
   req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE)}
   req.onsuccess=()=>{
    // A sign-out in another tab must be able to delete this owner's database.
    // Otherwise a long-lived connection can block deleteDatabase indefinitely.
    req.result.onversionchange=()=>req.result.close()
+   if(blocked){req.result.close();return}
    resolve(req.result)
   }
   req.onerror=()=>reject(req.error??Error('Cannot open offline snapshot'))
@@ -294,7 +299,7 @@ export async function saveOfflineSnapshot(userId:string,client:QueryClient,now=D
     if(!canWrite()){tx.abort();return}
     // Compare within the transaction. A delayed save (or another tab) must
     // never restore data from before a checkpoint that it has not processed.
-    if(!sameCheckpoint(checkpointOf(req.result),expected))return;
+    if(!sameCheckpoint(checkpointOf(req.result,now),expected))return;
     store.put(withCheckpoint(mergeOfflineSnapshots(req.result,snapshot,now,userId),expected,userId),SLOT);
    };
    req.onerror=()=>tx.abort();
@@ -327,7 +332,7 @@ export async function saveOfflineCheckpoint(userId:string,client:QueryClient,cur
    let changed=false
    req.onsuccess=()=>{
     if(!canWrite()){tx.abort();return}
-    if(!sameCheckpoint(checkpointOf(req.result),expected))return
+    if(!sameCheckpoint(checkpointOf(req.result,now),expected))return
     const prior=mergeOfflineSnapshots(req.result,{v:1,savedAt:now,entries:[]},now,userId)
     prior.entries=prior.entries.filter(entry=>!affected(entry.key)&&!invalidated.has(hashKey(entry.key)))
     const merged=mergeOfflineSnapshots(prior,snapshot,now,userId)
@@ -359,7 +364,7 @@ export async function readOfflineSnapshot(userId:string,now=Date.now()):Promise<
   const snapshot=value as Partial<OfflineSnapshot>
   if(snapshot.v!==1||!Number.isFinite(snapshot.savedAt)||!snapshot.savedAt||
    snapshot.savedAt>now||now-snapshot.savedAt>OFFLINE_MAX_AGE_MS||!Array.isArray(snapshot.entries))return readOfflineHandoff(userId,now)
-  const saved=withCheckpoint({v:1,savedAt:snapshot.savedAt,entries:boundOfflineEntries(snapshot.entries,now,OFFLINE_MAX_BYTES,userId)},checkpointOf(snapshot),userId)
+  const saved=withCheckpoint({v:1,savedAt:snapshot.savedAt,entries:boundOfflineEntries(snapshot.entries,now,OFFLINE_MAX_BYTES,userId)},checkpointOf(snapshot,now),userId)
   if(saved.checkpoint)return saved
   const handoff=readOfflineHandoff(userId,now)
   return handoff?mergeOfflineSnapshots(saved,handoff,now,userId):saved
@@ -369,9 +374,12 @@ export async function hydrateOfflineSnapshot(userId:string,client:QueryClient,no
  options:{canHydrate?:()=>boolean;acceptKey?:(key:OfflineKey)=>boolean}={}):Promise<number|null>{
  const snapshot=await readOfflineSnapshot(userId,now).catch(()=>readOfflineHandoff(userId,now))
  if(!snapshot||options.canHydrate?.()===false)return null
- if(snapshot.checkpoint)clientCheckpoints.set(client,{owner:userId,checkpoint:snapshot.checkpoint})
- for(const entry of snapshot.entries){
-  if(options.acceptKey?.(entry.key)!==false&&client.getQueryData(entry.key)===undefined)
+ const accepted=snapshot.entries.filter(entry=>options.acceptKey?.(entry.key)!==false)
+ // Never adopt a newer disk cursor while keeping an older in-memory projection.
+ if(snapshot.checkpoint&&!accepted.some(entry=>client.getQueryData(entry.key)!==undefined))
+  clientCheckpoints.set(client,{owner:userId,checkpoint:snapshot.checkpoint})
+ for(const entry of accepted){
+  if(client.getQueryData(entry.key)===undefined)
    client.setQueryData(entry.key,entry.data,{updatedAt:entry.savedAt})
  }
  return snapshot.savedAt
