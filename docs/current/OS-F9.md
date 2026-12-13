@@ -21,7 +21,8 @@ space . enter. Checked 320, 360, 390, 430, landscape, 768, 1180.
   assistive technology); the row's "…" menu keeps Deny, Stop, Open bills and the rest (frame draws no menu).
 - "…" in the bar: no frame draws a Today menu, so it holds what Today has: Close the day, Quick note, All spaces, Settings.
 - Loading is the frame's `today-loading`: bar, search, "Checking your day" with Open calendar, "Ready when you are". The
-  next-step card keeps those words while the agenda loads (was "Finding your next step…"). A route still loading shows its
+  next-step card shows those words when the agenda takes longer than 0.8 s (was a long "Finding your next step…"; a quick read
+  keeps the step card as it was, which `tests/unit/v12/os-f8-today.test.tsx` checks). A route still loading shows its
   hub bar over the skeleton (was a bar-less grey page).
 
 ### Review "No cards yet" (Owner video)
@@ -29,6 +30,15 @@ Cause not reproducible without the Owner's data. Findings: Paths' "36 overdue" c
 (`project_summaries.scheduleHeadline`), not cards. Today's count comes from the home snapshot / `today_review_projects()`;
 Review reads `home_review_outlook` + `review_items`. If those reads come back empty while the snapshot says cards are due,
 Review now reads again once and otherwise shows an alert with Retry instead of "No cards yet". Not verified against live data.
+Control's reading of the code: `home_summary().due` and `deck_tree()` (inside `home_review_outlook`) apply the same
+eligibility (active note, unarchived non-system path, new or due before the day ends) and the same daily quotas, and the
+example adapter feeds Today and the deck tree from one `dueSnapshot()`; so on one account the two cannot disagree. The
+Owner's "Review 20 cards" screenshot shows the example workspace's Needs you rows (`lemma-notes.example`, from
+`src/data/demo/todayNeedsYou.ts`); the recording's Today showed no review. So the recording's "No cards yet" is most likely
+right for his live account. The guard keys on Today's `due`, which is 0 for an account without cards, so it never replaces
+a correct "No cards yet".
 
 ### Calendar Day skeleton
 The grid waited for the due rows and overdue tasks (three paged reads). It now waits at most 1.5 s for them.
+Test: `tests/unit/v7/os-f9-calendar-grace.test.tsx` holds both reads forever; it fails without the fix (the skeleton stays).
+The e2e case in `os-f9-phone-fixes.spec.ts` also passes without the fix, so it is not the proof.
