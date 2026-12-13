@@ -1,4 +1,5 @@
 import { localClockInstant } from '../time-log/local-time';
+import { effectiveFocusSpans } from '../../lib/studyTime';
 import { capacityStack, dayBounds } from '../../lib/effort';
 import type { CalendarBlockRecord, StudyEntryRecord, StudyRange } from '../../data/study/contract';
 
@@ -91,9 +92,9 @@ export function savedSlices(entries: StudyEntryRecord[], range: StudyRange): Log
     .map(i => clip(i.start, i.end!))));
   const attributed: Span[] = [];
   return saved.flatMap(entry => {
-    const focus = union(entry.intervals
-      .filter(i => i.kind === 'focus' && i.end !== null)
-      .map(i => clip(i.start, i.end!)));
+    const closed = entry.intervals.filter(interval => interval.end !== null);
+    const focus = effectiveFocusSpans({...entry, intervals: closed})
+      .map(([start, end]): Span => [Math.max(start, from), Math.min(end, to)]);
     const slices = subtract(subtract(focus, breaks), attributed);
     attributed.push(...slices);
     return slices.map(([start, end]) => ({
