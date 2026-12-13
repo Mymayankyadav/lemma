@@ -112,7 +112,8 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
  const slotClock=activeSlot===undefined?'':clock(new Date(from+activeSlot*MINUTE).toISOString());
  const sameDay=now>=from&&now<until,nowY=(now-from)/(60*MINUTE)*HOUR_PX-first/60*HOUR_PX;
  const workStart=elapsedMinuteAt(date,zone,from,480);
- const hintMinute=emptyHint&&!draft?slots.find(minute=>minute>=Math.max(workStart,sameDay?Math.ceil((now-from)/MINUTE/60)*60:workStart)&&minute%60===0):undefined;
+ const hintStart=sameDay?Math.ceil((now-from)/MINUTE/60)*60:workStart;
+ const hintMinute=emptyHint&&!draft?(slots.find(minute=>minute>=hintStart&&minute%60===0)??slots.filter(minute=>minute%60===0).at(-1)):undefined;
  const openingTarget=useRef<(viewport:number)=>number>(()=>0);
  openingTarget.current=viewport=>calendarOpening&&!sameDay?Math.max(0,(workStart-first)*HOUR_PX/60):openingScroll({sameDay,nowY,viewport,
   firstBlockTop:items.length?items[0].top-first*HOUR_PX/60:null,windowTop:(480-first)*HOUR_PX/60});
