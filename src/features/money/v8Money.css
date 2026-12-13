@@ -49,17 +49,7 @@
   .v8-money-page input[type='number']::-webkit-inner-spin-button,
   .v8-money-page input[type='number']::-webkit-outer-spin-button { appearance: none; margin: 0; }
   .v8-money-page .money-task-action {
-    position: sticky;
-    bottom: var(--dock-safe-area, 96px);
-    z-index: var(--v7-z-sticky);
-    background: var(--v8-page);
     padding-block: 12px;
-  }
-  .v8-money-page .money-form > button[type='submit']:not(.v8-sheet *) {
-    position: sticky;
-    bottom: var(--dock-safe-area, 96px);
-    z-index: calc(var(--v7-z-sticky) - 1);
-    box-shadow: 0 0 0 8px var(--v8-card);
   }
   .v8-money-segments {
     position: sticky;
