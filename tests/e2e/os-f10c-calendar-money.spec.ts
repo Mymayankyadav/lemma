@@ -32,7 +32,7 @@ for(const v12 of [false,true]){
    const g=await grid.boundingBox(),t=await eight.boundingBox();
    return g&&t?Math.abs(t.y-g.y):Infinity;
   }).toBeLessThan(20);
-  for(const view of ['week',...(v12?['3-day']:[])]){
+  for(const view of ['week',...(v12?['week&span=3']:[])]){
    await page.goto(url+'?view='+view+'&date=2026-11-10');
    const week=page.getByRole('region',{name:'Week time grid'});
    await expect(week).toBeVisible();
