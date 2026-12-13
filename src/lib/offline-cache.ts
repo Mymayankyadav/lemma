@@ -108,7 +108,7 @@ function ownerIdentity(value:unknown,owner?:string):boolean{
 export function isOfflineKey(key:readonly unknown[],owner?:string):key is OfflineKey {
  const [family,a,b,c]=key
  if(typeof family!=='string')return false
- if(key.length===1)return ['home','projects','decks','styles','settings','atlas','atlas-model','proposals','subjects','review-log','tasks'].includes(String(family))
+ if(key.length===1)return ['home','projects','decks','styles','settings','atlas','atlas-model','proposals','subjects','review-log','tasks','path-review-forecast','next-study-due'].includes(String(family))
  if(family==='tasks'&&a==='page')
   return key.length===5&&Array.isArray(b)&&b.every(status=>['backlog','in_progress','completed','cancelled'].includes(String(status)))&&
    Number.isInteger(c)&&Number(c)>=1&&Number(c)<=50&&optionalText(key[4])
