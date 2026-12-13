@@ -3,6 +3,7 @@ import {createRoot, type Root} from 'react-dom/client';
 import {MemoryRouter, Route, Routes} from 'react-router';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import More from '../../../src/features/browser-hub/More';
+import {CompanionPhoneData} from '../../../src/app/v12/CompanionPhoneData';
 import {openPhoneData, phoneDataEntryAvailable} from '../../../src/platform/phoneData';
 import {toast} from '../../../src/ui/Toast';
 
@@ -75,4 +76,25 @@ test('a screen that cannot open says so', async () => {
   await render(true);
   await act(async () => phoneData()!.click());
   expect(toast).toHaveBeenCalledExactlyOnceWith('Could not open Phone data. Try again.', {tone: 'danger'});
+});
+
+test('V12 rehomes the native Phone data action in Life Companion without duplicating More', async () => {
+  history.replaceState(null, '', '/?demo=1&flags=v7Shell,v8Look,v12Look,osNav');
+  await render(true);
+  expect(phoneData()).toBeNull();
+  vi.mocked(openPhoneData).mockResolvedValueOnce('failed');
+  await act(async () => root.render(<MemoryRouter initialEntries={['/life?section=companion']} key="companion">
+    <CompanionPhoneData/>
+  </MemoryRouter>));
+  const button = host.querySelector<HTMLButtonElement>('button[aria-label="Phone data"]')!;
+  expect(button).not.toBeNull();
+  await act(async () => button.click());
+  expect(openPhoneData).toHaveBeenCalledOnce();
+  expect(toast).toHaveBeenCalledExactlyOnceWith('Could not open Phone data. Try again.', {tone: 'danger'});
+});
+
+test('Companion has no Phone data action on unsupported devices', async () => {
+  vi.mocked(phoneDataEntryAvailable).mockResolvedValue(false);
+  await act(async () => root.render(<MemoryRouter initialEntries={['/life?section=companion']}><CompanionPhoneData/></MemoryRouter>));
+  expect(host.querySelector('button[aria-label="Phone data"]')).toBeNull();
 });

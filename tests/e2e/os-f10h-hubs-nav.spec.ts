@@ -16,6 +16,7 @@ test('Life landing opens its sections as details and the active hub returns home
     const header=page.locator('header.v12-appbar').first();
     await expect(header).toHaveAttribute('data-tier','detail');
     await expect(header.locator('.v12-sub')).toHaveText('Life');
+    await expect(header.locator('.v12-title')).toHaveText(name);
     const hub=page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Life',exact:true});
     await expect(hub).toHaveAttribute('aria-current','page');
     await hub.click();

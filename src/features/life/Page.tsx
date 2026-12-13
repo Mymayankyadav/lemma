@@ -1,7 +1,7 @@
 import {useInfiniteQuery, useQuery, useQueryClient} from '@tanstack/react-query';
 import {Activity, ArrowUpRight, CalendarClock, FileText, Globe, Mail, Package, RefreshCw, Sparkles, TriangleAlert} from 'lucide-react';
-import {Link, Navigate, useLocation} from 'react-router';
-import {DetailHeader} from '../../app/v7/PageHeaders';
+import {Link, Navigate, useLocation, useNavigate} from 'react-router';
+import {CompanionPhoneData} from '../../app/v12/CompanionPhoneData';
 import {lazy, Suspense, useRef, type ReactNode} from 'react';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {integrationQueryKey, integrations, readIntegrations} from '../../data/life/integrations';
@@ -14,7 +14,7 @@ import {v12On} from '../../ui/v12/flag';
 import {V12Icon} from '../../ui/v12/icons';
 import {exampleBrokenRecipes, LIFE_PAGE_SIZE, listActivity, type ActivityGroup, type ActivityItem} from '../../data/life/feed';
 import {Button} from '../../ui/v7/components';
-import {Banner, Skeleton} from '../../ui/v8';
+import {AppBar, Banner, Skeleton} from '../../ui/v8';
 import {LifeActionSheets} from './LifeActionSheets';
 import {useLifeActions} from './LifeActions';
 import {LifeItemRow} from './LifeItem';
@@ -273,10 +273,11 @@ function ActivityListV8() {
 
 function LifeHub() {
   const {pathname, search} = useLocation();
+  const navigate = useNavigate();
   useSurfaceBeta();
   if (v12On() && pathname === '/life' && new URLSearchParams(search).get('section') === 'companion') return <main id="main-content" className="v7-page life-v8-page">
-    <DetailHeader title="Companion" back="/life"/>
-    <section className="life-data-panel" aria-label="Companion"><h1>Companion</h1><p>Coming soon. Companion is not available in this build.</p></section>
+    <AppBar title="Companion" eyebrow="Life" onBack={() => { void navigate('/life'); }}/>
+    <section className="life-data-panel" aria-label="Companion"><p>Coming soon. Companion is not available in this build.</p><CompanionPhoneData/></section>
   </main>;
   if (pathname !== '/life/money') {
     if (!isFlagOn('v8Look')) return <LifeActivity/>;

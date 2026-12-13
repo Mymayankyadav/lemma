@@ -130,7 +130,7 @@ describe('V12 artwork', () => {
   });
 });
 
- test('rail selection survives section filters without selecting another section',()=>{
+ it('rail selection survives section filters without selecting another section',()=>{
   expect(v12SectionSelected('/insights?tab=learning','/insights','?range=30&tab=learning')).toBe(true);
   expect(v12SectionSelected('/insights?tab=learning','/insights','?range=30')).toBe(false);
   expect(v12SectionSelected('/life/mail','/life/mail','?filter=important')).toBe(true);
