@@ -4,7 +4,7 @@ import commands from '../../../contracts/v1/device-command.fixtures.json' with {
 import views from '../../../contracts/v2/browser-view-step.fixtures.json' with {type:'json'};
 import media from '../../../contracts/v2/media-info.fixtures.json' with {type:'json'};
 import siteAccess from '../../../contracts/v2/site-access-request.fixtures.json' with {type:'json'};
-import catalog from '../../fixtures/cobrowse/tools-list.json' with {type:'json'};
+import catalog from './companion-tools-list.fixture.mjs';
 import {serveLife,lifeInstructions} from '../../../supabase/functions/mcp/life-profile.ts';
 import {readBrowserWithSiteAccess,relayBrowser} from '../../../supabase/functions/mcp/browser-relay.ts';
 import {owner,client,authSession,session,jpegBase64} from './cobrowse-fixture.mjs';
