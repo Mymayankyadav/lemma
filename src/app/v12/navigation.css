@@ -165,3 +165,10 @@ html[data-v8][data-v12] .v7-shell:has(> .v12-controls > .v12-rail) .v12-session 
 html[data-v8][data-v12] .v7-shell:has(> .v12-controls > .v12-nav) .v7-pinned-dock:not([data-inset="edge"]) {
   inset-block-end: calc(var(--v12-nav-h) + var(--v12-nav-inset) + 12px + env(safe-area-inset-bottom, 0px));
 }
+
+/* OS-F10B: the legacy dock fade and full-viewport route departure do not belong
+   over the floating v12 controls. Keep navigation above page-owned pinned
+   layers (including the calendar scrubber); native modal dialogs still win. */
+html[data-v8][data-v12] .v7-dock-fade { display: none; }
+html[data-v8][data-v12] :is(.v12-nav, .v12-rail) { z-index: calc(var(--v7-z-modal) + 1); isolation: isolate; }
+html[data-v8][data-v12] body[data-v7-modal] .v12-rail { visibility: hidden; }

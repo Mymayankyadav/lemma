@@ -5,7 +5,7 @@ import {MemoryRouter} from 'react-router';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {setSurfaceBeta} from '../../../src/app/surfaceBetaPreference';
 import V7Today from '../../../src/features/home/v7/V7Today';
-import {v12BlockLine,v12Minutes,v12StepLine,v12TodayDate} from '../../../src/features/home/v7/v12Today';
+import {reviewRoundTitle,v12BlockLine,v12Minutes,v12StepLine,v12TodayDate} from '../../../src/features/home/v7/v12Today';
 import {SnackbarProvider,UniversalBarProvider} from '../../../src/ui/v8';
 
 // OS-F8 VP10 (Q20): Today's body follows the frame today-after under v12 (Beta on), and stays as it was without v12.
@@ -58,6 +58,11 @@ async function settle(assert:()=>void) {
 }
 
 describe('the words of the v12 Today body',()=>{
+ it('distinguishes a capped review round from its due badge',()=>{
+  expect(reviewRoundTitle(20,23)).toBe('Review 20 of 23 cards');
+  expect(reviewRoundTitle(23,23)).toBe('Review 23 cards');
+  expect(reviewRoundTitle(1,1)).toBe('Review 1 card');
+ });
  it('writes the dateline, the next step line and the next block line as the frame does',()=>{
   expect(v12TodayDate(new Date('2026-11-09T08:13:00Z'),'Asia/Kolkata')).toBe('Monday, 9 November');
   expect(v12TodayDate(new Date('2026-11-09T20:00:00Z'),'Asia/Kolkata')).toBe('Tuesday, 10 November');
@@ -78,6 +83,7 @@ describe('v12 Today (frame today-after)',()=>{
   await settle(()=>expect(host.querySelector('.v12-today-grid')).not.toBeNull());
   const main=host.querySelector('main')!;
   expect(main.hasAttribute('data-v12-today')).toBe(true);
+  expect(host.textContent).not.toContain('Study details');
   const dateline=host.querySelector('.v12-today-dateline')!;
   expect(dateline.querySelector('span')?.textContent).toMatch(/^[A-Z][a-z]+day, \d{1,2} [A-Z][a-z]+$/);
   expect(dateline.querySelector('a')?.textContent).toBe('Schedule');
@@ -135,6 +141,7 @@ describe('v12 Today (frame today-after)',()=>{
   expect(host.querySelector('.v12-today-dateline')).toBeNull();
   expect(host.querySelector('[data-today-lemma-bar] .v8-universal-placeholder')?.textContent).toBe('Search or ask Lemma…');
   expect(host.querySelector('.v7-loop-ribbon')).not.toBeNull();
+  expect(host.textContent).not.toContain('Study details');
   expect([...host.querySelectorAll('button')].some(button=>button.textContent==='Morning brief')).toBe(true);
  });
 });

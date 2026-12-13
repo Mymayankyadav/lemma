@@ -57,7 +57,6 @@ import {SCENE_FOR, V12Art} from '../../../ui/v12/Artwork';
 import {V12Icon} from '../../../ui/v12/icons';
 import {v12TodayDate} from './v12Today';
 
-const StudyDetails=retryNamed(()=>import('../../adaptive/panels/LearningDetails'),module=>module.StudyModelDetailsContent);
 const MorningBrief=retryNamed(()=>import('../../life/brief/View'),module=>module.MorningBrief);
 const BlockSheet=retryLazy(()=>import('../../calendar/block-sheet/BlockSheet'));
 const DesktopDayGrid=retryLazy(()=>import('../../calendar/v7/DayGrid'));
@@ -444,9 +443,6 @@ export default function V7Today(){
    {examRows&&<TodayUpNext>{examRows}</TodayUpNext>}
    {beta&&!v12Grid&&dailyTargets}
    {!lifeEnabled&&beta&&!v12Grid&&money&&<MoneyTodayCard card={money}/>}
-   <Disclosure label="Study details" mountWhenOpen>
-    <Suspense fallback={<p role="status">Loading study details…</p>}><StudyDetails/></Suspense>
-   </Disclosure>
    {!beta&&offerClose(hourNow,!!data?.closed)&&<section className="v7-card v7-today-close" aria-label="Close the day">
     <span><strong>{minutesLabel(logged)} studied today</strong><small>Look back and set up tomorrow.</small></span>
     <Link className="v7-button v7-secondary" to="/today/close"><span>Close the day</span></Link></section>}

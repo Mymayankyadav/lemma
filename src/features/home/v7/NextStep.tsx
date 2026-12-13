@@ -5,7 +5,7 @@ import {useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react
 import {Link} from 'react-router';
 import {useQuery} from '@tanstack/react-query';
 import {CalendarClock,Check,ChevronRight,CircleDashed,Info,Play,Plus,Timer} from 'lucide-react';
-import {Button,IconButton} from '../../../ui/v7/Controls';
+import {Button} from '../../../ui/v7/Controls';
 import {Sheet} from '../../../ui/v7/Sheet';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {SubjectMark,subjectClass} from '../../../ui/v7/Subject';
@@ -28,7 +28,7 @@ import {readScheduledCheckpoint, snapshotCheckpoint} from './scheduledCheckpoint
 import {startsIn} from './todayModel';
 import {compactLiveReviewRound,useTodayReviewRound} from './useTodayReviewRound';
 import {V12Icon} from '../../../ui/v12/icons';
-import {v12BlockLine,v12StepLine} from './v12Today';
+import {reviewRoundTitle,v12BlockLine,v12StepLine} from './v12Today';
 
 const parts = ['Checks','Learn','Practice','Close'] as const;
 type Part = typeof parts[number];
@@ -133,7 +133,7 @@ export function NextStep(props: Props) {
   const reviewCount = slugs?.length;
   const resuming = props.workspace?.reviewOpen ?? review.resuming;
   const step = automaticReview ? {...recommendation,
-    title:resuming?'Review in progress':reviewCount?`Review ${reviewCount} ${reviewCount===1?'card':'cards'}`:
+    title:resuming?'Review in progress':reviewCount?reviewRoundTitle(reviewCount,props.due):
       reviewCount===0?`${props.due} ${props.due===1?'card':'cards'} due`:'Review cards',
     action:resuming?'Resume review':reviewCount===0?'Open review':'Start review',
     href:!resuming&&reviewCount===0?'/review':recommendation.href,
@@ -200,7 +200,7 @@ export function NextStep(props: Props) {
     // V12 (frame today-after): one calm card for the next small step, then Needs you, then the next thing in the day.
     const before = commitment&&step.minutes!==undefined&&props.now+step.minutes*60_000<=Date.parse(commitment.startsAt)
       ? {clock:clock(commitment.startsAt),busy:commitment.kind==='busy'} : undefined;
-    const line = v12StepLine(step.minutes,before) ?? (automaticReview&&!resuming&&reviewCount!==0 ? props.due+' due' : null);
+    const line = step.action==='Close the day' ? formatDuration(props.logged)+' studied · look back, set up tomorrow' : v12StepLine(step.minutes,before) ?? (automaticReview&&!resuming&&reviewCount===undefined ? props.due+' due' : null);
     const action = step.action==='Start review' ? 'Begin review' : step.action;
     // OS-F9 (frame today-loading): while the agenda loads the card says what the loading Today says, with the frame's
     // Open calendar, so the page does not change shape when the real step arrives.
@@ -227,7 +227,7 @@ export function NextStep(props: Props) {
             {action}<V12Icon name="arrow-right" size={18}/>
           </button>}
           {step.action!=='Quick focus'&&!props.pending&&<button type="button" className="v12-today-quiet-icon" aria-label="Quick focus"
-            aria-haspopup="dialog" onClick={props.onFocus}><V12Icon name="timer"/></button>}
+            aria-haspopup="dialog" onClick={props.onFocus}><V12Icon name="timer"/>Quick focus</button>}
           <button type="button" className="v12-today-why" aria-haspopup="dialog" onClick={()=>setWhy(true)}>Why this</button>
         </div>
         {whySheet}
@@ -261,8 +261,8 @@ export function NextStep(props: Props) {
           <Info size={14} aria-hidden="true"/>Why this
         </button>
         <h2>{step.title}</h2>
-        {(step.minutes!==undefined||automaticReview&&!resuming&&reviewCount!==0)&&<p className="v7-today-next-meta">
-          {step.minutes!==undefined?<span>About {formatDuration(step.minutes)}</span>:<span>{props.due} due</span>}
+        {(step.action==='Close the day'||step.minutes!==undefined||automaticReview&&!resuming&&reviewCount===undefined)&&<p className="v7-today-next-meta">
+          {step.action==='Close the day'?<span>{formatDuration(props.logged)} studied · look back, set up tomorrow</span>:step.minutes!==undefined?<span>About {formatDuration(step.minutes)}</span>:<span>{props.due} due</span>}
           {!resuming&&slugs&&<ReviewBreakdown projects={props.projects} slugs={slugs}/>}
         </p>}
       </div>
@@ -272,9 +272,9 @@ export function NextStep(props: Props) {
           <span className="v7-button-label">{step.action==='Start review'&&<Play size={18} aria-hidden="true"/>}{step.action}</span>
         </Link>:<Button variant="primary" size="large" loading={saving||step.action==='Start focus'&&props.startingFocus}
           onClick={start}>{step.action}</Button>}
-        {step.action!=='Quick focus'&&!props.pending&&<IconButton label="Quick focus" onClick={props.onFocus} aria-haspopup="dialog">
-          <Timer aria-hidden="true"/>
-        </IconButton>}
+        {step.action!=='Quick focus'&&!props.pending&&<Button variant="ghost" onClick={props.onFocus} aria-haspopup="dialog">
+          <Timer aria-hidden="true"/>Quick focus
+        </Button>}
       </div>
       {whySheet}
     </section>

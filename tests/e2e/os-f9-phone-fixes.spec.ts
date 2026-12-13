@@ -163,7 +163,7 @@ test('the Today More menu holds what Today has, not a single Settings row', asyn
   await page.getByRole('button', {name: 'More', exact: true}).click();
   const menu = page.getByRole('menu', {name: 'More'});
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitem')).toHaveText(['Close the day', 'Quick note', 'All spaces', 'Settings']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Close the day', 'Quick note', 'All spaces', 'Settings', 'Connections', 'Security', 'Browser']);
   for (const item of await menu.getByRole('menuitem').all()) await expect(item).toBeInViewport({ratio: 1});
   await menu.getByRole('menuitem', {name: 'All spaces'}).click();
   await expect(page).toHaveURL(/#\/more$/);

@@ -86,7 +86,7 @@ export function V12Bar({tier, title, sub, onBack, onClose, leading, actions = []
     : titleAs === 'p' ? <p className="v12-title" aria-hidden="true">{title}</p>
     : <div className="v12-title">{title}</div>;
   const close = tier === 'sheet' && onClose ? <BarSlot icon="close" label="Close" onClick={onClose}/> : null;
-  return <header ref={ref} className={`${tier === 'sheet' ? 'v12-sheet-head' : 'v12-appbar'} ${className}`.trim()}
+  return <>{tier === 'hub' && <div className="v12-hub-bar-space" aria-hidden="true"/>}<header ref={ref} className={`${tier === 'sheet' ? 'v12-sheet-head' : 'v12-appbar'} ${className}`.trim()}
     data-tier={tier} data-lead={leadKind} data-v12-chrome="" inert={inert || undefined}>
     {tier === 'sheet' && <span className="v12-grabber" aria-hidden="true"/>}
     {tier === 'focus' ? <div data-v12-lead="">{lead}</div> : lead && <div data-v12-lead="" className="v12-lead">{lead}</div>}
@@ -101,5 +101,5 @@ export function V12Bar({tier, title, sub, onBack, onClose, leading, actions = []
       {shown.menu && menu && <ActionMenu label={menuLabel} items={menu} icon={<V12Icon name="more"/>} className="v12-slot"/>}
       {close}
     </div>
-  </header>;
+  </header></>;
 }
