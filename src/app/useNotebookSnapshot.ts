@@ -2,7 +2,7 @@ import {useLayoutEffect} from 'react'
 import {useQueryClient,type QueryClient} from '@tanstack/react-query'
 import {authGeneration,authOwner,authSignedOut,onAccountChange} from '../data/authBoundary'
 import {readDeviceSession} from '../data/deviceSession'
-import {clearOfflineHandoff,deleteOfflineSnapshot,forgetOfflineCursor,hydrateOfflineSnapshot,isOfflineKey,saveOfflineSnapshot,stageOfflineHandoff} from '../lib/offline-cache'
+import {claimOfflineOwner,clearOfflineHandoff,deleteOfflineSnapshot,forgetOfflineCursor,hydrateOfflineSnapshot,isOfflineKey,saveOfflineSnapshot,stageOfflineHandoff} from '../lib/offline-cache'
 import {invalidatePreBootSnapshot} from '../features/home/v7/lifeWorkspaceBoot'
 
 type NotebookSession=NonNullable<ReturnType<typeof readDeviceSession>>
@@ -13,6 +13,7 @@ export function prepareNotebookSnapshot(session:NotebookSession,client:QueryClie
  if(prior?.session.ownerId===session.ownerId&&prior.session.sessionId===session.sessionId)return prior.promise
  const canRead=()=>!authSignedOut()&&(!authOwner()||authOwner()===session.ownerId)&&
   readDeviceSession()?.ownerId===session.ownerId&&readDeviceSession()?.sessionId===session.sessionId
+ if(canRead())void claimOfflineOwner(session.ownerId).catch(()=>undefined)
  const promise=hydrateOfflineSnapshot(session.ownerId,client,Date.now(),{canHydrate:canRead,acceptKey:key=>key[0]!=='settings'}).catch(()=>null)
  prepared.set(client,{session,promise})
  return promise

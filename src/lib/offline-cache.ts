@@ -384,8 +384,20 @@ export async function hydrateOfflineSnapshot(userId:string,client:QueryClient,no
  }
  return snapshot.savedAt
 }
+const OFFLINE_OWNER_KEY='lemma-offline-owner'
+/** Retire the previous owner's disk record even if the switch occurred between launches. */
+export async function claimOfflineOwner(owner:string):Promise<void>{
+ if(!handoffKey(owner))return
+ let previous:string|null=null
+ try{
+  previous=localStorage.getItem(OFFLINE_OWNER_KEY)
+  localStorage.setItem(OFFLINE_OWNER_KEY,owner)
+ }catch{return}
+ if(previous&&previous!==owner)await deleteOfflineSnapshot(previous)
+}
 export async function deleteOfflineSnapshot(userId:string):Promise<void>{
  clearOfflineHandoff(userId)
+ try{if(localStorage.getItem(OFFLINE_OWNER_KEY)===userId)localStorage.removeItem(OFFLINE_OWNER_KEY)}catch{/* Storage unavailable. */}
  if(!userId||!/^[-\w]{1,128}$/.test(userId)||typeof indexedDB==='undefined')return
  await new Promise<void>((resolve,reject)=>{
   const req=indexedDB.deleteDatabase(OFFLINE_DB_PREFIX+userId)

@@ -2,7 +2,7 @@ import {QueryClient} from '@tanstack/react-query'
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import {clearOwnerChangesCursor,subscribeOwnerChanges} from '../../../src/data/sync'
 import {publishAuth} from '../../../src/data/authBoundary'
-import {deleteOfflineSnapshot,hydrateOfflineSnapshot,readOfflineSnapshot,restoredOfflineCursor,saveOfflineCheckpoint,stageOfflineHandoff,OFFLINE_MAX_AGE_MS} from '../../../src/lib/offline-cache'
+import {claimOfflineOwner,deleteOfflineSnapshot,hydrateOfflineSnapshot,readOfflineSnapshot,restoredOfflineCursor,saveOfflineCheckpoint,stageOfflineHandoff,OFFLINE_MAX_AGE_MS} from '../../../src/lib/offline-cache'
 
 const device=vi.hoisted(()=>({session:null as {ownerId:string;sessionId:string}|null}))
 vi.mock('../../../src/data/deviceSession',()=>({readDeviceSession:()=>device.session}))
@@ -51,6 +51,7 @@ const home=['home']
 beforeEach(()=>{
  clearOwnerChangesCursor()
  sessionStorage.clear()
+ localStorage.clear()
  window.history.replaceState(null,'','/?demo=0&flags=v6Shell')
  device.session={ownerId:owner,sessionId:'session-a'}
  publishAuth({id:owner} as Parameters<typeof publishAuth>[0])
@@ -109,6 +110,20 @@ describe('OS-F10D durable checkpoints',()=>{
   b.setQueryData(home,{due:2})
   expect(await saveOfflineCheckpoint(owner,b,13,()=>false)).toBe(true)
   expect((await readOfflineSnapshot(owner))?.checkpoint?.cursor).toBe(13)
+  a.clear();b.clear()
+ })
+ it('retires a previous owner on a cold switch',async()=>{
+  memoryDatabase()
+  const a=client(),b=client()
+  await claimOfflineOwner(owner)
+  a.setQueryData(home,{due:1})
+  expect(await saveOfflineCheckpoint(owner,a,42,()=>false)).toBe(true)
+  stageOfflineHandoff(owner,home,{due:1})
+  await claimOfflineOwner('owner-b')
+  expect(await readOfflineSnapshot(owner)).toBeNull()
+  await hydrateOfflineSnapshot('owner-b',b)
+  expect(b.getQueryData(home)).toBeUndefined()
+  expect(restoredOfflineCursor(b,'owner-b')).toBe(0)
   a.clear();b.clear()
  })
  it('resumes from the stored cursor with one empty feed request and no invalidation, then clears on sign-out',async()=>{
