@@ -23,3 +23,16 @@ describe('OS-F10F settled Today',()=>{
   expect(buildTodayNeedsYou(home,opts).map(row=>row.key)).toEqual(['mail:today','mail:later','review']);
  });
 });
+
+import {settledNowKind} from '../../../src/features/home/v7/nextStepModel';
+it('selects Now by priority before any agenda result',()=>{
+ const all={active:true,block:true,exam:true,due:23,checkpoint:true,localMinute:720,logged:0,closed:false};
+ expect(settledNowKind(all)).toBe('session');
+ expect(settledNowKind({...all,active:false})).toBe('block');
+ expect(settledNowKind({...all,active:false,block:false})).toBe('exam');
+ const rest={...all,active:false,block:false,exam:false};
+ expect(settledNowKind(rest)).toBe('review');
+ expect(settledNowKind({...rest,due:0})).toBe('checkpoint');
+ expect(settledNowKind({...rest,due:0,checkpoint:false})).toBe('plan');
+ expect(settledNowKind({...rest,due:0,localMinute:1320,logged:50})).toBe('wrap');
+});

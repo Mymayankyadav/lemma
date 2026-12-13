@@ -23,7 +23,7 @@ export function SettledDay({home,day,zone,now,blocks,planned,logged,hideLife,sub
 }){
  const moneyLocked=useMoneyLocked(),amountsRevealed=useAmountsRevealed();
  // Reuse the existing redaction policy; never render the raw bill data.
- const upcoming=buildTodayNeedsYou(home,{day,zone,now,hideLife,moneyEnabled:isFlagOn('money'),moneyLocked,amountsRevealed,readerEnabled:false})
+ const upcoming=buildTodayNeedsYou(home,{day,zone,now,hideLife,moneyEnabled:isFlagOn('money'),moneyLocked,amountsRevealed,readerEnabled:false,comingUp:true})
   .filter(row=>row.kind==='bill'||row.kind==='mail');
  const next=settledNextBlock(blocks,now);
  const minute=localMinute(new Date(now),zone);
@@ -50,7 +50,7 @@ export function SettledPaths({projects,blocks,entries,day,zone}:{projects:readon
   const done=entries.filter(entry=>entry.projectId===project.id&&entry.status==='saved').flatMap(entry=>entry.intervals).filter(interval=>interval.kind==='focus'&&interval.end!==null).reduce((sum,interval)=>sum+Math.max(0,(Date.parse(interval.end!)-Date.parse(interval.start))/60000),0);
   const deadline=project.deadlineAt??project.targetDate;
   const date=deadline&&Number.isFinite(Date.parse(deadline))?(deadline.length===10?deadline:localDay(zone,new Date(deadline))):null;
-  const status=date&&date<day?'Deadline passed':project.scheduleHeadline&&/behind|overdue/i.test(project.scheduleHeadline)?'Behind':project.scheduleHeadline?'On track':null;
+  const status=date&&date<day?'Deadline passed':project.scheduleHeadline&&/behind|overdue/i.test(project.scheduleHeadline)?'Behind':project.scheduleHeadline&&/on track/i.test(project.scheduleHeadline)?'On track':null;
   return <Link key={project.id} className="v12-today-row" to={'/p/'+encodeURIComponent(project.slug)}><span className="v12-today-row-copy"><strong>{project.title}</strong><small>{Math.round(done)} of {minutesLabel(planned)}</small></span>{status&&<span className="v12-today-count">{status}</span>}<ChevronRight size={18}/></Link>;
  })}
  </section>;

@@ -265,7 +265,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview,
       // row. The whole row is the one action, named after it for assistive technology; the row menu keeps the rest.
       if (v12) return <li key={row.key} data-needs-kind={row.kind}>
         <ListRow leading={<Icon size={20}/>} onOpen={()=>{setShowAll(false);setSelectedKey(row.key);}} value={<ChevronRight size={18} aria-hidden="true"/>}
-          title={<span className="v8-today-needs-title"><span>{row.kind==='approval'?`Allow read access to ${row.item.host}?`:row.kind==='drive'?`Claude is watching: ${row.item.task}`:row.title}</span><span className="v7-sr-only">, {state}, {label}</span></span>}
+          title={<span className="v8-today-needs-title"><span>{row.kind==='approval'?`Allow ${row.item.request} on ${row.item.host}?`:row.kind==='drive'?`Claude is watching: ${row.item.task}`:row.title}</span><span className="v7-sr-only">, {state}, {label}</span></span>}
           subtitle={row.detail??state}/>
       </li>;
       return <li key={row.key} data-needs-kind={row.kind}>

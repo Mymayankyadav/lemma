@@ -32,6 +32,7 @@ type Options = {
   /** Settled Today separates upcoming items and avoids repeating the current review. */
   settled?: boolean;
   reviewInNow?: boolean;
+  comingUp?: boolean;
 };
 
 const withKey = <K extends string, T extends {id: string}>(kind: K, item: T, title: string, detail?: string): Row<K, T> =>
@@ -41,7 +42,7 @@ const endsLater = <T extends {expiresAt: string}>(items: readonly T[], now: numb
   items.filter(item => Date.parse(item.expiresAt) > now).sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
 
 export function buildTodayNeedsYou(home: HomeSummary, options: Options): NeedsYouRow[] {
-  const {now, day, zone, hideLife, moneyEnabled, moneyLocked, amountsRevealed, readerEnabled, localReading, settled, reviewInNow} = options;
+  const {now, day, zone, hideLife, moneyEnabled, moneyLocked, amountsRevealed, readerEnabled, localReading, settled, reviewInNow, comingUp} = options;
   const data = home.life?.needsYou;
   const money = moneyEnabled && home.money && !home.money.hidden ? home.money : null;
   const moneyHidden = Boolean(money?.blurAmounts && !amountsRevealed);
@@ -57,7 +58,7 @@ export function buildTodayNeedsYou(home: HomeSummary, options: Options): NeedsYo
   }
 
   if (money) {
-    const bills = (data?.bills ?? []).filter(item => validDayKey(item.dueOn) && item.dueOn >= billDay && item.dueOn <= through)
+    const bills = (data?.bills ?? []).filter(item => validDayKey(item.dueOn) && item.dueOn >= (comingUp?shiftDay(billDay,2):billDay) && item.dueOn <= through)
       .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
     rows.push(...bills.map(item => {
       const title = moneyLocked ? 'Upcoming bill' : moneyHidden ? maskMoney(item.label) : item.label;
@@ -68,8 +69,8 @@ export function buildTodayNeedsYou(home: HomeSummary, options: Options): NeedsYo
   }
 
   if (!hideLife) {
-    rows.push(...(data?.mailDeadlines ?? []).filter(item => item.scheduleDate ? validDayKey(item.scheduleDate) && item.scheduleDate >= day && (!settled || item.scheduleDate <= shiftDay(day, 1))
-      : Date.parse(item.at) >= now && (!settled || dayKey(new Date(item.at), zone) <= shiftDay(day, 1))).map(item => withKey('mail', item, item.title,
+    rows.push(...(data?.mailDeadlines ?? []).filter(item => item.scheduleDate ? validDayKey(item.scheduleDate) && item.scheduleDate >= (comingUp?shiftDay(day,2):day) && (!settled || item.scheduleDate <= shiftDay(day, 1))
+      : Date.parse(item.at) >= now && (!comingUp || dayKey(new Date(item.at),zone)>=shiftDay(day,2)) && (!settled || dayKey(new Date(item.at), zone) <= shiftDay(day, 1))).map(item => withKey('mail', item, item.title,
       item.scheduleDate ? formatShortDate(item.scheduleDate, time) : formatTimeLeft({kind: 'instant', at: item.at}, time))));
   }
 

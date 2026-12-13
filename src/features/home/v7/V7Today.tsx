@@ -9,7 +9,7 @@ import {retryLazy,retryNamed} from '../../../app/lazyModule';
 import {Suspense,useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties,type ReactNode} from 'react';
 import {haptic} from '../../../ui/v7/haptics';
 import {Link,useNavigate,useSearchParams} from 'react-router';
-import {BookOpen,Check,ChevronRight,CircleAlert,Clock3,GraduationCap,Inbox,LayoutGrid,Leaf,ListChecks,Moon,NotebookPen,Pause,Play,Settings,SquareCheck} from 'lucide-react';
+import {BookOpen,Check,ChevronRight,CircleAlert,Clock3,GraduationCap,Inbox,LayoutGrid,ListChecks,Moon,NotebookPen,Pause,Play,Settings} from 'lucide-react';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {readWeekdayMinutes,weekdayOwner} from '../../../data/study-weekdays';
 import {notifyManager,useQuery,useQueryClient} from '@tanstack/react-query';
@@ -56,6 +56,7 @@ import './today.css';
 import {SCENE_FOR, V12Art} from '../../../ui/v12/Artwork';
 import {V12Icon} from '../../../ui/v12/icons';
 import {v12TodayDate} from './v12Today';
+import {settledNowKind} from './nextStepModel';
 import {SettledDay,SettledPaths} from './SettledToday';
 import {dueDay} from '../../tasks/v7/tasksModel';
 
@@ -159,7 +160,7 @@ export default function V7Today(){
  const {entry,remember}=useActiveFocus(compactToday);
  const signature=useSignatureElement('focus'),sharedNavigation=useSignatureNavigation();
  const openFocus=()=>navigate('/focus',{viewTransition:sharedNavigation});
- const now=useNow(30_000),date=new Date(now);
+ const now=useNow(entry&&v12On()?1000:30_000),date=new Date(now);
  const zone=workspace?.zone??settings.data?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
  const day=workspace?.day??localDay(zone,date);
  const blockOpener=useRef<HTMLElement|null>(null);
@@ -294,6 +295,9 @@ export default function V7Today(){
  // Next in your day, Goals and habits and Your spaces. The strip, targets, Continue tiles and Life card stay on v8.
  const v12Home=v8&&v12On()&&beta&&ready,v12Grid=v12Home&&!firstRun,v12First=v12Home&&firstRun;
  const showBrief=isFlagOn('lifeBriefing')&&!hideLife;
+ const currentBlock=next&&Date.parse(next.startsAt)<=now?next:undefined;
+ const approachingExam=examHome?.exam?.sittings.filter(s=>s.status==='active'&&s.starts_at&&Date.parse(s.starts_at)>now&&Date.parse(s.starts_at)-now<=7*86400000).sort((a,b)=>Date.parse(a.starts_at!)-Date.parse(b.starts_at!))[0];
+ const nowKind=settledNowKind({active:!!entry,block:!!currentBlock,exam:!!approachingExam,due,checkpoint:projects.some(p=>!!p.current),localMinute:localMinute(date,zone),logged,closed:!!data?.closed});
  const extraNeeds = [
   ...(pending>0?[{key:'proposals',title:`${pending} ${pending===1?'proposal':'proposals'}`,detail:'Decide in the Inbox',to:'/proposals'}]:[]),
   ...(showBrief&&hourNow<12?[{key:'brief',title:'Morning brief',detail:'See what matters today',open:()=>setBriefOpen(true)}]:[]),
@@ -301,7 +305,7 @@ export default function V7Today(){
   ...(data?.topics??[]).filter(topic=>topic.archivedAt===null&&topic.nextDueDate!==null&&topic.nextDueDate<=day).map(topic=>({key:topic.id,title:topic.title,detail:'Practice due',to:'/practice#topic-'+topic.id})),
  ];
  const needsYou=home.data?<TodayNeedsYou home={home.data} day={day} zone={zone} now={now} hideLife={hideLife||!lifeEnabled}
-  extra={extraNeeds} reviewInNow={v12Grid&&!entry&&!(next&&Date.parse(next.startsAt)<=now)&&due>0}
+  extra={extraNeeds} reviewInNow={v12Grid&&nowKind==='review'}
   onRefresh={()=>home.refetch()} onStartReview={()=>navigate('/review?start=1')}/>:null;
  const v12Day=v12Grid&&home.data?<>
   <SettledDay home={home.data} day={day} zone={zone} now={now} blocks={blocks} logged={logged} planned={planned} hideLife={hideLife||!lifeEnabled}
@@ -312,7 +316,7 @@ export default function V7Today(){
   due={due} reviewed={data?.answered??0} reviewMinutes={reviewMinutes??10} pending={!!entry} closed={!!data?.closed}
   afterExam={!!examHome?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,now))}
   workspace={workspace??undefined} projects={projects} tasks={data?.tasks??[]} commitment={nextCommitment} onCommitmentDetails={(block,opener)=>{blockOpener.current=opener;setEditingBlock(block);}}
-  signature={signature} startingFocus={busy} v12={v12Grid} needsSlot={v12Grid?needsYou:undefined} daySlot={v12Day}
+  signature={signature} startingFocus={busy} v12={v12Grid} nowKind={nowKind} activeEntry={entry??undefined} activeClock={clock?.label} currentBlock={currentBlock} approachingExam={approachingExam} onStartBlock={block=>{void startBlock(block);}} onToggleFocus={active=>{void toggle(active);}} needsSlot={v12Grid?needsYou:undefined} daySlot={v12Day}
   onFocus={()=>setQuick(true)} onStartFocus={(title,links)=>{void act(async()=>{
     const study=getStudyApi();
     if(await study.activeStudyEntry())throw Error('A focus session is already running.');
@@ -438,7 +442,7 @@ export default function V7Today(){
     {pending>0&&<Link className="v7-today-need" to="/proposals"><span className="v7-today-fan" aria-hidden="true"><i/><i/><i/></span><span><strong>{pending} {pending===1?'proposal':'proposals'} from your tutor</strong><small>Decide in the Inbox.</small></span><ChevronRight aria-hidden="true"/></Link>}
    </section>}
    {!v12Grid&&continuePaths}
-   {!v12Grid&&examRows&&<TodayUpNext>{examRows}</TodayUpNext>}
+   {examRows&&<TodayUpNext>{examRows}</TodayUpNext>}
    {beta&&!v12Grid&&dailyTargets}
    {!lifeEnabled&&beta&&!v12Grid&&money&&<MoneyTodayCard card={money}/>}
    {!beta&&offerClose(hourNow,!!data?.closed)&&<section className="v7-card v7-today-close" aria-label="Close the day">
