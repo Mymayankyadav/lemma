@@ -11,7 +11,7 @@ import {PracticeQuestion} from '../PracticeQuestion';
 import {TodaySchedulerView} from '../Views';
 import {useAdaptive} from '../useAdaptive';
 import {StatsCardBudget,StatsPathDetails,FitEstimateBasis,type StatsPathFits} from './StatsValues';
-import {Skeleton} from '../../../ui/v7/components';
+import {Skeleton} from '../../../ui/v7/SurfaceContent';
 
 /** Details remain reachable without turning the home screen into a diagnostics report. */
 export function StudyModelDetailsContent(){
@@ -19,7 +19,7 @@ export function StudyModelDetailsContent(){
  const atlasEnabled=isFlagOn('atlasV3'),schedulerEnabled=!!(settings.data?.flags?.time_block||settings.data?.flags?.recheck_v2);
  const required=[settings,...(atlasEnabled?[atlas]:[]),...(schedulerEnabled?[scheduler]:[])];
  if(required.some(query=>!query.data&&query.error))return <p role="alert">Schedule details unavailable. <button type="button" onClick={()=>{for(const query of required)if(!query.data&&query.error)void query.refetch();}}>Try again</button></p>;
- if(required.some(query=>!query.data))return <section aria-label="Loading schedule details" role="status" className="adaptive-panel"><Skeleton/><Skeleton/><Skeleton/></section>;
+ if(required.some(query=>!query.data))return <section aria-label="Loading schedule details" className="adaptive-panel">{isFlagOn('v12Look')?<Skeleton/>:<p role="status">Loading schedule…</p>}</section>;
  const model=atlasEnabled?atlas.data:undefined;
  const fits:StatsPathFits=Object.fromEntries([...new Set([...Object.keys(model?.fits??{}),...Object.keys(model?.pathTimes??{})])].map(id=>[id,{title:model?.pathTimes?.[id]?.title??'Plan fit',fit:model?.fits[id],schedule:model?.pathTimes?.[id]}]));
  return <>

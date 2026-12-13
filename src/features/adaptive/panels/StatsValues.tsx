@@ -33,16 +33,18 @@ export function ScheduleWarnings({projectId,time,today,zone,showDeadline=true}:{
  const ended=!!horizon&&horizon<today;
  const [action,setAction]=useState<'deadline'|'last'|'archive'>();
  const [date,setDate]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const lock=useRef(false),client=useQueryClient(),generation=authGeneration();
+ const lock=useRef(false),openedFor=useRef<{generation:number;projectId:string}|null>(null),client=useQueryClient();
  if(!passed&&!conflict&&!ended)return null;
  const minDate=localDate(zone,Date.now());
  function open(next:'deadline'|'last'|'archive'){
+  openedFor.current={generation:authGeneration(),projectId};
   setError('');setDate(next==='last'?time.deadlineDate??minDate:minDate);setAction(next);
  }
  async function save(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
   if(lock.current||!action)return;
-  if(generation!==authGeneration()){setError('The account changed. Reopen this path.');return;}
+  const generation=openedFor.current?.generation;
+  if(generation!==authGeneration()||openedFor.current?.projectId!==projectId){setError('The account or path changed. Reopen this path.');return;}
   const deadline=action==='deadline'?instantInZone(date+'T23:59',zone):null;
   if(action==='deadline'&&(!deadline||date<minDate)||action==='last'&&(!instantInZone(date+'T12:00',zone)||date<minDate||!!time.deadlineDate&&date>time.deadlineDate)){
    setError('Choose a valid date within the planning period.');return;
@@ -61,7 +63,7 @@ export function ScheduleWarnings({projectId,time,today,zone,showDeadline=true}:{
   {!passed&&ended&&<p>Last study day passed ({statsDate(horizon!,false)}).</p>}
   {conflict&&<p>Last study day {statsDate(time.lastStudyOn!,false)} is after the deadline {statsDate(time.deadlineDate!,false)}. Planning stops at the deadline.</p>}
   {!action&&<div>
-   {ended?<><button type="button" onClick={()=>open('deadline')}>Set new deadline</button> <button type="button" onClick={()=>open('archive')}>Archive path</button></>:
+   {passed?<><button type="button" onClick={()=>open('deadline')}>Set new deadline</button> <button type="button" onClick={()=>open('archive')}>Archive path</button></>:
     <button type="button" onClick={()=>open('last')}>Fix last study day</button>}
   </div>}
   {action&&<form onSubmit={event=>{void save(event);}}>

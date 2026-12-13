@@ -13,7 +13,7 @@ import {reentryProbes,finalReviews,allocateProjects,type FinalReview} from './sc
 import {bridgeStrength,bridgeCounts,type AtlasLink} from './links.ts';
 import {DAY,logit,clamp} from './math.ts';
 import {examBlock,type ExamInput} from '../exam/block.ts';
-import {projectTime,studyHorizon,studyDay,type ProjectTime} from './time.ts';
+import {projectTime,studyHorizon,studyDay,localDate,type ProjectTime} from './time.ts';
 export type AtlasRows={examInputs?:ExamInput[];settings:any;concepts:any[];projects:any[];checkpoints:any[];cpConcepts:any[];sessions:any[];attempts?:any[];attemptTags?:any[];instructionEvents?:any[];atlasLinks?:any[];prereqs?:any[];aliases?:any[];modelFits?:any[];items?:any[];assumptions?:any[];cards?:any[];notes?:any[];reviews?:any[];intervals?:any[];busy?:any[];studyEntries?:any[]};
 export type FacetValue=Estimate&{certified:boolean;status:string};
 export type AtlasPlanTime={title:string;slug:string;time:ProjectTime;today:string;zone:string};
@@ -74,17 +74,18 @@ export function assembleAtlas(rows:AtlasRows,now:Date,collectCandidates?:(action
  for(const block of historical){const d=new Date(block.starts_at),kept=(rows.studyEntries??[]).some(e=>e.calendar_block_id===block.id&&e.status!=='voided');const observed={weekday:d.getUTCDay(),slot:Math.floor(d.getUTCHours()/6),minutes:Math.max(1,(Date.parse(block.ends_at)-Date.parse(block.starts_at))/60000),day:Math.floor(d.getTime()/DAY)};attendanceRows.push({p:attendanceProbability(attendance,observed),y:kept?1:0,at:d.getTime()});attendance=updateAttendance(attendance,observed,kept);}
  health.push(durationDiagnostics(durationObs),attendanceDiagnostics(attendanceRows));
  const today=studyDay(st,now),zone=st.time_zone||'UTC';
- const pathTimes:Record<string,AtlasPlanTime>=Object.fromEntries(rows.projects.map(p=>[p.id,{title:p.title,slug:p.slug,time:projectTime(p,zone),today,zone}]));
- const eligible=rows.projects.map(p=>({...p,last_study_on:studyHorizon(pathTimes[p.id].time)})).filter(p=>!p.last_study_on||p.last_study_on>=today);
+ const planningProjects=rows.projects.filter(p=>p.status!=='archived'&&p.status!=='done'&&p.status!=='paused');
+ const pathTimes:Record<string,AtlasPlanTime>=Object.fromEntries(planningProjects.map(p=>[p.id,{title:p.title,slug:p.slug,time:projectTime(p,zone),today,zone}]));
+ const eligible=planningProjects.map(p=>({...p,last_study_on:studyHorizon(pathTimes[p.id].time)})).filter(p=>!p.last_study_on||p.last_study_on>=today);
  const eligibleIds=new Set(eligible.map(p=>p.id)),expiredIds=new Set(rows.projects.filter(p=>!eligibleIds.has(p.id)).map(p=>p.id));
  const wd=st.capacity?.weekday_minutes,capacity=Array.isArray(wd)?wd[now.getUTCDay()]:(typeof wd==='number'?wd:null),needs:Record<string,number>={},fits:AtlasReadModel['fits']={},durations:AtlasReadModel['durations']={};
  for(const p of eligible){const cps=rows.checkpoints.filter(c=>c.project_id===p.id&&c.status!=='demonstrated'&&(!c.plan_state||c.plan_state==='active')),required:ReturnType<typeof predictDuration>[]=[],core:typeof required=[];
   for(const c of cps){const k=rows.cpConcepts.find(x=>x.checkpoint_id===c.id)?.concept_id,pt=k?predict(model,k,'use',time):0,d=testOutDuration(predictDuration(duration,{estimate:c.estimate_minutes??60,kind:c.kind==='milestone'?1:0,difficulty:k?-logit(pt):0}),pt);durations[c.id]=d;required.push(d);if(c.tier==='core')core.push(d);}
-  const planned:Block[]=(rows.busy??[]).filter(b=>b.kind!=='busy'&&b.status!=='cancelled'&&Date.parse(b.starts_at)>=time&&(!p.last_study_on||String(b.starts_at).slice(0,10)<=p.last_study_on)).map(b=>({weekday:new Date(b.starts_at).getUTCDay(),slot:Math.floor(new Date(b.starts_at).getUTCHours()/6),minutes:Math.max(0,(Date.parse(b.ends_at)-Date.parse(b.starts_at))/60000)}));
+  const planned:Block[]=(rows.busy??[]).filter(b=>b.kind!=='busy'&&b.status!=='cancelled'&&Date.parse(b.starts_at)>=time&&(!p.last_study_on||localDate(zone,b.ends_at)<=p.last_study_on)).map(b=>({weekday:new Date(b.starts_at).getUTCDay(),slot:Math.floor(new Date(b.starts_at).getUTCHours()/6),minutes:Math.max(0,(Date.parse(b.ends_at)-Date.parse(b.starts_at))/60000)}));
   // No planned blocks yet: the declared weekday capacity stands in for them (one block per study day up to last_study_on, shared evenly by
   // the projects still running that day), still weighed by P(kept). Without it supply would be 0 and every project would read infeasible.
-  const blocks:Block[]=planned.length||!wd?planned:declaredBlocks(wd,now,p.last_study_on,eligible);
-  fits[p.id]={...feasibility(required,core,supplyMoments(attendance,blocks)),defaultEstimates:cps.filter(c=>c.estimate_minutes==null).length,durationObservations:duration.n};needs[p.id]=required.reduce((z,d)=>z+d.mean,0);
+  const blocks:Block[]=planned.length||!wd?planned:declaredBlocks(wd,new Date(today+'T00:00:00Z'),p.last_study_on,eligible);
+  fits[p.id]={...feasibility(required,core,supplyMoments(attendance,blocks)),defaultEstimates:cps.filter(c=>c.estimate_minutes==null).length,durationObservations:durationObs.length};needs[p.id]=required.reduce((z,d)=>z+d.mean,0);
  }
  const budget=cardBudget({capacity:capacity??0,reviewShare:st.capacity?.review_share??.25,reviewBudget:st.review_budget?.minutes,quotaShare:settings.card_quota_share,used7:(rows.notes??[]).filter(n=>Date.parse(n.created_at)>time-7*DAY).reduce((z,n)=>z+(n.atlas_kind==='skeleton'?3:1),0),usedToday:(rows.notes??[]).filter(n=>String(n.created_at).slice(0,10)===now.toISOString().slice(0,10)).reduce((z,n)=>z+(n.atlas_kind==='skeleton'?3:1),0)});
  const actions:Action[]=[],finalReviewList:FinalReview[]=[];

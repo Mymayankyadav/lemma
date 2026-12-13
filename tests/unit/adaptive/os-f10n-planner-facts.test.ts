@@ -25,10 +25,11 @@ describe('OS-F10N planner facts from synthetic rows',()=>{
   expect(s.queue.items.some(a=>a.ref.includes('expired/'))).toBe(false);
   expect(s.queue.items.some(a=>a.type==='step'||a.type==='cp')).toBe(true);
   const atlas=assembleAtlas(rows,now);
-  expect(atlas.fits[p.id]).toBeUndefined();
+  expect(atlas.fits[p.id]).toBeUndefined();expect(atlas.pathTimes?.[p.id].time.deadlineDate).toBe('2026-11-20');
   expect(atlas.fits['proj-open']).toBeDefined();
   expect(atlas.queue.items.some(a=>a.project_id===p.id)).toBe(false);
   expect(atlas.allocation.some(a=>a.id===p.id)).toBe(false);
+  rows.projects[0].status='archived';const archived=assembleAtlas(rows,now);expect(archived.pathTimes?.[p.id]).toBeUndefined();
  });
  it('explains positive capacity with zero queue availability, including when today is fully used',()=>{
   const rows=fixture();rows.projects[1].target_date='2026-11-20';rows.projects[1].last_study_on='2026-11-20';

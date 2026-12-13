@@ -9,6 +9,7 @@ import {rowsFor} from '../adaptive/rows';
 import {TodaySchedulerView,Feasibility} from '../../../src/features/adaptive/Views';
 import {ScheduleWarnings,StatsFitDetails} from '../../../src/features/adaptive/panels/StatsValues';
 import {StudyModelDetailsContent} from '../../../src/features/adaptive/panels/LearningDetails';
+import {publishAuth} from '../../../src/data/authBoundary';
 const mock=vi.hoisted(()=>({update:vi.fn(),settings:{} as any,atlas:{} as any,scheduler:{} as any,look:false}));
 vi.mock('../../../src/data',()=>({getApi:()=>({updateProject:mock.update})}));
 vi.mock('../../../src/data/hooks',()=>({useSettings:()=>mock.settings}));
@@ -63,6 +64,14 @@ describe('OS-F10N planner diagnostics',()=>{
   await act(async()=>{host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
   expect(mock.update).toHaveBeenLastCalledWith(id,{status:'archived'});
  });
+ it('does not submit a stale date editor after the account changes',async()=>{
+  publishAuth({id:'fixture-owner-a'});
+  const p=view().state.projects[id],node=<ScheduleWarnings projectId={id} time={p.time} today="2026-11-21" zone="Asia/Kolkata"/>;
+  mount(node);act(()=>button('Set new deadline').click());
+  publishAuth({id:'fixture-owner-b'});mount(<ScheduleWarnings projectId={id} time={p.time} today="2026-11-21" zone="Asia/Kolkata"/>);
+  await act(async()=>{host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
+  expect(mock.update).not.toHaveBeenCalled();expect(host.textContent).toContain('The account or path changed');
+ });
  it('labels the model estimate and missing checkpoint estimates',()=>{
   const rows=fixture('2026-11-30');rows.checkpoints.forEach(c=>{c.estimate_minutes=null;});
   const fit=assembleAtlas(rows,now).fits[id];mount(<StatsFitDetails {...fit}/>);
@@ -79,5 +88,7 @@ describe('OS-F10N planner diagnostics',()=>{
   expect(host.textContent).toContain('Deadline passed');expect(host.querySelector('[aria-label="Loading schedule details"]')).toBeNull();
   mock.atlas={...mock.atlas,isFetching:true};mount(<StudyModelDetailsContent/>);
   expect(host.textContent).toContain('Deadline passed');expect(host.querySelector('[aria-label="Loading schedule details"]')).toBeNull();
+  mock.settings={data:{flags:{}}};mock.atlas={data:assembleAtlas(rowsFor([]),now)};mount(<StudyModelDetailsContent/>);
+  expect(host.textContent).toContain('No paths to schedule.');expect(host.querySelector('[aria-label="Loading schedule details"]')).toBeNull();expect(host.querySelector('[role=alert]')).toBeNull();
  });
 });
