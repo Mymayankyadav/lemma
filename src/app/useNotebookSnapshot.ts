@@ -3,18 +3,19 @@ import {useQueryClient,type QueryClient} from '@tanstack/react-query'
 import {authGeneration,authOwner,authSignedOut,onAccountChange} from '../data/authBoundary'
 import {readDeviceSession,subscribeDeviceSession} from '../data/deviceSession'
 import {clearOwnerChangesCursor} from '../data/sync'
-import {claimOfflineOwner,clearOfflineHandoff,deleteOfflineSnapshot,forgetOfflineCursor,hydrateOfflineSnapshot,isOfflineKey,saveOfflineSnapshot,stageOfflineHandoff} from '../lib/offline-cache'
+import {claimOfflineOwner,clearOfflineHandoff,deleteOfflineSnapshot,forgetOfflineCursor,hydrateOfflineSnapshot,isOfflineKey,saveOfflineSnapshot,stageOfflineHandoff,offlineKeyForGeneration} from '../lib/offline-cache'
 import {invalidatePreBootSnapshot} from '../features/home/v7/lifeWorkspaceBoot'
 
 type NotebookSession=NonNullable<ReturnType<typeof readDeviceSession>>
+const accountRevisions=new WeakMap<QueryClient,number>()
 const prepared=new WeakMap<QueryClient,{session:NotebookSession;promise:Promise<number|null>}>()
 /** A first SDK confirmation of the saved owner is allowed. A logout or a
  * round trip through another account is not, even if the same session returns. */
-export function notebookSessionFence(session:NotebookSession):()=>boolean{
- const generation=authGeneration(),initialOwner=authOwner()
+export function notebookSessionFence(session:NotebookSession,client?:QueryClient):()=>boolean{
+ const generation=authGeneration(),initialOwner=authOwner(),revision=client?accountRevisions.get(client)??0:0
  return ()=>{
   const current=readDeviceSession(),owner=authOwner(),currentGeneration=authGeneration()
-  return !authSignedOut()&&(!owner||owner===session.ownerId)&&
+  return (!client||(accountRevisions.get(client)??0)===revision)&&!authSignedOut()&&(!owner||owner===session.ownerId)&&
    current?.ownerId===session.ownerId&&current.sessionId===session.sessionId&&
    (currentGeneration===generation||(!initialOwner&&currentGeneration===generation+1&&owner===session.ownerId))
  }
@@ -25,6 +26,7 @@ export function notebookSessionFence(session:NotebookSession):()=>boolean{
 export function watchNotebookAccount(client:QueryClient,initial:NotebookSession|null):()=>void{
  let owner=initial?.ownerId??authOwner(),session=initial
  const retire=(previous:string)=>{
+  accountRevisions.set(client,(accountRevisions.get(client)??0)+1)
   prepared.delete(client)
   void client.cancelQueries()
   client.removeQueries({predicate:query=>query.queryKey[0]!=='auth'})
@@ -44,6 +46,7 @@ export function watchNotebookAccount(client:QueryClient,initial:NotebookSession|
   if(session&&(current?.ownerId!==session.ownerId||current.sessionId!==session.sessionId)){
    retire(session.ownerId)
    session=null
+   owner=null
   }
   if(current?.ownerId===owner)session=current
  })
@@ -54,9 +57,9 @@ export function watchNotebookAccount(client:QueryClient,initial:NotebookSession|
 export function prepareNotebookSnapshot(session:NotebookSession,client:QueryClient):Promise<number|null>{
  const prior=prepared.get(client)
  if(prior?.session.ownerId===session.ownerId&&prior.session.sessionId===session.sessionId)return prior.promise
- const canRead=notebookSessionFence(session)
+ const canRead=notebookSessionFence(session,client)
  if(canRead())void claimOfflineOwner(session.ownerId).catch(()=>undefined)
- const promise=hydrateOfflineSnapshot(session.ownerId,client,Date.now(),{canHydrate:canRead,acceptKey:key=>key[0]!=='settings'}).catch(()=>null)
+ const promise=hydrateOfflineSnapshot(session.ownerId,client,Date.now(),{canHydrate:canRead,acceptKey:key=>key[0]!=='settings',mapKey:key=>offlineKeyForGeneration(key,session.ownerId,authGeneration()||1)}).catch(()=>null)
  prepared.set(client,{session,promise})
  return promise
 }
@@ -67,7 +70,7 @@ export function useNotebookSnapshot(owner:string):void {
   const session=readDeviceSession()
   if(session?.ownerId!==owner)return
   let active=true
-  const sameSession=notebookSessionFence(session)
+  const sameSession=notebookSessionFence(session,client)
   const canRead=()=>active&&sameSession()
   // Settings in the snapshot are a small projection, not a complete Settings response.
   void prepareNotebookSnapshot(session,client)

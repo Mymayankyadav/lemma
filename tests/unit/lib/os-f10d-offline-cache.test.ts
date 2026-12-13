@@ -1,6 +1,8 @@
 import {describe,expect,it} from 'vitest'
 import {QueryClient} from '@tanstack/react-query'
-import {clearOfflineHandoff,hydrateOfflineSnapshot,isOfflineKey,readOfflineHandoff,snapshotFromClient,stageOfflineHandoff} from '../../../src/lib/offline-cache'
+import {clearOfflineHandoff,hydrateOfflineSnapshot,isOfflineKey,offlineKeyForGeneration,readOfflineHandoff,snapshotFromClient,stageOfflineHandoff} from '../../../src/lib/offline-cache'
+
+import {replay} from '../../../supabase/functions/_shared/adaptive/measure'
 
 const owner='owner-a',other='owner-b'
 const now=Date.now()
@@ -30,6 +32,34 @@ describe('OS-F10D expanded study snapshot',()=>{
    for(const key of keys)expect(restored.getQueryData(key)).toEqual(source.getQueryData(key))
    expect(restored.getQueryState(keys[0])?.dataUpdatedAt).toBe(now)
   }finally{clearOfflineHandoff(owner);source.clear();restored.clear()}
+ })
+ it('rekeys saved calendar and Today entries to the current owner generation',async()=>{
+  const client=new QueryClient()
+  const old=['calendar-ranges','live:owner-a:9','2026-12-14','2026-12-15']
+  const latest=['calendar-ranges','live:owner-a:10','2026-12-14','2026-12-15']
+  const day=['home','today-day','live',null,owner,9,'2026-12-14','UTC']
+  try{
+   stageOfflineHandoff(owner,old,{entries:['old']},now-1,now)
+   stageOfflineHandoff(owner,latest,{entries:['new']},now,now)
+   stageOfflineHandoff(owner,day,{logged:20},now,now)
+   await hydrateOfflineSnapshot(owner,client,now,{mapKey:key=>offlineKeyForGeneration(key,owner,1)})
+   expect(client.getQueryData(['calendar-ranges','live:owner-a:1','2026-12-14','2026-12-15'])).toEqual({entries:['new']})
+   expect(client.getQueryData(['home','today-day','live',null,owner,1,'2026-12-14','UTC'])).toEqual({logged:20})
+   expect(client.getQueryData(old)).toBeUndefined()
+  }finally{clearOfflineHandoff(owner);client.clear()}
+ })
+ it('reconstructs Atlas runtime lookups rather than hydrating JSON-shaped classes',async()=>{
+  const client=new QueryClient(),model=replay({concepts:[],attempts:[]},{},now)
+  try{
+   stageOfflineHandoff(owner,['atlas-model'],{model,facets:{},health:[]},now,now)
+   const saved=readOfflineHandoff(owner,now)?.entries[0]?.data as {model:Record<string,unknown>}
+   expect(saved.model.ix).toBeUndefined()
+   expect(saved.model.post).toBeUndefined()
+   await hydrateOfflineSnapshot(owner,client,now)
+   const restored=client.getQueryData<{model:typeof model}>(['atlas-model'])?.model
+   expect(restored?.ix.concepts).toBeInstanceOf(Map)
+   expect(typeof restored?.post?.[0]?.query).toBe('function')
+  }finally{clearOfflineHandoff(owner);client.clear()}
  })
  it('excludes the workspace, Life, Money, unrecognized filters and another owner’s scoped reads',()=>{
   const client=new QueryClient()

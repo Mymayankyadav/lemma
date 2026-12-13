@@ -57,7 +57,7 @@ const returningSession=(()=>{
  try{if(sessionStorage.getItem('lemma:sign-in-return')||sessionStorage.getItem('lemma:oauth-return'))return null}catch{/* Storage unavailable */}
  return readDeviceSession()
 })()
-const returningSessionCurrent=returningSession?notebookSessionFence(returningSession):()=>false
+const returningSessionCurrent=returningSession?notebookSessionFence(returningSession,queryClient):()=>false
 // Bind before starting IndexedDB, not in a component effect.
 if(getMode()==='live')watchNotebookAccount(queryClient,readDeviceSession())
 const notebookReady=returningSession?prepareNotebookSnapshot(returningSession,queryClient):Promise.resolve(null)

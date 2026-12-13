@@ -86,7 +86,7 @@ describe('OS-F10D durable checkpoints',()=>{
   memoryDatabase()
   const boot=client(),session=device.session!
   const stop=watchNotebookAccount(boot,session)
-  const fence=notebookSessionFence(session)
+  const fence=notebookSessionFence(session,boot)
   try{
    boot.setQueryData(home,{title:'Owner A'})
    await saveOfflineCheckpoint(owner,boot,42,()=>false)

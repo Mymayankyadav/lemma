@@ -108,7 +108,7 @@ function ownerIdentity(value:unknown,owner?:string):boolean{
 export function isOfflineKey(key:readonly unknown[],owner?:string):key is OfflineKey {
  const [family,a,b,c]=key
  if(typeof family!=='string')return false
- if(key.length===1)return ['home','projects','decks','styles','settings','atlas','proposals','subjects','review-log','tasks'].includes(String(family))
+ if(key.length===1)return ['home','projects','decks','styles','settings','atlas','atlas-model','proposals','subjects','review-log','tasks'].includes(String(family))
  if(family==='review-items')return key.length===2&&reviewFilter(a)
  if(family==='v7-cards'||family==='cards-page')return key.length===2&&cardFilter(a)
  if(family==='cards')return key.length===3&&safeText(a)&&optionalText(b)
@@ -127,6 +127,15 @@ export function isOfflineKey(key:readonly unknown[],owner?:string):key is Offlin
  if(key.length===4&&family==='exam')return key.slice(1).every(Boolean)
  if(key.length===5&&family==='exam-attempts')return key.slice(1).every(Boolean)&&/^\d+$/.test(String(key[4]))
  return key.length===3&&family==='checkpoint'&&!!a&&!!b
+}
+/** Auth generation is process-local; disk entries keep their owner but are
+ * rekeyed to the current process when restoring a verified saved session. */
+export function offlineKeyForGeneration(key:OfflineKey,owner:string,generation:number):OfflineKey{
+ if(!isOfflineKey(key,owner))return key
+ if(['calendar-ranges','calendar-dues','progress-study'].includes(String(key[0])))
+  return [key[0],'live:'+owner+':'+generation,...key.slice(2)]
+ if(key[0]==='home'&&key[1]==='today-day')return [...key.slice(0,5),generation,...key.slice(6)]
+ return key
 }
 /** Normalize API/Push/Widget and private credential key spellings before redaction.
  * Never let snake_case, kebab-case, dots or spaces bypass the offline allowlist. */
@@ -162,6 +171,24 @@ export function scrubOfflineData(value:unknown):unknown {
  }
  return clean(value,0)
 }
+// Atlas's runtime model includes Maps and Posterior instances. Save its
+// deterministic replay inputs instead of serializing those objects as JSON.
+function atlasProjection(value:unknown):Record<string,unknown>|null{
+ if(!keyObject(value)||!keyObject(value.model))return null
+ const {facts,fit,now,research}=value.model
+ if(!keyObject(facts)||!Array.isArray(facts.concepts)||!Array.isArray(facts.attempts)||
+  !keyObject(fit)||!safeNumber(now)||typeof research!=='boolean')return null
+ return {...value,model:{facts,fit,now,research}}
+}
+async function restoreAtlas(value:unknown):Promise<unknown>{
+ const projection=atlasProjection(value)
+ if(!projection)return undefined
+ const model=projection.model as Pick<import('../../supabase/functions/_shared/adaptive/measure').MeasurementState,'facts'|'fit'|'now'|'research'>
+ try{
+  const {replay}=await import('../../supabase/functions/_shared/adaptive/measure')
+  return {...projection,model:replay(model.facts,model.fit,model.now,{research:model.research})}
+ }catch{return undefined}
+}
 function sizeOf(value:unknown):number{return encoder.encode(JSON.stringify(value)).byteLength}
 function projectSlug(entry:OfflineEntry):string|null {
  const slug=entry.key[0]==='exam'||entry.key[0]==='exam-attempts'?entry.key[3]:
@@ -174,7 +201,8 @@ export function boundOfflineEntries(entries:OfflineEntry[],now=Date.now(),maxByt
   // Validate before redaction too: a tampered projection with a secret field
   // must be rejected, not silently normalized into an apparently valid record.
   .filter(e=>e.key[0]!=='settings'||isOfflineSettings(e.data))
-  .map(e=>({...e,data:scrubOfflineData(e.data)}))
+  .map(e=>({...e,data:scrubOfflineData(e.key[0]==='atlas-model'?atlasProjection(e.data):e.data)}))
+  .filter(e=>e.key[0]!=='atlas-model'||e.data!==null)
   .filter(e=>e.key[0]!=='settings'||isOfflineSettings(e.data))
  const latest=new Map<string,OfflineEntry>()
  for(const entry of valid){
@@ -371,10 +399,13 @@ export async function readOfflineSnapshot(userId:string,now=Date.now()):Promise<
  }finally{db.close()}
 }
 export async function hydrateOfflineSnapshot(userId:string,client:QueryClient,now=Date.now(),
- options:{canHydrate?:()=>boolean;acceptKey?:(key:OfflineKey)=>boolean}={}):Promise<number|null>{
+ options:{canHydrate?:()=>boolean;acceptKey?:(key:OfflineKey)=>boolean;mapKey?:(key:OfflineKey)=>OfflineKey}={}):Promise<number|null>{
  const snapshot=await readOfflineSnapshot(userId,now).catch(()=>readOfflineHandoff(userId,now))
  if(!snapshot||options.canHydrate?.()===false)return null
- const accepted=snapshot.entries.filter(entry=>options.acceptKey?.(entry.key)!==false)
+ const decoded=await Promise.all(snapshot.entries.filter(entry=>options.acceptKey?.(entry.key)!==false).map(async entry=>
+  entry.key[0]==='atlas-model'?{...entry,data:await restoreAtlas(entry.data)}:entry))
+ if(options.canHydrate?.()===false)return null
+ const accepted=decoded.filter(entry=>entry.data!==undefined).map(entry=>({...entry,key:options.mapKey?.(entry.key)??entry.key})).sort((a,b)=>b.savedAt-a.savedAt)
  // Never adopt a newer disk cursor while keeping an older in-memory projection.
  if(snapshot.checkpoint&&!accepted.some(entry=>client.getQueryData(entry.key)!==undefined))
   clientCheckpoints.set(client,{owner:userId,checkpoint:snapshot.checkpoint})

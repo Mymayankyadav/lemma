@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyOwnerChangePage, parseOwnerChangePage } from '../../../src/data/sync/feed'
 import { clearOwnerChangesCursor, subscribeOwnerChanges } from '../../../src/data/sync'
+import {publishAuth} from '../../../src/data/authBoundary'
 import { CARD_SCHEDULE_KEYS,invalidateAfterWrite,invalidateOwnerChanges } from '../../../src/data/sync/keys'
 
 const delta = (resource: string, cursor = 1) => ({
@@ -195,5 +196,22 @@ describe('N54.1 owner changes and targeted invalidation', () => {
   await vi.advanceTimersByTimeAsync(60_000)
   expect(read).toHaveBeenCalledTimes(1)
   noop()
+ })
+ it('retains an in-flight first poll when the SDK confirms the same saved owner',async()=>{
+  const client=queryClient()
+  client.setQueryData(['tasks'],1)
+  let release!:(value:unknown)=>void
+  const read=vi.fn((cursor:number)=>cursor===0?new Promise(resolve=>{release=resolve}):Promise.resolve(page([],1)))
+  const stop=subscribeOwnerChanges('account-a',client,read)
+  try{
+   await vi.advanceTimersByTimeAsync(0)
+   expect(read).toHaveBeenCalledExactlyOnceWith(0)
+   publishAuth({id:'account-a'})
+   release(page())
+   await vi.advanceTimersByTimeAsync(0)
+   expect(client.getQueryState(['tasks'])?.isInvalidated).toBe(true)
+   await vi.advanceTimersByTimeAsync(15_000)
+   expect(read).toHaveBeenLastCalledWith(1)
+  }finally{stop();publishAuth(null);client.clear()}
  })
 })

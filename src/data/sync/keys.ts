@@ -90,7 +90,7 @@ export function ownerChangePrefixes(resources:readonly string[],reset=false):Set
  if(reset||resources.some(resource=>!Object.prototype.hasOwnProperty.call(RESOURCE_KEYS,resource)))return null
  const prefixes=new Set(resources.flatMap(resource=>RESOURCE_KEYS[resource]??[]))
  // Adaptive state depends on these same owner facts; undo and connector writes must refresh it too.
- if(resources.some(resource=>['settings','projects','checkpoints','checkpoint_prereqs','checkpoint_concepts','concepts','concept_links','sessions','misconceptions','cards','notes','reviews','study_intervals','calendar_blocks'].includes(resource)))prefixes.add('adaptive')
+ if(resources.some(resource=>['settings','projects','checkpoints','checkpoint_prereqs','checkpoint_concepts','concepts','concept_links','sessions','misconceptions','cards','notes','reviews','study_intervals','calendar_blocks','study_entries','study_events','review_corrections','exam_sittings','exam_attempts'].includes(resource))){prefixes.add('adaptive');prefixes.add('atlas-model')}
  for(const prefix of writePrefixes([...prefixes]))prefixes.add(prefix)
  if(prefixes.has('calendar')){prefixes.add('calendar-ranges');prefixes.add('calendar-dues')}
  if(prefixes.has('progress'))prefixes.add('progress-study')

@@ -50,11 +50,17 @@ function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges
  let timer: ReturnType<typeof setTimeout> | null = null
  // Capture before the RPC, not after it: even A -> B -> A must discard A's
  // old response. Storage changes can precede the SDK account notification.
- const generation=authGeneration(),session=readDeviceSession()
+ let generation=authGeneration(),confirmed=authOwner()===owner
+ const session=readDeviceSession()
  const current=()=>!disposed&&activeOwner===owner&&activeClient===client&&
   authGeneration()===generation&&!authSignedOut()&&(!authOwner()||authOwner()===owner)&&
   (!session||(readDeviceSession()?.ownerId===session.ownerId&&readDeviceSession()?.sessionId===session.sessionId))
- const unfence=onAccountChange(()=>{
+ const unfence=onAccountChange(user=>{
+  // The first SDK confirmation of the same returning owner is not a switch.
+  if(!confirmed&&user?.id===owner&&authGeneration()===generation+1){
+   generation=authGeneration();confirmed=true
+   if(current())return
+  }
   if(!current()&&activeOwner===owner&&activeClient===client)clearOwnerChangesCursor()
  })
 
@@ -112,7 +118,8 @@ function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges
    // the previous durable cursor, refresh, and require a reset at the tail.
    if(current()&&!pendingReset){
     pendingReset=true
-    await invalidateOwnerChanges(client,[],true).catch(()=>undefined)
+    await client.cancelQueries({predicate:query=>query.queryKey[0]!=='auth'&&query.queryKey[0]!=='bootstrap'}).catch(()=>undefined)
+    if(current())await invalidateOwnerChanges(client,[],true).catch(()=>undefined)
    }
    retryCount = Math.min(retryCount + 1, 6)
    delay = Math.min(MAX_BACKOFF_MS, 1_000 * 2 ** retryCount)
