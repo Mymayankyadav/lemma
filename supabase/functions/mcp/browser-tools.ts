@@ -67,7 +67,11 @@ const rectangle: ToolInputSchema = axes && Object.keys(axes).length === 4 && ['x
   rect.required?.includes(axis) && JSON.stringify(axes[axis]) === JSON.stringify(axes.x),
 ) ? {...rect,required:undefined,minProperties:4,patternProperties:{'^[xywh](?![\\s\\S])':axes.x}} : targetFields.rect;
 const viewOverview: Record<string,ToolInputSchema> = {...viewFields,
-  kind:{enum:['say','annotate','clear_marks','highlight','dim','hide','scroll_to']},
+  kind:{enum:['say','annotate','clear_marks','highlight','dim','hide','scroll_to','ask_owner']},
+  id:session,tab_ref:{type:'string',maxLength:128},
+  choices:{type:'array',maxItems:3,items:object({id:{type:'string',maxLength:64},label:{type:'string',maxLength:40}})},
+  links:{type:'array',maxItems:5,items:object({tab_ref:{type:'string',maxLength:128},url:{type:'string',maxLength:2048},
+    label:{type:'string',maxLength:40},seek_seconds:{type:'integer',minimum:0}},['label'])},
   marks:{...marks,items:object({...markFields,type:{type:'string',enum:['box','underline','arrow','pin','label']},
     label:{type:'string',minLength:1,maxLength:80},target:object({...targetFields,capture_id:session,rect:rectangle},[]),
   },['type','target'])},
