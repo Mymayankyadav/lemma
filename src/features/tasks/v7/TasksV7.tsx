@@ -83,13 +83,12 @@ export default function TasksV7(){
  useEffect(()=>{const timer=window.setInterval(()=>setNow(new Date()),60_000);return()=>window.clearInterval(timer);},[]);
  useEffect(()=>{
   let live=true;const mine=++epoch.current;pageReady.current=false;setPhase('loading');
-  void (v12?readDetailPage():firstPage.read(undefined)).then(page=>{
+  void Promise.all([v12?readDetailPage():firstPage.read(undefined),v12?loadCalendarDues():Promise.resolve(emptyCalendarDues)]).then(([page,nextDues])=>{
    if(!live||epoch.current!==mine)return;
-   pageReady.current=true;setPage({rows:merge([],page.items),total:page.total,cursor:page.nextCursor});setPhase('ready');
+   pageReady.current=true;setDues(nextDues);setPage({rows:merge([],page.items),total:page.total,cursor:page.nextCursor});setPhase('ready');
   }).catch(error=>{if(!live||epoch.current!==mine)return;pageReady.current=false;setMessage(error instanceof Error?error.message:'Erratum: tasks didn’t load. Try again.');setPhase('error');});
   return()=>{live=false;};
  },[reload,v12]);
- useEffect(()=>{if(!v12)return;let live=true;void loadCalendarDues().then(next=>{if(live)setDues(next);}).catch(()=>{if(live)setMessage('Deadlines and practice did not load.');});return()=>{live=false;};},[reload,v12]);
  useEffect(()=>{const again=()=>setReload(value=>value+1);window.addEventListener('focus',again);return()=>window.removeEventListener('focus',again);},[]);
  const projects=useMemo(()=>(home.data?.projects??[]).filter(project=>!project.system),[home.data]);
  const [pathQuery,setPathQuery]=useState(''),[query,setQuery]=useState('');
@@ -243,7 +242,7 @@ export default function TasksV7(){
   {phase==='ready'&&<>
    {v12?<>{sections.length?sections.map(group=><section key={group.key} className="v7-tk-card v12-e-task-section" aria-label={group.label}>
     <header><h2 className="v7-eyebrow">{group.label} · {group.items.length}{group.key==='overdue'&&group.items.length!==allOverdue.length?' of '+allOverdue.length:''}</h2>{group.key==='overdue'&&<Button small variant="ghost" onClick={()=>{setBulkDate(shiftDay(civilDay(now,zone),1));setBulkOpen(true);}}>Reschedule all</Button>}</header>
-    <ul>{group.items.map(item=>item.type==='task'?rowFor(item.value,group.items.flatMap(other=>other.type==='task'&&other.value.status===item.value.status?[other.value]:[])):<li key={item.key} className="v7-tk-row" data-due-id={item.key}><div className="v7-tk-main"><span className="v12-e-due-icon"><Flag aria-hidden="true"/></span><div className="v7-tk-body"><p className="v7-tk-title">{item.value.title}</p><p className="v7-tk-chips"><span data-tone={item.overdue?'overdue':undefined}>{item.date?dayWord(item.date,now,zone):'No date'}</span> · {item.type==='deadline'?'Deadline':'Practice'}{item.type==='deadline'&&item.value.remainingMinutes!=null?' · '+estimateText(item.value.remainingMinutes):''}{item.type==='deadline'&&item.value.projectId&&look.get(item.value.projectId)?' · '+look.get(item.value.projectId)?.title:''}</p></div><Button small variant="ghost" onClick={()=>navigate(item.type==='deadline'?'/calendar?view=day&date='+item.date+'&plan=1':'/practice#topic-'+item.value.id)}>{item.type==='deadline'?'Plan':'Practice'}</Button></div></li>)}</ul></section>):<EmptyMoment title={term?'No matching tasks':'Nothing to do here'} action={term?{label:'Clear search',onClick:()=>setQuery('')}:total===0?{label:'Add a task',to:'/tasks?new=1'}:undefined}/>}</>:(()=>{
+    <ul>{group.items.map(item=>item.type==='task'?rowFor(item.value,group.items.flatMap(other=>other.type==='task'&&other.value.status===item.value.status?[other.value]:[])):<li key={item.key} className="v7-tk-row" data-due-id={item.key}><div className="v7-tk-main"><span className="v12-e-due-icon"><Flag aria-hidden="true"/></span><div className="v7-tk-body"><p className="v7-tk-title">{item.value.title}</p><p className="v7-tk-chips"><span data-tone={item.overdue?'overdue':undefined}>{item.date?dayWord(item.date,now,zone):'No date'}</span> · {item.type==='deadline'?'Deadline':'Practice'}{item.type==='deadline'&&item.value.remainingMinutes!=null?' · '+estimateText(item.value.remainingMinutes):''}{item.type==='deadline'&&item.value.projectId&&look.get(item.value.projectId)?' · '+look.get(item.value.projectId)?.title:''}</p></div><Button small variant="ghost" onClick={()=>navigate(item.type==='deadline'?'/calendar?view=day&date='+(item.date<civilDay(now,zone)?civilDay(now,zone):item.date)+'&plan=1':'/practice#topic-'+item.value.id)}>{item.type==='deadline'?'Plan':'Practice'}</Button></div></li>)}</ul></section>):<EmptyMoment title={term?'No matching tasks':'Nothing to do here'} action={term?{label:'Clear search',onClick:()=>setQuery('')}:total===0?{label:'Add a task',to:'/tasks?new=1'}:undefined}/>}</>:(()=>{
     const searchEmpty=term?<EmptyMoment title="No matching tasks" action={{label:'Clear search',onClick:()=>setQuery('')}}>
      {cursor?'Load more tasks to search more results.':undefined}
     </EmptyMoment>:null;
@@ -265,7 +264,7 @@ export default function TasksV7(){
    })()}
    {cursor&&<div className="v7-tk-more"><span>{rows.length} of {total} tasks shown</span><Button variant="secondary" small loading={busy} onClick={()=>{void more();}}>Load more</Button></div>}
   </>}
-  {v12&&<Sheet open={bulkOpen} onClose={()=>setBulkOpen(false)} title="Reschedule all" footer={<Button variant="primary" disabled={busy||!validDayKey(bulkDate)||bulkDate<civilDay(now,zone)||!movable.length} onClick={()=>{void rescheduleAll();}}>Reschedule {movable.length} items</Button>}><p>Move overdue tasks, editable deadlines and practice to a new due date. {allOverdue.length-movable.length>0?'Path and checkpoint deadlines must be changed at their source.':''}</p><label>New due date<input type="date" min={civilDay(now,zone)} value={bulkDate} onChange={event=>setBulkDate(event.currentTarget.value)}/></label></Sheet>}
+  {v12&&<Sheet open={bulkOpen} onClose={()=>setBulkOpen(false)} title="Reschedule all" footer={<Button variant="primary" disabled={busy||!validDayKey(bulkDate)||bulkDate<civilDay(now,zone)||!movable.length} onClick={()=>{void rescheduleAll();}}>Reschedule {movable.length} items</Button>}><p>Move overdue tasks, editable deadlines and practice to a new due date (timed due items become date-only). {allOverdue.length-movable.length>0?'Path and checkpoint deadlines must be changed at their source.':''}</p><label>New due date<input type="date" min={civilDay(now,zone)} value={bulkDate} onChange={event=>setBulkDate(event.currentTarget.value)}/></label></Sheet>}
   <Sheet open={picker} onClose={()=>setPicker(false)} title="Filter by path" footer={<Button variant="primary" onClick={()=>setPicker(false)}>Done</Button>}>
    {projects.length>8&&<input type="search" className="v7-field v7-picker-search" placeholder="Search paths" aria-label="Search paths" value={pathQuery} onChange={event=>setPathQuery(event.target.value)}/>}
    <RadioGroup label="Path" className="v7-tk-picker" value={filter.projectId} onChange={projectId=>setFilter(old=>({...old,projectId}))}
@@ -295,6 +294,7 @@ function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,on
  useEffect(()=>()=>window.clearTimeout(drawTimer.current),[]);
  const complete=()=>{
   if(busy||drawn||closed)return;
+  if(compact){setDrawn(true);haptic('check');void onChange(task,{status:'completed'},{message:'Task completed',undo:{status:task.status}}).finally(()=>setDrawn(false));return;}
   if(uiBeta){
    setDrawn(true);
    // Persist immediately. The tick and an acknowledged collapse run before the list moves the task.
@@ -329,7 +329,7 @@ function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,on
  const up=(event:ReactPointerEvent<HTMLDivElement>)=>{
   window.clearTimeout(holdTimer.current);const origin=start.current;start.current=null;if(!origin||holdFired.current)return;
   const intent=swipeIntent(event.clientX-origin.x,event.clientY-origin.y);
-  setDx(0);
+  setDx(0);if(compact&&intent)holdFired.current=true;
   if(intent==='complete')complete();else if(intent==='reveal'){if(compact)onEdit(task);else setRevealed(value=>!value);}
  };
  const swap=(up:boolean)=>{const other=list[index+(up?-1:1)];if(other)void onReorder?.(list,task.id,other.id);};
@@ -351,7 +351,7 @@ function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,on
     aria-label={(done?'Reopen ':'Complete ')+task.title} onClick={()=>{if(done)reopen();else complete();}}>
     <span aria-hidden="true" data-v7-draw={drawn?'':undefined}>{(done||drawn)?<Check/>:compact&&task.status==='in_progress'?<Minus/>:null}</span></button>
    <div className="v7-tk-body">
-    {compact?<button type="button" className="v7-tk-title v12-e-task-title" data-closed={closed||undefined} aria-label={'More actions for '+task.title} aria-haspopup="menu" onClick={()=>{if(!holdFired.current)setHoldMenu(true);holdFired.current=false;}} onContextMenu={event=>{event.preventDefault();setHoldMenu(true);}}>{task.title}</button>:<p className="v7-tk-title" data-closed={closed||undefined}>{task.title}</p>}
+    {compact?<button type="button" className="v7-tk-title v12-e-task-title" data-closed={closed||undefined} aria-label={'More actions for '+task.title} aria-haspopup="menu" onClick={event=>{if(event.detail===0||!holdFired.current)setHoldMenu(true);holdFired.current=false;}} onContextMenu={event=>{event.preventDefault();setHoldMenu(true);}}>{task.title}</button>:<p className="v7-tk-title" data-closed={closed||undefined}>{task.title}</p>}
     {/* TK4: one fixed order — due, priority, estimate, subject — that wraps as one unit. KC1: overdue is a Badge with its icon;
         KC2: the path carries its subject glyph, not a dot. */}
     <p className="v7-tk-chips">
@@ -375,7 +375,7 @@ function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,on
       if(next){event.preventDefault();onMove?.(task,next);}
      }
     }}><GripVertical aria-hidden="true"/></button>}
-   {compact?<ActionSheet open={holdMenu} onClose={()=>setHoldMenu(false)} title={task.title} items={items} anchor={()=>row.current?.querySelector('button.v12-e-task-title')??null}/>:<RowMenu label={'More actions for '+task.title} title={task.title} items={items}/>}
+   {compact?<ActionSheet open={holdMenu} onClose={()=>setHoldMenu(false)} title={task.title} items={items} anchor={()=>row.current?.querySelector<HTMLButtonElement>('button.v12-e-task-title')??null}/>:<RowMenu label={'More actions for '+task.title} title={task.title} items={items}/>}
   </div>
   {revealed&&!closed&&<div className="v7-tk-reveal" role="group" aria-label={'Quick actions for '+task.title}>
    <Button small onClick={onSchedule}>Schedule</Button><Button small onClick={()=>onEdit(task)}>Edit</Button>
