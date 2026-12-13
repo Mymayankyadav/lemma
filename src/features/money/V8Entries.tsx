@@ -111,7 +111,7 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
   });
   const parsed = entrySearchFilters(query, snapshot);
   const ledger = snapshot.mode === 'live' ? read.data ?? snapshot.entries : snapshot.entries;
-  const checkIds = reviewEntryIds(review.items, ledger);
+  const checkIds = reviewEntryIds(review.items, ledger.filter(row => !removedIds.has(row.id)));
   const entries = ledgerEntries(ledger, scope, parsed, snapshot.mode, removedIds).filter(row => !redesigned || !toCheck || checkIds.has(row.id));
   const {days, totals} = groupLedgerDays(entries);
   const visibleIds = new Set(entries.slice(0, visible).map(row => row.id));
