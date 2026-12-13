@@ -280,9 +280,11 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview,
 
   const extraRows = settled ? extra : extra.filter(row=>row.key==='old-tasks'||row.key==='behind-plan');
   const total = rows.length + extraRows.length;
+  // The three-row compact presentation belongs to v12; preserve legacy row density.
+  const previewLimit=settled?todayNeedsYouLimit:5;
   const selected = rows.find(row=>row.key===selectedKey);
   const selectedActions = selected ? rowActions(selected) : null;
-  function extraList(items: typeof extraRows) {return <ul className="v8-today-needs-list">{items.map(row=><li key={row.key} data-needs-kind="extra"><ListRow leading={row.key==='proposals'?<Inbox size={20}/>:row.key==='brief'?<BookOpen size={20}/>:<ListChecks size={20}/>} title={row.title} subtitle={row.detail} onOpen={()=>{setShowAll(false);if(row.open)row.open();else if(row.to)void navigate(row.to);}} value={<ChevronRight size={18} aria-hidden="true"/>}/></li>)}</ul>;}
+  function extraList(items: typeof extraRows) {if(!items.length)return null;return <ul className="v8-today-needs-list">{items.map(row=><li key={row.key} data-needs-kind="extra"><ListRow leading={row.key==='proposals'?<Inbox size={20}/>:row.key==='brief'?<BookOpen size={20}/>:<ListChecks size={20}/>} title={row.title} subtitle={row.detail} onOpen={()=>{setShowAll(false);if(row.open)row.open();else if(row.to)void navigate(row.to);}} value={<ChevronRight size={18} aria-hidden="true"/>}/></li>)}</ul>;}
   if (!total && !calendarDraft) return null;
   const phoneRow = handoff && rows.find(row => row.key === handoff.key);
   return <>
@@ -291,13 +293,13 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview,
       <div className="v12-today-card-top"><h2 id={heading}>Needs you</h2><span className="v12-today-count" aria-label={`${total} items`}>{total}</span>
         <button className="v12-today-text-link" type="button" aria-haspopup="dialog" onClick={() => setShowAll(true)}
           aria-label={`See all ${total} that need you`}>See all</button></div>
-      {list(rows.slice(0, todayNeedsYouLimit))}
-      {extraList(extraRows.slice(0,Math.max(0,todayNeedsYouLimit-rows.length)))}
+      {list(rows.slice(0, previewLimit))}
+      {extraList(extraRows.slice(0,Math.max(0,previewLimit-rows.length)))}
     </section> : <section className="v8-today-needs" aria-labelledby={heading}>
       <h2 id={heading}>Needs you</h2>
-      {list(rows.slice(0, todayNeedsYouLimit))}
-      {extraList(extraRows.slice(0,Math.max(0,todayNeedsYouLimit-rows.length)))}
-      {(total > todayNeedsYouLimit || extraRows.some(row=>row.dismiss)) && <button className="v8-control v8-action-button" type="button" aria-haspopup="dialog"
+      {list(rows.slice(0, previewLimit))}
+      {extraList(extraRows.slice(0,Math.max(0,previewLimit-rows.length)))}
+      {(total > previewLimit || extraRows.some(row=>row.dismiss)) && <button className="v8-control v8-action-button" type="button" aria-haspopup="dialog"
         onClick={() => setShowAll(true)}>See all ({total})</button>}
     </section>)}
     <Sheet open={showAll} onClose={() => setShowAll(false)} title="Needs you" cancelLabel="Done">

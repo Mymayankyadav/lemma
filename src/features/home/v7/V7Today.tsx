@@ -162,7 +162,7 @@ export default function V7Today(){
  const workspace=home.data?.todayWorkspace;
  const money=isFlagOn('money')?home.data?.money:undefined;
  const {entry:observedEntry,loading:focusLoading,remember}=useActiveFocus(compactToday);
- const entry=observedEntry??workspace?.active??null;
+ const entry=focusLoading&&compactToday?workspace?.active??null:observedEntry;
  const signature=useSignatureElement('focus'),sharedNavigation=useSignatureNavigation();
  const openFocus=()=>navigate('/focus',{viewTransition:sharedNavigation});
  const now=useNow(entry&&v12On()?1000:30_000),date=new Date(now);
@@ -181,7 +181,7 @@ export default function V7Today(){
  const data=compactToday?workspace:dayQuery.data;
  const error=compactToday?home.isError:dayQuery.isError;
  const reload=async()=>{if(compactToday)await home.refetch();else await dayQuery.refetch();};
- const retryToday=()=>{void home.refetch();if(!compactToday)void reload();};
+ const retryToday=()=>{void home.refetch();if(!settings.data&&settings.isError)void settings.refetch();if(!compactToday)void reload();};
  const projects=useMemo(()=>(home.data?.projects??[]).filter(project=>!project.system&&project.status!=='archived'),[home.data]);
  const projectOf=(id:string|null|undefined)=>projects.find(project=>project.id===id);
  const subjectOf=(id:string|null|undefined)=>{const project=projectOf(id);return {subject:kitSubject(project?.subject.name??''),name:project?.subject.name??''};};
