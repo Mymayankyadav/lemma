@@ -276,3 +276,25 @@ html[data-v8][data-v12] .lemma-popout-window { --v12-vw: 100vw; }
 }
 /* The tutor page pads its top by the inset itself; with the v12 focus bar (which now owns the inset) it must not twice. */
 html[data-v8][data-v12] .lemma-tutor.v7-page:has(> .v12-appbar) { padding-top: 0; }
+
+/* OS-F10B: the hub bar must not be limited by a short header wrapper (Today has two).
+   Reserve its normal-flow height separately; paint the whole top inset while scrolling. */
+html[data-v8][data-v12] .v12-hub-bar-space {
+  block-size: calc(var(--v12-bar-h) + var(--v7-safe-top, 0px));
+  min-block-size: calc(var(--v12-bar-h) + var(--v7-safe-top, 0px));
+  flex: none;
+}
+html[data-v8][data-v12] .v12-appbar[data-tier="hub"]:not(.v12-kit-tiers *) {
+  position: fixed;
+  inset: 0 0 auto var(--v7-rail-width, 0px);
+  margin: 0;
+  z-index: var(--v7-z-modal);
+}
+html[data-v8][data-v12] .v12-kit-tiers .v12-hub-bar-space { display: none; }
+html[data-v8][data-v12] .v7-cal > .v12-hub-bar-space { grid-column: 1 / -1; }
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .v12-hub-bar-space {
+    block-size: calc(var(--v12-bar-h-lg) + var(--v7-safe-top, 0px));
+    min-block-size: calc(var(--v12-bar-h-lg) + var(--v7-safe-top, 0px));
+  }
+}

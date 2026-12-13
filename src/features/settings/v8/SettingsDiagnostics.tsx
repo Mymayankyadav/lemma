@@ -8,7 +8,7 @@ import {formatDateTime} from '../../../lib/format';
 import {ProficiencyValue} from '../../../ui/v7/AtlasValues';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {useSnackbar} from '../../../ui/v8';
-import {TodayScheduler} from '../../adaptive/Views';
+import {StudyModelDetailsContent} from '../../adaptive/panels/LearningDetails';
 import {writeAtlasSettings} from './atlasSettingsWrites';
 import {SettingSlider, SettingsGroup, SettingStepper, SettingSwitch} from './SettingControls';
 import {useSettingsOwnerMutation} from './settingsOwnerWrite';
@@ -62,7 +62,7 @@ export function SettingsDiagnostics() {
     <button type="button" className="v8-control v8-action-button settings-outlined" data-setting-id="copy-diagnostics"
       disabled={!decision} onClick={() => {void copy();}}>Copy diagnostics</button>
     <div className="v7-settings-body" data-v7-diagnostics="">
-      <Disclosure label="Decision details" defaultOpen>
+      <Disclosure label="Scheduling decision" defaultOpen>
         {decision ? <dl>
           <dt>Algorithm</dt><dd>{decision.requested}</dd>
           <dt>Policy version</dt><dd>{decision.policyVersion}</dd>
@@ -73,7 +73,7 @@ export function SettingsDiagnostics() {
             <dd>{Math.round((agenda.practice.forecast?.probability ?? agenda.practice.native) * 100)}%</dd></>}
         </dl> : <p>No decision yet.</p>}
       </Disclosure>
-      <Disclosure label="Schedule details"><TodayScheduler /></Disclosure>
+      <Disclosure label="Schedule details"><StudyModelDetailsContent /></Disclosure>
       {atlasEnabled && <>
         <Disclosure label="Knowledge by area">
           <div className="v7-atlas-scroll"><table><thead><tr><th>Area</th>

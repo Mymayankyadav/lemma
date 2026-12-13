@@ -6,25 +6,22 @@ import {authGeneration} from '../../../data/authBoundary';
 import {isFlagOn} from '../../../flags';
 import {formatShortDate} from '../../../lib/format';
 import {Disclosure} from '../../../ui/v7/Disclosure';
-import {CardBudget,EstimateRange,FitMeter,ProficiencyValue,StageStrip} from '../../../ui/v7/AtlasValues';
+import {EstimateRange,FitMeter,ProficiencyValue,StageStrip} from '../../../ui/v7/AtlasValues';
 import {PracticeQuestion} from '../PracticeQuestion';
 import {TodayScheduler} from '../Views';
+import {StatsCardBudget,type StatsPathFits} from './StatsValues';
 
 /** Details remain reachable without turning the home screen into a diagnostics report. */
 export function StudyModelDetailsContent(){
  const atlas=useAtlasModel(),agenda=useAgenda(),home=useHome();
- const model=atlas.data;
+ const model=isFlagOn('atlasV3')?atlas.data:undefined;
+ const fits:StatsPathFits=Object.fromEntries(Object.entries(model?.fits??{}).map(([id,fit])=>[id,{title:home.data?.projects.find(project=>project.id===id)?.title??'Plan fit',fit}]));
  return <>
-  <TodayScheduler/>
-  {isFlagOn('atlasV3')&&model&&<div className="v7-learning-details">
-   {Object.entries(model.fits).map(([id,fit])=><section key={id}>
-    <h3 className="v7-subhead">{home.data?.projects.find(project=>project.id===id)?.title??'Plan fit'}</h3>
-    <FitMeter {...fit}/>
-   </section>)}
-   <CardBudget {...model.budget}/>
+  <TodayScheduler pathFits={fits}/>
+  {model&&<div className="v7-learning-details">
+   <StatsCardBudget {...model.budget}/>
    {model.frustration.active&&<p role="status">Easier practice for your next three questions.</p>}
    <Link to="/practice?question=1">Open practice question</Link>
-   <Link to="/settings?section=advanced">Decision details</Link>
    {!agenda.enabled&&<ol>{model.queue.items.slice(0,8).map(item=><li key={item.id}>
     {model.model.facts.concepts.find(concept=>concept.id===item.concept_id)?.name} · {item.kind} · {item.reason}
    </li>)}</ol>}
