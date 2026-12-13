@@ -1,0 +1,13 @@
+.study-hub{display:grid;gap:16px;align-content:start;}
+.study-review-card{display:grid;gap:10px;padding:18px;border:1px solid var(--v7-edge);border-radius:16px;background:var(--v7-paper-2);}
+.study-review-card h2{display:flex;gap:8px;align-items:center;font-weight:600;}
+.study-review-card h2 svg,.study-hub-row svg{width:20px;height:20px;flex:none;}
+.study-review-count{font-size:32px;font-weight:600;}
+.study-review-count span{font-size:15px;font-weight:400;}
+.study-hub-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px;}
+.study-hub-row{display:flex;align-items:center;gap:12px;min-height:52px;border:1px solid var(--v7-edge);border-radius:12px;padding:10px 14px;color:inherit;text-decoration:none;}
+.study-hub-row>span{flex:1;}
+.study-hub-row small{font-variant-numeric:tabular-nums;}
+.study-hub-search{display:flex;align-items:center;gap:4px;position:relative;}
+.study-hub-search input{width:100%;min-width:0;padding-inline-end:52px;}
+.study-hub-search .v12-slot{position:absolute;inset-inline-end:0;}

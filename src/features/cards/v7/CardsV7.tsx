@@ -7,6 +7,9 @@ import {Pause} from 'lucide-react';
 import {getApi} from '../../../data';
 import {useCreateNote,useHome,useProject,useProjects,useSettings} from '../../../data/hooks';
 import type {CardRow,ProjectSummary} from '../../../data/types';
+import {v12On} from '../../../ui/v12/flag';
+import {StudySectionHeader} from '../../../app/v7/StudyTabs';
+import {BarSlot} from '../../../ui/v12/BarSlot';
 import {HubHeader} from '../../../app/v7/PageHeaders';
 import {isFlagOn} from '../../../flags';
 import {Button,Sheet,Skeleton} from '../../../ui/v7/components';
@@ -112,10 +115,10 @@ export default function CardsV7({embedded=false,selected,onFirst}:{embedded?:boo
  const due=home.data?.due??0;
  const Tag=embedded?'section':'main';
  return <Tag id={embedded?undefined:'main-content'} className="v7-page v7-cards" aria-label="Cards" data-study-status={status}>
-  <HubHeader title="Cards"><PathsTabs current="cards"/>
+  {v12On()?<StudySectionHeader title="Cards"><div className="study-hub-search"><input type="search" className="v7-field v7-cards-search" aria-label="Search cards" placeholder="Search cards" value={search} onChange={event=>setSearch(event.target.value)}/><BarSlot icon="filter" label={'Filter'+(filterCount?' · '+filterCount:'')} aria-haspopup="dialog" onClick={()=>setFiltersOpen(true)}/></div></StudySectionHeader>:<HubHeader title="Cards"><PathsTabs current="cards"/>
    <input type="search" className="v7-field v7-cards-search" aria-label="Search cards"
     placeholder="Search cards" value={search} onChange={event=>setSearch(event.target.value)}/>
-  </HubHeader>
+  </HubHeader>}
   <Sheet open={filtersOpen} title="Card filters" onClose={()=>setFiltersOpen(false)}>
   <div className="v7-cards-filters" role="group" aria-label="Card filters">
    <button type="button" className="v7-filter-chip" aria-pressed={!!slug} aria-haspopup="dialog" onClick={()=>setSheet('path')}>{pathTitle||'Path'}</button>
@@ -127,7 +130,7 @@ export default function CardsV7({embedded=false,selected,onFirst}:{embedded?:boo
   </Sheet>
   {(status==='ready'||status==='empty'&&active)&&<div className="v7-cards-count">
    <span aria-live="polite">{cardCountLabel({shown:rows.length,more:!!cards.hasNextPage,exact:slug&&!checkpoint&&state==='all'&&!comments&&!search?bySlug.get(slug)?.cardsCount??null:!active?(projects.data??[]).reduce((sum,row)=>sum+row.cardsCount,0):null})}{due>0&&!active?' · '+due.toLocaleString('en-GB')+' due':''}</span>
-   <Button small aria-haspopup="dialog" onClick={()=>setFiltersOpen(true)}>Filter{filterCount?' · '+filterCount:''}</Button>
+   {!v12On()&&<Button small aria-haspopup="dialog" onClick={()=>setFiltersOpen(true)}>Filter{filterCount?' · '+filterCount:''}</Button>}
   </div>}
   {status==='loading'&&<div className="v7-cards-pending" role="status" aria-label="Loading cards"><Skeleton/><Skeleton/></div>}
   {status==='error'&&<div role="alert" className="v7-cards-empty"><p>Erratum: cards didn’t load. Try again.</p><Button onClick={()=>{void cards.refetch();if(state==='due')void settings.refetch();if(needsPaths)void projects.refetch();}}>Try again</Button></div>}

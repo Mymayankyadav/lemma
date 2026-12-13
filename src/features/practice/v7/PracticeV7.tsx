@@ -1,4 +1,5 @@
-import {StudyTabs} from '../../../app/v7/StudyTabs';
+import {v12On} from '../../../ui/v12/flag';
+import {StudySectionHeader,StudySearchButton,StudyTabs} from '../../../app/v7/StudyTabs';
 import {useOsNavigation} from '../../../app/v7/osNavPreference';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {isFlagOn} from '../../../flags';
@@ -70,9 +71,9 @@ export default function PracticeV7(){
  },[busy,notify]);
  return <main id="main-content" className="v7-page v7-pr" aria-label="Practice">
   {/* PR1: Practice is a Review hub tab, so it renders inside the hub header (no Back, no second title). */}
-  <HubHeader title="Review">
+  {v12On()?<StudySectionHeader title="Practice" actions={[<StudySearchButton key="search"/>]}/>:<HubHeader title="Review">
    {osNavigation?<StudyTabs current="practice"/>:<nav className="v7-hub-tabs" aria-label="Review sections"><Link to="/review">Due</Link><Link to="/practice" aria-current="page">Practice</Link></nav>}
-  </HubHeader>
+  </HubHeader>}
   {isFlagOn('examMode')&&home.data?.exam?.sittings.filter(sitting=>sitting.status==='active').map(sitting=><section className="v7-exam-ledger" aria-label={'Short topic reviews for '+sitting.title} key={sitting.id}>
    <h2 className="v7-subhead">Short topic reviews · {sitting.title}</h2>
    {(sitting.topRows??[]).slice(0,5).map(({row,exposure})=><TopicReview quiet key={row.key} slug={sitting.slug} sittingId={sitting.id} row={row} exposure={exposure}/>)}
