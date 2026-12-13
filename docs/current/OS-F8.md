@@ -126,7 +126,7 @@ Still open (small to medium):
   in the app (inline sections here; new flows), the subject page body differs from the frame's edit form. Frame bug: these
   frames draw the detail bar over a dimmed page and a legacy sheet head; the app follows the bar.
 - Manage sources: the page has the frame's bar but the body is the source manager's list, not the frame's overview.
-- Pages draw over the bottom navigation on phones (the frame shows it); pages are modal.
+- (Fixed in round 3b) Pages drew over the bottom navigation on phones; they now stop above it.
 - Agenda: no all-day band (the data has no all-day events); the picked day's list still runs 14 days; the desktop side panel
   stays (G17).
 - Life: Mail, Web and Memory bodies keep their v8 sections (frame sections differ: Memory categories and chat access,
@@ -153,3 +153,8 @@ Import investments reads "Check holdings before adding…" (the Money specs reje
 its title "Advanced" (os-l56-captures); the reader keeps a visible "Read with Claude" button under the bar besides the Reading
 tools menu item (reader-ask). Verified: os-f6-money, os-l56-captures, reader-ask, reader-crash-plan, os-l56-settings and
 v12-audit, 376 of 376; vitest on settings-v8, money, reader and v12 pass; tsc and design lint at baseline.
+
+### Test expectations changed (v12 only)
+- `tests/e2e/v12-audit.spec.ts`: the checkpoint page tier is `detail` (was `focus`), as the frame draws it.
+- `tests/unit/v12/v12-foundations.test.ts`: `v12CurrentHub` for `/proposals` is 1 (was 0) and for `/more` is 0 (was 3), plus cases for the new routes.
+- `tests/unit/settings-v8/os-f8-v12-settings.test.tsx` (added in this PR) expects the sections nav and "Search settings" on wide settings pages since round 3b.
