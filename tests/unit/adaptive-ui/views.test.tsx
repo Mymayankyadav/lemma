@@ -114,6 +114,19 @@ describe('N171 gated scheduler views over the demo fixture',()=>{
   expect(renderQueue(data.state.queue,8)).toContain('+3 more');
   expect(host.textContent).toContain('Overdue');expect(host.textContent).toContain('Due today');
  });
+ it('Stats merges path fits with schedule facts and explains remaining capacity',()=>{
+  const data=mock.adaptive.data,p=data.state.projects[id];
+  data.state.today='2026-12-13';p.time.deadlineDate='2026-11-20';p.time.lastStudyOn='2026-12-13';
+  p.feasibility={slack:-123};p.atRisk=true;
+  data.state.capacityToday={configured:true,minutes:65};data.state.usedToday=65;
+  data.state.queue.minutes={review:0,learning:0,available:0};
+  mount(<TodaySchedulerView data={data} pathFits={{[id]:{title:'Duplicate path',fit:{pAll:.87,pCore:.97,required:1265,supply:120}}}}/>);
+  expect(host.textContent).toContain('Sun 13 Dec');expect(host.textContent).toContain('Deadline passed (20 Nov)');
+  expect(host.textContent).not.toContain('short by 123 min');expect(host.textContent).not.toContain('Duplicate path');
+  expect(host.textContent).toContain('Plan fits 87% · core 97%');
+  expect(host.textContent).toContain('21 h 5 min');expect(host.textContent).toContain('1 h 5 min');
+  expect(host.textContent).toContain('0 min available');expect(host.textContent).toContain('after recorded study');
+ });
  it('Today and project panels vanish with flags off, without mounting the data hook',()=>{
   off();mock.adaptive=undefined;mount(<><TodayScheduler/><ProjectScheduler projectId={id}/></>);expect(host.textContent).toBe('');
  });
