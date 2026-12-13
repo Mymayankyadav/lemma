@@ -63,19 +63,20 @@ export const RESOURCE_KEYS: Readonly<Record<string, readonly string[]>> = {
  command_receipts: ['history'],
 }
 
-export async function invalidateOwnerChanges(
- client: QueryClient,
- resources: readonly string[],
- reset = false,
-): Promise<void> {
- if (reset || resources.some(resource => !Object.prototype.hasOwnProperty.call(RESOURCE_KEYS, resource))) {
-  // Includes new/unknown owner resources; auth/bootstrap remain managed by
-  // their own session lifecycle but may refetch harmlessly on a reset.
-  await client.invalidateQueries()
-  return
- }
- const prefixes = new Set(resources.flatMap(resource => RESOURCE_KEYS[resource] ?? []))
+export function ownerChangePrefixes(resources:readonly string[],reset=false):Set<string>|null{
+ if(reset||resources.some(resource=>!Object.prototype.hasOwnProperty.call(RESOURCE_KEYS,resource)))return null
+ const prefixes=new Set(resources.flatMap(resource=>RESOURCE_KEYS[resource]??[]))
  // Adaptive state depends on these same owner facts; undo and connector writes must refresh it too.
  if(resources.some(resource=>['settings','projects','checkpoints','checkpoint_prereqs','checkpoint_concepts','concepts','concept_links','sessions','misconceptions','cards','notes','reviews','study_intervals','calendar_blocks'].includes(resource)))prefixes.add('adaptive')
- await Promise.all([...prefixes].map(prefix => client.invalidateQueries({ queryKey: [prefix] })))
+ if(prefixes.has('cards')||prefixes.has('decks')||prefixes.has('settings')){
+  prefixes.add('v7-cards');prefixes.add('path-review-forecast');prefixes.add('next-study-due')
+ }
+ if(prefixes.has('calendar')){prefixes.add('calendar-ranges');prefixes.add('calendar-dues')}
+ if(prefixes.has('progress'))prefixes.add('progress-study')
+ return prefixes
+}
+export async function invalidateOwnerChanges(client:QueryClient,resources:readonly string[],reset=false):Promise<void>{
+ const prefixes=ownerChangePrefixes(resources,reset)
+ if(prefixes===null){await client.invalidateQueries();return}
+ await Promise.all([...prefixes].map(prefix=>client.invalidateQueries({queryKey:[prefix]})))
 }

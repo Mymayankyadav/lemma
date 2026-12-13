@@ -2,7 +2,7 @@ import {useLayoutEffect} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
 import {authGeneration,authOwner,authSignedOut,onAccountChange} from '../data/authBoundary'
 import {readDeviceSession} from '../data/deviceSession'
-import {clearOfflineHandoff,deleteOfflineSnapshot,hydrateOfflineSnapshot,isOfflineKey,saveOfflineSnapshot,stageOfflineHandoff} from '../lib/offline-cache'
+import {clearOfflineHandoff,deleteOfflineSnapshot,forgetOfflineCursor,hydrateOfflineSnapshot,isOfflineKey,saveOfflineSnapshot,stageOfflineHandoff} from '../lib/offline-cache'
 import {invalidatePreBootSnapshot} from '../features/home/v7/lifeWorkspaceBoot'
 
 export function useNotebookSnapshot(owner:string):void {
@@ -34,6 +34,7 @@ export function useNotebookSnapshot(owner:string):void {
    if(user?.id===owner)return
    active=false
    clearOfflineHandoff(owner)
+   forgetOfflineCursor(client,owner)
    void deleteOfflineSnapshot(owner).catch(()=>undefined)
   })
   return ()=>{active=false;unwatch();unfence()}

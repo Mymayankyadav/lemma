@@ -1,4 +1,7 @@
-import {useEffect} from 'react';
+import {useEffect,useState} from 'react';
+import {readDeviceSession} from '../data/deviceSession'
+import {authOwner,authSignedOut} from '../data/authBoundary'
+import {hydrateOfflineSnapshot,forgetOfflineCursor} from '../lib/offline-cache'
 import {surfaceBetaEnabled} from './surfaceBeta';
 import {subscribeSurfaceBeta} from './surfaceBetaPreference';
 import {StudyUiRelease} from '../data/StudyUiRelease';
@@ -43,6 +46,17 @@ const queryClient = new QueryClient({defaultOptions: {queries: {
  retry: (count, error) => !(error instanceof LemmaError && ['auth', 'not_found', 'invalid', 'not_implemented'].includes(error.code)) && count < 2,
  retryDelay: attempt=>Math.min(2_000,250*2**attempt),
 }, mutations: {networkMode, retry: false}}})
+// Resolve the returning owner's disk snapshot before the router can mount a
+// Study/Today observer. Login callbacks and explicit sign-in never hydrate.
+const returningSession=(()=>{
+ if(getMode()!=='live'||location.hash.slice(1).split('?',1)[0]==='/sign-in'||new URLSearchParams(location.search).has('code'))return null
+ try{if(sessionStorage.getItem('lemma:sign-in-return')||sessionStorage.getItem('lemma:oauth-return'))return null}catch{/* Storage unavailable */}
+ return readDeviceSession()
+})()
+const returningSessionCurrent=()=>!!returningSession&&!authSignedOut()&&(!authOwner()||authOwner()===returningSession.ownerId)&&
+ readDeviceSession()?.ownerId===returningSession.ownerId&&readDeviceSession()?.sessionId===returningSession.sessionId
+const notebookReady=returningSession?hydrateOfflineSnapshot(returningSession.ownerId,queryClient,Date.now(),
+ {canHydrate:returningSessionCurrent,acceptKey:key=>key[0]!=='settings'}):Promise.resolve(null)
 const allowKit=import.meta.env.DEV||import.meta.env.MODE==='test'||import.meta.env.VITE_ALLOW_FLAG_OVERRIDES==='1';
 const v7=isFlagOn('v7Shell');
 const routes = [{element: <AuthGate><StudyUiRelease><AppShell /></StudyUiRelease></AuthGate>, errorElement: <RouteError />, HydrateFallback:()=>null,children: [
@@ -81,6 +95,20 @@ if (import.meta.env.DEV || import.meta.env.VITE_ALLOW_FLAG_OVERRIDES === '1') {
 }
 router.subscribe(({navigation,location})=>trackPendingInbox(navigation.location?.pathname,location.pathname));
 export default function App(){
+ const [ready,setReady]=useState(!returningSession)
+ useEffect(()=>{
+  if(!returningSession)return
+  let active=true
+  void notebookReady.then(()=>{
+   if(!active)return
+   if(!returningSessionCurrent()){
+    queryClient.clear()
+    forgetOfflineCursor(queryClient,returningSession.ownerId)
+   }
+   setReady(true)
+  })
+  return()=>{active=false}
+ },[])
  useEffect(()=>{
   let moneyEnabled=isFlagOn('money');
   return subscribeSurfaceBeta(()=>{
@@ -91,6 +119,6 @@ export default function App(){
   });
  },[]);
  return <ErrorBoundary><QueryClientProvider client={queryClient}><V7MotionConfig>
-  <RouterProvider router={router}/><ToastHost/><PwaStatus/>
+  {ready&&<RouterProvider router={router}/>}<ToastHost/><PwaStatus/>
  </V7MotionConfig></QueryClientProvider></ErrorBoundary>
 }

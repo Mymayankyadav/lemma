@@ -38,7 +38,32 @@ export function isOfflineSettings(value:unknown):value is OfflineSettings {
 }
 export type OfflineKey=readonly unknown[]
 export interface OfflineEntry {key:unknown[];data:unknown;savedAt:number}
-export interface OfflineSnapshot {v:1;savedAt:number;entries:OfflineEntry[]}
+export interface OfflineCheckpoint {cursor:number;revision:number}
+export interface OfflineSnapshot {v:1;savedAt:number;entries:OfflineEntry[];checkpoint?:OfflineCheckpoint}
+
+// The checkpoint belongs to the exact snapshot hydrated into this client, not
+// merely to the account. A different tab may have a newer durable checkpoint.
+const clientCheckpoints=new WeakMap<QueryClient,{owner:string;checkpoint:OfflineCheckpoint}>()
+function checkpointOf(value:unknown):OfflineCheckpoint|undefined{
+ const meta=(value as Partial<OfflineSnapshot>|null)?.checkpoint
+ return meta&&Number.isSafeInteger(meta.cursor)&&meta.cursor>=0&&Number.isSafeInteger(meta.revision)&&meta.revision>0?meta:undefined
+}
+function clientCheckpoint(client:QueryClient,owner:string):OfflineCheckpoint|undefined{
+ const known=clientCheckpoints.get(client)
+ return known?.owner===owner?known.checkpoint:undefined
+}
+function sameCheckpoint(a:OfflineCheckpoint|undefined,b:OfflineCheckpoint|undefined):boolean{
+ return a?.cursor===b?.cursor&&a?.revision===b?.revision
+}
+export function restoredOfflineCursor(client:QueryClient,owner:string):number{
+ return clientCheckpoint(client,owner)?.cursor??0
+}
+export function forgetOfflineCursor(client:QueryClient,owner:string):void{
+ if(clientCheckpoints.get(client)?.owner===owner)clientCheckpoints.delete(client)
+}
+function withCheckpoint(snapshot:OfflineSnapshot,checkpoint:OfflineCheckpoint|undefined,owner:string):OfflineSnapshot{
+ return checkpoint?{...snapshot,entries:boundOfflineEntries(snapshot.entries,snapshot.savedAt,OFFLINE_MAX_BYTES-128,owner),checkpoint}:snapshot
+}
 
 /** The UI object has an index signature; do not copy it wholesale. */
 export function projectOfflineSettings(settings:Settings):OfflineSettings {
@@ -80,6 +105,7 @@ function ownerIdentity(value:unknown,owner?:string):boolean{
 /** Explicit query shapes: never allow an arbitrary prefix (especially home/workspace). */
 export function isOfflineKey(key:readonly unknown[],owner?:string):key is OfflineKey {
  const [family,a,b,c]=key
+ if(typeof family!=='string')return false
  if(key.length===1)return ['home','projects','decks','styles','settings','atlas','proposals','subjects','review-log','tasks'].includes(String(family))
  if(family==='review-items')return key.length===2&&reviewFilter(a)
  if(family==='v7-cards'||family==='cards-page')return key.length===2&&cardFilter(a)
@@ -168,7 +194,7 @@ export function boundOfflineEntries(entries:OfflineEntry[],now=Date.now(),maxByt
 export function snapshotFromClient(client:QueryClient,now=Date.now(),owner?:string):OfflineSnapshot {
  const entries:OfflineEntry[]=[]
  for(const query of client.getQueryCache().findAll()){
-  if(query.state.status!=='success'||!isOfflineKey(query.queryKey,owner))continue
+  if(query.state.status!=='success'||query.state.isInvalidated||!isOfflineKey(query.queryKey,owner))continue
   const data=query.queryKey[0]==='settings'
    ?projectOfflineSettings(query.state.data as Settings):query.state.data
   entries.push({key:[...query.queryKey],data,savedAt:query.state.dataUpdatedAt||now})
@@ -251,7 +277,10 @@ export function mergeOfflineSnapshots(previous:unknown,current:OfflineSnapshot,n
 export async function saveOfflineSnapshot(userId:string,client:QueryClient,now=Date.now(),canWrite:()=>boolean=()=>true):Promise<void>{
  if(!canWrite())return;
  // Capture before the async open: account B must never be written under A.
- const handoff=handoffRecord(userId,now);
+ const expected=clientCheckpoint(client,userId);
+ // A tab-local handoff has no durable checkpoint. Never merge it into a
+ // checkpointed snapshot: it could be a pre-delta copy after a crash.
+ const handoff=expected?null:handoffRecord(userId,now);
  const snapshot=mergeOfflineSnapshots(handoff?.snapshot??null,snapshotFromClient(client,now,userId),now,userId);
  const db=await openDb(userId);
  try{
@@ -263,7 +292,10 @@ export async function saveOfflineSnapshot(userId:string,client:QueryClient,now=D
    const req=store.get(SLOT);
    req.onsuccess=()=>{
     if(!canWrite()){tx.abort();return}
-    store.put(mergeOfflineSnapshots(req.result,snapshot,now,userId),SLOT);
+    // Compare within the transaction. A delayed save (or another tab) must
+    // never restore data from before a checkpoint that it has not processed.
+    if(!sameCheckpoint(checkpointOf(req.result),expected))return;
+    store.put(withCheckpoint(mergeOfflineSnapshots(req.result,snapshot,now,userId),expected,userId),SLOT);
    };
    req.onerror=()=>tx.abort();
    tx.oncomplete=()=>resolve();
@@ -271,6 +303,48 @@ export async function saveOfflineSnapshot(userId:string,client:QueryClient,now=D
    tx.onabort=()=>canWrite()?reject(tx.error??Error('Offline snapshot transaction aborted')):resolve();
   });
   if(handoff?.raw&&canWrite())clearHandoffIfUnchanged(userId,handoff.raw);
+ }finally{db.close()}
+}
+/** Commit the new cursor and its matching data in a single IndexedDB record.
+ * Old affected rows are removed even when their queries were inactive or a
+ * refetch failed. A failed write leaves the entire previous checkpoint intact.
+ * A concurrent tab's newer record wins; this client can still use the feed in
+ * memory, but cannot overwrite that tab's durable data. */
+export async function saveOfflineCheckpoint(userId:string,client:QueryClient,cursor:number,
+ affected:(key:OfflineKey)=>boolean,canWrite:()=>boolean=()=>true,now=Date.now()):Promise<boolean>{
+ if(!canWrite()||!Number.isSafeInteger(cursor)||cursor<0)return false
+ const expected=clientCheckpoint(client,userId)
+ if(expected&&cursor<expected.cursor)return false
+ const next={cursor,revision:(expected?.revision??0)+1}
+ const snapshot=snapshotFromClient(client,now,userId)
+ const invalidated=new Set(client.getQueryCache().findAll().filter(query=>query.state.isInvalidated||
+  query.state.status!=='success').map(query=>hashKey(query.queryKey)))
+ const db=await openDb(userId)
+ try{
+  if(!canWrite())return false
+  const written=await new Promise<boolean>((resolve,reject)=>{
+   const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),req=store.get(SLOT)
+   let changed=false
+   req.onsuccess=()=>{
+    if(!canWrite()){tx.abort();return}
+    if(!sameCheckpoint(checkpointOf(req.result),expected))return
+    const prior=mergeOfflineSnapshots(req.result,{v:1,savedAt:now,entries:[]},now,userId)
+    prior.entries=prior.entries.filter(entry=>!affected(entry.key)&&!invalidated.has(hashKey(entry.key)))
+    const merged=mergeOfflineSnapshots(prior,snapshot,now,userId)
+    store.put(withCheckpoint(merged,next,userId),SLOT)
+    changed=true
+   }
+   req.onerror=()=>tx.abort()
+   tx.oncomplete=()=>resolve(changed)
+   tx.onerror=()=>reject(tx.error??Error('Cannot checkpoint offline snapshot'))
+   tx.onabort=()=>canWrite()?reject(tx.error??Error('Offline checkpoint aborted')):resolve(false)
+  })
+  if(written&&canWrite()){
+   clientCheckpoints.set(client,{owner:userId,checkpoint:next})
+   clearOfflineHandoff(userId)
+   return true
+  }
+  return false
  }finally{db.close()}
 }
 export async function readOfflineSnapshot(userId:string,now=Date.now()):Promise<OfflineSnapshot|null>{
@@ -285,7 +359,8 @@ export async function readOfflineSnapshot(userId:string,now=Date.now()):Promise<
   const snapshot=value as Partial<OfflineSnapshot>
   if(snapshot.v!==1||!Number.isFinite(snapshot.savedAt)||!snapshot.savedAt||
    snapshot.savedAt>now||now-snapshot.savedAt>OFFLINE_MAX_AGE_MS||!Array.isArray(snapshot.entries))return readOfflineHandoff(userId,now)
-  const saved={v:1 as const,savedAt:snapshot.savedAt,entries:boundOfflineEntries(snapshot.entries,now,OFFLINE_MAX_BYTES,userId)}
+  const saved=withCheckpoint({v:1,savedAt:snapshot.savedAt,entries:boundOfflineEntries(snapshot.entries,now,OFFLINE_MAX_BYTES,userId)},checkpointOf(snapshot),userId)
+  if(saved.checkpoint)return saved
   const handoff=readOfflineHandoff(userId,now)
   return handoff?mergeOfflineSnapshots(saved,handoff,now,userId):saved
  }finally{db.close()}
@@ -294,6 +369,7 @@ export async function hydrateOfflineSnapshot(userId:string,client:QueryClient,no
  options:{canHydrate?:()=>boolean;acceptKey?:(key:OfflineKey)=>boolean}={}):Promise<number|null>{
  const snapshot=await readOfflineSnapshot(userId,now).catch(()=>readOfflineHandoff(userId,now))
  if(!snapshot||options.canHydrate?.()===false)return null
+ if(snapshot.checkpoint)clientCheckpoints.set(client,{owner:userId,checkpoint:snapshot.checkpoint})
  for(const entry of snapshot.entries){
   if(options.acceptKey?.(entry.key)!==false&&client.getQueryData(entry.key)===undefined)
    client.setQueryData(entry.key,entry.data,{updatedAt:entry.savedAt})
@@ -301,6 +377,7 @@ export async function hydrateOfflineSnapshot(userId:string,client:QueryClient,no
  return snapshot.savedAt
 }
 export async function deleteOfflineSnapshot(userId:string):Promise<void>{
+ clearOfflineHandoff(userId)
  if(!userId||!/^[-\w]{1,128}$/.test(userId)||typeof indexedDB==='undefined')return
  await new Promise<void>((resolve,reject)=>{
   const req=indexedDB.deleteDatabase(OFFLINE_DB_PREFIX+userId)

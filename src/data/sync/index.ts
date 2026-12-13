@@ -2,13 +2,17 @@ import type { QueryClient } from '@tanstack/react-query'
 import { getMode } from '../mode'
 import { isFlagOn } from '../../flags'
 import { PAGE_SIZE, parseOwnerChangePage, readOwnerChanges } from './feed'
-import { invalidateOwnerChanges } from './keys'
+import { invalidateOwnerChanges,ownerChangePrefixes } from './keys'
+import {deleteOfflineSnapshot,forgetOfflineCursor,isOfflineKey,restoredOfflineCursor,saveOfflineCheckpoint} from '../../lib/offline-cache'
+import {authGeneration,authOwner,authSignedOut} from '../authBoundary'
+import {readDeviceSession} from '../deviceSession'
 
 export type ReadOwnerChanges = (cursor: number) => Promise<unknown>
 const POLL_INTERVAL_MS = 15_000
 const MAX_BACKOFF_MS = 60_000
 
 let activeOwner: string | null = null
+let activeClient:QueryClient|null=null
 let cursor = 0
 let resetWasApplied = false
 // Bug: a cold start replays the owner's whole retained journal (thousands of
@@ -24,7 +28,12 @@ let shared: { owner: string; client: QueryClient; subscribers: number; stop: () 
 export function clearOwnerChangesCursor(): void {
  shared?.stop()
  shared = null
+ if(activeOwner){
+  if(activeClient)forgetOfflineCursor(activeClient,activeOwner)
+  void deleteOfflineSnapshot(activeOwner).catch(()=>undefined)
+ }
  activeOwner = null
+ activeClient=null
  cursor = 0
  resetWasApplied = false
  pendingResources = []
@@ -34,7 +43,6 @@ export function clearOwnerChangesCursor(): void {
 function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges): () => void {
  let disposed = false
  let inFlight = false
- let retryImmediately = false
  let retryCount = 0
  let timer: ReturnType<typeof setTimeout> | null = null
 
@@ -47,7 +55,7 @@ function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges
  }
  const poll = async () => {
   if (disposed || activeOwner !== owner || !isVisible()) return
-  if (inFlight) { retryImmediately = true; return }
+  if (inFlight) return
   inFlight = true
   let delay = POLL_INTERVAL_MS
   try {
@@ -62,8 +70,24 @@ function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges
     pendingResources = resources
     pendingReset = reset
    } else {
+    const prefixes=ownerChangePrefixes(resources,reset)
+    const affected=(key:readonly unknown[])=>prefixes===null||prefixes.has(String(key[0]))
+    // Do not let a pre-delta request finish after the checkpoint. The active
+    // refetch (if any) must start after we observed the change.
+    if(reset||resources.length)await client.cancelQueries({predicate:query=>isOfflineKey(query.queryKey,owner)&&affected(query.queryKey)})
+    if(disposed||activeOwner!==owner)return
     await invalidateOwnerChanges(client, resources, reset)
     if (disposed || activeOwner !== owner) return
+    const generation=authGeneration(),session=readDeviceSession()
+    const canWrite=()=>!disposed&&activeOwner===owner&&activeClient===client&&!authSignedOut()&&authOwner()===owner&&
+     authGeneration()===generation&&session?.ownerId===owner&&readDeviceSession()?.sessionId===session.sessionId
+    if(canWrite()&&(reset||resources.length||page.nextCursor!==restoredOfflineCursor(client,owner))){
+     // A boot RPC may establish a checkpoint by returning an empty synthetic
+     // page. Drop older disk-only projections in that case too.
+     const jumped=!page.changes.length&&page.nextCursor>requestedCursor
+     await saveOfflineCheckpoint(owner,client,page.nextCursor,key=>jumped||affected(key),canWrite).catch(()=>false)
+    }
+    if(disposed||activeOwner!==owner)return
     pendingResources = []
     pendingReset = false
    }
@@ -73,13 +97,17 @@ function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges
    // Drain large backlogs page-by-page without waiting for the next interval.
    if (draining) delay = 0
   } catch {
-   // Network and invalid response errors must not stop subsequent polling.
+   // A transport or malformed-page failure cannot certify cached data. Keep
+   // the previous durable cursor, refresh, and require a reset at the tail.
+   if(!disposed&&activeOwner===owner&&!pendingReset){
+    pendingReset=true
+    await invalidateOwnerChanges(client,[],true).catch(()=>undefined)
+   }
    retryCount = Math.min(retryCount + 1, 6)
    delay = Math.min(MAX_BACKOFF_MS, 1_000 * 2 ** retryCount)
   } finally {
    inFlight = false
    if (!disposed && activeOwner === owner) {
-    if (retryImmediately) { retryImmediately = false; delay = 0 }
     schedule(delay)
    }
   }
@@ -90,7 +118,7 @@ function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges
    timer = null
    return
   }
-  if (inFlight) { retryImmediately = true; return }
+  if (inFlight) return
   schedule(0)
  }
  const onVisibility = () => wake()
@@ -120,12 +148,14 @@ export function subscribeOwnerChanges(
   shared.stop()
   shared = null
  }
- if (activeOwner !== owner) {
-  cursor = 0
+ if(activeOwner&&activeOwner!==owner)clearOwnerChangesCursor()
+ if (activeOwner !== owner||activeClient!==client) {
+  cursor = restoredOfflineCursor(client,owner)
   resetWasApplied = false
   pendingResources = []
   pendingReset = false
   activeOwner = owner
+  activeClient=client
  }
  if (!shared) shared = { owner, client, subscribers: 0, stop: beginPolling(owner, client, read) }
  const current = shared
