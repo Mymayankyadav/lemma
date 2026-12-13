@@ -195,3 +195,20 @@ test.describe('live Today', () => {
     await testInfo.attach('loaded', {body: await page.screenshot(), contentType: 'image/png'});
   });
 });
+
+test.describe('live Calendar', () => {
+  test.use({locale: 'en-IN', timezoneId: 'Asia/Kolkata'});
+  test('the Day view shows the day although the due rows and tasks never answer', async ({page}) => {
+    await openLiveToday(page, {family: 'today-connected', scheme: 'dark'});
+    const stalled: string[] = [];
+    await page.route(/\/rest\/v1\/rpc\/(list_tasks|list_deadlines|list_practice_topics|tasks_page|deadlines_page|practice_topics_page)|\/rest\/v1\/(tasks|deadlines|practice_topics)/, route => {
+      stalled.push(new URL(route.request().url()).pathname);
+      // Never answered, as a request that hangs in a WebView.
+    });
+    await page.evaluate(() => { location.hash = '#/calendar?view=day'; });
+    await expect(page.locator('header.v12-appbar').getByRole('heading', {name: 'Calendar'})).toBeVisible();
+    await expect(page.locator('.v7-cal-skeleton')).toHaveCount(0, {timeout: 8_000});
+    await expect(page.getByText('Loading calendar')).toHaveCount(0);
+    expect(stalled.length, 'the secondary reads were really held').toBeGreaterThan(0);
+  });
+});
