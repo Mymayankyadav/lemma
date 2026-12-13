@@ -1,6 +1,6 @@
 import {useSurfaceBeta} from '../surfaceBeta';
 import {Children,isValidElement,useEffect,useRef,useState,type MouseEvent,type ReactNode,type RefObject} from 'react';
-import {Link,useLocation} from 'react-router';
+import {Link,useLocation,useNavigate} from 'react-router';
 import {ChevronLeft,Inbox,Search,Settings,IndianRupee} from 'lucide-react';
 import {useHome} from '../../data/hooks';
 import {isFlagOn} from '../../flags';
@@ -30,11 +30,17 @@ export function HubHeader({title,date,settings=false,inbox=true,display=false,co
  return <V7HubHeader {...{title,date,settings,inbox,display,control,titleControl,children,headingRef,titleFollowsTab,extraAction}}/>;
 }
 function V12HubHeader({title,inbox,headingRef,control,titleControl,extraAction,children}:{title:string;inbox:boolean;headingRef?:RefObject<HTMLHeadingElement|null>;control?:ReactNode;titleControl?:ReactNode;extraAction?:ReactNode;children?:ReactNode}){
- const {pathname}=useLocation();
+ const {pathname,search}=useLocation();
+ const navigate=useNavigate();
  const standard=useHubTrailing({inbox});
  // A page's own "⋯" menu takes More's slot, so the bar never carries more than Search, Inbox and one menu.
  const trailing=extraAction?[...standard.slice(0,-1),<span key="page-more" className="v12-more">{extraAction}</span>]:standard;
  const below=control||titleControl;
+ const progressDetail=pathname==='/log'?'Time log':pathname==='/insights'&&new URLSearchParams(search).get('tab')==='learning'?'Learning':undefined;
+ if(progressDetail)return <>
+  <V12Bar tier="detail" title={progressDetail} sub="Progress" onBack={()=>{void navigate('/insights');}} trailing={extraAction?[extraAction]:[]}/>
+  {below&&<div className="v12-rescued">{titleControl}{control}</div>}
+ </>;
  return <>
   <V12Bar tier="hub" title={hubName(children)??v12HubName(pathname)??title} trailing={trailing} headingRef={headingRef}/>
   {children&&<div className="v7-hub-extra v12-hub-extra">{children}</div>}

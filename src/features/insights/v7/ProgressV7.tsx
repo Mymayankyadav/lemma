@@ -45,12 +45,13 @@ const gradeColors=GRADE_KEYS.map(key=>GRADES[key].colour);
 
 /** Overview and Learning share the hub, with the time log on its own route. */
 export function ProgressTabs({current}:{current:Tab|'log'|'life'}){
+ const navigation = useOsNavigation();
+ if(v12On())return null;
  return <nav className="v7-hub-tabs" aria-label="Progress sections">
   {(['overview','learning'] as const).map(tab=><Link key={tab} to={'/insights'+(tab==='overview'?'':'?tab='+tab)} aria-current={current===tab?'page':undefined}>{tabWords[tab]}</Link>)}
-  {useOsNavigation()&&<Link to="/insights/life" aria-current={current==='life'?'page':undefined}>Life</Link>}
+  {navigation&&<Link to="/insights/life" aria-current={current==='life'?'page':undefined}>Life</Link>}
   <Link to="/log" aria-current={current==='log'?'page':undefined}>Log</Link>
-  {/* V12 · VP21 (Q5, Q16): the frames end the row with Goals & habits, a "Coming soon" preview. */}
-  {v12On()&&<Link to="/goals">Goals &amp; habits</Link>}
+
  </nav>;
 }
 
@@ -206,6 +207,18 @@ export default function ProgressV7(){
   </>}
   {tab==='overview'&&daily.some(day=>day.minutes>0)&&<Heatmap title="Study almanac" format={minutes}
    data={daily.map(day=>({date:day.day,value:Math.round(day.minutes)}))}/>}
+  {v12On()&&tab==='overview'&&<section aria-label="Progress destinations" className="v12-section">
+   <ul className="v12-rows">
+    {[
+     {to:'/insights?tab=learning',label:'Learning',detail:'Recall and reviews'},
+     {to:'/insights/life',label:'Life stats',detail:'Sleep, screen time and study'},
+     {to:'/log',label:'Time log',detail:'Saved focus sessions'},
+    ].map(({to,label,detail})=><li key={to}><Link to={to} className="v12-row" aria-label={label}>
+      <span className="v12-row-copy"><span className="v12-row-title">{label}</span><span className="v12-row-sub">{detail}</span></span>
+      <span className="v12-row-end" aria-hidden="true"><ChevronRight/></span>
+    </Link></li>)}
+   </ul>
+  </section>}
   <Sheet open={details} onClose={()=>setDetails(false)} title="Progress details">
    {details&&<>
    <div className="v7-progress-stats">

@@ -1,6 +1,7 @@
 import {useInfiniteQuery, useQuery, useQueryClient} from '@tanstack/react-query';
 import {Activity, ArrowUpRight, CalendarClock, FileText, Globe, Mail, Package, RefreshCw, Sparkles, TriangleAlert} from 'lucide-react';
 import {Link, Navigate, useLocation} from 'react-router';
+import {DetailHeader} from '../../app/v7/PageHeaders';
 import {lazy, Suspense, useRef, type ReactNode} from 'react';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {integrationQueryKey, integrations, readIntegrations} from '../../data/life/integrations';
@@ -17,7 +18,7 @@ import {Banner, Skeleton} from '../../ui/v8';
 import {LifeActionSheets} from './LifeActionSheets';
 import {useLifeActions} from './LifeActions';
 import {LifeItemRow} from './LifeItem';
-import {refreshLifeFeeds, useLifeActivityFeed, useLifeNeedsReview, useLifeReviewQueue, visibleLifeRows} from './LifeQueries';
+import {refreshLifeFeeds, useLifeActivityFeed, useLifeMailFeed, useLifeNeedsReview, useLifeReviewQueue, visibleLifeRows} from './LifeQueries';
 import {LifeReconnect, LifeSourceStatus} from './LifeSources';
 import {LifeEmpty, LifeStatus, useLifeOffline} from './LifeStates';
 import {LifeGate, LifePanel} from './Layout';
@@ -109,23 +110,31 @@ function LifeActivity() {
   </LifePanel>;
 }
 
-/** V12 (frame life, wide: the second column): the Life pages that are not tabs. */
-const workspaceLinks=[
- {to:'/life/weekly',title:'Weekly review',detail:'Study, schedule and deliveries',icon:CalendarClock},
- {to:'/settings?section=integrations',title:'Phone data',detail:'Health, screen time and mail on Android',icon:Package},
- {to:'/life/web',title:'Browser and Claude',detail:'Collections and browser session controls',icon:Globe},
- {to:'/settings?section=security',title:'Life security',detail:'Review connected chats and scopes',icon:FileText},
-] as const;
-function LifeWorkspace(){
- return <section className="life-v8-feed-group life-v8-workspace" aria-labelledby="life-workspace">
-  <h3 id="life-workspace">Your Life workspace</h3>
-  <ul className="life-v8-feed-list" role="list">{workspaceLinks.map(({to,title,detail,icon:Icon})=><li key={to}>
-   <Link className="life-v8-inline-row life-v8-workspace-row" to={to}>
-    <span className="life-v8-inline-icon"><Icon size={18} aria-hidden="true"/></span>
-    <span className="life-v8-inline-copy"><strong>{title}</strong><span className="life-v8-muted">{detail}</span></span>
-    <V12Icon name="chevron-right" size={18}/>
-   </Link></li>)}</ul>
- </section>;
+/** A real landing, not a second set of hub tabs. Counts use the existing feed/query sources. */
+function LifeSections() {
+  const demo = getMode() === 'demo';
+  const mail = useLifeMailFeed(demo, 'Important');
+  const queue = useLifeReviewQueue(demo);
+  const pending = (count: number | undefined, fallback: string) => count === undefined ? fallback : count + ' waiting';
+  const sections = [
+    {to: '/life/mail', title: 'Mail', detail: mail.data ? visibleLifeRows(mail.data).length + (mail.hasNextPage ? '+' : '') + ' important messages' : 'Important messages', icon: Mail},
+    {to: isFlagOn('money') ? '/money' : '/life/money', title: 'Money', detail: isFlagOn('money') ? 'Balances, spending and bills' : 'Turned off on this device', icon: Package},
+    {to: '/life/web', title: 'Web', detail: pending(queue.data?.collectionCount, 'Saved collections'), icon: Globe},
+    {to: '/life/memory', title: 'Memory', detail: pending(queue.data?.memoryCount, 'Saved memories'), icon: FileText},
+    {to: '/mindful', title: 'Mindful practice', detail: 'Coming soon', icon: Sparkles},
+    {to: '/browser', title: 'Browser', detail: 'Tabs and saved pages', icon: Globe},
+    {to: '/life?section=companion', title: 'Companion', detail: 'Coming soon', icon: Sparkles},
+  ];
+  return <section className="life-v8-feed-group life-v8-workspace" aria-labelledby="life-workspace">
+    <h3 id="life-workspace">Life sections</h3>
+    <ul className="life-v8-feed-list" aria-label="Life sections">{sections.map(({to,title,detail,icon:Icon})=><li key={to}>
+      <Link className="life-v8-inline-row life-v8-workspace-row" to={to} aria-label={title}>
+        <span className="life-v8-inline-icon"><Icon size={18} aria-hidden="true"/></span>
+        <span className="life-v8-inline-copy"><strong>{title}</strong><span className="life-v8-muted">{detail}</span></span>
+        <V12Icon name="chevron-right" size={18}/>
+      </Link>
+    </li>)}</ul>
+  </section>;
 }
 
 function ActivityListV8() {
@@ -225,6 +234,7 @@ function ActivityListV8() {
           <Link className="v8-control v8-action-button" to="/proposals">Review all pending items</Link>}
         {sources.isSuccess && proposals.isSuccess && !visibleNeedsCount && <p className="life-v8-muted">You’re caught up.</p>}
       </section>
+      {v12On() && <LifeSections/>}
       <section className="life-v8-feed-group" aria-labelledby="life-this-week">
         <h3 id="life-this-week">This week</h3>
         {loadingWeek && !offline && <Skeleton label="Loading Life activity" rows={3}/>}
@@ -254,7 +264,6 @@ function ActivityListV8() {
           <Link className="v8-control v8-action-button" to="/life/weekly">Weekly brief</Link>
         </div>}
       </section>
-      {v12On()&&<LifeWorkspace/>}
       {!!latestSync && <p className="life-v8-muted">Last synced {formatDateTime(new Date(latestSync), {zone})}</p>}
       <SavedLifeCalendar demo={demo} zone={zone} offline={offline}/>
     </div>
@@ -263,8 +272,12 @@ function ActivityListV8() {
 }
 
 function LifeHub() {
-  const {pathname} = useLocation();
+  const {pathname, search} = useLocation();
   useSurfaceBeta();
+  if (v12On() && pathname === '/life' && new URLSearchParams(search).get('section') === 'companion') return <main id="main-content" className="v7-page life-v8-page">
+    <DetailHeader title="Companion" back="/life"/>
+    <section className="life-data-panel" aria-label="Companion"><h1>Companion</h1><p>Coming soon. Companion is not available in this build.</p></section>
+  </main>;
   if (pathname !== '/life/money') {
     if (!isFlagOn('v8Look')) return <LifeActivity/>;
     return pathname === '/life/activity' ? <Navigate replace to="/life"/> : <ActivityListV8/>;

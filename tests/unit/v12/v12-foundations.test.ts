@@ -55,11 +55,11 @@ describe('V12 navigation', () => {
   ];
 
   it('marks one current hub, including screens that open from a hub', () => {
-    // Frames: Inbox and The week sit under Study; More and its Notebook under Today; Life progress under Life.
+    // Frames: Inbox and The week sit under Study; More and its Notebook under Today; Life stats under Progress.
     expect(['/', '/calendar/week', '/money/spend', '/proposals', '/browser', '/more', '/settings']
       .map(path => v12CurrentHub(path, destinations))).toEqual([0, 2, 3, 1, 3, 0, -1]);
     expect(['/week', '/more/notebook', '/insights/life', '/insights', '/goals', '/mindful', '/nowhere/at/all']
-      .map(path => v12CurrentHub(path, destinations))).toEqual([1, 0, 3, 4, 4, 3, 0]);
+      .map(path => v12CurrentHub(path, destinations))).toEqual([1, 0, 4, 4, 4, 3, 0]);
   });
 
   it('treats Connections and the component kit as Settings pages', () => {

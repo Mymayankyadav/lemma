@@ -1,5 +1,8 @@
 import type {ReactNode} from 'react';
+import {Fragment} from 'react';
 import {Link, useLocation} from 'react-router';
+import {isFlagOn} from '../../flags';
+import {readerEnabled} from '../../features/reader/library/entry';
 import {useMinWidth} from '../v7/useMinWidth';
 import {Mark} from '../../ui/v12/Mark';
 import {V12Icon, type V12IconName} from '../../ui/v12/icons';
@@ -25,12 +28,12 @@ export function v12NavigationFor(path: string, wide: boolean): 'shown' | 'hidden
 
 /** V12 · the hub a screen outside the five destinations belongs to, as the frames mark it (VP01; Owner and Control,
  *  12 Dec 2026: the frame wins on looks): the Inbox, its proposals and The week open in Study; More, its Notebook and
- *  a page Lemma does not know in Today; Life's progress view, the browser, Mindful practice in Life; Goals and habits in
- *  Progress. */
+ *  a page Lemma does not know in Today; Browser and Mindful practice in Life; Life stats and Goals and habits in Progress. */
 export function v12HubOwner(path: string): string | null {
   if (/^\/(?:proposals|week)(?:\/|$)/.test(path) || /^\/read\/?$/.test(path)) return 'Study';
   if (/^\/more(?:\/notebook)?\/?$/.test(path)) return 'Today';
-  if (/^\/insights\/life\/?$/.test(path) || /^\/(?:browser|mindful)(?:\/|$)/.test(path)) return 'Life';
+  if (/^\/(?:browser|mindful)(?:\/|$)/.test(path)) return 'Life';
+  if (/^\/(?:insights|log)(?:\/|$)/.test(path)) return 'Progress';
   if (/^\/goals(?:\/|$)/.test(path)) return 'Progress';
   return null;
 }
@@ -46,6 +49,34 @@ export function v12CurrentHub(path: string, destinations: readonly V12Destinatio
   return destinations.findIndex(tab => tab.label === 'Today');
 }
 
+export type HubSection = {to: string; label: string};
+export function v12HubSections(hub: string): HubSection[] {
+  switch (hub) {
+    case 'Study': return [
+      {to: '/review', label: 'Review'}, {to: '/projects', label: 'Paths'}, {to: '/cards', label: 'Cards'},
+      {to: '/atlas', label: 'Atlas'}, {to: '/practice', label: 'Practice'},
+      {to: readerEnabled() ? '/read' : '/more/availability/reader', label: 'Library'},
+    ];
+    case 'Calendar': return [{to: '/tasks', label: 'Tasks'}];
+    case 'Life': return [
+      {to: '/life/mail', label: 'Mail'},
+      {to: isFlagOn('money') ? '/money' : '/life/money', label: 'Money'},
+      ...(isFlagOn('money') ? [
+        {to: '/money/spend', label: 'Spending'}, {to: '/money/budgets', label: 'Budgets'}, {to: '/money/bills', label: 'Bills'},
+        ...(isFlagOn('moneyInvest') ? [{to: '/money/invest', label: 'Investments'}] : []),
+        {to: '/money/decisions', label: 'Decisions'},
+        ...(isFlagOn('moneySupplies') ? [{to: '/money/supplies', label: 'Stock'}] : []),
+        {to: '/money/accounts', label: 'Accounts'},
+      ] : []),
+      {to: '/life/web', label: 'Web'}, {to: '/life/memory', label: 'Memory'}, {to: '/mindful', label: 'Mindful practice'},
+    ];
+    case 'Progress': return [
+      {to: '/insights?tab=learning', label: 'Learning'}, {to: '/insights/life', label: 'Life stats'}, {to: '/log', label: 'Time log'},
+    ];
+    default: return [];
+  }
+}
+
 /** V12 · phone bottom navigation (floating bar, five items, then Capture) and the tablet (80) and desktop (240) rails.
  *  Order Today, Study, Calendar, Life, Progress; exactly one current item, the hub the screen belongs to. */
 export function V12Navigation({destinations, due, capture, session}: {
@@ -55,21 +86,26 @@ export function V12Navigation({destinations, due, capture, session}: {
   capture?: ReactNode;
   session?: ReactNode;
 }) {
-  const {pathname} = useLocation();
+  const {pathname, search} = useLocation();
   const wide = useMinWidth(900), desktop = useMinWidth(1200);
   if (v12NavigationFor(pathname, wide) === 'hidden') return session ? <div className="v12-session">{session}</div> : null;
   const active = v12CurrentHub(pathname, destinations);
   const count = due > 99 ? '99+' : String(due);
   const items = destinations.map((tab, index) => {
     const badge = tab.label === 'Today' && due > 0;
-    return <Link key={tab.to} to={tab.to} className={wide ? 'v12-rail-item' : 'v12-nav-item'}
+    return <Fragment key={tab.to}><Link to={tab.to} className={wide ? 'v12-rail-item' : 'v12-nav-item'}
       aria-current={index === active ? 'page' : undefined} aria-label={badge ? `${tab.label}, ${due} due` : tab.label}
       aria-keyshortcuts={String(index + 1)}>
       <span className="v12-nav-pill"><V12Icon name={ICON[tab.label] ?? 'today'}/>
         {badge && !desktop && <span className="v12-nav-count" aria-hidden="true">{count}</span>}</span>
       <span className="v12-nav-label">{tab.label}</span>
       {badge && desktop && <span className="v12-nav-count" aria-hidden="true">{count}</span>}
-    </Link>;
+    </Link>
+      {wide && index === active && v12HubSections(tab.label).length > 0 && <ul className="v12-rail-sections" aria-label={`${tab.label} sections`}>
+        {v12HubSections(tab.label).map(section => <li key={section.to}><Link to={section.to}
+          data-selected={section.to === pathname + search || (section.to === pathname && !section.to.includes('?')) ? '' : undefined}>{section.label}</Link></li>)}
+      </ul>}
+    </Fragment>;
   });
   // The navigation, Capture and the running session keep the v8 dock's "App controls" landmark (a box-less wrapper).
   if (!wide) return <aside className="v12-controls" aria-label="App controls">

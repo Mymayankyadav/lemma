@@ -45,24 +45,20 @@ function LifePanelV8({page, label, children, counts, onBack, actions, menu, titl
   const navigate = useNavigate();
   useLifeSnoozeWake(getMode() === 'demo');
   const active = tabs.find(tab => tab.id === page)!;
+  const v12 = v12On();
+  const back = onBack ?? (v12 && page !== 'activity' ? () => { void navigate('/life'); } : undefined);
   return <main id="main-content" className="v7-page life-v8-page">
     {/* V12 (frames life-mail-seminar, life-web-collection): a detail page names its place under Life. */}
-    <AppBar className="life-v8-bar" title={onBack ? (v12On() && title) || active.label : 'Life'} onBack={onBack}
-      eyebrow={onBack && v12On() ? parent ?? 'Life' : undefined} menuLabel={v12On() ? menuLabel : undefined} actions={actions ?? [
+    <AppBar className="life-v8-bar" title={back ? (v12 && title) || active.label : 'Life'} onBack={back}
+      eyebrow={back && v12 ? parent ?? 'Life' : undefined} menuLabel={v12On() ? menuLabel : undefined} actions={actions ?? [
       {label: 'Search', icon: <Search/>, onClick: openSearch},
       {label: 'Inbox', icon: <Inbox/>, onClick: () => void navigate('/proposals')},
     ]} menu={menu}/>
     <section className="life-data-panel life-v8-panel" aria-label={label}>
-      {/* V12: the tab row sits right under the bar and the page title follows it. */}
-      {!onBack && (v12On() ? <>
-        <LifeTabsV8 page={page} counts={counts}/>
-        <h2 className="life-v8-title">{active.label}</h2>
-        {/* V12 (frame life): Activity's line under its title. */}
-        {page === 'activity' && <p className="life-v12-intro">Updates that need your attention and what’s coming up.</p>}
-      </> : <>
+      {!v12 && !onBack && <>
         <h2 className="life-v8-title">{active.label}</h2>
         <LifeTabsV8 page={page} counts={counts}/>
-      </>)}
+      </>}
       <LifePendingWrites/>
       {children}
     </section>
