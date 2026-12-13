@@ -136,7 +136,7 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
   // V12: every Money frame carries Search and the Money menu ("Money options"), task pages included. The frames name the button
   // "Search Money"; it keeps the name "Search" that the Money specs select it by (OS-L53).
   if (v8 && v12On()) return <V12MoneyFrame title={title} back={back} view={view} snapshot={snapshot} search={searchAction}
-    menu={view === 'budgets' ? [{ label: 'Money rules', onClick: () => { void navigate('/money/rules'); } }] : moneyMenu.filter(item => !['Accounts', reviewLabel()].includes(item.label)).map(item => item.label === 'Handoff history' ? { ...item, label: 'Handoffs' } : item)}>{children}</V12MoneyFrame>;
+    menu={view === 'budgets' ? [{ label: 'Money rules', onClick: () => { void navigate('/money/rules'); } }] : moneyMenu.filter(item => !['Accounts', reviewLabel()].includes(item.label)).map(item => item.label === 'Handoff history' ? { ...item, label: 'Handoffs' } : item.label === 'Money settings' && view === 'overview' ? { ...item, label: 'Settings' } : item)}>{children}</V12MoneyFrame>;
   return <main id="main-content" className={`v7-page money-page${v8 ? ' v8-money-page' : ''}`} data-view={view}>
     {v8 ? <AppBar title={title} onBack={() => { void navigate(back); }} actions={[
       ...(snapshot || view === 'share' ? [{ label: hidden ? 'Show amounts' : 'Hide amounts', icon: hidden ? <Eye/> : <EyeOff/>, onClick: hidden ? reveal : conceal }] : []),
@@ -166,9 +166,7 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
   </main>;
 }
 
-/** V12 · Money's three kinds of screen (spec section 7): a section, or a view inside one, carries the detail bar "Money"
- *  with parent Life and the one Money tab row; a page below Money carries its own title with parent Money and no tab
- *  row. Hide sits beside the page heading, never in the bar. */
+/** OS-F10J: Money home belongs to Life; every area is a separate detail page. Legacy tab children are not rendered. */
 function V12MoneyFrame({ title, back, view, snapshot, search, menu, children }: {
   title: string; back: string; view: string; snapshot?: MoneySnapshot; children: ReactNode;
   search?: AppBarAction; menu?: MenuAction[];
