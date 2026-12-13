@@ -51,7 +51,7 @@ export default function ReviewHubV7(){
  const reduceCounts=useMotionReduced()&&uiBeta;
  const navigate=useNavigate(),[params]=useSearchParams(),pathSlug=params.get('path');
  const decks=useDeckTree(),cards=useReviewItems(allFilter),settings=useSettings(),home=useHome(),insights=useInsightData(30);
- const version=useMemo(()=>reviewDataVersion(decks.data,settings.data,cards.data,home.data?.projects,insights.data?.reviews),
+ const version=useMemo(()=>reviewDataVersion(decks.data,settings.data,cards.data,home.data?.projects,insights.data?.reviews,insights.data?.aggregate),
   [decks.data,settings.data,cards.data,home.data,insights.data]);
  const forecast=useQuery({queryKey:['path-review-forecast',version],queryFn:()=>getApi().getPathReviewForecast(),staleTime:60_000,
   placeholderData:previous=>previous,enabled:!!decks.data&&!!settings.data&&![cards,home,insights].some(queryWaiting)});
@@ -93,7 +93,7 @@ export default function ReviewHubV7(){
   return [...counts].map(([subject,due])=>({subject,due})).sort((a,b)=>b.due-a.due||a.subject.localeCompare(b.subject));
  },[batch,subjectOf]);
  const current=useMemo(()=>activeSubject(nodes,subjectOf,enabled),[nodes,subjectOf,enabled]);
- const memory=useMemo(()=>memoryStats(insights.data?.reviews??[]),[insights.data]);
+ const memory=useMemo(()=>memoryStats(insights.data?.reviews??[],insights.data?.aggregate),[insights.data]);
  const outlook=useMemo(()=>subjectForecast(forecast.data??[]),[forecast.data]);
  // Home supplies both the after-exam state and the OS-F9 consistency check.
  // Keep the same layout through background reads with an existing snapshot.

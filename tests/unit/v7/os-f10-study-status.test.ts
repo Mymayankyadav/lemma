@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {queryFailed,queryWaiting,studyStatus} from '../../../src/features/cards/v7/studyStatus';
-import {hasScheduledReviews,reviewDataVersion} from '../../../src/features/review/v7/reviewModel';
-import type {ReviewItem} from '../../../src/data/types';
+import {hasScheduledReviews,reviewDataVersion,memoryStats} from '../../../src/features/review/v7/reviewModel';
+import type {ReviewItem,InsightAggregate} from '../../../src/data/types';
 
 describe('OS-F10 Study status',()=>{
  const derive=(q:{data?:unknown;isPending?:boolean;isError?:boolean},empty:boolean)=>studyStatus({pending:queryWaiting(q),failed:queryFailed(q),empty});
@@ -28,4 +28,10 @@ describe('OS-F10 Study status',()=>{
   expect(hasScheduledReviews(days)).toBe(false);
   expect(hasScheduledReviews([{...days[0],due:1}])).toBe(true);
  });
+});
+
+it('uses the live aggregate rather than mistaking omitted raw history for zero reviews',()=>{
+ const aggregate={reviews:4,right:3} as InsightAggregate;
+ expect(memoryStats([],aggregate)).toEqual({reviews:4,recallPct:75,typicalSeconds:null});
+ expect(memoryStats([],{...aggregate,reviews:0,right:0}).reviews).toBe(0);
 });

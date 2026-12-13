@@ -80,20 +80,27 @@ export function subjectForecast(days:readonly PathReviewForecastDay[]){
 /** Query identity is a version of the scheduling inputs, not the time at which
  * the same inputs happened to be fetched. Avoid including card text in a cache key. */
 export function reviewDataVersion(decks:readonly DeckNode[]|undefined,settings:Settings|undefined,
- cards:readonly ReviewItem[]|undefined,projects:readonly ProjectSummary[]|undefined,reviews:InsightData['reviews']|undefined){
+ cards:readonly ReviewItem[]|undefined,projects:readonly ProjectSummary[]|undefined,reviews:InsightData['reviews']|undefined,aggregate?:InsightData['aggregate']){
  return [
   decks,
   settings&&[settings.timeZone,settings.rolloverHour,settings.reviewsPerDay,settings.newPerDay],
   cards?.map(card=>[card.cardId,card.version,card.state.state,card.state.due,card.state.lastReview]),
   projects?.map(project=>[project.slug,project.cardsCount,project.status,project.subject.name]),
   reviews?.map(review=>[review.reviewedAt,review.rating,review.projectId]),
+  aggregate&&[aggregate.reviews,aggregate.right,aggregate.reviewDays],
  ] as const;
 }
 export const hasScheduledReviews=(days:readonly PathReviewForecastDay[]|undefined)=>!!days?.some(day=>day.due>0);
 
 export interface MemoryStats{recallPct:number|null;reviews:number;typicalSeconds:number|null}
 /** Recall and review count over the insight window, and the typical answer time (median, not mean). */
-export function memoryStats(reviews:InsightData['reviews']):MemoryStats{
+export function memoryStats(reviews:InsightData['reviews'],aggregate?:InsightData['aggregate']):MemoryStats{
+ // Live insights deliberately return aggregate counts, not raw review rows.
+ // The aggregate has no answer-duration median; never invent one.
+ if(aggregate&&Number.isFinite(aggregate.reviews)&&Number.isFinite(aggregate.right))return {
+  recallPct:aggregate.reviews>0?Math.round(100*aggregate.right/aggregate.reviews):null,
+  reviews:aggregate.reviews,typicalSeconds:null,
+ };
  const rated=reviews.filter(review=>review.rating>=1);
  const times=rated.map(review=>review.durationMs).filter(ms=>ms>0&&ms<=600_000);
  const middle=median(times);

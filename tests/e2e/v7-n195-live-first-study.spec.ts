@@ -530,6 +530,7 @@ for(const look of ['legacy','v12'] as const)for(const screen of ['Review','Cards
   const url=live(screen==='Review'?'/review':'/cards').replace('-v8Look',look==='v12'?'v8Look,v12Look':'-v8Look,-v12Look');
   await page.goto(url,{waitUntil:'domcontentloaded'});
   const main=page.locator(screen==='Review'?'main[aria-label="Review"]':'.v7-cards[aria-label="Cards"]').first();
+  await expect(page.locator('html[data-v12]')).toHaveCount(look==='v12'?1:0);
   await expect(main).toHaveAttribute('data-study-status',scenario==='empty'?'empty':'ready');
   if(screen==='Review'&&scenario==='resume')await expect(main.getByRole('button',{name:/^Resume/})).toBeVisible();
   if(screen==='Cards'&&scenario!=='empty')await expect(main.locator('ul.v7-cards-list')).toBeVisible();
@@ -557,4 +558,21 @@ test('OS-F10 a settled future-only queue has one Nothing due state and empty det
  await expect(main.getByText('No cards due. Your review queue is clear.')).toHaveCount(0);
  await expect(main.getByText('No reviews scheduled in the next 14 days')).toBeVisible();
  await expect(main.getByText('Stats appear after your first reviews')).toBeVisible();
+});
+
+test('OS-F10 live memory counts use the aggregate and v12 tile labels fit on one line',async({page})=>{
+ await reviewFixture(page,{count:2});
+ await page.route('**/rest/v1/rpc/insights',route=>route.fulfill({json:{reviews:4,right:3,reviewDays:[]}}));
+ await page.setViewportSize({width:360,height:800});
+ await page.clock.setFixedTime(NOW);await page.goto(live('/review').replace('-v8Look','v8Look,v12Look'));
+ await expect(page.locator('html[data-v12]')).toHaveCount(1);
+ const tiles=page.locator('.v7-rv-tiles .v7-stat-measure');
+ await expect(tiles).toHaveCount(3);
+ await expect(tiles.filter({hasText:'Recall'})).toContainText('75');
+ await expect(tiles.filter({hasText:'Reviews'})).toContainText('4');
+ const labels=await tiles.locator('p').evaluateAll(nodes=>nodes.map(node=>{
+  const range=document.createRange();range.selectNodeContents(node);
+  return {lines:range.getClientRects().length,fits:range.getBoundingClientRect().width<=node.getBoundingClientRect().width+1};
+ }));
+ expect(labels).toEqual(Array.from({length:3},()=>({lines:1,fits:true})));
 });
