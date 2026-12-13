@@ -14,8 +14,8 @@ import {fromEdge} from '../../../ui/v7/edges';
 import {useSurfaceBeta} from '../../../app/surfaceBeta';
 
 export const WEEK_HOUR_PX=48;
-/** V12: the frames' multi-day grids (cal10-02, -03) run about 40 px an hour. */
-export const weekHourPx=()=>v12On()?40:WEEK_HOUR_PX;
+/** V12: the settled OS-F10E time scale is 56 px per hour. */
+export const weekHourPx=()=>v12On()?56:WEEK_HOUR_PX;
 const MINUTE=60_000;
 const NO_SUGGESTIONS:readonly SuggestedBlock[]=[];
 /** Week shows a three-day window around the selected date on phones. */
