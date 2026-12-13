@@ -51,7 +51,7 @@ export function v12MoneyHeading(path: string, view: string, snapshot?: MoneySnap
   if (view === 'unavailable') return { title: 'Money view unavailable' };
   if (fixed[path]) return fixed[path];
   const today = snapshot ? moneyViewDate(snapshot) : null;
-  if (path === '/money') return { title: 'Money overview', intro: today ? longDate(today, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : undefined };
+  if (path === '/money') return null;
   if (path === '/money/spend') {
     if (!today || !snapshot) return { title: 'Spending' };
     const month = today.slice(0, 7);
