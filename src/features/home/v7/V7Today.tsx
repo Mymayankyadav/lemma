@@ -110,6 +110,32 @@ function V8TodayAppBar({date,pending,firstRun}:{date:string;pending:number;first
  </div>;
 }
 
+/** OS-F9 (frame today-loading, Owner: a grey skeleton, then another, then "Finding your next step…" made loading jump): the
+ *  loading Today is the frame's: the search field, "Checking your day" with Open calendar, and Ready when you are. The
+ *  next-step card keeps the same words while the agenda loads, so nothing changes shape when it arrives. */
+function V12TodayLoading(){
+ return <>
+  <div data-today-lemma-bar=""><UniversalBarSlot placeholder="Search Lemma and the web"/></div>
+  <p role="status" className="v7-sr-only">Loading Today</p>
+  <div className="v12-today-loading">
+  <section className="v12-today-card v12-today-focus" aria-label="Your next step" aria-busy="true">
+   <span className="v12-today-eyebrow">Updating today</span>
+   <h2>Checking your day</h2>
+   <p>Your schedule is loading. Your spaces are still available.</p>
+   <div className="v12-today-focus-actions"><Link className="v12-today-primary" to="/calendar">Open calendar<V12Icon name="arrow-right" size={18}/></Link></div>
+  </section>
+  <section className="v12-today-card v12-today-ready" aria-label="Ready when you are">
+   <h2>Ready when you are</h2>
+   <p>Your calendar, study paths and saved work remain available.</p>
+   <div className="v12-today-ready-tiles">
+    <Link to="/calendar"><V12Icon name="calendar"/>Calendar</Link>
+    <Link to="/projects"><V12Icon name="study"/>Study</Link>
+   </div>
+  </section>
+  </div>
+ </>;
+}
+
 /** V12 (frame today-after, .v93-home-row): a tile, a title and its line, and a chevron. */
 function TodayRow({to,href,icon,title,line}:{to?:string;href?:string;icon:ReactNode;title:string;line:string}){
  const body=<><span className="v12-today-row-symbol" aria-hidden="true">{icon}</span>
@@ -295,14 +321,14 @@ export default function V7Today(){
     if(await study.activeStudyEntry())throw Error('A focus session is already running.');
     remember((await study.startStudyEntry({source:'timer',intent:title,...links})).record);
   },openFocus);}}/>;
- return <main id="main-content" className="v7-page v7-today" aria-label="Today" data-recommended-step={beta||undefined} data-v12-today={v12Home||undefined}>
+ return <main id="main-content" className="v7-page v7-today" aria-label="Today" data-recommended-step={beta||undefined} data-v12-today={v12Home||(v8&&v12On()&&beta&&!ready&&!todayUnavailable)||undefined}>
   {v8?<div className="v8-today-top">
    <TodayAppBar date={shortDate+' · '+clockLabel} pending={pending} firstRun={firstRun} longDate={v12TodayDate(date,zone)}
     art={firstRun&&!todayUnavailable?<V12Art scene={SCENE_FOR.firstUse} size="hero"/>:undefined}/>
-   {!ready&&!todayUnavailable?<>
+   {!ready&&!todayUnavailable?(v12On()?<V12TodayLoading/>:<>
     <div aria-hidden="true"><Skeleton rows={1}/></div>
     <Skeleton label="Loading Today"/>
-   </>:<>
+   </>):<>
     <div data-today-lemma-bar="">{v12On()?<UniversalBarSlot placeholder="Search Lemma and the web"/>:<UniversalBarSlot/>}</div>
     {/* V12: a Today that could not load shows the error scene (spec section 10); first use's scene sits under the bar. */}
     {v12On()&&todayUnavailable&&!home.data&&<V12Art scene={SCENE_FOR.error} size="empty"/>}

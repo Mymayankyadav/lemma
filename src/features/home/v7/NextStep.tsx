@@ -192,6 +192,18 @@ export function NextStep(props: Props) {
       ? {clock:clock(commitment.startsAt),busy:commitment.kind==='busy'} : undefined;
     const line = v12StepLine(step.minutes,before) ?? (automaticReview&&!resuming&&reviewCount!==0 ? props.due+' due' : null);
     const action = step.action==='Start review' ? 'Begin review' : step.action;
+    // OS-F9 (frame today-loading): while the agenda loads the card says what the loading Today says, with the frame's
+    // Open calendar, so the page does not change shape when the real step arrives.
+    const checking = waitingForAgenda && recommendation.title === 'Finding your next step…';
+    if (checking) return <>
+      <section className="v12-today-card v12-today-focus" aria-label="Your next step" aria-busy="true" data-v7-signature={props.signature}>
+        <span className="v12-today-eyebrow">Updating today</span>
+        <h2>Checking your day</h2>
+        <p>Your schedule is loading. Your spaces are still available.</p>
+        <div className="v12-today-focus-actions"><Link className="v12-today-primary" to="/calendar">Open calendar<V12Icon name="arrow-right" size={18}/></Link></div>
+      </section>
+      {props.needsSlot}
+    </>;
     return <>
       <section className="v12-today-card v12-today-focus" aria-label="Your next step" data-v7-signature={props.signature}>
         <span className="v12-today-eyebrow">Your next small step</span>

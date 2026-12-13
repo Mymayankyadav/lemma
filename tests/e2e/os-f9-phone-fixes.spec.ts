@@ -1,6 +1,7 @@
 import {expect, test, type Page} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
 import {V12_FLAGS} from './helpers/v12-audit';
+import {openLiveToday} from './helpers/live-today';
 
 // OS-F9 (Owner, 13 Dec 2026, release Canary on his phone): phone fixes behind v12Look. The Android app is edge to edge:
 // Capacitor's SystemBars (insetsHandling "css") provides --safe-area-inset-top while env() stays 0 in older WebViews.
@@ -166,4 +167,31 @@ test('the Today More menu holds what Today has, not a single Settings row', asyn
   for (const item of await menu.getByRole('menuitem').all()) await expect(item).toBeInViewport({ratio: 1});
   await menu.getByRole('menuitem', {name: 'All spaces'}).click();
   await expect(page).toHaveURL(/#\/more$/);
+});
+
+// Loading (frame today-loading): the page has its bar at once, then one card that says what is happening; it does not
+// change shape when the day arrives ("a grey skeleton, then Today's skeleton, then Finding your next step…").
+test.describe('live Today', () => {
+  test.use({locale: 'en-IN', timezoneId: 'Asia/Kolkata'});
+  test('loading Today is the frame\'s Checking your day, with its bar, and then the real step', async ({page}, testInfo) => {
+    const {releaseBoot} = await openLiveToday(page, {family: 'today-loading', scheme: 'dark'});
+    try {
+      await expect(page.locator('header.v12-appbar').getByRole('heading', {name: 'Today', level: 1})).toBeVisible();
+      const card = page.getByRole('region', {name: 'Your next step'});
+      await expect(card.getByRole('heading', {name: 'Checking your day'})).toBeVisible();
+      await expect(card.getByText('Updating today')).toBeVisible();
+      await expect(card.getByRole('link', {name: 'Open calendar'})).toBeVisible();
+      await expect(page.getByRole('region', {name: 'Ready when you are'})).toBeVisible();
+      await expect(page.getByRole('status').filter({hasText: 'Loading Today'})).toHaveCount(1);
+      // No bare grey skeleton blocks, and never the old "Finding your next step…" card.
+      await expect(page.locator('.v8-skeleton')).toHaveCount(0);
+      await expect(page.getByText('Finding your next step…')).toHaveCount(0);
+      await testInfo.attach('loading', {body: await page.screenshot(), contentType: 'image/png'});
+    } finally {
+      releaseBoot();
+    }
+    await expect(page.getByRole('region', {name: 'Your next step'}).getByRole('heading', {name: 'Review 20 cards'})).toBeVisible();
+    await expect(page.getByRole('region', {name: 'Ready when you are'})).toHaveCount(0);
+    await testInfo.attach('loaded', {body: await page.screenshot(), contentType: 'image/png'});
+  });
 });
