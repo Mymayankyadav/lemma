@@ -9,11 +9,13 @@ create table public.ai_tags (
   color text not null default 'grey' check (char_length(btrim(color)) between 1 and 32),
   ai_applies boolean not null default true,
   watch boolean not null default false,
+  rule_kind text check (rule_kind in ('seminar','deadline','delivery','order')),
   created_by text not null default 'owner' check (created_by in ('owner','ai_suggested_and_approved')),
   created_at timestamptz not null default statement_timestamp(),
   primary key (user_id,id)
 );
 create unique index ai_tags_owner_name on public.ai_tags(user_id,lower(btrim(name)));
+create unique index ai_tags_owner_rule_kind on public.ai_tags(user_id,rule_kind) where rule_kind is not null;
 
 create table public.ai_runs (
   user_id uuid not null references auth.users(id) on delete cascade,
