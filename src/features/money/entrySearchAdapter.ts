@@ -2,7 +2,10 @@ import type {EntryQuery, MoneySnapshot} from '../../data/money/contract';
 import {parseMoneyIntent} from '../search/moneyIntent';
 import {moneyViewDate, parseRupees} from './format';
 
+export type EntrySource = 'statement' | 'alert' | 'reported' | 'ledger';
+
 export type EntrySearchFilters = Pick<EntryQuery, 'fromOn' | 'toOn' | 'accountId' | 'categoryId' | 'text' | 'merchantName' | 'kind' | 'grade'> & {
+  source?: EntrySource;
   minMinor?: number;
   maxMinor?: number;
   payeeText?: string;
