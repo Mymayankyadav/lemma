@@ -33,7 +33,8 @@ export function useLifeMailFeed(demo: boolean, filter: MailFilter, search = '', 
     queryKey: [...mailKey(demo), filter, search, ...(tags.length ? [tags] : [])], initialPageParam: 0,
     queryFn: async ({pageParam}) => {
       await waitForLifeSnoozeCheck(client, demo);
-      return listMail(demo, filter, pageParam, true, search, tags);
+      return tags.length ? listMail(demo, filter, pageParam, true, search, tags)
+        : listMail(demo, filter, pageParam, true, search);
     },
     getNextPageParam: nextPage,
   });

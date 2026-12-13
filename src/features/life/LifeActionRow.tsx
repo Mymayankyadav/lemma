@@ -121,6 +121,8 @@ export function LifeActionRow({title, subtitle, leading, disabled = false, onOpe
     </span>}
     <div className="life-v8-gesture-body" style={offset ? {transform: `translateX(${offset}px)`} : undefined}>
       {compact ? <div className="v8-list-row life-mail-compact-row" onKeyDown={event => {
+        if (event.defaultPrevented || !(event.target instanceof Element)
+          || event.target.closest('dialog') !== event.currentTarget.closest('dialog')) return;
         if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
           event.preventDefault();
           const row = event.currentTarget.closest('li');
@@ -131,7 +133,7 @@ export function LifeActionRow({title, subtitle, leading, disabled = false, onOpe
           onClick={onOpen}>{compact}</button>
         <ActionMenu label={`Actions for ${title}`} items={actions} icon={<List/>}
           className="life-mail-menu-trigger" keyboardShortcut="Shift+F10 ContextMenu"/>
-      </div> : <ListRow title={title} subtitle={subtitle} leading={leading} menuLabel={`Actions for ${title}`} onOpen={onOpen} actions={actions}/ >}
+      </div> : <ListRow title={title} subtitle={subtitle} leading={leading} menuLabel={`Actions for ${title}`} onOpen={onOpen} actions={actions}/>}
     </div>
   </li>;
 }

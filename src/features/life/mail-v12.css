@@ -27,7 +27,8 @@
 .life-mail-banner .life-v8-inline-action { justify-items: end; }
 .life-mail-banner .life-v8-outline-action { border: 0; padding-inline: 4px; color: var(--v8-link); }
 .life-mail-compact-row .life-mail-open {
-  display: grid; gap: 2px; min-inline-size: 0; text-align: start; align-content: center;
+  display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 0; gap: 2px;
+  min-inline-size: 0; text-align: start; align-content: center;
   padding-block: 7px; padding-inline: 6px;
 }
 .life-mail-byline, .life-mail-subject { display: flex; align-items: center; gap: 6px; min-inline-size: 0; }
@@ -46,8 +47,11 @@
   border-radius: 5px; padding: 1px 5px; font-size: .7rem; font-weight: 600;
 }
 .life-mail-summary { font-size: .8rem; color: var(--v8-secondary); }
-.life-mail-compact-row .life-mail-menu-trigger { color: var(--v8-secondary); }
+.life-mail-compact-row .life-mail-menu-trigger { color: var(--v8-secondary); flex: none; }
 .life-mail-messages .life-v8-empty {
   padding: 8px 0; gap: 3px; border: 0; background: transparent; box-shadow: none;
 }
 .life-mail-messages .life-v8-empty p { margin: 0; }
+.life-mail-banner .life-v8-inline-copy > strong { flex: none; }
+.life-mail-banner .life-v8-inline-action { flex: none; }
+.life-mail-search input:focus-visible { outline: 2px solid var(--v8-focus); outline-offset: -2px; }

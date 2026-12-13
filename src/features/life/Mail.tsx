@@ -77,7 +77,7 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
 }) {
   const compact = v12On();
   const [showFilters, setShowFilters] = useState(false);
-  const active = filter !== 'All' || tags.length > 0;
+  const active = filter !== 'All' || (compact && tags.length > 0);
   const messages = useLifeMailFeed(demo, filter, search, compact ? tags : []);
   const reset = () => {setFilter('All'); setTags([]);};
   const sources = useQuery({queryKey: integrationQueryKey(demo), queryFn: () => readIntegrations(demo)});
@@ -128,21 +128,23 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
       ? 'Showing mail already loaded on this device.' : 'Reconnect to load your mail.'}/>}
     {!offline && (messages.isError || sources.isError) &&
       <Banner kind="error" title={messages.isError ? 'Mail could not be loaded' : 'Mail sources could not be loaded'} onRetry={retry}/>}
-    {reconnect && <div className={compact ? 'life-mail-banner' : 'life-v8-inline-row life-v8-source-banner'}>
+    {gmail && (compact || reconnect) && <div className={compact ? 'life-mail-banner' : 'life-v8-inline-row life-v8-source-banner'}>
       <span className="life-v8-inline-icon"><MailIcon size={18} aria-hidden="true"/></span>
       <div className="life-v8-inline-copy">
         <strong>Gmail</strong>
         <LifeSourceStatus status={gmail.status}/>
       </div>
-      <LifeReconnect source={gmail} demo={demo} offline={offline}/>
+      {reconnect && <LifeReconnect source={gmail} demo={demo} offline={offline}/>}
+      {compact && gmail.status === 'disconnected' && <Link className="v8-control v8-action-button life-v8-outline-action"
+        to="/settings?section=integrations">Connect</Link>}
     </div>}
-    {!compact && <V8Segmented label="Mail filter" options={filterOptions} value={filter} onChange={setFilter}/>} 
+    {!compact && <V8Segmented label="Mail filter" options={filterOptions} value={filter} onChange={setFilter}/>}
     {filter === 'Unread' && <p className="life-v8-muted">Messages you haven’t opened in Life.</p>}
     <section className={compact ? 'life-v8-feed-group life-mail-messages' : 'life-v8-feed-group'} aria-labelledby="life-mail-messages">
       <h3 id="life-mail-messages" className={compact ? 'v7-sr-only' : undefined}>Messages</h3>
       {messages.isPending && !offline && <Skeleton label="Loading mail" rows={3}/>}
       {!offline && messages.isSuccess && !rows.length &&
-        <LifeEmpty title={search.trim() ? 'No matching mail' : !active ? 'No indexed mail' : tags.length ? 'No matching mail' :
+        <LifeEmpty title={search.trim() ? 'No matching mail' : !active ? 'No indexed mail' : compact && tags.length ? 'No matching mail' :
           filter === 'Unread' ? 'No unread mail' : `No ${filter.toLowerCase()}`}
           detail={!search.trim() && !active ? 'Messages will appear here when connected sources have synced.' : undefined}
           action={search.trim() ? {label: 'Clear search', onClick: () => setSearch('')} : !active ? {label: 'Manage integrations', to: '/settings?section=integrations'} :
@@ -155,10 +157,10 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
       {messages.hasNextPage && <button type="button" className="v8-control v8-action-button"
         disabled={offline || messages.isFetchingNextPage} onClick={() => void messages.fetchNextPage()}>Load more mail</button>}
     </section>
-    {((!reconnect && gmail) || imsc) && <section className="life-v8-feed-group" aria-labelledby="life-mail-sources">
+    {((!compact && !reconnect && gmail) || imsc) && <section className="life-v8-feed-group" aria-labelledby="life-mail-sources">
       <h3 id="life-mail-sources">Mail sources</h3>
       <ul className="life-v8-feed-list" role="list">
-        {gmail && !reconnect && <li className="life-v8-inline-row">
+        {!compact && gmail && !reconnect && <li className="life-v8-inline-row">
           <span className="life-v8-inline-icon"><MailIcon size={18} aria-hidden="true"/></span>
           <div className="life-v8-inline-copy"><strong>Gmail</strong><LifeSourceStatus status={gmail.status}/></div>
           {gmail.status === 'disconnected' && <Link className="v8-control v8-action-button life-v8-outline-action"
@@ -250,7 +252,7 @@ function MailV8() {
       <MailListV8 demo={demo} zone={zone} offline={offline} actions={actions}
         information={information} onOpen={openMessage} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch}
         tags={tags} setTags={setTags} onBack={() => void navigate('/life')}/>}
-    <Sheet open={showInformation} title="Mail index" onClose={() => setShowInformation(false)} cancelLabel="Close" initialDetent="peek">
+    <Sheet open={showInformation} title="Mail index" onClose={() => setShowInformation(false)} cancelLabel={v12On() ? undefined : 'Close'} initialDetent="peek">
       <p>Lemma indexes the sender, subject and a short snippet. Full messages stay with their provider.</p>
       <p>Unread shows messages you haven’t opened in Life. Your mail provider manages its own read status.</p>
     </Sheet>
