@@ -153,6 +153,17 @@ test('Needs you rows are the frame\'s chevron rows, with their actions kept', as
   await expect(first.getByRole('button', {name: /^Actions for /})).toBeVisible();
   // The row is a 62 px-high touch row (frame), not a 44 px button in a taller row.
   expect(Math.round((await main.boundingBox())!.height)).toBeGreaterThanOrEqual(60);
+  const lines = await main.evaluate(row => {
+    const title = row.querySelector<HTMLElement>('.v8-today-needs-title > span:first-child')!;
+    const detail = row.querySelector<HTMLElement>('.v8-list-subtitle')!;
+    title.textContent = 'Algebra 1 study plan - open-ended revision for review '.repeat(6);
+    detail.textContent = 'Long reason '.repeat(20);
+    return [title,detail].map(node=>({height:node.clientHeight,line:parseFloat(getComputedStyle(node).lineHeight),overflow:getComputedStyle(node).textOverflow,whiteSpace:getComputedStyle(node).whiteSpace,clipped:node.scrollWidth>node.clientWidth}));
+  });
+  for(const line of lines){
+    expect(line.overflow).toBe('ellipsis');expect(line.whiteSpace).toBe('nowrap');
+    expect(line.clipped).toBe(true);expect(line.height).toBeLessThanOrEqual(Math.ceil(line.line));
+  }
   const box = (await main.boundingBox())!;
   expect(box.width).toBeGreaterThan(250);
 });
@@ -163,6 +174,9 @@ test('the Today More menu holds what Today has, not a single Settings row', asyn
   await page.getByRole('button', {name: 'More', exact: true}).click();
   const menu = page.getByRole('menu', {name: 'More'});
   await expect(menu).toBeVisible();
+  const sheet=page.getByRole('dialog', {name:'More'});
+  await expect(sheet.getByRole('button',{name:'Close',exact:true})).toBeVisible();
+  await expect(sheet.getByRole('button',{name:'Cancel',exact:true})).toHaveCount(0);
   await expect(menu.getByRole('menuitem')).toHaveText(['Close the day', 'Quick note', 'All spaces', 'Settings', 'Connections', 'Security', 'Browser']);
   for (const item of await menu.getByRole('menuitem').all()) await expect(item).toBeInViewport({ratio: 1});
   await menu.getByRole('menuitem', {name: 'All spaces'}).click();
@@ -190,7 +204,9 @@ test.describe('live Today', () => {
     } finally {
       releaseBoot();
     }
-    await expect(page.getByRole('region', {name: 'Your next step'}).getByRole('heading', {name: 'Review 20 cards'})).toBeVisible();
+    await expect(page.getByRole('region', {name: 'Your next step'}).getByRole('heading', {name: 'Review 20 of 23 cards'})).toBeVisible();
+    await expect(page.locator('.v12-nav-count')).toHaveText('23');
+    await expect(page.getByRole('button', {name: 'Quick focus', exact: true})).toHaveText('Quick focus');
     await expect(page.getByRole('region', {name: 'Ready when you are'})).toHaveCount(0);
     await testInfo.attach('loaded', {body: await page.screenshot(), contentType: 'image/png'});
   });

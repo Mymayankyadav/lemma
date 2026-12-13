@@ -28,7 +28,7 @@ import {readScheduledCheckpoint, snapshotCheckpoint} from './scheduledCheckpoint
 import {startsIn} from './todayModel';
 import {compactLiveReviewRound,useTodayReviewRound} from './useTodayReviewRound';
 import {V12Icon} from '../../../ui/v12/icons';
-import {reviewRoundTitle,v12BlockLine,v12StepLine} from './v12Today';
+import {reviewRoundTitle,v12BlockLine,v12StepLine,wrapUpLine} from './v12Today';
 
 const parts = ['Checks','Learn','Practice','Close'] as const;
 type Part = typeof parts[number];
@@ -200,7 +200,7 @@ export function NextStep(props: Props) {
     // V12 (frame today-after): one calm card for the next small step, then Needs you, then the next thing in the day.
     const before = commitment&&step.minutes!==undefined&&props.now+step.minutes*60_000<=Date.parse(commitment.startsAt)
       ? {clock:clock(commitment.startsAt),busy:commitment.kind==='busy'} : undefined;
-    const line = step.action==='Close the day' ? formatDuration(props.logged)+' studied · look back, set up tomorrow' : v12StepLine(step.minutes,before) ?? (automaticReview&&!resuming&&reviewCount===undefined ? props.due+' due' : null);
+    const line = step.action==='Close the day' ? wrapUpLine(props.logged) : v12StepLine(step.minutes,before) ?? (automaticReview&&!resuming&&reviewCount===undefined ? props.due+' due' : null);
     const action = step.action==='Start review' ? 'Begin review' : step.action;
     // OS-F9 (frame today-loading): while the agenda loads the card says what the loading Today says, with the frame's
     // Open calendar, so the page does not change shape when the real step arrives.
@@ -262,7 +262,7 @@ export function NextStep(props: Props) {
         </button>
         <h2>{step.title}</h2>
         {(step.action==='Close the day'||step.minutes!==undefined||automaticReview&&!resuming&&reviewCount===undefined)&&<p className="v7-today-next-meta">
-          {step.action==='Close the day'?<span>{formatDuration(props.logged)} studied · look back, set up tomorrow</span>:step.minutes!==undefined?<span>About {formatDuration(step.minutes)}</span>:<span>{props.due} due</span>}
+          {step.action==='Close the day'?<span>{wrapUpLine(props.logged)}</span>:step.minutes!==undefined?<span>About {formatDuration(step.minutes)}</span>:<span>{props.due} due</span>}
           {!resuming&&slugs&&<ReviewBreakdown projects={props.projects} slugs={slugs}/>}
         </p>}
       </div>

@@ -6,6 +6,7 @@ import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {DemoAdapter,demoSeedFixture} from '../../../src/data/demo/adapter';
 import {assemble} from '../../../supabase/functions/_shared/adaptive/facts';
 import {renderQueue} from '../../../supabase/functions/_shared/adaptive/queue';
+import {StatsCardBudget} from '../../../src/features/adaptive/panels/StatsValues';
 import {TodayScheduler,ProjectScheduler,TodaySchedulerView} from '../../../src/features/adaptive/Views';
 import LegacyCheckpoint from '../../../src/features/checkpoint/Page';
 import {Stages} from '../../../src/features/project/PathsView';
@@ -126,6 +127,15 @@ describe('N171 gated scheduler views over the demo fixture',()=>{
   expect(host.textContent).toContain('Plan fits 87% · core 97%');
   expect(host.textContent).toContain('21 h 5 min');expect(host.textContent).toContain('1 h 5 min');
   expect(host.textContent).toContain('0 min available');expect(host.textContent).toContain('after recorded study');
+ });
+ it('labels the review forecast axes and preserves the allowance',()=>{
+  mount(<StatsCardBudget quota={12.5} used={3} load30={Array.from({length:30},(_,i)=>i*3)}/>);
+  expect(host.textContent).toContain('New cards 3/12 today');
+  expect(host.textContent).toContain('12.5 card units/day');
+  const chart=host.querySelector('svg[aria-label="Forecast card review time by day"]')!;
+  expect(chart.textContent).toContain('Review time');expect(chart.textContent).toContain('1 h 27 min');
+  expect(chart.textContent).toContain('Day 1');expect(chart.textContent).toContain('Day 30');
+  expect(chart.querySelector('path')).not.toBeNull();expect(chart.querySelector('polyline')).not.toBeNull();
  });
  it('Today and project panels vanish with flags off, without mounting the data hook',()=>{
   off();mock.adaptive=undefined;mount(<><TodayScheduler/><ProjectScheduler projectId={id}/></>);expect(host.textContent).toBe('');

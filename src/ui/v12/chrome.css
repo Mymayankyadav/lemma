@@ -284,12 +284,14 @@ html[data-v8][data-v12] .v12-hub-bar-space {
   min-block-size: calc(var(--v12-bar-h) + var(--v7-safe-top, 0px));
   flex: none;
 }
-html[data-v8][data-v12] .v12-appbar[data-tier="hub"] {
+html[data-v8][data-v12] .v12-appbar[data-tier="hub"]:not(.v12-kit-tiers *) {
   position: fixed;
   inset: 0 0 auto var(--v7-rail-width, 0px);
   margin: 0;
-  z-index: var(--v7-z-sticky);
+  z-index: var(--v7-z-modal);
 }
+html[data-v8][data-v12] .v12-kit-tiers .v12-hub-bar-space { display: none; }
+html[data-v8][data-v12] .v7-cal > .v12-hub-bar-space { grid-column: 1 / -1; }
 @media (min-width: 900px) {
   html[data-v8][data-v12] .v12-hub-bar-space {
     block-size: calc(var(--v12-bar-h-lg) + var(--v7-safe-top, 0px));

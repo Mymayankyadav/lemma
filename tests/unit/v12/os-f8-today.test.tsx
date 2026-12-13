@@ -5,7 +5,7 @@ import {MemoryRouter} from 'react-router';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {setSurfaceBeta} from '../../../src/app/surfaceBetaPreference';
 import V7Today from '../../../src/features/home/v7/V7Today';
-import {reviewRoundTitle,v12BlockLine,v12Minutes,v12StepLine,v12TodayDate} from '../../../src/features/home/v7/v12Today';
+import {reviewRoundTitle,v12BlockLine,v12Minutes,v12StepLine,v12TodayDate,wrapUpLine} from '../../../src/features/home/v7/v12Today';
 import {SnackbarProvider,UniversalBarProvider} from '../../../src/ui/v8';
 
 // OS-F8 VP10 (Q20): Today's body follows the frame today-after under v12 (Beta on), and stays as it was without v12.
@@ -62,6 +62,19 @@ describe('the words of the v12 Today body',()=>{
   expect(reviewRoundTitle(20,23)).toBe('Review 20 of 23 cards');
   expect(reviewRoundTitle(23,23)).toBe('Review 23 cards');
   expect(reviewRoundTitle(1,1)).toBe('Review 1 card');
+ });
+ it('wraps up the day with a duration rather than a repeated action label',()=>{
+  expect(wrapUpLine(65)).toBe('1 h 5 min studied · look back, set up tomorrow');
+ });
+ for (const flags of ['v8Look,v12Look','v8Look,-v12Look']) it('wraps up today in '+flags,async()=>{
+  vi.setSystemTime(new Date('2026-11-09T22:00:00+05:30'));
+  await renderToday(flags+',life,reader,-money');
+  await settle(()=>{
+   const hero=host.querySelector('[aria-label="Your next step"]')!;
+   expect(hero.querySelector('h2')?.textContent).toBe('Wrap up today');
+   expect(hero.textContent).toContain('studied · look back, set up tomorrow');
+   expect([...hero.querySelectorAll('a')].find(a=>a.textContent==='Close the day')?.getAttribute('href')).toBe('/today/close');
+  });
  });
  it('writes the dateline, the next step line and the next block line as the frame does',()=>{
   expect(v12TodayDate(new Date('2026-11-09T08:13:00Z'),'Asia/Kolkata')).toBe('Monday, 9 November');

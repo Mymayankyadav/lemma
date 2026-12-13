@@ -30,3 +30,7 @@ export function v12BlockLine(block: {startsAt: string; endsAt: string; kind: 'st
 export function reviewRoundTitle(round: number, due: number): string {
   return round < due ? `Review ${round} of ${due} cards` : `Review ${round} ${round === 1 ? 'card' : 'cards'}`;
 }
+
+export function wrapUpLine(logged: number): string {
+  return formatDuration(logged)+' studied · look back, set up tomorrow';
+}
