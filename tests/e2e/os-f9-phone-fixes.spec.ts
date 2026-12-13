@@ -1,0 +1,132 @@
+import {expect, test, type Page} from '@playwright/test';
+import {setBetaTesting} from './helpers/beta';
+import {V12_FLAGS} from './helpers/v12-audit';
+
+// OS-F9 (Owner, 13 Dec 2026, release Canary on his phone): phone fixes behind v12Look. The Android app is edge to edge:
+// Capacitor's SystemBars (insetsHandling "css") provides --safe-area-inset-top while env() stays 0 in older WebViews.
+test.use({serviceWorkers: 'block', deviceScaleFactor: 1});
+const INSET = 40;
+
+async function androidInset(page: Page) {
+  await setBetaTesting(page);
+  await page.addInitScript(inset => {
+    const apply = () => {
+      if (document.getElementById('os-f9-inset') || !document.documentElement) return;
+      const style = document.createElement('style');
+      style.id = 'os-f9-inset';
+      style.textContent = `:root{--safe-area-inset-top:${inset}px;--safe-area-inset-bottom:16px}`;
+      document.documentElement.append(style);
+    };
+    apply();
+    document.addEventListener('DOMContentLoaded', apply);
+  }, INSET);
+}
+
+const routes: Array<[string, string]> = [
+  ['Today', '/'], ['Study', '/projects'], ['Review', '/review'], ['Calendar', '/calendar'], ['Progress', '/insights'], ['Progress Log', '/log'],
+  ['Life', '/life'], ['Path', '/p/real-analysis'], ['Checkpoint', '/p/real-analysis/cp/CP4'], ['Inbox', '/proposals'], ['Settings', '/settings'],
+  ['Settings page', '/settings?section=appearance'], ['More', '/more'], ['Money', '/money'], ['Goals', '/goals'], ['Not found', '/nowhere'],
+];
+
+for (const [name, path] of routes) {
+  test(`${name}: the bar is drawn below the status bar inset and its colour runs under it`, async ({page}) => {
+    await androidInset(page);
+    await page.goto(`./?demo=1&flags=${V12_FLAGS}#${path}`);
+    const bar = page.locator('header.v12-appbar').first();
+    await expect(bar).toBeVisible({timeout: 15_000});
+    const geometry = await bar.evaluate((element, inset) => {
+      const box = element.getBoundingClientRect();
+      const controls = [...element.querySelectorAll('button, a, h1, p, svg')].filter(item => item.checkVisibility()).map(item => item.getBoundingClientRect().top);
+      return {top: box.top, height: box.height, first: Math.min(...controls), inset};
+    }, INSET);
+    // (A banner above the bar, such as the offline notice, moves the bar down; its controls never rise above the inset.)
+    expect(geometry.first).toBeGreaterThanOrEqual(INSET);
+    // 56 px of bar below the inset.
+    expect(Math.round(geometry.height)).toBe(56 + INSET);
+    // Nothing else is drawn in the status bar band at the top of the page.
+    const hidden = await page.evaluate(inset => [...document.querySelectorAll('main button, main a[href], main h1, main h2')]
+      .filter(item => item.checkVisibility() && item.getBoundingClientRect().top < inset - 1 && item.getBoundingClientRect().bottom > 1).length, INSET);
+    expect(hidden).toBe(0);
+  });
+}
+
+test('without an inset (a browser) the bar is 56 px as before', async ({page}) => {
+  await setBetaTesting(page);
+  await page.goto(`./?demo=1&flags=${V12_FLAGS}#/log`);
+  const bar = page.locator('header.v12-appbar').first();
+  await expect(bar).toBeVisible({timeout: 15_000});
+  expect(Math.round((await bar.boundingBox())!.height)).toBe(56);
+});
+
+test('Today does not add the inset twice', async ({page}) => {
+  await androidInset(page);
+  await page.goto(`./?demo=1&flags=${V12_FLAGS}#/`);
+  const bar = page.locator('header.v12-appbar').first();
+  await expect(bar).toBeVisible({timeout: 15_000});
+  const first = await bar.evaluate(element => Math.min(...[...element.querySelectorAll('button, a, h1, p')].filter(item => item.checkVisibility()).map(item => item.getBoundingClientRect().top)));
+  // One inset (40) plus the bar's own padding (a 44 px control in 56 px): not 80.
+  expect(first).toBeGreaterThanOrEqual(INSET);
+  expect(first).toBeLessThan(INSET + 16);
+});
+
+test('a full-height sheet keeps its head below the inset', async ({page}) => {
+  await androidInset(page);
+  await page.goto(`./?demo=1&flags=${V12_FLAGS}#/money/log`);
+  const head = page.locator('dialog[open] .v12-sheet-head, dialog[open] .v12-pg-head').first();
+  await expect(head).toBeVisible({timeout: 15_000});
+  expect((await head.boundingBox())!.y).toBeGreaterThanOrEqual(INSET - 1);
+});
+
+// Tutor keyboard (study session composer): with v12Look on the v8 screens' 48 px minimum reached each key, so ten keys
+// needed 480 px and the rows ran off a phone ("top row ends at i, middle row at k, no backspace, Enter clipped").
+const tutor = '/lemma/?demo=1&flags=v7Shell,v6Shell,tutorScratch#/p/real-analysis/cp/CP4/tutor';
+const keyboardSizes = [{width: 320, height: 640}, {width: 360, height: 780}, {width: 390, height: 844}, {width: 430, height: 932},
+  {width: 844, height: 390}, {width: 768, height: 1024}, {width: 1180, height: 820}];
+for (const size of keyboardSizes) {
+  test(`the tutor keyboard keeps every key inside the screen at ${size.width}x${size.height}`, async ({page}) => {
+    await androidInset(page);
+    await page.setViewportSize(size);
+    await page.goto(tutor);
+    await expect(page.locator('html')).toHaveAttribute('data-v12', '');
+    await page.getByRole('button', {name: 'Write a question', exact: true}).click();
+    await page.getByRole('textbox', {name: 'Your answer', exact: true}).focus();
+    const keyboard = page.getByRole('group', {name: 'Answer keyboard', exact: true});
+    await expect(keyboard).toBeVisible();
+    const rows = await keyboard.evaluate(element => {
+      const box = element.getBoundingClientRect();
+      return {left: box.left, right: box.right, rows: [...element.querySelectorAll('.rows > .row')].map(row => {
+        const keys = [...row.children].filter(key => key.matches('.k'));
+        return {labels: keys.map(key => key.getAttribute('aria-label')), left: Math.min(...keys.map(key => key.getBoundingClientRect().left)),
+          right: Math.max(...keys.map(key => key.getBoundingClientRect().right)), widths: keys.map(key => key.getBoundingClientRect().width)};
+      }), scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth};
+    });
+    expect(rows.rows.map(row => row.labels.length)).toEqual([10, 9, 9, 6]);
+    expect(rows.rows[0]!.labels.join('')).toBe('qwertyuiop');
+    expect(rows.rows[1]!.labels.join('')).toBe('asdfghjkl');
+    expect(rows.rows[2]!.labels[0]).toBe('Shift');
+    expect(rows.rows[2]!.labels.at(-1)).toBe('Delete');
+    expect(rows.rows[3]!.labels).toEqual(['?123', ',', 'Maths symbols', 'Space', '.', 'New line']);
+    for (const row of rows.rows) {
+      expect(row.left).toBeGreaterThanOrEqual(rows.left - 0.5);
+      expect(row.right).toBeLessThanOrEqual(Math.min(rows.right, size.width) + 0.5);
+    }
+    // Letters share the width evenly.
+    const letters = rows.rows[0]!.widths;
+    expect(Math.max(...letters) - Math.min(...letters)).toBeLessThan(1);
+    expect(rows.scroll).toBe(0);
+    for (const name of ['Delete', 'New line', 'p', 'l']) await expect(keyboard.getByRole('button', {name, exact: true})).toBeInViewport({ratio: 1});
+  });
+}
+
+test('the tutor keyboard still opens its symbol pages', async ({page}) => {
+  await androidInset(page);
+  await page.goto(tutor);
+  await page.getByRole('button', {name: 'Write a question', exact: true}).click();
+  await page.getByRole('textbox', {name: 'Your answer', exact: true}).focus();
+  const keyboard = page.getByRole('group', {name: 'Answer keyboard', exact: true});
+  await keyboard.getByRole('button', {name: '?123', exact: true}).click();
+  await expect(keyboard.getByRole('button', {name: '7', exact: true})).toBeInViewport({ratio: 1});
+  await keyboard.getByRole('button', {name: 'ABC', exact: true}).click();
+  await keyboard.getByRole('button', {name: 'Maths symbols', exact: true}).click();
+  await expect(keyboard.getByRole('group', {name: 'Math categories'})).toBeVisible();
+});

@@ -25,8 +25,8 @@ html[data-v8][data-v12] .v12-pg-head {
   align-items: center;
   gap: 4px;
   box-sizing: border-box;
-  block-size: var(--v12-bar-h);
-  padding: 0 var(--v12-inset);
+  block-size: calc(var(--v12-bar-h) + var(--v7-safe-top, 0px));
+  padding: var(--v7-safe-top, 0px) var(--v12-inset) 0;
   border-block-end: 1px solid var(--v12-hairline);
   background: var(--v12-page);
   color: var(--v12-text);
@@ -35,7 +35,7 @@ html[data-v8][data-v12] .v12-pg-head {
 html[data-v8][data-v12] .v12-pg-head * { min-block-size: 0; }
 html[data-v8][data-v12] .v12-pg-head .v12-title { font-size: 17px; line-height: 22px; }
 @media (min-width: 900px) {
-  html[data-v8][data-v12] .v12-pg-head { block-size: var(--v12-bar-h-lg); padding: 0 14px 0 var(--v12-inset-lg); }
+  html[data-v8][data-v12] .v12-pg-head { block-size: calc(var(--v12-bar-h-lg) + var(--v7-safe-top, 0px)); padding: var(--v7-safe-top, 0px) 14px 0 var(--v12-inset-lg); }
   html[data-v8][data-v12] .v12-pg-head .v12-title { font-size: 21px; line-height: 28px; }
 }
 html[data-v8][data-v12] .v12-page-sheet > .v7-sheet-body {
