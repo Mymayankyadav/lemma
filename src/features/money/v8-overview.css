@@ -97,25 +97,6 @@
     border-block-start: 1px solid var(--v8-border);
   }
 
-  .money-answer-actions {
-    position: sticky;
-    z-index: var(--v7-z-sticky);
-    inset-block-end: var(--dock-safe-area);
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: end;
-    gap: 8px;
-    padding-block: 8px;
-    background: var(--v8-page);
-  }
-
-  .money-answer-actions a {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    text-decoration: none;
-  }
-
   .money-answer-day {
     display: grid;
     margin: 0;
