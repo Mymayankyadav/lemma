@@ -13,6 +13,7 @@ import {dayMinutes,layoutDayIntervals,moveInterval,resizeInterval,snapDragMinute
 
 // This grid is also lazy-loaded by Today; it owns its presentation at either entry.
 import type {EnterMark} from '../../../ui/v7/useEnterMarks';
+import {v12On} from '../../../ui/v12/flag';
 import './calendar.css';
 import {isFlagOn} from '../../../flags';
 import {useSurfaceBeta} from '../../../app/surfaceBeta';
@@ -78,7 +79,7 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
   return()=>observer?.disconnect();
  },[beta]);
  const scale=beta?hourScale:1;
- const HOUR_PX=beta||isFlagOn('v7Room')||suggested.some(item=>item.onAccept)?96*scale:64;
+ const HOUR_PX=calendarOpening&&v12On()?56:beta||isFlagOn('v7Room')||suggested.some(item=>item.onAccept)?96*scale:64;
  const scroll=useRef<HTMLDivElement>(null),drag=useRef<Drag|null>(null),suppress=useRef(false),swipe=useRef<{x:number;y:number}|null>(null);
  const slotButton=useRef<HTMLButtonElement>(null),positionedByReader=useRef(false),slotHelp=useId();
  const [slotMinute,setSlotMinute]=useState<number|null>(null);
