@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -31,11 +32,11 @@ describe('OS-F8 · V12 Money page headings (frames money-*)', () => {
     expect(v12MoneyHeading('/money/supplies', 'supplies', snapshot)).toMatchObject({ title: 'Stock', hidden: true });
   });
 
-  it('dates the overview, spending, budgets and portfolio from the snapshot', () => {
+  it('omits the overview heading and dates spending, budgets and portfolio from the snapshot', () => {
     const today = moneyViewDate(snapshot);
     const [year, month] = today.split('-').map(Number);
     const monthName = new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
-    expect(v12MoneyHeading('/money', 'overview', snapshot)?.intro).toContain(`${monthName} ${year}`);
+    expect(v12MoneyHeading('/money', 'overview', snapshot)).toBeNull();
     const posted = snapshot.entries.filter(entry => entry.kind === 'expense' && entry.status === 'posted' && entry.valueOn.startsWith(today.slice(0, 7))).length;
     expect(v12MoneyHeading('/money/spend', 'spend', snapshot)?.intro).toBe(`${monthName} ${year} · ${posted} recorded ${posted === 1 ? 'expense' : 'expenses'}`);
     expect(v12MoneyHeading('/money/budgets', 'budgets', snapshot)?.intro).toBe(`See what’s left in each ${monthName} envelope.`);
@@ -52,14 +53,27 @@ describe('OS-F8 · V12 Money page headings (frames money-*)', () => {
 });
 
 describe('OS-F8 · V12 Money frame', () => {
-  async function render(path: string) {
+  it('OS-F10C removes bottom-pinned Money action rules, not their actions', () => {
+    const css = (name: string) => readFileSync('src/features/money/' + name, 'utf8');
+    expect(css('v8-overview.css')).not.toContain('.money-answer-actions');
+    for (const [name, selector] of [
+      ['v8Money.css', '.money-task-action'],
+      ['v8Money.css', '.money-form > button[type='],
+      ['v8-commitments.css', '.money-commitment-actions'],
+    ]) {
+      const blocks = css(name).match(/[^{}]+\{[^{}]*\}/g) ?? [];
+      const matching = blocks.filter(block => block.slice(0, block.indexOf('{')).includes(selector));
+      expect(matching.some(block => /position\s*:\s*(sticky|fixed)/.test(block))).toBe(false);
+    }
+  });
+  async function render(path: string, snapshot = buildMoneyPersona()) {
     window.history.replaceState(null, '', '/?demo=1&flags=money,moneySupplies,moneyInvest,v7Shell,v8Look,v12Look');
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     document.body.append(host);
     const root = createRoot(host);
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    query.setQueryData(['money', 'demo:default', 'snapshot'], buildMoneyPersona());
+    query.setQueryData(['money', 'demo:default', 'snapshot'], snapshot);
     await act(async () => root.render(<QueryClientProvider client={query}><MemoryRouter initialEntries={[path]}><MoneyPage/></MemoryRouter></QueryClientProvider>));
     return { host, done: async () => {
       await act(async () => root.unmount());
@@ -70,6 +84,32 @@ describe('OS-F8 · V12 Money frame', () => {
       vi.unstubAllGlobals();
     } };
   }
+
+  it('OS-F10C keeps Hide, Search and the Ask link without the duplicate overview heading or sticky actions', async () => {
+    const { host, done } = await render('/money');
+    try {
+      expect(host.querySelector('.money-answer-overview')).not.toBeNull();
+      expect(host.querySelector('.money-answer-actions')).toBeNull();
+      expect(host.querySelector('.v12-money-heading')).toBeNull();
+      expect(host.querySelector('.v12-money-head .v12-hide-amounts')).not.toBeNull();
+      expect(host.querySelector('header.v12-appbar button[aria-label="Search"]')).not.toBeNull();
+      expect(host.querySelector('.money-answer-overview a[href="/money/ask"]')?.textContent).toBe('Ask Lemma before you buy');
+      expect(host.querySelector('nav[aria-label="Money"]')).not.toBeNull();
+    } finally { await done(); }
+  });
+
+  it('OS-F10C explains an unset reserve and links to balances without a nested empty card', async () => {
+    const snapshot = buildMoneyPersona();
+    snapshot.settings.reserveMinor = 0;
+    snapshot.safeToSpend = null;
+    snapshot.forecast = null;
+    const { host, done } = await render('/money', snapshot);
+    try {
+      expect(host.querySelector('.money-answer-ceiling a[href="/money/settings"]')?.textContent).toBe('Set a reserve to see this');
+      expect(host.querySelector('.money-answer-chart a[href="/money/accounts"]')?.textContent).toBe('Confirm balances to see a forecast');
+      expect(host.querySelector('.money-answer-chart .money-empty')).toBeNull();
+    } finally { await done(); }
+  });
 
   it('carries Search and the Money menu, the To check chip, and the heading with Hide beside it', async () => {
     const { host, done } = await render('/money/to-review');

@@ -8,8 +8,7 @@ type Mode = 'day' | 'night';
 const moneyFlags = 'v7Shell,v6Shell,money,moneySupplies,moneyInvest,moneyChat,moneyAdvanced,captureMenu';
 const moneyPage = (page: Page) => page.locator('main.money-page:not([data-view="loading"])');
 const moneyUrl = (path: string, enabled = true) => `/lemma/?demo=1&flags=${moneyFlags},${enabled ? 'v8Look' : '-v8Look'}#${path}`;
-const logAction = (page: Page) => moneyPage(page).getByRole('link', {name: 'Log money', exact: true})
-  .or(moneyPage(page).getByRole('button', {name: 'Log money', exact: true}));
+const logAction = (page: Page) => page.getByRole('complementary', {name: 'App controls'}).getByRole('button', {name: 'Log money', exact: true});
 const entryRow = (page: Page, title: string) => page.locator('.money-dense-entry').filter({has: page.getByText(title, {exact: true})});
 
 async function prepare(page: Page, mode: Mode = 'day', snapshot?: MoneySnapshot) {
@@ -109,6 +108,7 @@ test('OS-L53 Log money opens from Money and Capture, saves, and offers Undo', as
   await prepare(page, 'day', snapshot);
   await openMoney(page, '/money');
   const dialog = page.getByRole('dialog', {name: 'Log money', exact: true});
+  await expect(moneyPage(page).locator('.money-answer-actions')).toHaveCount(0);
   await logAction(page).click();
   await expect(dialog).toBeVisible();
   await page.keyboard.press('Escape');
@@ -374,6 +374,7 @@ for (const viewport of captureViewports) for (const mode of modes) {
     test('Log sheet', async ({page}, testInfo) => {
       await prepare(page, mode);
       await openMoney(page, '/money');
+      await expect(moneyPage(page).locator('.money-answer-actions')).toHaveCount(0);
       await logAction(page).click();
       const dialog = page.getByRole('dialog', {name: 'Log money', exact: true});
       await expect(dialog).toBeVisible();
