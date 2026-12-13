@@ -9,7 +9,6 @@ import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {formatShortDate} from '../../../lib/format';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Illustration} from '../../../ui/v7/Illustration';
 import {Link,useNavigate,useSearchParams} from 'react-router';
 import {useQuery} from '@tanstack/react-query';
 import {getApi} from '../../../data';
@@ -30,9 +29,11 @@ import {kitSubject} from '../../atlas/v7/model';
 import {resumeRun,type DurableRun} from '../../review-run/v6/adapter';
 import {useReviewEstimate} from '../v6/estimate';
 import {defaultSelection,manageableReviewBatch,reviewBatch} from '../v6/selection';
-import {activeSubject,subjectForecast,memoryStats,selectionFor,selectionForSlug,slugOf} from './reviewModel';
+import {activeSubject,subjectForecast,memoryStats,selectionFor,selectionForSlug,slugOf,reviewDataVersion,hasScheduledReviews} from './reviewModel';
 import {useStartRound} from './useStartRound';
 import FirstCardPanel from '../../cards/v7/FirstCardPanel';
+import {queryWaiting,queryFailed,studyStatus} from '../../cards/v7/studyStatus';
+import {v12On} from '../../../ui/v12/flag';
 import './review-hub.css';
 
 const allFilter:QueueFilter={decks:[],sessionId:null,conceptSlug:null,includeNew:true,newOnly:false};
@@ -50,11 +51,11 @@ export default function ReviewHubV7(){
  const reduceCounts=useMotionReduced()&&uiBeta;
  const navigate=useNavigate(),[params]=useSearchParams(),pathSlug=params.get('path');
  const decks=useDeckTree(),cards=useReviewItems(allFilter),settings=useSettings(),home=useHome(),insights=useInsightData(30);
- // A successful deck/settings refresh also refreshes scheduling buckets. This
- // includes returning from a grade, Undo or a note/path edit within one minute.
- const forecast=useQuery({queryKey:['path-review-forecast',decks.dataUpdatedAt,settings.dataUpdatedAt],queryFn:()=>getApi().getPathReviewForecast(),staleTime:60_000,
-  // A new deck/settings fetch time is a new key: keep the last chart up while it refetches, never blank it to "Loading".
-  placeholderData:previous=>previous,enabled:decks.isSuccess&&settings.isSuccess});
+ const version=useMemo(()=>reviewDataVersion(decks.data,settings.data,cards.data,home.data?.projects,insights.data?.reviews),
+  [decks.data,settings.data,cards.data,home.data,insights.data]);
+ const forecast=useQuery({queryKey:['path-review-forecast',version],queryFn:()=>getApi().getPathReviewForecast(),staleTime:60_000,
+  placeholderData:previous=>previous,enabled:!!decks.data&&!!settings.data&&![cards,home,insights].some(queryWaiting)});
+ const [restoreAttempt,setRestoreAttempt]=useState(0),[restoreFailed,setRestoreFailed]=useState(false);
  const [restored,setRestored]=useState(false),[autoStarted,setAutoStarted]=useState(false);
  const [details,setDetails]=useState(false);
  const [active,setActive]=useState<DurableRun|null>(null),[selected,setSelected]=useState<Set<string>|null>(null),[sheet,setSheet]=useState(false);
@@ -62,9 +63,10 @@ export default function ReviewHubV7(){
  const {start,busy,issue}=useStartRound();
  useEffect(()=>{
   let live=true;
-  void resumeRun().then(run=>{if(live)setActive(run);}).catch(()=>{}).finally(()=>{if(live)setRestored(true);});
+  void Promise.resolve().then(resumeRun).then(run=>{if(live)setActive(run);})
+   .catch(()=>{if(live)setRestoreFailed(true);}).finally(()=>{if(live)setRestored(true);});
   return()=>{live=false;};
- },[]);
+ },[restoreAttempt]);
  const nodes=useMemo(()=>(decks.data??[]).filter(visibleDue),[decks.data]);
  const subjectBySlug=useMemo(()=>new Map((home.data?.projects??[]).map(project=>[project.slug,kitSubject(project.subject.name)])),[home.data]);
  const subjectOf=useMemo(()=>(slug:string):Subject=>subjectBySlug.get(slug)??'Other',[subjectBySlug]);
@@ -93,11 +95,11 @@ export default function ReviewHubV7(){
  const current=useMemo(()=>activeSubject(nodes,subjectOf,enabled),[nodes,subjectOf,enabled]);
  const memory=useMemo(()=>memoryStats(insights.data?.reviews??[]),[insights.data]);
  const outlook=useMemo(()=>subjectForecast(forecast.data??[]),[forecast.data]);
- // Home already includes the after-exam state. Commit the round and its hero together.
- const waitingForExam=examEnabled&&home.isPending&&home.fetchStatus!=='paused';
- const loading=decks.isPending||cards.isPending||settings.isPending||waitingForExam;
- // N151: a failed refresh with older numbers still in hand shows them with "as of", not the error.
- const failed=[decks,cards,settings].some(query=>query.isError&&query.data===undefined);
+ // Home supplies both the after-exam state and the OS-F9 consistency check.
+ // Keep the same layout through background reads with an existing snapshot.
+ const baseLoading=[decks,cards,settings,home].some(queryWaiting);
+ const loading=baseLoading||!restored;
+ const failed=[decks,cards,settings].some(queryFailed)||restoreFailed;
  // N151 · AN3: "as of HH:MM" beside the hub's numbers when any of them come from the saved copy, not the server.
  const asOf=useSavedCopyAt([decks,cards,settings,home,insights,forecast]);
  function toggleProject(node:DeckNode,value:boolean){
@@ -111,14 +113,18 @@ export default function ReviewHubV7(){
   if(project.children.filter(node=>node.due>0).every(node=>next.has(node.key)))next.add(project.key);else next.delete(project.key);
   setSelected(next);
  }
- const waitingForRound=loading||!!afterExam&&!restored;
-
  const count=batch.length,totalDue=result.allDue,fresh=batch.filter(card=>card.state.state===0).length;
- const nextDue=useQuery({queryKey:['next-study-due',decks.dataUpdatedAt,settings.dataUpdatedAt],
-  enabled:repair&&!pathSlug&&!loading&&!failed&&totalDue===0,queryFn:async()=>await getApi().getNextStudyDue?.()??null});
+ const noDue=!active&&count===0&&totalDue===0;
+ // These two reads only matter for an empty queue. Start them together, even
+ // while the unfinished round is being restored. The library owns first-use.
+ const checkLibrary=!baseLoading&&!failed&&noDue;
+ const library=useQuery({queryKey:['v7-cards','review-library'],enabled:checkLibrary,
+  queryFn:()=>getApi().searchCardsPage({query:'',offset:0})});
+ const checkNext=checkLibrary&&repair&&!pathSlug;
+ const nextDue=useQuery({queryKey:['next-study-due',version],enabled:checkNext,
+  queryFn:async()=>await getApi().getNextStudyDue?.()??null,placeholderData:previous=>previous});
  // V20: the count counts to its new value when the round changes (a subject, a deck, a refresh); shown at once on load.
  const shownCount=useAnimatedNumber(count,!loading&&!failed);
- const libraryCount=(home.data?.projects??[]).reduce((sum,project)=>sum+project.cardsCount,0);
  // OS-F9 (Owner: Review said "No cards yet" while Today offered 20 and Paths showed 36 overdue): Today's count comes from
  // the home snapshot, the deck tree and queue from their own reads. When the snapshot says cards are due and those reads came
  // back empty, the reads are the suspect (a stale or interrupted copy): read them again once, and if they still disagree say
@@ -131,36 +137,55 @@ export default function ReviewHubV7(){
   reread.current=true;setRereading(true);
   void Promise.allSettled([decks.refetch(),cards.refetch(),settings.refetch()]).finally(()=>setRereading(false));
  },[disagree,decks,cards,settings]);
- const empty=!loading&&!failed&&restored&&!active&&count===0&&totalDue===0&&!disagree;
- const hasCards=libraryCount>0||!!nextDue.data;
- const checkingLibrary=empty&&!hasCards&&(home.isPending||nextDue.isFetching);
+ const guardPending=rereading||disagree&&!reread.current;
+ const checkingLibrary=checkLibrary&&(queryWaiting(library)||checkNext&&queryWaiting(nextDue));
+ const libraryEmpty=library.data?.rows?.length===0&&library.data.nextOffset===null&&!nextDue.data;
+ const status=studyStatus({
+  pending:loading||guardPending||checkingLibrary,
+  failed:failed||noDue&&queryFailed(home)||checkLibrary&&queryFailed(library)||disagree&&!guardPending,
+  empty:noDue,
+ });
+ const waitingForRound=status==='loading';
+ function retry(){
+  if(restoreFailed){setRestoreFailed(false);setRestored(false);setRestoreAttempt(value=>value+1);}
+  if(disagree){reread.current=true;setRereading(true);}
+  const reads:Promise<unknown>[]=[decks.refetch(),cards.refetch(),settings.refetch(),home.refetch()];
+  if(checkLibrary)reads.push(library.refetch());
+  if(checkNext)reads.push(nextDue.refetch());
+  void Promise.allSettled(reads).finally(()=>setRereading(false));
+ }
  useEffect(()=>{
-  if(params.get('start')!=='1'||autoStarted||!restored||loading||failed)return;
+  if(params.get('start')!=='1'||autoStarted||status!=='ready')return;
   setAutoStarted(true);
   if(active)navigate('/review/run?run='+encodeURIComponent(active.id),{replace:true});
   else if(batch.length)void start(batch,[...enabled]);
- },[params,autoStarted,restored,loading,failed,active,batch,enabled,navigate,start]);
+ },[params,autoStarted,status,active,batch,enabled,navigate,start]);
  const reviewDetails=<>   <div className="v7-rv-section">
     {forecast.isError&&forecast.data===undefined?<div role="alert"><p className="v7-rv-note">Erratum: the forecast didn’t load. Try again.</p><Button small onClick={()=>{void forecast.refetch();}}>Retry forecast</Button></div>
-     :outlook.data.length>0?<Chart compact title="Due each day" kind="stacked" data={outlook.data}
+     :hasScheduledReviews(forecast.data)?<Chart compact title="Due each day" kind="stacked" data={outlook.data}
       series={outlook.series} format={value=>String(Math.round(value))}
       summary={(forecast.data??[]).reduce((sum,day)=>sum+day.due,0).toLocaleString()+' due in 14 days'}/>
-     :<p role="status" className="v7-rv-note">Loading the forecast…</p>}
+     :queryWaiting(forecast)&&forecast.fetchStatus==='fetching'?<p role="status" className="v7-rv-note">Loading the forecast…</p>
+     :forecast.data===undefined&&forecast.fetchStatus==='paused'?<p className="v7-rv-note">Connect to load the forecast.</p>
+     :<p className="v7-rv-note">No reviews scheduled in the next 14 days</p>}
    </div>
    <section className="v7-rv-section" aria-label="Memory, last 30 days">
     <h2 className="v7-headline">Memory · 30 days</h2>
-    <div className="v7-rv-tiles">
+    {queryWaiting(insights)?<p className="v7-rv-note">Loading memory…</p>
+     :queryFailed(insights)?<p className="v7-rv-note">Memory stats didn’t load. <button type="button" className="v7-rv-link" onClick={()=>{void insights.refetch();}}>Retry</button></p>
+     :memory.reviews===0?<p className="v7-rv-note">Stats appear after your first reviews</p>
+     :<div className="v7-rv-tiles">
      {/* KC9: the kit's Stat tile — Numeric lg values, units at 60% in text.secondary after a no-break space, a reserved change row. */}
      <StatMeasure label="Recall" value={memory.recallPct===null?'–':String(memory.recallPct)} unit={memory.recallPct===null?'':'%'} change="Last 30 days"/>
      <StatMeasure label="Reviews" value={memory.reviews.toLocaleString()} unit="" change="Last 30 days"/>
      <StatMeasure label="Typical answer" value={memory.typicalSeconds===null?'–':String(memory.typicalSeconds)} unit={memory.typicalSeconds===null?'':'s'} change="Median"/>
-    </div>
+    </div>}
    </section>
 </>;
  const time=shortRound?Math.max(1,Math.ceil(count*secondsPerCard/60)):minutes;
- const note=count?(time===null?'Estimating time…':'About '+time+' min at your pace'):totalDue>0?'Choose decks to review in Customise this round':'Nothing is due right now';
+ const note=count?(time===null?'Estimating time…':'About '+time+' min at your pace'):totalDue>0?'Choose decks to review in Customise this round':active?'Your unfinished round is ready to resume':'Nothing is due right now';
  const startLabel=shortRound?'Start manageable round':'Start review';
- return <main id="main-content" className="v7-page v7-rv" aria-label="Review">
+ return <main id="main-content" className="v7-page v7-rv" aria-label="Review" data-study-status={status}>
   <HubHeader title="Review" extraAction={<MoreActions label="Review actions" title="Review" items={[
     {label:'Forecast and memory',icon:<ChartColumn/>,onClick:()=>setDetails(true)},
     {label:'Browse cards',icon:<Library/>,onClick:()=>navigate('/cards')},
@@ -168,30 +193,30 @@ export default function ReviewHubV7(){
    {/* PA1/RV6: "Cards" means only the library under Paths, so the hub's tabs are Due and Practice. */}
    {osNavigation?<StudyTabs current="review"/>:<nav className="v7-hub-tabs" aria-label="Review sections"><Link to="/review" aria-current="page">Due</Link><Link to="/practice">Practice</Link></nav>}
   </HubHeader>
-  {!combineRounds&&!waitingForRound&&offerManageable&&<section className="v7-exam-panel" aria-label="After-exam review">
+  {!combineRounds&&status==='ready'&&offerManageable&&<section className="v7-exam-panel" aria-label="After-exam review">
    <h2 className="v7-subhead">A manageable round</h2>
    <p>{manageable.length} cards · about {Math.max(1,Math.ceil(manageable.length*secondsPerCard/60))} min</p>
    <div className="v7-exam-actions"><Button disabled={busy} onClick={()=>{void start(manageable,[...enabled])}}>Start manageable round</Button></div>
   </section>}
-  {empty&&!checkingLibrary&&(!hasCards?<FirstCardPanel reviewEmpty fallback={<EmptyMoment art="review" title="No cards yet"
-   action={{label:'Create your first card',to:'/cards?new=1'}}/>}/>
-   :<EmptyMoment art="review" title="Nothing due" action={{label:'Practice instead',to:'/practice'}}>
+  {status==='empty'&&(libraryEmpty?<FirstCardPanel reviewEmpty libraryEmpty hasPaths={(home.data?.projects??[]).some(project=>!project.system&&project.status!=='archived')}
+   fallback={v12On()?<div className="v7-rv-first"><EmptyMoment art="review" title="No cards yet"/>
+    <Link className="v7-button v7-primary" to="/cards?new=1"><span>Create your first card</span></Link></div>
+    :<EmptyMoment art="review" title="No cards yet" action={{label:'Create your first card',to:'/cards?new=1'}}/>}/>
+   :<><EmptyMoment art="review" title="Nothing due" action={{label:'Practice instead',to:'/practice'}}>
     {nextDue.data&&<>Next review · <time dateTime={nextDue.data.day}>{formatShortDate(nextDue.data.day,{zone:settings.data?.timeZone})}</time>
      {' · '+nextDue.data.count+(nextDue.data.count===1?' card':' cards')}</>}
-   </EmptyMoment>)}
-  {disagree&&rereading&&<div role="status" className="v7-rv-hero v7-rv-pending"><p className="v7-rv-note">Loading review decks…</p><span aria-hidden="true"/><span aria-hidden="true"/></div>}
-  {disagree&&!rereading&&<div role="alert" className="v7-rv-error"><p>Today counts {homeDue} {homeDue===1?'card':'cards'} due, but your review decks came back empty. Try again.</p>
-   <Button onClick={()=>{reread.current=true;setRereading(true);void Promise.allSettled([decks.refetch(),cards.refetch(),settings.refetch(),home.refetch()]).finally(()=>setRereading(false));}}>Retry</Button></div>}
-  {(waitingForRound||checkingLibrary)&&<div role="status" className="v7-rv-hero v7-rv-pending">
+   </EmptyMoment>
+   {nextDue.isError&&<button type="button" className="v7-rv-link" onClick={()=>{void nextDue.refetch();}}>Retry next review date</button>}
+   {reviewDetails}</>)}
+  {waitingForRound&&<div role="status" className="v7-rv-hero v7-rv-pending">
    <p className="v7-rv-note">Loading review decks…</p><span aria-hidden="true"/><span aria-hidden="true"/>
   </div>}
-  {!waitingForRound&&failed&&<div role="alert" className="v7-rv-error"><p>Erratum: your review decks didn’t load. Try again.</p>
-   <Button onClick={()=>{void decks.refetch();void cards.refetch();void settings.refetch();}}>Retry</Button></div>}
-  {!waitingForRound&&!failed&&!empty&&!disagree&&<>
+  {status==='error'&&<div role="alert" className="v7-rv-error">
+   <p>{disagree?'Today counts '+homeDue+' '+(homeDue===1?'card':'cards')+' due, but your review decks came back empty. Try again.':'Erratum: your review decks didn’t load. Try again.'}</p>
+   <Button onClick={retry}>Retry</Button></div>}
+  {status==='ready'&&<>
    <section className="v7-rv-hero" aria-label="Review counts" data-v7-layer="raised">
     {shortRound&&<h2 className="v7-card-title">A manageable round</h2>}
-    {/* A2 · IL-03: all caught up. */}
-    {count===0&&totalDue===0&&<Illustration name="review" width={120} className="v7-rv-art"/>}
     <p className="v7-rv-figure" key={reduceCounts?[...enabled].join(','):undefined}
      data-v7-panel-motion={reduceCounts?'':undefined} data-motion-opacity={reduceCounts?'':undefined}>
      <strong aria-label="Cards in this round">{shownCount}</strong><span>{count===1?'card':'cards'}{shortRound?'':' today'}</span>
@@ -219,10 +244,9 @@ export default function ReviewHubV7(){
      {'Resume · '+Math.min(active.progress.total,active.progress.position+1)+' of '+active.progress.total}</Button>
     :<Button variant="primary" aria-label={repair||shortRound?startLabel+', '+count+(count===1?' card':' cards'):'Start '+count+' cards'} disabled={count===0} loading={busy}
      onClick={()=>{void start(batch,[...enabled]);}}>{startLabel}</Button>}
-    <Button variant="ghost" className="v7-rv-customise" onClick={()=>setSheet(true)} disabled={nodes.length===0}>Customise this round</Button>
+    {totalDue>0&&<Button variant="ghost" className="v7-rv-customise" onClick={()=>setSheet(true)} disabled={nodes.length===0}>Customise this round</Button>}
    </section>
    {pathSlug&&scoped&&selected===null&&<p className="v7-rv-note">Showing this path only. <button type="button" className="v7-rv-link" onClick={()=>{setSelected(null);navigate('/review',{replace:true});}}>Show all decks</button></p>}
-   {nodes.length===0&&<p role="status" className="v7-rv-note">No cards due. Your review queue is clear.</p>}
    {reviewDetails}
    {nodes.length>0&&<section className="v7-rv-section" aria-label="Review deck selection">
     <h2 className="v7-headline">Decks</h2>

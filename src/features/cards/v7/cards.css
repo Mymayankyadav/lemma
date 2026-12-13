@@ -75,3 +75,8 @@
  :where(html[data-v7]) .v7-editor-back {font:400 1.125rem/1.6 var(--v7-serif);overflow-wrap:anywhere;}
  :where(html[data-v7]) .v7-editor-pickers {display:grid;gap:var(--v7-space-3);}
 }
+
+@layer v7-components {
+ :where(html[data-v12]) .v7-cards-pending {display:grid;gap:var(--v7-space-2);min-block-size:9rem;align-content:start;}
+ :where(html[data-v12]) .v7-cards-pending > * {min-block-size:72px;}
+}

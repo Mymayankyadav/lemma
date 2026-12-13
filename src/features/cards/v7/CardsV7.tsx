@@ -20,6 +20,7 @@ import {useNewCardEditor} from '../useNewCardEditor';
 import type {EditorValue} from '../Editor';
 import {CardEditorSheet} from './CardEditorSheet';
 import FirstCardPanel from './FirstCardPanel';
+import {studyStatus,queryWaiting,queryFailed} from './studyStatus';
 import {cardFilters,cardMeta,isDueToday,sortCards,stateWords,type CardSort,type CardStateFilter} from './cardsModel';
 import './cards.css';
 
@@ -88,7 +89,10 @@ export default function CardsV7({embedded=false,selected,onFirst}:{embedded?:boo
  const cards=useInfiniteQuery(cardPage(filters));
  const loaded=useMemo(()=>cards.data?.pages.flatMap(page=>page.rows)??[],[cards.data]);
  const rows=useMemo(()=>sortCards(state==='due'?loaded.filter(row=>row.status!=='suspended'&&isDueToday(row,now,zone)):loaded,sort),[loaded,state,sort,now,zone]);
- useEffect(()=>{if(cards.isSuccess)onFirst?.(rows[0]?.noteNo??null);},[cards.isSuccess,rows,onFirst]);
+ const active=!!(slug||checkpoint||state!=='all'||comments||search);
+ const status=studyStatus({pending:queryWaiting(cards)||state==='due'&&queryWaiting(settings)||!active&&rows.length===0&&queryWaiting(projects),
+  failed:queryFailed(cards)||state==='due'&&queryFailed(settings),empty:rows.length===0&&!cards.hasNextPage});
+ useEffect(()=>{if(status==='ready'||status==='empty')onFirst?.(rows[0]?.noteNo??null);},[status,rows,onFirst]);
  const bySlug=useMemo(()=>new Map((projects.data??[]).map(row=>[row.slug,row])),[projects.data]);
  const paths=(projects.data??[]).filter(row=>!row.system);
  useEffect(()=>{
@@ -103,11 +107,10 @@ export default function CardsV7({embedded=false,selected,onFirst}:{embedded?:boo
   }catch{notify('Could not create the card.',{tone:'danger'});}
  }
  const pathTitle=slug?bySlug.get(slug)?.title??slug:'';
- const active=!!(slug||checkpoint||state!=='all'||comments||search);
  const filterCount=[slug,checkpoint,state!=='all',comments].filter(Boolean).length;
  const due=home.data?.due??0;
  const Tag=embedded?'section':'main';
- return <Tag id={embedded?undefined:'main-content'} className="v7-page v7-cards" aria-label="Cards">
+ return <Tag id={embedded?undefined:'main-content'} className="v7-page v7-cards" aria-label="Cards" data-study-status={status}>
   <HubHeader title="Cards"><PathsTabs current="cards"/>
    <input type="search" className="v7-field v7-cards-search" aria-label="Search cards"
     placeholder="Search cards" value={search} onChange={event=>setSearch(event.target.value)}/>
@@ -121,19 +124,20 @@ export default function CardsV7({embedded=false,selected,onFirst}:{embedded?:boo
    <button type="button" className="v7-filter-chip v7-cards-sort" aria-haspopup="dialog" onClick={()=>setSheet('sort')}>{sort==='due'?'Due first':'Newest'}</button>
   </div>
   </Sheet>
-  {(rows.length>0||active)&&<div className="v7-cards-count">
+  {(status==='ready'||status==='empty'&&active)&&<div className="v7-cards-count">
    <span aria-live="polite">{cardCountLabel({shown:rows.length,more:!!cards.hasNextPage,exact:slug&&!checkpoint&&state==='all'&&!comments&&!search?bySlug.get(slug)?.cardsCount??null:!active?(projects.data??[]).reduce((sum,row)=>sum+row.cardsCount,0):null})}{due>0&&!active?' · '+due.toLocaleString('en-GB')+' due':''}</span>
    <Button small aria-haspopup="dialog" onClick={()=>setFiltersOpen(true)}>Filter{filterCount?' · '+filterCount:''}</Button>
   </div>}
-  {cards.isPending&&<><Skeleton/><Skeleton/></>}
-  {cards.isError&&<div role="alert" className="v7-cards-empty"><p>Erratum: cards didn’t load. Try again.</p><Button onClick={()=>{void cards.refetch();}}>Try again</Button></div>}
-  {cards.isSuccess&&(rows.length?<ul className="v7-cards-list" aria-label="Cards">{rows.map(row=><Row key={row.noteNo} row={row} project={bySlug.get(row.projectSlug)} now={now} zone={zone} selected={selected}/>)}</ul>
-   :active?<EmptyMoment art="cards" title="∅ No cards match these filters" action={{label:'Clear filters',onClick:()=>{setSlug('');setCheckpoint('');setState('all');setComments(false);setSearch('');}}}/>
-   :null)}
-  {!active&&<FirstCardPanel fallback={cards.isSuccess&&!rows.length?<EmptyMoment title="No cards yet">Your tutor proposes cards after each session, or use Capture to write one.</EmptyMoment>:null}/>}
-  {cards.isFetchingNextPage&&<Skeleton/>}
+  {status==='loading'&&<div className="v7-cards-pending" role="status" aria-label="Loading cards"><Skeleton/><Skeleton/></div>}
+  {status==='error'&&<div role="alert" className="v7-cards-empty"><p>Erratum: cards didn’t load. Try again.</p><Button onClick={()=>{void cards.refetch();if(state==='due')void settings.refetch();}}>Try again</Button></div>}
+  {status==='ready'&&<ul className="v7-cards-list" aria-label="Cards">{rows.map(row=><Row key={row.noteNo} row={row} project={bySlug.get(row.projectSlug)} now={now} zone={zone} selected={selected}/>)}</ul>}
+  {status==='empty'&&active&&<EmptyMoment art="cards" title="∅ No cards match these filters" action={{label:'Clear filters',onClick:()=>{setSlug('');setCheckpoint('');setState('all');setComments(false);setSearch('');}}}/>}
+  {/* Keep a recoverable first-card draft accessible even if the write filled the library. */}
+  {!active&&(status==='empty'||status==='ready')&&<FirstCardPanel libraryEmpty={status==='empty'} hasPaths={paths.some(path=>path.status!=='archived')}
+   fallback={status==='empty'?<EmptyMoment title="No cards yet">Your tutor proposes cards after each session, or use Capture to write one.</EmptyMoment>:null}/>}
+  {status==='ready'&&cards.isFetchingNextPage&&<Skeleton/>}
   <div ref={sentinel} aria-hidden="true"/>
-  {cards.hasNextPage&&<Button className="v7-cards-more" loading={cards.isFetchingNextPage} onClick={()=>{void cards.fetchNextPage();}}>Load more</Button>}
+  {status==='ready'&&cards.hasNextPage&&<Button className="v7-cards-more" loading={cards.isFetchingNextPage} onClick={()=>{void cards.fetchNextPage();}}>Load more</Button>}
   <Choice title="Path" open={sheet==='path'} onClose={()=>setSheet(null)} value={slug} onChange={value=>{setSlug(value);setCheckpoint('');}}
    options={[{value:'',label:'All paths'},...paths.map(row=>({value:row.slug,label:row.title}))]}/>
   <Choice title="State" open={sheet==='state'} onClose={()=>setSheet(null)} value={state} onChange={value=>setState(value as CardStateFilter)}

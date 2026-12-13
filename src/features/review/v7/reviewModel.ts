@@ -1,4 +1,4 @@
-import type {DeckNode,InsightData,Rating} from '../../../data/types';
+import type {DeckNode,InsightData,Rating,ReviewItem,Settings,ProjectSummary} from '../../../data/types';
 import {median} from '../../../lib/insights';
 import type {Subject} from '../../../ui/v7/Subject';
 import type {PathReviewForecastDay} from '../../../data/path-review-forecast';
@@ -76,6 +76,20 @@ export function subjectForecast(days:readonly PathReviewForecastDay[]){
  // A clear forecast with no scheduled cards still draws fourteen empty buckets.
  return {series:series.length?series:[{label:'Due',subject:'Other' as const}],data:data.map(row=>({...row,values:row.values.length?row.values:[0]}))};
 }
+
+/** Query identity is a version of the scheduling inputs, not the time at which
+ * the same inputs happened to be fetched. Avoid including card text in a cache key. */
+export function reviewDataVersion(decks:readonly DeckNode[]|undefined,settings:Settings|undefined,
+ cards:readonly ReviewItem[]|undefined,projects:readonly ProjectSummary[]|undefined,reviews:InsightData['reviews']|undefined){
+ return [
+  decks,
+  settings&&[settings.timeZone,settings.rolloverHour,settings.reviewsPerDay,settings.newPerDay],
+  cards?.map(card=>[card.cardId,card.version,card.state.state,card.state.due,card.state.lastReview]),
+  projects?.map(project=>[project.slug,project.cardsCount,project.status,project.subject.name]),
+  reviews?.map(review=>[review.reviewedAt,review.rating,review.projectId]),
+ ] as const;
+}
+export const hasScheduledReviews=(days:readonly PathReviewForecastDay[]|undefined)=>!!days?.some(day=>day.due>0);
 
 export interface MemoryStats{recallPct:number|null;reviews:number;typicalSeconds:number|null}
 /** Recall and review count over the insight window, and the typical answer time (median, not mean). */
