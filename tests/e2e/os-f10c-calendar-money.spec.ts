@@ -18,9 +18,17 @@ for(const v12 of [false,true]){
    return g&&n?Math.abs(n.y-g.y-g.height/3):Infinity;
   }).toBeLessThan(20);
   const hint=grid.getByText('Tap a free time to add a block · or use Plan my day',{exact:true});
-  await expect(hint).toBeInViewport();
+  await expect(grid.locator('[data-kind="suggested"]').first()).toBeVisible();
+  await expect(hint).toHaveCount(0);
   await expect(grid.locator('.v7-cal-slots > i')).toHaveCount(24);
-  if(v12)await expect(page.locator('.v12-cal-day-head')).toHaveAttribute('data-collapsed','true');
+  if(v12){
+   await expect(page.getByRole('navigation',{name:'Calendar sections'})).toHaveCount(0);
+   await expect(page.getByRole('toolbar',{name:'Calendar controls'}).getByRole('button',{name:'Plan my day'})).toBeVisible();
+   await expect(page.locator('.v12-cal-day-head')).toHaveCount(0);
+  }
+  await page.goto(url+'?view=day&date=2026-11-08');
+  await expect(grid).toBeVisible();
+  await expect(hint).toBeInViewport();
   const box=await hint.boundingBox();
   if(!box)throw new Error('Missing open time hint');
   await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
