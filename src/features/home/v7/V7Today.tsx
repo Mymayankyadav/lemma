@@ -57,7 +57,7 @@ import {SCENE_FOR, V12Art} from '../../../ui/v12/Artwork';
 import {V12Icon} from '../../../ui/v12/icons';
 import {v12TodayDate} from './v12Today';
 import {settledNowKind} from './nextStepModel';
-import {SettledDay,SettledPaths} from './SettledToday';
+import {SettledDay,SettledPaths,missedStudyPlan,minutesWithinDay} from './SettledToday';
 import {dueDay} from '../../tasks/v7/tasksModel';
 import {clearOldTaskDates,dismissOldTasks,oldTodayTasks,readDismissedOldTasks} from './oldTasks';
 import {recentSession,recentStorageKey,subscribeRecentSession} from '../../../ui/v7/recentScope';
@@ -324,6 +324,8 @@ export default function V7Today(){
   catch{notify('Could not save that dismissal on this device.',{tone:'danger'});}
  }
  const extraNeeds = [
+  ...(!data?.closed&&missedStudyPlan(blocks,now)?[{key:'behind-plan',title:'Plan is behind',detail:'Re-plan',to:'/calendar?view=day&plan=1'}]:[]),
+  ...(workspace?.checkpointSources.checkpoints??[]).filter(cp=>cp.needs_revisit&&!cp.proposed&&(!cp.plan_state||cp.plan_state==='active')).flatMap(cp=>{const path=projectOf(cp.project_id);return path&&!(nowKind==='checkpoint'&&path.current?.code===cp.code)?[{key:'recheck:'+cp.id,title:cp.title,detail:'Recheck due',to:'/p/'+encodeURIComponent(path.slug)+'/cp/'+encodeURIComponent(cp.code)}]:[];}),
   ...(oldTasks.length?[{key:'old-tasks',title:`${oldTasks.length} old ${oldTasks.length===1?'task':'tasks'} · Move to No date?`,detail:'Overdue by more than 7 days',open:()=>{void moveOldTasks();},dismiss:dismissOldTaskRow}]:[]),
   ...(pending>0?[{key:'proposals',title:`${pending} ${pending===1?'proposal':'proposals'}`,detail:'Decide in the Inbox',to:'/proposals'}]:[]),
   ...(showBrief&&hourNow<12?[{key:'brief',title:'Morning brief',detail:'See what matters today',open:()=>setBriefOpen(true)}]:[]),
@@ -333,8 +335,8 @@ export default function V7Today(){
  const needsYou=home.data?<TodayNeedsYou home={home.data} day={day} zone={zone} now={now} hideLife={hideLife||!lifeEnabled}
   extra={extraNeeds} reviewInNow={v12Grid&&nowKind==='review'}
   onRefresh={()=>home.refetch()} onStartReview={()=>navigate('/review?start=1')}/>:null;
- const v12Day=v12Grid&&home.data?<>
-  <SettledDay home={home.data} day={day} zone={zone} now={now} blocks={blocks} logged={logged} planned={planned} hideLife={hideLife||!lifeEnabled}
+ const v12Day=v12Home&&home.data?<>
+  <SettledDay home={home.data} day={day} zone={zone} now={now} blocks={blocks} logged={logged} planned={blocks.filter(block=>block.kind==='study'&&block.status!=='cancelled').reduce((sum,block)=>sum+minutesWithinDay(block.startsAt,block.endsAt,day,zone),0)} hideLife={hideLife||!lifeEnabled}
     subjectClassOf={id=>subjectClass(subjectOf(id).subject)} onBlock={(block,opener)=>{blockOpener.current=opener;setEditingBlock(block);}}/>
   <SettledPaths projects={projects} blocks={blocks} entries={data?.entries??[]} day={day} zone={zone}/>
  </>:undefined;

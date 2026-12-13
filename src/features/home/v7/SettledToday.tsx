@@ -5,13 +5,24 @@ import type {CalendarBlockRecord,StudyEntryRecord} from '../../../data/study/con
 import {useAmountsRevealed} from '../../money/amountReveal';
 import {useMoneyLocked} from '../../money/appLock';
 import {isFlagOn} from '../../../flags';
+import {dayBounds} from '../../../lib/effort';
 import {buildTodayNeedsYou} from './todayNeedsYouModel';
 import {clockTime,localMinute,minutesLabel,stripSegment,stripTicks,localDay} from './todayModel';
 
 export const settledDayWindow:[number,number]=[8*60,22*60];
-export function settledStripBlock(block:Pick<CalendarBlockRecord,'startsAt'|'endsAt'>,zone:string){
- const start=localMinute(block.startsAt,zone);
- return stripSegment(start,start+(Date.parse(block.endsAt)-Date.parse(block.startsAt))/60000,settledDayWindow);
+export function settledStripBlock(block:Pick<CalendarBlockRecord,'startsAt'|'endsAt'>,zone:string,day=localDay(zone,new Date(block.startsAt))){
+ const startDay=localDay(zone,new Date(block.startsAt)),endDay=localDay(zone,new Date(block.endsAt));
+ if(startDay>day||endDay<day)return {left:0,width:0};
+ const start=startDay<day?0:localMinute(block.startsAt,zone);
+ const end=endDay>day?1440:localMinute(block.endsAt,zone);
+ return stripSegment(start,end,settledDayWindow);
+}
+export function minutesWithinDay(start:string,end:string,day:string,zone:string){
+ const range=dayBounds(day,zone);
+ return Math.max(0,Math.min(Date.parse(end),Date.parse(range.end))-Math.max(Date.parse(start),Date.parse(range.start)))/60000;
+}
+export function missedStudyPlan(blocks:readonly CalendarBlockRecord[],now:number){
+ return blocks.some(block=>block.kind==='study'&&block.status==='planned'&&Date.parse(block.endsAt)<=now);
 }
 export function settledNextBlock(blocks:readonly CalendarBlockRecord[],now:number){
  return blocks.filter(block=>block.status==='planned'&&Date.parse(block.startsAt)>now).sort((a,b)=>Date.parse(a.startsAt)-Date.parse(b.startsAt))[0];
@@ -23,7 +34,7 @@ export function SettledDay({home,day,zone,now,blocks,planned,logged,hideLife,sub
 }){
  const moneyLocked=useMoneyLocked(),amountsRevealed=useAmountsRevealed();
  // Reuse the existing redaction policy; never render the raw bill data.
- const upcoming=buildTodayNeedsYou(home,{day,zone,now,hideLife,moneyEnabled:isFlagOn('money'),moneyLocked,amountsRevealed,readerEnabled:false,comingUp:true})
+ const upcoming=buildTodayNeedsYou(home,{day,zone,now,hideLife,moneyEnabled:isFlagOn('money'),moneyLocked,amountsRevealed,readerEnabled:false,settled:true,comingUp:true})
   .filter(row=>row.kind==='bill'||row.kind==='mail');
  const next=settledNextBlock(blocks,now);
  const minute=localMinute(new Date(now),zone);
@@ -32,7 +43,7 @@ export function SettledDay({home,day,zone,now,blocks,planned,logged,hideLife,sub
   <p>{minutesLabel(planned)} planned · {logged?minutesLabel(logged):'0'} done</p>
   <div aria-label="Today's blocks, 08:00 to 22:00" className="v12-settled-strip">
    <span className="v7-today-strip" aria-hidden="true">
-    {blocks.filter(block=>block.status!=='cancelled').map(block=>{const s=settledStripBlock(block,zone);return s.width>0?<span key={block.id} data-kind={block.kind} data-past={Date.parse(block.endsAt)<=now||undefined} className={'v7-today-strip-block '+subjectClassOf(block.projectId)} style={{left:s.left+'%',width:s.width+'%'}}/>:null;})}
+    {blocks.filter(block=>block.status!=='cancelled').map(block=>{const s=settledStripBlock(block,zone,day);return s.width>0?<span key={block.id} data-kind={block.kind} data-past={Date.parse(block.endsAt)<=now||undefined} className={'v7-today-strip-block '+subjectClassOf(block.projectId)} style={{left:s.left+'%',width:s.width+'%'}}/>:null;})}
     {minute>=settledDayWindow[0]&&minute<=settledDayWindow[1]&&<span className="v7-today-now" style={{left:stripSegment(minute,minute,settledDayWindow).left+'%'}}/>}
    </span>
    <span className="v7-today-hours" aria-hidden="true">{stripTicks(settledDayWindow).map(tick=><span key={tick.label} style={{left:tick.left+'%'}}>{tick.label}</span>)}</span>
@@ -46,12 +57,12 @@ export function SettledPaths({projects,blocks,entries,day,zone}:{projects:readon
  if(!projects.length)return null;
  return <section className="v12-today-card v12-settled-paths" aria-label="Your paths"><div className="v12-today-card-top"><h2>Your paths</h2><Link className="v12-today-text-link" to="/projects">All paths</Link></div>
  {projects.map(project=>{
-  const planned=blocks.filter(block=>block.projectId===project.id&&block.kind==='study'&&block.status!=='cancelled').reduce((sum,block)=>sum+(Date.parse(block.endsAt)-Date.parse(block.startsAt))/60000,0);
-  const done=entries.filter(entry=>entry.projectId===project.id&&entry.status==='saved').flatMap(entry=>entry.intervals).filter(interval=>interval.kind==='focus'&&interval.end!==null).reduce((sum,interval)=>sum+Math.max(0,(Date.parse(interval.end!)-Date.parse(interval.start))/60000),0);
+  const planned=blocks.filter(block=>block.projectId===project.id&&block.kind==='study'&&block.status!=='cancelled').reduce((sum,block)=>sum+minutesWithinDay(block.startsAt,block.endsAt,day,zone),0);
+  const done=entries.filter(entry=>entry.projectId===project.id&&entry.status==='saved').flatMap(entry=>entry.intervals).filter(interval=>interval.kind==='focus'&&interval.end!==null).reduce((sum,interval)=>sum+minutesWithinDay(interval.start,interval.end!,day,zone),0);
   const deadline=project.deadlineAt??project.targetDate;
   const date=deadline&&Number.isFinite(Date.parse(deadline))?(deadline.length===10?deadline:localDay(zone,new Date(deadline))):null;
   const status=date&&date<day?'Deadline passed':project.scheduleHeadline&&/behind|overdue/i.test(project.scheduleHeadline)?'Behind':project.scheduleHeadline&&/on track/i.test(project.scheduleHeadline)?'On track':null;
-  return <Link key={project.id} className="v12-today-row" to={'/p/'+encodeURIComponent(project.slug)}><span className="v12-today-row-copy"><strong>{project.title}</strong><small>{Math.round(done)} of {minutesLabel(planned)}</small></span>{status&&<span className="v12-today-count">{status}</span>}<ChevronRight size={18}/></Link>;
+  return <Link key={project.id} className="v12-today-row" to={'/p/'+encodeURIComponent(project.slug)}><span className="v12-today-row-copy"><strong>{project.title}</strong><small>{Math.round(done)} of {Math.round(planned)} min</small></span>{status&&<span className="v12-today-count">{status}{status==='Deadline passed'&&date&&<small>was {new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(date+'T12:00:00Z'))} · move it</small>}</span>}<ChevronRight size={18}/></Link>;
  })}
  </section>;
 }

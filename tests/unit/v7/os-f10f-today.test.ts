@@ -49,3 +49,22 @@ it('search scopes restrict local document kinds without bypassing money privacy'
  expect(parseSearchIntent('@study cards').scope).toBe('study');
  expect(parseSearchIntent('@life my account balance').privateMoney).toBe(true);
 });
+
+import {minutesWithinDay,missedStudyPlan} from '../../../src/features/home/v7/SettledToday';
+it('counts only minutes inside the owner civil day and clips an overnight strip block',()=>{
+ const block={startsAt:'2026-12-13T20:00:00Z',endsAt:'2026-12-14T09:00:00Z',kind:'study',status:'planned'} as CalendarBlockRecord;
+ expect(minutesWithinDay(block.startsAt,block.endsAt,'2026-12-14','UTC')).toBe(540);
+ expect(settledStripBlock(block,'UTC','2026-12-14').left).toBe(0);
+ expect(settledStripBlock(block,'UTC','2026-12-14').width).toBeCloseTo(100/14);
+ expect(missedStudyPlan([block],Date.parse('2026-12-14T09:00:00Z'))).toBe(true);
+ expect(missedStudyPlan([{...block,status:'cancelled'}],Date.parse('2026-12-14T09:00:00Z'))).toBe(false);
+});
+it('puts bills in Coming up only, bounds later deadlines and respects amount masking',()=>{
+ const home={due:2,projects:[],money:{hidden:false,blurAmounts:true},life:{needsYou:{approvals:[],drive:[],research:[],reading:null,bills:[{id:'b',label:'Rent',dueOn:'2026-12-14',amountMinor:123456,version:1}],mailDeadlines:[{id:'near',title:'Near',at:'2026-12-16T12:00:00Z',scheduleDate:null},{id:'far',title:'Far',at:'2026-12-20T12:00:00Z',scheduleDate:null}]}}} as unknown as HomeSummary;
+ const opts={day:'2026-12-14',zone:'UTC',now:Date.parse('2026-12-14T12:00:00Z'),hideLife:false,moneyEnabled:true,moneyLocked:true,amountsRevealed:false,readerEnabled:false,settled:true};
+ expect(buildTodayNeedsYou(home,opts).map(row=>row.key)).toEqual(['review']);
+ const upcoming=buildTodayNeedsYou(home,{...opts,comingUp:true});
+ expect(upcoming.map(row=>row.key)).toEqual(['bill:b','mail:near']);
+ expect(upcoming[0].title).toBe('Upcoming bill');
+ expect(upcoming[0].detail).not.toContain('1234');
+});

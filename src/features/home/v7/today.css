@@ -434,3 +434,8 @@ html[data-v8][data-v12] .v12-settled-strip {display:grid;gap:4px;padding:8px 8px
 html[data-v8][data-v12] .v12-today-grid .v12-today-row {min-height:52px;text-align:start;}
 html[data-v8][data-v12] .v12-today-grid .v12-today-row-symbol {width:32px;height:32px;}
 html[data-v8][data-v12] .v12-today-count {border-radius:999px;background:var(--v8-page);color:var(--v8-secondary);padding:6px 9px;font-size:12px;white-space:nowrap;}
+
+html[data-v8][data-v12] .v12-today-grid .v12-today-row-copy{min-width:0;}
+html[data-v8][data-v12] .v12-today-grid .v12-today-row-copy :is(strong,small){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+html[data-v8][data-v12] .v12-settled-paths .v12-today-count small{display:block;}
+html[data-v8][data-v12] .v12-today-needs .v8-today-needs-title>span:first-child{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
