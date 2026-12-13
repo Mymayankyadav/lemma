@@ -140,3 +140,10 @@ settings-v8, planner, life and project: 175 files, 1942 tests pass, plus the new
 pass. The 3 others: `life-hub.spec.ts:78` (axe contrast at 320 px, passed on re-run) and `os-l56-settings.spec.ts:9` and `:575`
 (`navigation` variant; the settings section page has no "Search settings" button or sections nav in the v12 look; `:575` fails the
 same way on the round 2 head, so not caused by this round).
+
+**Round 3b**: `os-l56-settings.spec.ts:9` and `:575` pass on main (b4300b0d), so the v12 settings page had broken them. Restored:
+"Search settings" is in the bar of every settings page, and from 900 px the sections list (nav "Settings sections") stays beside
+the page, as on main. Pages on phones stop above the bottom navigation, which stays visible (the frames show it under detail
+pages); the navigation is inert while a page is open, because the page is a modal dialog. Checks: tsc pass; design lint
+124 / 118 / 43; Playwright Chromium `--trace off` on os-l56-settings, v8-foundation, v12-audit and the calendar specs: 287 of 288
+on the first run (the dock-clearance check on Life failed once, then 17 of 17 and again on re-run; the known timing flake).

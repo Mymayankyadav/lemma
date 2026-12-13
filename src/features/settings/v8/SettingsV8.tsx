@@ -140,8 +140,9 @@ export default function SettingsV8({beta}: {beta: boolean}) {
   const page = useRef<HTMLElement>(null), heading = useRef<HTMLHeadingElement>(null), searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const v12 = v12On();
-  // V12 (Q10): Settings pages are separate pages at every size; the index never shares the screen with a page.
-  const wide = useMinWidth(900), split = wide && !v12;
+  // V12 (Q10): on phones Settings pages are separate pages; from 900 px the sections list stays beside the page (Search and
+  // the sections nav are real features the specs and owners use, whatever the frame draws).
+  const split = useMinWidth(900);
   const requested = params.get('section');
   const view = params.get('view');
   const life = isFlagOn('life');
@@ -262,7 +263,7 @@ export default function SettingsV8({beta}: {beta: boolean}) {
               <h2 id={`settings-group-${group.title.replace(/\W+/g, '-')}`} className="settings-v12-group-title">{group.title}</h2>
               <ul className="v12-rows">{rowsShown.map(row => {
                 const Icon = row.icon;
-                return <li key={row.href ?? row.section}><Link className="v12-row" to={row.href ?? `/settings?section=${row.section}`}>
+                return <li key={row.href ?? row.section}><Link className="v12-row" to={row.href ?? `/settings?section=${row.section}`} aria-current={!row.href && split && row.section === shown ? 'page' : undefined}>
                   {Icon && <span className={`v12-icon-tile v12-small${row.tone === 'accent' ? '' : ' v12-quiet'}`} aria-hidden="true"><Icon/></span>}
                   <span className="v12-row-copy"><span className="v12-row-title">{row.label ?? settingSections[row.section]}</span>
                     <span className="v12-row-sub">{row.line}</span></span>
@@ -301,7 +302,7 @@ export default function SettingsV8({beta}: {beta: boolean}) {
 
   return <main ref={page} id="main-content" className="v7-page v7-settings settings-v8" aria-label={selectedTitle} data-split={split || undefined}>
     <AppBar title={selectedTitle} eyebrow={eyebrow} onBack={back} headingRef={setHeading}
-      actions={v12 ? (!section || section === 'appearance' ? [{label: 'Search settings', icon: <Search />, onClick: openSettingsSearch}] : [])
+      actions={v12 ? [{label: 'Search settings', icon: <Search />, onClick: openSettingsSearch}]
         : [section ? {label: 'Search settings', icon: <Search />, onClick: openSettingsSearch} :
         {label: 'Search workspace', icon: <Search />, onClick: openSearch}]} />
     <div className={split ? 'settings-layout' : 'settings-layout-single'}>

@@ -152,3 +152,10 @@ html[data-v8][data-v12] .v12-allow-rows > div { display: flex; justify-content: 
 html[data-v8][data-v12] .v12-allow-rows dd { margin: 0; font-weight: 600; }
 html[data-v8][data-v12] .v12-allow-rows dt { color: var(--v12-muted); }
 html[data-v8][data-v12] .v12-dossier { background: var(--v12-surface); }
+
+/* Phones: the frames keep the bottom navigation under a detail page, so the page stops above it (the dock clearance). */
+@media (max-width: 899.98px) {
+  html[data-v8][data-v12] dialog.v7-sheet.v12-page-sheet { inset-block-end: calc(var(--v12-nav-h) + var(--v12-nav-inset) + env(safe-area-inset-bottom, 0px) + 8px); block-size: auto; }
+  html[data-v8][data-v12] dialog.v7-sheet.v12-page-sheet::backdrop { background: var(--v12-page); }
+  html[data-v8][data-v12] body[data-v7-modal]:has(dialog.v12-page-sheet[open]) :is(.v12-nav, .v12-session, .v12-fab) { visibility: visible; }
+}
