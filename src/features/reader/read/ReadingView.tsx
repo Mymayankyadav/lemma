@@ -6,6 +6,7 @@ import type {ReaderColour} from '../../../data/reader';
 import {Dock} from '../../../ui/v7/Dock';
 import {recentSessionForMountedView} from '../../../ui/v7/recentScope';
 import {AppBar, Banner, Segmented, Sheet as V8Sheet, Skeleton} from '../../../ui/v8';
+import {ReaderModeButton} from './ReaderModeButton';
 import {v12On} from '../../../ui/v12/flag';
 import {MiniBrowserPrompt} from '../../mini/MiniBrowserPrompt';
 import {handleWorkspaceBrowserLink} from '../../mini/workspaceLinks';
@@ -118,6 +119,7 @@ export default function ReadingView(props: Props) {
   const originalHeadingRef = useRef<HTMLHeadingElement>(null);
   const focusOriginal = useRef(false);
   const layerRef = useRef<HTMLButtonElement>(null);
+  const [modeSheetOpen,setModeSheetOpen]=useState(false);
   const askRef = useRef<HTMLButtonElement>(null);
   const askTitle = useRef<HTMLHeadingElement>(null);
   const [askDraft, setAskDraft] = useState<{question: string; intent: AskIntent; followUp: boolean; range?: Range}>({question: '', intent: 'question', followUp: false});
@@ -148,7 +150,7 @@ export default function ReadingView(props: Props) {
   const ask = usePassageAsk(ownerId, book.id, book.title, section.id, v8 || asking, sharing.attached, session.root,
     props.hasOriginalPdf ? {loadUrl: loadPdf, version: props.sourceVersion} : undefined);
   useMiniBrowserLayout(session.root);
-  const chrome = useReaderChrome(session.scroller, v8, !!sheet || asking || !!editor || !!highlighting,
+  const chrome = useReaderChrome(session.scroller, v8, modeSheetOpen || !!sheet || asking || !!editor || !!highlighting,
     splitOriginal ? originalPane : undefined);
   const display = useReaderDisplay(session.scroller, v8);
   useReaderPaneSync(session.scroller, originalPane, splitOriginal, asking || !!editor || !!sheet || finding);
@@ -195,7 +197,8 @@ export default function ReadingView(props: Props) {
 
   useLayoutEffect(() => {
     if (props.focus === 'layer') {
-      if (v8) session.root.current?.querySelector<HTMLInputElement>('.reader-v8-layers input:checked')?.focus({preventScroll: true});
+      if (v12On()) session.root.current?.querySelector<HTMLButtonElement>('[data-reader-mode-button]')?.focus({preventScroll:true});
+      else if (v8) session.root.current?.querySelector<HTMLInputElement>('.reader-v8-layers input:checked')?.focus({preventScroll: true});
       else layerRef.current?.focus({preventScroll: true});
     }
     else if (props.focus === 'heading' && !target && !props.searchFocus) headingRef.current?.focus({preventScroll: true});
@@ -469,7 +472,7 @@ export default function ReadingView(props: Props) {
     {v8 ? <div className="reader-v8-chrome">
       <div className="reader-v8-header-content" inert={chrome.collapsed || undefined}>
         {/* V12 (frames reader-*): Search book and a Reading tools menu; Read with Claude, Contents and Marks move into it. */}
-        <AppBar title={book.title} eyebrow={headerDetail || 'Reader'} onBack={() => {session.flush(); void navigate(book.returnTo);}}
+        <AppBar title={book.title} eyebrow={headerDetail || (v12On()?'Library':'Reader')} onBack={() => {session.flush(); void navigate(book.returnTo);}}
           actions={v12On() ? [{label: 'Search book', icon: <Search/>, onClick: () => setSheet('search')}]
             : [{label: 'Read with Claude', icon: <BookOpen/>, onClick: share}]}
           menuLabel={v12On() ? 'Reading tools' : undefined}
@@ -479,9 +482,9 @@ export default function ReadingView(props: Props) {
             {label: 'Bookmark this passage', onClick: () => {void marks.create({...marks.location(), kind: 'bookmark'});}, disabled: marks.working || !marks.owner},
             {label: book.pdf ? 'Original page' : 'Show original', onClick: openOriginal},
           ]}/>
-        <div className="reader-v8-layers"><Segmented label="Reading layer" value={layer}
+        {v12On()?<div className="reader-v8-layers"><ReaderModeButton value={layer} open={modeSheetOpen} onOpen={setModeSheetOpen} options={READER_LAYERS.map(choice=>({value:choice,label:choice==='crash'?'Crash plan':LAYER_TITLE[choice]}))} onChange={choice=>{if(choice!==layer)visit({sectionId:section.id,page},choice,'layer');}}/></div>:<div className="reader-v8-layers"><Segmented label="Reading layer" value={layer}
           options={READER_LAYERS.map(choice => ({value: choice, label: LAYER_TITLE[choice]}))}
-          onChange={choice => {if (choice !== layer) visit({sectionId: section.id, page}, choice, 'layer');}}/></div>
+          onChange={choice => {if (choice !== layer) visit({sectionId: section.id, page}, choice, 'layer');}}/></div>}
         {/* V12: the bar has room for Search and the Reading tools menu only, so Read with Claude (and its connector opt-in)
             keeps a visible button under it, besides the menu item. */}
         {v12On() && <button type="button" className="reader-v12-share v8-control v8-action-button" aria-haspopup="dialog"
