@@ -24,9 +24,9 @@ frame's tier).
 | VP18 money | done (in Scope) | headings, chips and unavailable states to the frames |
 | VP17 settings | done | index groups and titles (Q10), page bars and the Beta page |
 | VP15 reader | partly | library under Study (tabs, Library current), reading bar (Search book, Reading tools); reader page bodies not done |
-| VP19 calendar | partly | day card head, empty state, help line, Tasks count, range labels, money dates behind a menu item |
-| VP20 calendar new | partly | 3 days view (`?view=week&span=3`), week and three-day cards with the zone and the phone's day tiles, month card; sheets as detail pages, agenda and the 20 feature frames not done |
-| VP16 life / progress | partly | Life detail bars (titles, parent lines, menus), Activity line; hub bodies stay v8 |
+| VP19 calendar | done as far as the frames go | day card head, empty state, help line, Tasks count, range labels, money dates behind a menu item; round 3: block details, jump to date and planning are pages; agenda to the frame |
+| VP20 calendar new | partly | 3 days view (`?view=week&span=3`), week and three-day cards with the zone and the phone's day tiles, month card, agenda (round 3), sheets as pages (round 3); the 20 feature frames are the Owner's |
+| VP16 life / progress | partly | Life detail bars (titles, parent lines, menus), Activity line; round 3: Activity rows as chevron rows and "Your Life workspace"; other hub bodies stay v8 |
 | VP14 round / tutor | partly | Focus, review round and welcome bars; tutor bars unchanged |
 | VP10 today | done | body redesigned to today-after and today-first-use (Q20) |
 | VP13 path | partly | bars match; session bar "Sessions"; Track this course / Log focus time entries |
@@ -100,3 +100,43 @@ Playwright Chromium `--trace off`: v12-audit, v12-golden, v12-tutor, os-l51-capt
 v7-focus-desk-clock-menu and the v7-calendar specs pass (148 of 148); v8-foundation 58 of 60 with the dock-clearance
 check failing on a different page each run, also on the branch before this round (3 of 3 runs there), so a timing flake
 that this task did not cause.
+
+**Round 3** (Owner: fix the open gaps; the VP20 feature frames go to the Owner): with `v12Look` on, a sheet can be drawn as a
+page: `Sheet` takes `page="<parent line>"` and then draws the detail bar (Back, title, parent line) over a full-height layer
+beside the rail, in place of the grabber head. The dialog keeps its accessible name (the old title stays as hidden text),
+Escape, focus and history, so no e2e name moved. With `v12Look` off `page` is ignored.
+
+Fixed:
+- Block details (cal10-14): page "Block details / Calendar", date and path line, View day, Save changes, Cancel (kept; the frame
+  says Reset), the study dossier card with the fields in the frame's pairs, and on wide screens the "Selected time block" card
+  with the blocks before and after it. Kept for the e2e specs: the More disclosure, the Length chips, Delete.
+- Jump to date (cal10-06): page with Today, the month picker (dots from the loaded range) and the Destination card with Show
+  agenda. The dialog is still "Choose a date" with its `data-day` buttons; picking a day goes there at once.
+- Planning (cal10-16): page "<Weekday> planning sheet" with the task selection card and the daily allowance card (fixed, chosen,
+  still open from the planner's capacity); the dialog is still "Plan study tasks".
+- Agenda (cal10-05): each day is a card; the picked day carries the week's tiles; blocks are tinted cards with the time on top;
+  gaps of 15 minutes or more between blocks are dashed free-time rows that start a block at that time.
+- Settings sheets (study goal, target recall, advanced planning, avoid busy times, delete account, subject editor) and
+  Manage sources are pages with the parent line the frames show (Planning, Data and account, Subjects, Library).
+- Life Activity: rows end in a chevron (the Review and Reconnect controls stay, drawn as the chevron) and on wide screens a
+  second column "Your Life workspace" (Weekly review, Phone data, Browser and Claude, Life security).
+
+Still open (small to medium):
+- Settings: the frames' dialogs for weekly capacity, backup preview, capture token and connector setup have no counterpart
+  in the app (inline sections here; new flows), the subject page body differs from the frame's edit form. Frame bug: these
+  frames draw the detail bar over a dimmed page and a legacy sheet head; the app follows the bar.
+- Manage sources: the page has the frame's bar but the body is the source manager's list, not the frame's overview.
+- Pages draw over the bottom navigation on phones (the frame shows it); pages are modal.
+- Agenda: no all-day band (the data has no all-day events); the picked day's list still runs 14 days; the desktop side panel
+  stays (G17).
+- Life: Mail, Web and Memory bodies keep their v8 sections (frame sections differ: Memory categories and chat access,
+  Mail search and filters); tab counts and Research tab stay.
+- Q19 palette: structure and width match; the frame's typed state and the footer key hints are not drawn (no Browser scope).
+- Reader bodies (no prepared book in the demo), the 20 VP20 feature frames (Owner).
+
+Checks (round 3 head): `npx tsc -b` pass; design lint 124 / 118 / 43 (baseline); vitest on calendar, v12, v7, settings,
+settings-v8, planner, life and project: 175 files, 1942 tests pass, plus the new `os-f8-pages.test.tsx` (3); Playwright Chromium
+`--trace off` on v12-audit, v12-golden, v12-tutor and the calendar, focus, settings, Life and sheet specs touched: 445 of 448
+pass. The 3 others: `life-hub.spec.ts:78` (axe contrast at 320 px, passed on re-run) and `os-l56-settings.spec.ts:9` and `:575`
+(`navigation` variant; the settings section page has no "Search settings" button or sections nav in the v12 look; `:575` fails the
+same way on the round 2 head, so not caused by this round).
