@@ -3,7 +3,7 @@ import {useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type Quer
 import {authGeneration} from '../../data/authBoundary';
 import {
   getLifeMail, getLifeReviewQueue, LIFE_PAGE_SIZE, listActivity, listMail, listNeedsReview, type ActivityGroup, type ActivityItem,
-  type LifeReviewQueue, type MailFilter, type MailMessage,
+  type LifeReviewQueue, type MailFilter, type MailMessage, type MailRuleKind,
 } from '../../data/life/feed';
 import {markLifeMailRead} from '../../data/life/mailRead';
 import {nextLifeSnooze} from '../../data/life/rowActions';
@@ -27,13 +27,13 @@ export async function waitForLifeSnoozeCheck(client: QueryClient, demo: boolean)
   await client.fetchQuery(options).catch(() => undefined);
 }
 
-export function useLifeMailFeed(demo: boolean, filter: MailFilter, search = '') {
+export function useLifeMailFeed(demo: boolean, filter: MailFilter, search = '', tags: readonly MailRuleKind[] = []) {
   const client = useQueryClient();
   return useInfiniteQuery({
-    queryKey: [...mailKey(demo), filter, search], initialPageParam: 0,
+    queryKey: [...mailKey(demo), filter, search, ...(tags.length ? [tags] : [])], initialPageParam: 0,
     queryFn: async ({pageParam}) => {
       await waitForLifeSnoozeCheck(client, demo);
-      return listMail(demo, filter, pageParam, true, search);
+      return listMail(demo, filter, pageParam, true, search, tags);
     },
     getNextPageParam: nextPage,
   });

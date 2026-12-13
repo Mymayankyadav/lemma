@@ -43,7 +43,7 @@ const screens: Screen[] = [
   {route: '/log', path: '/log', tier: 'hub'},
   {route: '/life', path: '/life', tier: 'hub'},
   {route: '/life/activity', path: '/life/activity', tier: 'hub'},
-  {route: '/life/mail', path: '/life/mail', tier: 'hub'},
+  {route: '/life/mail', path: '/life/mail', tier: 'detail'},
   {route: '/life/money', path: '/life/money', tier: 'hub'},
   {route: '/life/browser', path: '/life/browser', tier: 'hub'},
   {route: '/life/web', path: '/life/web', tier: 'hub'},

@@ -1,14 +1,16 @@
 import {useEffect, useRef, useState} from 'react';
 import {useInfiniteQuery, useQuery, useQueryClient} from '@tanstack/react-query';
-import {CalendarClock, CalendarPlus, Info, ListPlus, Mail as MailIcon, X} from 'lucide-react';
+import {CalendarClock, CalendarPlus, Info, ListPlus, Mail as MailIcon, SlidersHorizontal, X} from 'lucide-react';
 import {Link, useLocation, useNavigate, useSearchParams} from 'react-router';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {useSettings} from '../../data/hooks';
-import {LIFE_PAGE_SIZE, isCalendarItem, listMail, type MailFilter} from '../../data/life/feed';
+import {LIFE_PAGE_SIZE, isCalendarItem, listMail, mailRuleKinds, type MailFilter, type MailRuleKind} from '../../data/life/feed';
 import {integrationQueryKey, readIntegrations} from '../../data/life/integrations';
 import {getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
 import {ownerZone} from '../../lib/format';
+import {v12On} from '../../ui/v12/flag';
+import './mail-v12.css';
 import {Button, Segmented} from '../../ui/v7/components';
 import {Banner, Segmented as V8Segmented, Sheet, Skeleton, UniversalBarSlot, useSnackbar, type MenuAction} from '../../ui/v8';
 import {AddLifeCalendarItem} from './CalendarItem';
@@ -53,6 +55,7 @@ function IndexedMail() {
 const v8Filters = ['All', 'Deadlines', 'Deliveries', 'Seminars', 'Unread'] as const;
 type V8MailFilter = typeof v8Filters[number];
 const filterOptions = v8Filters.map(value => ({value, label: value}));
+const tagLabels: Record<MailRuleKind, string> = {deadline: 'Deadlines', delivery: 'Deliveries', seminar: 'Seminars', order: 'Orders'};
 
 type ViewProps = {
   demo: boolean;
@@ -62,14 +65,21 @@ type ViewProps = {
   information: MenuAction;
 };
 
-function MailListV8({demo, zone, offline, actions, information, onOpen, filter, setFilter, search, setSearch}: ViewProps & {
+function MailListV8({demo, zone, offline, actions, information, onOpen, filter, setFilter, search, setSearch, tags, setTags, onBack}: ViewProps & {
   onOpen: (id: string) => void;
   filter: V8MailFilter;
   setFilter: (filter: V8MailFilter) => void;
   search: string;
   setSearch: (search: string) => void;
+  tags: readonly MailRuleKind[];
+  setTags: (tags: readonly MailRuleKind[]) => void;
+  onBack: () => void;
 }) {
-  const messages = useLifeMailFeed(demo, filter, search);
+  const compact = v12On();
+  const [showFilters, setShowFilters] = useState(false);
+  const active = filter !== 'All' || tags.length > 0;
+  const messages = useLifeMailFeed(demo, filter, search, compact ? tags : []);
+  const reset = () => {setFilter('All'); setTags([]);};
   const sources = useQuery({queryKey: integrationQueryKey(demo), queryFn: () => readIntegrations(demo)});
   const rows = visibleLifeRows(messages.data);
   const gmail = sources.data?.find(source => source.provider === 'gmail');
@@ -81,17 +91,44 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
     if (sources.isError) void sources.refetch();
   };
 
-  return <LifePanel page="mail" label="Mail index" menu={[information]}>
-    <UniversalBarSlot placeholder="Search or ask Lemma…"/>
-    <label className="life-v8-form">Search mail
-      <input type="search" value={search} maxLength={240} placeholder="Search subjects and sources"
-        onChange={event => setSearch(event.target.value)}/>
-    </label>
+  return <LifePanel page="mail" label="Mail index" menu={[information]}
+    onBack={compact ? onBack : undefined} actions={compact ? [] : undefined}>
+    {compact ? <>
+      <div className="life-mail-search">
+        <input type="search" aria-label="Search mail" placeholder="Search mail" maxLength={240}
+          value={search} onChange={event => setSearch(event.target.value)}/>
+        <button type="button" className="v8-control life-mail-filter" aria-label="Filter mail"
+          aria-haspopup="dialog" aria-expanded={showFilters} data-active={active}
+          onClick={() => setShowFilters(true)}><SlidersHorizontal size={20} aria-hidden="true"/>
+          {active && <span className="life-mail-filter-dot" aria-label="Filters active" role="img"/>}
+        </button>
+      </div>
+      <Sheet open={showFilters} title="Filter mail" onClose={() => setShowFilters(false)}>
+        <div className="life-mail-filter-options">
+          <fieldset><legend>Tags</legend>
+            {mailRuleKinds.map(tag => <label key={tag}><input type="checkbox" checked={tags.includes(tag)}
+              onChange={event => setTags(mailRuleKinds.filter(kind => kind === tag ? event.target.checked : tags.includes(kind)))}/>
+              {tagLabels[tag]}</label>)}
+          </fieldset>
+          <fieldset><legend>State</legend>
+            <label><input type="checkbox" checked={filter === 'Unread'}
+              onChange={event => setFilter(event.target.checked ? 'Unread' : 'All')}/>Unread</label>
+          </fieldset>
+          <button type="button" className="v8-control v8-action-button" onClick={reset}>Reset filters</button>
+        </div>
+      </Sheet>
+    </> : <>
+      <UniversalBarSlot placeholder="Search or ask Lemma…"/>
+      <label className="life-v8-form">Search mail
+        <input type="search" value={search} maxLength={240} placeholder="Search subjects and sources"
+          onChange={event => setSearch(event.target.value)}/>
+      </label>
+    </>}
     {offline && <Banner kind="offline" detail={rows.length
       ? 'Showing mail already loaded on this device.' : 'Reconnect to load your mail.'}/>}
     {!offline && (messages.isError || sources.isError) &&
       <Banner kind="error" title={messages.isError ? 'Mail could not be loaded' : 'Mail sources could not be loaded'} onRetry={retry}/>}
-    {reconnect && <div className="life-v8-inline-row life-v8-source-banner">
+    {reconnect && <div className={compact ? 'life-mail-banner' : 'life-v8-inline-row life-v8-source-banner'}>
       <span className="life-v8-inline-icon"><MailIcon size={18} aria-hidden="true"/></span>
       <div className="life-v8-inline-copy">
         <strong>Gmail</strong>
@@ -99,20 +136,20 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
       </div>
       <LifeReconnect source={gmail} demo={demo} offline={offline}/>
     </div>}
-    <V8Segmented label="Mail filter" options={filterOptions} value={filter} onChange={setFilter}/>
+    {!compact && <V8Segmented label="Mail filter" options={filterOptions} value={filter} onChange={setFilter}/>} 
     {filter === 'Unread' && <p className="life-v8-muted">Messages you haven’t opened in Life.</p>}
-    <section className="life-v8-feed-group" aria-labelledby="life-mail-messages">
-      <h3 id="life-mail-messages">Messages</h3>
+    <section className={compact ? 'life-v8-feed-group life-mail-messages' : 'life-v8-feed-group'} aria-labelledby="life-mail-messages">
+      <h3 id="life-mail-messages" className={compact ? 'v7-sr-only' : undefined}>Messages</h3>
       {messages.isPending && !offline && <Skeleton label="Loading mail" rows={3}/>}
       {!offline && messages.isSuccess && !rows.length &&
-        <LifeEmpty title={search.trim() ? 'No matching mail' : filter === 'All' ? 'No indexed mail' :
+        <LifeEmpty title={search.trim() ? 'No matching mail' : !active ? 'No indexed mail' : tags.length ? 'No matching mail' :
           filter === 'Unread' ? 'No unread mail' : `No ${filter.toLowerCase()}`}
-          detail={!search.trim() && filter === 'All' ? 'Messages will appear here when connected sources have synced.' : undefined}
-          action={search.trim() ? {label: 'Clear search', onClick: () => setSearch('')} : filter === 'All' ? {label: 'Manage integrations', to: '/settings?section=integrations'} :
-            {label: 'Show all mail', onClick: () => setFilter('All')}}/>}
+          detail={!search.trim() && !active ? 'Messages will appear here when connected sources have synced.' : undefined}
+          action={search.trim() ? {label: 'Clear search', onClick: () => setSearch('')} : !active ? {label: 'Manage integrations', to: '/settings?section=integrations'} :
+            {label: 'Show all mail', onClick: reset}}/>}
       {rows.length > 0 && <ul className="life-v8-feed-list" role="list">
         {rows.map(row => <LifeItemRow key={row.id} item={{kind: 'mail', row}} zone={zone} offline={offline}
-          actions={actions} onOpen={() => onOpen(row.id)}/>)}
+          actions={actions} compact={compact} onOpen={() => onOpen(row.id)}/>)}
       </ul>}
       {messages.isFetchingNextPage && <Skeleton label="Loading more mail" rows={2}/>}
       {messages.hasNextPage && <button type="button" className="v8-control v8-action-button"
@@ -155,7 +192,7 @@ function MailDetailV8({id, demo, zone, offline, actions, information, onBack}: V
     return () => {viewing = false;};
   }, [client, demo, id, offline, show, unread]);
   const item = message.data ? {kind: 'mail' as const, row: message.data} : null;
-  return <LifePanel page="mail" label="Indexed message" onBack={onBack} menuLabel="Mail actions" menu={item ? [
+  return <LifePanel page="mail" label="Indexed message" onBack={onBack} parent={v12On() ? 'Mail' : undefined} actions={v12On() ? [] : undefined} menuLabel="Mail actions" menu={item ? [
       {label: 'Add as task', icon: <ListPlus/>, disabled: offline, onClick: () => actions.choose(item, 'task')},
       {label: 'Add to calendar', icon: <CalendarPlus/>, disabled: offline, onClick: () => actions.choose(item, 'calendar')},
       {label: 'Dismiss', icon: <X/>, disabled: offline, onClick: () => actions.perform(item, {type: 'dismiss'})},
@@ -186,6 +223,7 @@ function MailV8() {
   const navigate = useNavigate();
   const selected = params.get('message');
   const [filter, setFilter] = useState<V8MailFilter>('All');
+  const [tags, setTags] = useState<readonly MailRuleKind[]>([]);
   const [search, setSearch] = useState('');
   const [showInformation, setShowInformation] = useState(false);
   function closeMessage() {
@@ -210,7 +248,8 @@ function MailV8() {
     {selected ? <MailDetailV8 id={selected} demo={demo} zone={zone} offline={offline} actions={actions}
       information={information} onBack={closeMessage}/> :
       <MailListV8 demo={demo} zone={zone} offline={offline} actions={actions}
-        information={information} onOpen={openMessage} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch}/>}
+        information={information} onOpen={openMessage} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch}
+        tags={tags} setTags={setTags} onBack={() => void navigate('/life')}/>}
     <Sheet open={showInformation} title="Mail index" onClose={() => setShowInformation(false)} cancelLabel="Close" initialDetent="peek">
       <p>Lemma indexes the sender, subject and a short snippet. Full messages stay with their provider.</p>
       <p>Unread shows messages you haven’t opened in Life. Your mail provider manages its own read status.</p>
