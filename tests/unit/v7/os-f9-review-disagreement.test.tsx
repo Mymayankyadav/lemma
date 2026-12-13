@@ -62,3 +62,18 @@ it('keeps the empty state when Today counts nothing due',async()=>{
  expect(host.querySelector('[role="alert"]')).toBeNull();
  expect(fixture.refetch).not.toHaveBeenCalled();
 });
+
+it('holds the single loading state until the OS-F9 re-read settles',async()=>{
+ let release!:()=>void;
+ const held=new Promise<{}>(resolve=>{release=()=>resolve({});});
+ fixture.refetch.mockImplementation(()=>held);
+ try{
+  await render();
+  expect(host.querySelector('main')?.dataset.studyStatus).toBe('loading');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.textContent).not.toContain('Nothing due');
+  await act(async()=>release());
+  expect(host.querySelector('main')?.dataset.studyStatus).toBe('error');
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Today counts 12 cards due');
+ }finally{release();fixture.refetch.mockImplementation(async()=>({}));}
+});
