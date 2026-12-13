@@ -1,4 +1,4 @@
-import {useHome} from '../../../data/hooks';
+import {useSettings} from '../../../data/hooks';
 import {Link} from 'react-router';
 import {useAtlasModel,useRefreshAtlas} from '../../../data/adaptive/atlas-api';
 import {useAgenda} from '../../../data/adaptive/agenda-api';
@@ -8,16 +8,24 @@ import {formatShortDate} from '../../../lib/format';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {EstimateRange,FitMeter,ProficiencyValue,StageStrip} from '../../../ui/v7/AtlasValues';
 import {PracticeQuestion} from '../PracticeQuestion';
-import {TodayScheduler} from '../Views';
-import {StatsCardBudget,type StatsPathFits} from './StatsValues';
+import {TodaySchedulerView} from '../Views';
+import {useAdaptive} from '../useAdaptive';
+import {StatsCardBudget,StatsPathDetails,FitEstimateBasis,type StatsPathFits} from './StatsValues';
+import {Skeleton} from '../../../ui/v7/components';
 
 /** Details remain reachable without turning the home screen into a diagnostics report. */
 export function StudyModelDetailsContent(){
- const atlas=useAtlasModel(),agenda=useAgenda(),home=useHome();
- const model=isFlagOn('atlasV3')?atlas.data:undefined;
- const fits:StatsPathFits=Object.fromEntries(Object.entries(model?.fits??{}).map(([id,fit])=>[id,{title:home.data?.projects.find(project=>project.id===id)?.title??'Plan fit',fit}]));
+ const atlas=useAtlasModel(),agenda=useAgenda(),settings=useSettings(),scheduler=useAdaptive();
+ const atlasEnabled=isFlagOn('atlasV3'),schedulerEnabled=!!(settings.data?.flags?.time_block||settings.data?.flags?.recheck_v2);
+ const required=[settings,...(atlasEnabled?[atlas]:[]),...(schedulerEnabled?[scheduler]:[])];
+ if(required.some(query=>!query.data&&query.error))return <p role="alert">Schedule details unavailable. <button type="button" onClick={()=>{for(const query of required)if(!query.data&&query.error)void query.refetch();}}>Try again</button></p>;
+ if(required.some(query=>!query.data))return <section aria-label="Loading schedule details" role="status" className="adaptive-panel"><Skeleton/><Skeleton/><Skeleton/></section>;
+ const model=atlasEnabled?atlas.data:undefined;
+ const fits:StatsPathFits=Object.fromEntries([...new Set([...Object.keys(model?.fits??{}),...Object.keys(model?.pathTimes??{})])].map(id=>[id,{title:model?.pathTimes?.[id]?.title??'Plan fit',fit:model?.fits[id],schedule:model?.pathTimes?.[id]}]));
  return <>
-  <TodayScheduler pathFits={fits}/>
+  {schedulerEnabled&&scheduler.data?<TodaySchedulerView data={scheduler.data} pathFits={fits}/>:<StatsPathDetails fits={fits}/>}
+  {!schedulerEnabled&&!atlasEnabled&&<p>Schedule details are not enabled.</p>}
+  {!schedulerEnabled&&atlasEnabled&&!Object.keys(fits).length&&<p>No paths to schedule.</p>}
   {model&&<div className="v7-learning-details">
    <StatsCardBudget {...model.budget}/>
    {model.frustration.active&&<p role="status">Easier practice for your next three questions.</p>}
@@ -67,7 +75,7 @@ export function PathEstimateDetails({projectId,data}:{projectId:string;data:Retu
  const checkpoints=data.checkpoints.filter(checkpoint=>checkpoint.project_id===projectId&&data.durations[checkpoint.id]);
  if(!checkpoints.length&&!data.fits[projectId])return null;
  return <Disclosure label="Plan estimates" mountWhenOpen><div className="v7-learning-details">
-  {data.fits[projectId]&&<FitMeter {...data.fits[projectId]}/>}
+  {data.fits[projectId]&&<><FitMeter {...data.fits[projectId]}/><FitEstimateBasis {...data.fits[projectId]}/></>}
   <ul>{checkpoints.map(checkpoint=><li key={checkpoint.id}><strong>{checkpoint.title}</strong> <EstimateRange {...data.durations[checkpoint.id]}/></li>)}</ul>
  </div></Disclosure>;
 }
