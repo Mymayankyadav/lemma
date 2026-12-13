@@ -3,6 +3,7 @@ import {useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, t
 import {handoffLayer} from '../v7/layers';
 import {IconButton} from './Controls';
 import {Sheet} from './Sheet';
+import {v12On} from '../v12/flag';
 
 export interface MenuAction {
   label: string;
@@ -29,7 +30,7 @@ export function ActionMenu({label, items, triggerRef, keyboardShortcut, icon, cl
       event.currentTarget.focus({preventScroll: true});
       setOpen(true);
     }} aria-haspopup="menu" aria-expanded={open} aria-keyshortcuts={keyboardShortcut}>{icon ?? <Ellipsis />}</IconButton>
-    <Sheet open={open} onClose={() => setOpen(false)} title={label} initialDetent="peek"
+    <Sheet open={open} onClose={() => setOpen(false)} title={label} initialDetent={v12On() && items.length > 2 ? 'half' : 'peek'}
       returnTarget={() => trigger.current}>
       <MenuItems label={label} items={items} close={() => setOpen(false)} />
     </Sheet>

@@ -130,3 +130,40 @@ test('the tutor keyboard still opens its symbol pages', async ({page}) => {
   await keyboard.getByRole('button', {name: 'Maths symbols', exact: true}).click();
   await expect(keyboard.getByRole('group', {name: 'Math categories'})).toBeVisible();
 });
+
+// Today (frame today-after-phone): Needs you rows are chevron rows, and "…" is a menu of what Today has.
+test('Needs you rows are the frame\'s chevron rows, with their actions kept', async ({page}) => {
+  await androidInset(page);
+  await page.goto(`./?demo=1&flags=${V12_FLAGS}#/`);
+  const rows = page.locator('.v12-today-needs li[data-needs-kind]');
+  await expect(rows.first()).toBeVisible({timeout: 15_000});
+  // No outlined Open / Watch / Mark paid button beside the row.
+  await expect(page.locator('.v12-today-needs .v8-today-needs-action')).toHaveCount(0);
+  const first = rows.first();
+  const main = first.locator('button.v8-list-main');
+  await expect(main).toBeVisible();
+  // Tile, title over detail, chevron; the action is the row's name for assistive technology.
+  await expect(main.locator('.v8-list-leading')).toBeVisible();
+  await expect(main.locator('.v8-list-value svg')).toBeVisible();
+  expect(await main.getAttribute('aria-label')).toBeNull();
+  const name = await main.evaluate(element => element.textContent ?? '');
+  expect(name).toMatch(/Open|Watch|Mark paid|Add to calendar|Start|Open report|Continue reading/);
+  // The row's other actions stay in its menu.
+  await expect(first.getByRole('button', {name: /^Actions for /})).toBeVisible();
+  // The row is a 62 px-high touch row (frame), not a 44 px button in a taller row.
+  expect(Math.round((await main.boundingBox())!.height)).toBeGreaterThanOrEqual(60);
+  const box = (await main.boundingBox())!;
+  expect(box.width).toBeGreaterThan(250);
+});
+
+test('the Today More menu holds what Today has, not a single Settings row', async ({page}) => {
+  await androidInset(page);
+  await page.goto(`./?demo=1&flags=${V12_FLAGS}#/`);
+  await page.getByRole('button', {name: 'More', exact: true}).click();
+  const menu = page.getByRole('menu', {name: 'More'});
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem')).toHaveText(['Close the day', 'Quick note', 'All spaces', 'Settings']);
+  for (const item of await menu.getByRole('menuitem').all()) await expect(item).toBeInViewport({ratio: 1});
+  await menu.getByRole('menuitem', {name: 'All spaces'}).click();
+  await expect(page).toHaveURL(/#\/more$/);
+});

@@ -1,4 +1,5 @@
 import type {MouseEvent, ReactNode} from 'react';
+import {Settings} from 'lucide-react';
 import {Link, useNavigate} from 'react-router';
 import {useHome} from '../../data/hooks';
 import {useDevicePrefValue} from '../../platform/useDevicePref';
@@ -20,7 +21,7 @@ export function useHubTrailing({inbox = true, menu = [], menuLabel = 'More'}: {i
   const update = useDevicePrefValue<number | null>('updateAvailable', null);
   const navigate = useNavigate();
   const items: MenuAction[] = [...menu.filter(item => item.label !== 'Settings'),
-    {label: update !== null ? 'Settings · a newer version is available' : 'Settings', onClick: () => { void navigate('/settings'); }}];
+    {label: update !== null ? 'Settings · a newer version is available' : 'Settings', icon: menu.some(item => item.icon) ? <Settings/> : undefined, onClick: () => { void navigate('/settings'); }}];
   return [
     <SearchSlot key="search"/>,
     inbox ? <Link key="inbox" className="v12-slot" to="/proposals" title="Inbox"

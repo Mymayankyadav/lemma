@@ -337,6 +337,10 @@ html[data-v8][data-v12] .v12-today-needs .v8-list-main { gap: 10px; min-block-si
 html[data-v8][data-v12] .v12-today-needs .v8-today-needs-title { font: 600 14px/1.35 var(--v12-font-ui); }
 html[data-v8][data-v12] .v12-today-needs .v8-list-subtitle { color: var(--v12-muted); font: 400 12px/1.35 var(--v12-font-ui); }
 html[data-v8][data-v12] .v12-today-needs .v8-today-needs-action { min-block-size: 44px; border-color: var(--v12-control-border); border-radius: 12px; color: var(--v12-text); }
+/* OS-F9: the frame's chevron row (today-after-phone): tile, title over detail, a chevron; no outlined button. */
+html[data-v8][data-v12] .v12-today-needs button.v8-list-main { inline-size: 100%; text-align: start; color: var(--v12-text); font-family: var(--v12-font-ui); cursor: pointer; }
+html[data-v8][data-v12] .v12-today-needs .v8-list-value { display: flex; align-items: center; flex: none; color: var(--v12-muted); }
+html[data-v8][data-v12] .v12-today-needs .v8-list-value svg { inline-size: 18px; block-size: 18px; }
 
 /* Next in your day. */
 html[data-v8][data-v12] .v12-today-day { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 12px; align-items: center; padding: 14px; }

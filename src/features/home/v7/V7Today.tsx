@@ -9,7 +9,7 @@ import {retryLazy,retryNamed} from '../../../app/lazyModule';
 import {Suspense,useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties,type ReactNode} from 'react';
 import {haptic} from '../../../ui/v7/haptics';
 import {Link,useNavigate,useSearchParams} from 'react-router';
-import {BookOpen,Check,ChevronRight,CircleAlert,Clock3,GraduationCap,Inbox,Leaf,ListChecks,Pause,Play,Settings,SquareCheck} from 'lucide-react';
+import {BookOpen,Check,ChevronRight,CircleAlert,Clock3,GraduationCap,Inbox,LayoutGrid,Leaf,ListChecks,Moon,NotebookPen,Pause,Play,Settings,SquareCheck} from 'lucide-react';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {readWeekdayMinutes,weekdayOwner} from '../../../data/study-weekdays';
 import {notifyManager,useQuery,useQueryClient} from '@tanstack/react-query';
@@ -79,8 +79,16 @@ function useCachedHome(enabled:boolean){
 function TodayAppBar({date,pending,firstRun,longDate,art}:{date:string;pending:number;firstRun:boolean;longDate:string;art?:ReactNode}){
  // V12 (frames today-after and today-first-use, OS-F8 VP10): the hub bar says Today; first use shows its hero scene;
  // the page opens on the long date with Schedule beside it.
+ const navigate=useNavigate();
+ // OS-F9 (Owner: the "…" sheet with one row, Settings, "looks unfinished"): no frame draws a Today menu, so it holds what
+ // Today really has: closing the day, a quick note, the other spaces (the frame "more") and, last, Settings.
+ const menu=[
+  {label:'Close the day',icon:<Moon/>,onClick:()=>{void navigate('/today/close');}},
+  {label:'Quick note',icon:<NotebookPen/>,onClick:()=>{void navigate('/more/notebook');}},
+  {label:'All spaces',icon:<LayoutGrid/>,onClick:()=>{void navigate('/more');}},
+ ];
  if(v12On())return <div className="v8-today-header v12-today-header">
-  <AppBar title="Today" tier="hub" inbox={!firstRun||pending>0}/>
+  <AppBar title="Today" tier="hub" inbox={!firstRun||pending>0} menu={menu}/>
   {art}
   <div className="v12-today-dateline"><span>{longDate}</span>
    <Link className="v12-today-schedule" to="/calendar"><V12Icon name="calendar" size={18}/>Schedule</Link></div>
