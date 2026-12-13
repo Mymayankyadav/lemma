@@ -22,6 +22,8 @@ language sql stable set search_path = '' as $items$
   where m.user_id=p_owner and 'mail'=any(p_kinds) and m.expires_at>statement_timestamp()
     and s.enabled and s.kind='gmail' and m.message_key like 'gmail:%'
     and coalesce(a.dismissed,false)=false
+    and not exists(select 1 from public.life_row_actions x where (x.user_id,x.target_kind,x.target_id)=(m.user_id,'mail',m.id)
+      and (x.action<>'snooze' or x.snoozed_until>statement_timestamp()))
   union all
   select 'capture:'||c.id,'capture',null,null,null,'Quick capture',left(c.body,200),c.created_at,null
   from public.quick_captures c where c.user_id=p_owner and c.status='open' and 'capture'=any(p_kinds)
@@ -31,6 +33,8 @@ language sql stable set search_path = '' as $items$
   left join public.life_sources s on (s.user_id,s.id)=(a.user_id,a.source_id)
   where a.user_id=p_owner and 'activity'=any(p_kinds) and a.expires_at>statement_timestamp()
     and not a.dismissed and (a.source_id is null or s.enabled)
+    and not exists(select 1 from public.life_row_actions x where (x.user_id,x.target_kind,x.target_id)=(a.user_id,'activity',a.id)
+      and (x.action<>'snooze' or x.snoozed_until>statement_timestamp()))
     and not exists(select 1 from public.life_mail_messages m where (m.user_id,m.dedupe_key)=(a.user_id,a.dedupe_key))
 $items$;
 revoke all on function lemma_life.ai_intake_items(uuid,text[]) from public,anon,authenticated,service_role;
@@ -94,7 +98,7 @@ begin
     if not found then continue; end if;
     insert into public.ai_item_tags(user_id,item_ref,tag_id,source)
       select p_owner,item.item_ref,t.id,'rule' from public.ai_tags t
-      where t.user_id=p_owner and lower(t.name)=item.rule_kind
+      where t.user_id=p_owner and t.rule_kind=item.rule_kind
       on conflict (user_id,item_ref,tag_id) do nothing;
     items:=items||jsonb_build_array((to_jsonb(item)-'rule_kind')||jsonb_build_object(
       'lease_id',lease,'lease_until',until_at,'tags',
@@ -129,6 +133,9 @@ begin
     raise exception 'Invalid annotation' using errcode='22023';
   end if;
   if jsonb_array_length(p_tags)>50 then raise exception 'Too many tags' using errcode='22023'; end if;
+  if exists(select 1 from jsonb_array_elements(p_tags) t group by t->>'tag_id' having count(*)>1) then
+    raise exception 'Duplicate tag' using errcode='22023';
+  end if;
   digest:=sha256(convert_to(jsonb_build_object('tags',p_tags,'summary',p_summary,'state',p_state)::text,'UTF8'));
   -- Terminal retries may return the same receipt even after finish; they do not write.
   select * into st from public.ai_item_state where (user_id,item_ref)=(p_owner,p_item_ref);
