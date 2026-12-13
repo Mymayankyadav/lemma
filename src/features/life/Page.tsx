@@ -80,8 +80,7 @@ function LifeActivity() {
         if (settings.isError) void settings.refetch();
       }}>Retry</Button></p>}
     {status === 'ready' && <>
-    <Group title="Needs you" empty={sources.isSuccess && proposals.isSuccess &&
-      needsReview.length === 0 && needsConnection.length === 0 && brokenRecipes.length === 0}>
+    <Group title="Needs you" empty={needsReview.length === 0 && needsConnection.length === 0 && brokenRecipes.length === 0}>
       {needsConnection.map(source => <li key={source.provider} className="life-feed-row">
         <span className="life-feed-icon"><ArrowUpRight size={18} aria-hidden="true"/></span>
         <div><h3>{source.status === 'needs_auth' ? 'Reconnect ' + integrations[source.provider].label :
@@ -96,16 +95,16 @@ function LifeActivity() {
         <div><h3>{row.title}</h3><Link to={row.kind === 'memory' ? '/life/memory' : '/proposals'}>Review</Link></div>
       </li>)}
     </Group>
-    <Group title="On the way" empty={deliveriesFeed.isSuccess && !deliveries.length}>
+    <Group title="On the way" empty={!deliveries.length}>
       {deliveries.map(row => <ActivityRow key={row.id} row={row}/>)}
     </Group>
-    <Group title="From Claude" empty={proposals.isSuccess && !collections.length}>
+    <Group title="From Claude" empty={!collections.length}>
       {collections.map(row => <li className="life-feed-row" key={row.id}>
         <span className="life-feed-icon"><Sparkles size={18} aria-hidden="true"/></span>
         <div><h3>{row.title}</h3><Link to="/proposals">Review in Inbox</Link></div>
       </li>)}
     </Group>
-    <Group title="This week" empty={weekFeed.isSuccess && !week.length}>
+    <Group title="This week" empty={!week.length}>
       {week.map(row => <ActivityRow key={row.id} row={row}/>)}
     </Group>
     {feeds.some(feed => feed.hasNextPage) && <Button variant="secondary" loading={feeds.some(feed => feed.isFetchingNextPage)}
@@ -116,11 +115,11 @@ function LifeActivity() {
 
 /** A real landing, not a second set of hub tabs. Counts use the existing feed/query sources. */
 function LifeSections({mailCount, moreMail, memoryCount, collectionCount}: {
-  mailCount: number; moreMail: boolean; memoryCount?: number; collectionCount?: number;
+  mailCount?: number; moreMail: boolean; memoryCount?: number; collectionCount?: number;
 }) {
   const pending = (count: number | undefined, fallback: string) => count === undefined ? fallback : count + ' waiting';
   const sections = [
-    {to: '/life/mail', title: 'Mail', detail: mailCount + (moreMail ? '+' : '') + ' important messages', icon: Mail},
+    {to: '/life/mail', title: 'Mail', detail: mailCount === undefined ? 'Important message count unavailable' : mailCount + (moreMail ? '+' : '') + ' important messages', icon: Mail},
     {to: isFlagOn('money') ? '/money' : '/life/money', title: 'Money', detail: isFlagOn('money') ? 'Balances, spending and bills' : 'Turned off on this device', icon: Package},
     {to: '/life/web', title: 'Web', detail: pending(collectionCount, 'Saved collections'), icon: Globe},
     {to: '/life/memory', title: 'Memory', detail: pending(memoryCount, 'Saved memories'), icon: FileText},
@@ -202,10 +201,13 @@ function ActivityListV8() {
       const down = touch.clientY - start.y;
       if (down > 64 && down > Math.abs(touch.clientX - start.x) * 1.3) refresh();
     }}>
-      {offline && <Banner kind="offline" detail={visibleNeedsCount || hasWeekItems
+      {offline && <Banner kind="offline" detail={status === 'ready'
         ? 'Showing activity already loaded on this device.' : 'Reconnect to load your activity.'}/>}
       {!offline && failed && <Banner kind="error" title="Some activity could not be loaded" onRetry={retry}/>}
       {status === 'loading' && !offline && <Skeleton label="Loading Life activity" rows={v12On() ? 9 : 5}/>}
+      {v12On() && status !== 'ready' && (offline || status === 'error') && <LifeSections
+        mailCount={mail.data ? visibleLifeRows(mail.data).length : undefined} moreMail={mail.hasNextPage}
+        memoryCount={proposals.data?.memoryCount} collectionCount={proposals.data?.collectionCount}/>}
       {status === 'ready' && <>
       <section className="life-v8-feed-group" aria-labelledby="life-needs-you">
         <h3 id="life-needs-you">Needs you {!!needsCount && <span className="life-v8-count">{needsCount}</span>}</h3>
@@ -238,7 +240,7 @@ function ActivityListV8() {
         </ul>}
         {needsCount !== undefined && needsCount > visibleNeedsCount &&
           <Link className="v8-control v8-action-button" to="/proposals">Review all pending items</Link>}
-        {sources.isSuccess && proposals.isSuccess && !visibleNeedsCount && <p className="life-v8-muted">You’re caught up.</p>}
+        {!visibleNeedsCount && <p className="life-v8-muted">You’re caught up.</p>}
       </section>
       {v12On() && <LifeSections mailCount={visibleLifeRows(mail.data).length} moreMail={mail.hasNextPage}
         memoryCount={proposals.data?.memoryCount} collectionCount={proposals.data?.collectionCount}/>}
@@ -256,7 +258,7 @@ function ActivityListV8() {
           {rows.map(row => <LifeItemRow key={row.id} item={{kind: 'activity', row}} zone={zone} offline={offline}
             actions={actions} onOpen={() => actions.openActivity(row)}/>)}
         </ul>}
-        {!offline && feeds.every(feed => feed.isSuccess) && proposals.isSuccess && !hasWeekItems &&
+        {!offline && !hasWeekItems &&
           <LifeEmpty title="No activity this week" detail="New activity from your connected sources will appear here."
             action={{label: 'Open mail', to: '/life/mail'}}/>}
         {feeds.some(feed => feed.hasNextPage) && <button type="button" className="v8-control v8-action-button"

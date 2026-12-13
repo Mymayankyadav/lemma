@@ -173,7 +173,7 @@ export default function ProgressV7(){
   ]}/>}><ProgressTabs current={tab}/></HubHeader>
   {<Segmented label="Range" options={ranges.map(item=>item.label)} value={ranges.find(item=>item.value===range)!.label} onChange={label=>set('range',ranges.find(item=>item.label===label)!.value)}/>}
   {status==='loading'&&<Skeleton/>}
-  {failed&&<div role="alert" className="v7-progress-error"><p>{status==='ready'?'Couldn’t refresh your progress. Showing the last update.':'Erratum: your progress didn’t load. Try again.'}</p><Button onClick={retry}>Retry</Button></div>}
+  {failed&&<div role="alert" className="v7-progress-error"><p>{status==='ready'?'Couldn’t refresh your progress. Showing the last update.':study.isError?'Erratum: your saved study time didn’t load. Try again.':'Erratum: your progress didn’t load. Try again.'}</p><Button onClick={retry}>Retry</Button></div>}
   {status==='ready'&&summary&&tab==='overview'&&total<=0&&nothing}
   {status==='ready'&&summary&&tab==='overview'&&total>0&&<>
    {hero}
@@ -211,7 +211,7 @@ export default function ProgressV7(){
   </>}
   {tab==='overview'&&daily.some(day=>day.minutes>0)&&<Heatmap title="Study almanac" format={minutes}
    data={daily.map(day=>({date:day.day,value:Math.round(day.minutes)}))}/>}
-  {v12On()&&tab==='overview'&&status==='ready'&&<section aria-label="Progress destinations" className="v12-section">
+  {v12On()&&tab==='overview'&&<section aria-label="Progress destinations" className="v12-section">
    <ul className="v12-rows">
     {[
      {to:'/insights?tab=learning',label:'Learning',detail:'Recall and reviews'},

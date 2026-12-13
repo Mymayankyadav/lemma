@@ -12,6 +12,8 @@ import {emptyStudyApi} from '../../src/data/study/contract';
 import {lifeSnoozeOptions} from '../../src/features/life/LifeActionSheets';
 import Mail from '../../src/features/life/Mail';
 import LifeActivity from '../../src/features/life/Page';
+import ProgressV7 from '../../src/features/insights/v7/ProgressV7';
+import {getApi} from '../../src/data';
 import LifeMoney from '../../src/features/life/Money';
 import LifeMemory from '../../src/features/life/memory/Page';
 import {loadMemories, listMemoryProposals} from '../../src/features/life/memory/memories';
@@ -122,11 +124,11 @@ describe('Life landing settles once', () => {
     expect(host.querySelector('#life-needs-you')).toBeNull();
     expect(host.querySelector('#life-this-week')).toBeNull();
     expect(host.textContent).not.toContain('You’re caught up.');
-    expect(host.querySelector('[aria-label="Loading Life activity"]')).not.toBeNull();
+    expect(host.querySelector('.v8-skeleton')?.textContent).toContain('Loading Life activity');
     await act(async () => finish([]));
     await settle();
     expect(host.querySelector('#life-needs-you')).not.toBeNull();
-    expect(host.querySelector('[aria-label="Loading Life activity"]')).toBeNull();
+    expect(host.querySelector('.v8-skeleton')).toBeNull();
     if (v12) expect(host.querySelector('[aria-label="Life sections"] a[aria-label="Mail"]')?.textContent).toContain('0 important messages');
   });
 
@@ -136,10 +138,23 @@ describe('Life landing settles once', () => {
     await renderLife('/life', <LifeActivity/>);
     expect(host.textContent).toContain('Some activity could not be loaded');
     expect(host.querySelector('#life-needs-you')).toBeNull();
-    expect(host.querySelector('[aria-label="Life sections"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Life sections"] a[aria-label="Mail"]')?.textContent).toContain('Important message count unavailable');
     await click(button(host, 'Retry'));
     expect(host.querySelector('#life-needs-you')).not.toBeNull();
     expect(host.querySelector('[aria-label="Life sections"]')).not.toBeNull();
+  });
+});
+
+describe('Progress landing query state', () => {
+  it.each([false, true])('shows a retryable Learning error instead of an endless skeleton (v12=%s)', async v12 => {
+    if (v12) window.history.replaceState(null, '', '/?demo=1&flags=life,v8Look,v12Look');
+    const read = vi.spyOn(getApi(), 'getInsightData').mockRejectedValue(new Error('Insights unavailable'));
+    await renderLife('/insights?tab=learning', <ProgressV7/>);
+    expect(host.querySelector('.v7-progress-error')?.textContent).toContain('didn’t load');
+    expect(host.textContent).not.toContain('No reviews yet');
+    const calls = read.mock.calls.length;
+    await click(button(host.querySelector('.v7-progress-error')!, 'Retry'));
+    expect(read.mock.calls.length).toBeGreaterThan(calls);
   });
 });
 
