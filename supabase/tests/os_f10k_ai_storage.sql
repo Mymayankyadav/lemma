@@ -60,8 +60,16 @@ select life_test.ok(not exists (
   where has_table_privilege(r.role_name,'public.ai_processing_settings',p.privilege_name)
 ), 'ai_processing_settings: browser write privileges revoked');
 
+-- Direct insert attempts must fail for both browser roles, not just updates.
 set local role authenticated;
 select life_test.claim('owner');
+select life_test.denies('insert into public.ai_tags default values');
+select life_test.denies('insert into public.ai_runs default values');
+select life_test.denies('insert into public.ai_item_tags default values');
+select life_test.denies('insert into public.ai_item_state default values');
+select life_test.denies('insert into public.ai_watches default values');
+select life_test.denies('insert into public.approval_policies default values');
+select life_test.denies('insert into public.ai_processing_settings default values');
 select life_test.ok((select count(*)=1 and bool_and(user_id=life_test.id('owner')) from public.ai_tags), 'ai_tags: first owner reads only own row');
 select life_test.denies('update public.ai_tags set user_id=user_id');
 select life_test.denies('delete from public.ai_tags');
