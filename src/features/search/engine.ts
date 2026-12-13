@@ -65,31 +65,32 @@ function localRows(intent: SearchIntent, moneyRows: readonly SearchRow[], option
   return rows;
 }
 
-type ProviderCompletion = (rows: readonly SearchRow[]) => void;
+type ProviderCompletion = (rows: readonly SearchRow[], failed: boolean) => void;
 
 function launch(provider: SearchProvider, intent: SearchIntent, completed: ProviderCompletion) {
   const abort = new AbortController();
   let settled = false;
-  function finish(rows: readonly SearchRow[]) {
+  function finish(rows: readonly SearchRow[], failed = false) {
     if (settled) return;
     settled = true;
     clearTimeout(timer);
-    completed(rows);
+    completed(rows, failed);
   }
-  const timer = setTimeout(() => { abort.abort(); finish([]); }, provider.budgetMs);
+  const timer = setTimeout(() => { abort.abort(); finish([], true); }, provider.budgetMs);
   void Promise.resolve().then(() => !abort.signal.aborted ? provider.search(intent, abort.signal) : [])
-    .then(rows => { if (!abort.signal.aborted) finish(rows); }, () => finish([]));
+    .then(rows => { if (!abort.signal.aborted) finish(rows); }, () => finish([], true));
   return () => { settled = true; clearTimeout(timer); abort.abort(); };
 }
 
 /** Publish local rows immediately, stream budgeted provider batches, and return a per-query cancellation. */
-export function startSearch(raw: string, options: SearchOptions, onRows: (rows: SearchRow[]) => void): () => void {
+export function startSearch(raw: string, options: SearchOptions, onRows: (rows: SearchRow[]) => void, onSettled?: (failed: boolean) => void): () => void {
   const { intent, moneyRows } = classify(raw, options);
   const { recents, pins, openCounts } = readSearchHistory(options.session);
   if (intent.kind === 'empty') {
     const pinnedIds = new Set(pins.map(row => row.id));
     onRows(intent.scope === 'all' ? [...recents.filter(row => !pinnedIds.has(row.id)).map(row => ({ ...row, group: 'Recents' as const })),
       ...pins.map(row => ({ ...row, group: 'Pinned' as const }))] : []);
+    onSettled?.(false);
     return () => {};
   }
   const rank = (rows: readonly SearchRow[]) => rankSearchRows(rows, intent.query, { openCounts, now: options.now,
@@ -104,10 +105,11 @@ export function startSearch(raw: string, options: SearchOptions, onRows: (rows: 
     ? local.find(row => row.id === 'search-web') : undefined;
   let visible = rank(local.filter(row => row !== fallback));
   onRows(visible);
-  if (!providers.length) return () => {};
+  if (!providers.length) { onSettled?.(false); return () => {}; }
 
   let waitingForFirstResults = !!fallback;
   let remainingProviders = providers.length;
+  let failed = false;
   let pending: SearchRow[] = [];
   let scheduled = false;
   let cancelled = false;
@@ -126,12 +128,14 @@ export function startSearch(raw: string, options: SearchOptions, onRows: (rows: 
     publish();
   };
   const merge = fallback ? setTimeout(publishFirstResults, INITIAL_MERGE_MS) : undefined;
-  const stop = providers.map(provider => launch(provider, intent, rows => {
+  const stop = providers.map(provider => launch(provider, intent, (rows, providerFailed) => {
     remainingProviders--;
+    failed ||= providerFailed;
     pending.push(...rows);
     if (waitingForFirstResults) {
       if (remainingProviders === 0 || pending.some(row => row.group === 'Lemma')) publishFirstResults();
     } else if (!scheduled && pending.length) { scheduled = true; queueMicrotask(publish); }
+    if (remainingProviders === 0) { publish(); if (!cancelled) onSettled?.(failed); }
   }));
   return () => { cancelled = true; clearTimeout(merge); stop.forEach(cancel => cancel()); };
 }

@@ -45,3 +45,9 @@
 html[data-v8][data-v12] .lemma-bar-dialog.v7-sheet:has(.lemma-bar-settled){inset:0;margin:0 auto;height:100dvh;max-height:100dvh;border-radius:0;}
 html[data-v8][data-v12] .lemma-bar-settled .lemma-bar-idle-sections .lemma-bar-suggestion{margin-top:0;min-height:52px;border:0;text-align:start;}
 html[data-v8][data-v12] .lemma-bar-settled .lemma-bar-scopes button{min-height:44px;}
+
+html[data-v8][data-v12] .lemma-bar-dialog.v7-sheet:has(.lemma-bar-settled) .lemma-bar-results{max-height:none;}
+html[data-v8][data-v12] .lemma-bar-settled .lemma-bar-row{height:52px;min-height:52px;}
+html[data-v8][data-v12] .lemma-bar-settled .lemma-bar-loading>div{height:52px;display:flex;align-items:center;gap:12px;padding:7px 10px;}
+html[data-v8][data-v12] .lemma-bar-settled .lemma-bar-loading span{display:block;border-radius:8px;background:var(--v7-role-surface-track);height:32px;width:32px;}
+html[data-v8][data-v12] .lemma-bar-settled .lemma-bar-loading span+span{height:16px;width:55%;}
