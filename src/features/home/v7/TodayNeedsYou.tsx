@@ -43,7 +43,7 @@ interface Props {
   onRefresh: () => void | Promise<unknown>;
   onStartReview: () => void | Promise<unknown>;
   reviewInNow?: boolean;
-  extra?: readonly {key:string; title:string; detail:string; to?:string; open?:()=>void}[];
+  extra?: readonly {key:string; title:string; detail:string; to?:string; open?:()=>void; dismiss?:()=>void}[];
 }
 
 /** Use the owner's already-open Reader data when the next position has yet to reach Home. */
@@ -302,7 +302,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview,
     <Sheet open={showAll} onClose={() => setShowAll(false)} title="Needs you" cancelLabel="Done">
       <div ref={bindAllHost}>
         {/* Desktop popovers must belong to the modal instead of its inert background. */}
-        <SheetHost.Provider value={wide ? allHost : null}>{list(rows)}{extraList(extraRows)}</SheetHost.Provider>
+        <SheetHost.Provider value={wide ? allHost : null}>{list(rows)}{extraList(extraRows)}{extraRows.filter(row=>row.dismiss).map(row=><button key={'dismiss:'+row.key} type="button" className="v8-control v8-action-button" onClick={()=>{row.dismiss?.();setShowAll(false);}}>Dismiss old task suggestion</button>)}</SheetHost.Provider>
       </div>
     </Sheet>
     <Sheet open={!!selected&&!!selectedActions} onClose={()=>setSelectedKey(null)} title={selected?.title??'Needs you'}>

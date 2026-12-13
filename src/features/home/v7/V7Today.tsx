@@ -59,6 +59,9 @@ import {v12TodayDate} from './v12Today';
 import {settledNowKind} from './nextStepModel';
 import {SettledDay,SettledPaths} from './SettledToday';
 import {dueDay} from '../../tasks/v7/tasksModel';
+import {clearOldTaskDates,dismissOldTasks,oldTodayTasks,readDismissedOldTasks} from './oldTasks';
+import {recentSession,recentStorageKey,subscribeRecentSession} from '../../../ui/v7/recentScope';
+import {todayActionScope} from './todayNeedsYouActions';
 
 const MorningBrief=retryNamed(()=>import('../../life/brief/View'),module=>module.MorningBrief);
 const BlockSheet=retryLazy(()=>import('../../calendar/block-sheet/BlockSheet'));
@@ -298,10 +301,33 @@ export default function V7Today(){
  const currentBlock=next&&Date.parse(next.startsAt)<=now?next:undefined;
  const approachingExam=examHome?.exam?.sittings.filter(s=>s.status==='active'&&s.starts_at&&Date.parse(s.starts_at)>now&&Date.parse(s.starts_at)-now<=7*86400000).sort((a,b)=>Date.parse(a.starts_at!)-Date.parse(b.starts_at!))[0];
  const nowKind=settledNowKind({active:!!entry,block:!!currentBlock,exam:!!approachingExam,due,checkpoint:projects.some(p=>!!p.current),localMinute:localMinute(date,zone),logged,closed:!!data?.closed});
+ const oldTaskScope=useSyncExternalStore(subscribeRecentSession,recentSession,recentSession);
+ const [,setDismissRevision]=useState(0);
+ const oldTaskKey=recentStorageKey('lemma.today.dismissed-old-tasks',oldTaskScope);
+ const oldTasks=oldTodayTasks(data?.tasks??[],day,zone,readDismissedOldTasks(localStorage,oldTaskKey));
+ const oldIds=new Set(oldTasks.map(task=>task.id));
+ async function moveOldTasks(){
+  if(busy||!oldTasks.length)return;
+  const current=todayActionScope();
+  setBusy(true);
+  try{
+   const result=await clearOldTaskDates(getTaskApi(),oldTasks,current);
+   if(!current())return;
+   void reload();
+   if(result.cleared.length)notify(`${result.cleared.length} tasks moved to No date${result.failed?'; some tasks could not be moved':''}.`,{tone:result.failed?'danger':'success',action:{label:'Undo',onClick:()=>{void result.undo().then(restored=>{if(!current())return;void reload();if(restored!==result.cleared.length)notify('Some dates could not be restored because the tasks changed.',{tone:'danger'});});}}});
+   else notify('Could not move those tasks. Refresh Today.',{tone:'danger'});
+  }finally{setBusy(false);}
+ }
+ function dismissOldTaskRow(){
+  if(!oldTaskKey||oldTaskScope!==recentSession())return;
+  try{dismissOldTasks(localStorage,oldTaskKey,oldTasks);setDismissRevision(value=>value+1);}
+  catch{notify('Could not save that dismissal on this device.',{tone:'danger'});}
+ }
  const extraNeeds = [
+  ...(oldTasks.length?[{key:'old-tasks',title:`${oldTasks.length} old ${oldTasks.length===1?'task':'tasks'} · Move to No date?`,detail:'Overdue by more than 7 days',open:()=>{void moveOldTasks();},dismiss:dismissOldTaskRow}]:[]),
   ...(pending>0?[{key:'proposals',title:`${pending} ${pending===1?'proposal':'proposals'}`,detail:'Decide in the Inbox',to:'/proposals'}]:[]),
   ...(showBrief&&hourNow<12?[{key:'brief',title:'Morning brief',detail:'See what matters today',open:()=>setBriefOpen(true)}]:[]),
-  ...(data?.tasks??[]).filter(task=>{const dueDate=dueDay(task,zone);return (task.status==='backlog'||task.status==='in_progress')&&!!dueDate&&dueDate<=day;}).map(task=>({key:task.id,title:task.title,detail:dueDay(task,zone)===day?'Due today':'Overdue',to:'/tasks'})),
+  ...(data?.tasks??[]).filter(task=>{const dueDate=dueDay(task,zone);return (task.status==='backlog'||task.status==='in_progress')&&!!dueDate&&dueDate<=day&&!oldIds.has(task.id);}).map(task=>({key:task.id,title:task.title,detail:dueDay(task,zone)===day?'Due today':'Overdue',to:'/tasks'})),
   ...(data?.topics??[]).filter(topic=>topic.archivedAt===null&&topic.nextDueDate!==null&&topic.nextDueDate<=day).map(topic=>({key:topic.id,title:topic.title,detail:'Practice due',to:'/practice#topic-'+topic.id})),
  ];
  const needsYou=home.data?<TodayNeedsYou home={home.data} day={day} zone={zone} now={now} hideLife={hideLife||!lifeEnabled}
