@@ -94,3 +94,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .reader-v8-header-content, .reader-v8-tools { transition: max-height 140ms ease, padding 140ms ease; }
 }
+
+.reader-mode-options{display:grid;gap:4px;}
+.reader-mode-options button{justify-content:flex-start;min-height:44px;}
+.reader-mode-options button[aria-pressed=true]{font-weight:700;}

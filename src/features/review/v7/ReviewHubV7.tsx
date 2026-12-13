@@ -1,4 +1,4 @@
-import {StudyTabs} from '../../../app/v7/StudyTabs';
+import {StudySectionHeader,StudySearchButton,StudyTabs} from '../../../app/v7/StudyTabs';
 import {useOsNavigation} from '../../../app/v7/osNavPreference';
 import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {isFlagOn} from '../../../flags';
@@ -188,13 +188,13 @@ export default function ReviewHubV7(){
  const note=count?(time===null?'Estimating time…':'About '+time+' min at your pace'):totalDue>0?'Choose decks to review in Customise this round':active?'Your unfinished round is ready to resume':'Nothing is due right now';
  const startLabel=shortRound?'Start manageable round':'Start review';
  return <main id="main-content" className="v7-page v7-rv" aria-label="Review" data-study-status={status}>
-  <HubHeader title="Review" extraAction={<MoreActions label="Review actions" title="Review" items={[
+  {v12On()?<StudySectionHeader title="Review" actions={[<StudySearchButton key="search"/>,<MoreActions key="more" label="Review actions" title="Review" items={[{label:'Forecast and memory',icon:<ChartColumn/>,onClick:()=>setDetails(true)},{label:'Browse cards',icon:<Library/>,onClick:()=>navigate('/cards')}]}/>]}/>:<HubHeader title="Review" extraAction={<MoreActions label="Review actions" title="Review" items={[
     {label:'Forecast and memory',icon:<ChartColumn/>,onClick:()=>setDetails(true)},
     {label:'Browse cards',icon:<Library/>,onClick:()=>navigate('/cards')},
    ]}/>}>
    {/* PA1/RV6: "Cards" means only the library under Paths, so the hub's tabs are Due and Practice. */}
    {osNavigation?<StudyTabs current="review"/>:<nav className="v7-hub-tabs" aria-label="Review sections"><Link to="/review" aria-current="page">Due</Link><Link to="/practice">Practice</Link></nav>}
-  </HubHeader>
+  </HubHeader>}
   {!combineRounds&&status==='ready'&&offerManageable&&<section className="v7-exam-panel" aria-label="After-exam review">
    <h2 className="v7-subhead">A manageable round</h2>
    <p>{manageable.length} cards · about {Math.max(1,Math.ceil(manageable.length*secondsPerCard/60))} min</p>
