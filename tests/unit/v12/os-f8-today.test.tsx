@@ -68,13 +68,20 @@ describe('the words of the v12 Today body',()=>{
  });
  for (const flags of ['v8Look,v12Look','v8Look,-v12Look']) it('wraps up today in '+flags,async()=>{
   vi.setSystemTime(new Date('2026-11-09T22:00:00+05:30'));
-  await renderToday(flags+',life,reader,-money');
-  await settle(()=>{
-   const hero=host.querySelector('[aria-label="Your next step"]')!;
-   expect(hero.querySelector('h2')?.textContent).toBe('Wrap up today');
-   expect(hero.textContent).toContain('studied · look back, set up tomorrow');
-   expect([...hero.querySelectorAll('a')].find(a=>a.textContent==='Close the day')?.getAttribute('href')).toBe('/today/close');
+  // Today falls back to the device zone; pin it so 22:00 is evening on a UTC runner (CI) as on a phone in India.
+  const resolved=Intl.DateTimeFormat.prototype.resolvedOptions;
+  const zone=vi.spyOn(Intl.DateTimeFormat.prototype,'resolvedOptions').mockImplementation(function(this:Intl.DateTimeFormat){
+   return {...resolved.call(this),timeZone:'Asia/Kolkata'};
   });
+  try {
+   await renderToday(flags+',life,reader,-money');
+   await settle(()=>{
+    const hero=host.querySelector('[aria-label="Your next step"]')!;
+    expect(hero.querySelector('h2')?.textContent).toBe('Wrap up today');
+    expect(hero.textContent).toContain('studied · look back, set up tomorrow');
+    expect([...hero.querySelectorAll('a')].find(a=>a.textContent==='Close the day')?.getAttribute('href')).toBe('/today/close');
+   });
+  } finally { zone.mockRestore(); }
  });
  it('writes the dateline, the next step line and the next block line as the frame does',()=>{
   expect(v12TodayDate(new Date('2026-11-09T08:13:00Z'),'Asia/Kolkata')).toBe('Monday, 9 November');
