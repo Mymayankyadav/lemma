@@ -4,6 +4,7 @@ import {forgetOfflineCursor} from '../lib/offline-cache'
 import {notebookSessionFence,prepareNotebookSnapshot,watchNotebookAccount} from './useNotebookSnapshot'
 import {NotebookQueryClient} from '../data/sync/queryClient'
 import {prefetchNotebookBoot} from '../data/sync/boot'
+import {bindNotebookCalls} from '../data/sync/notebookCalls'
 import {getApi} from '../data'
 import {isLifeWorkspaceLaunch} from '../features/home/v7/lifeWorkspaceBoot'
 import {surfaceBetaEnabled} from './surfaceBeta';
@@ -50,6 +51,7 @@ const queryClient = new NotebookQueryClient({defaultOptions: {queries: {
  retry: (count, error) => !(error instanceof LemmaError && ['auth', 'not_found', 'invalid', 'not_implemented'].includes(error.code)) && count < 2,
  retryDelay: attempt=>Math.min(2_000,250*2**attempt),
 }, mutations: {networkMode, retry: false}}})
+bindNotebookCalls(queryClient)
 // Resolve the returning owner's disk snapshot before the router can mount a
 // Study/Today observer. Login callbacks and explicit sign-in never hydrate.
 const returningSession=(()=>{

@@ -12,6 +12,8 @@ const keys=[
  ['v7-cards',{query:'',state:undefined}],['cards-page',{query:'',offset:0}],
  ['path-review-forecast',1,2],['next-study-due',1,2],['insights',30],
  ['atlas'],['proposals'],['subjects'],['tasks'],
+ ['tasks','page',['backlog','in_progress'],50,null],['calendar','blocks','2026-12-14','2026-12-15'],
+ ['calendar','entries','2026-12-14','2026-12-15'],
  ['calendar-ranges','live:owner-a:1','2026-12-14','2026-12-15'],
  ['calendar-dues','live:owner-a:1','tasks'],
  ['progress-study','live:owner-a:1','2026-12-14','2026-12-15'],

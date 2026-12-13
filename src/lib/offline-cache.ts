@@ -109,6 +109,11 @@ export function isOfflineKey(key:readonly unknown[],owner?:string):key is Offlin
  const [family,a,b,c]=key
  if(typeof family!=='string')return false
  if(key.length===1)return ['home','projects','decks','styles','settings','atlas','atlas-model','proposals','subjects','review-log','tasks'].includes(String(family))
+ if(family==='tasks'&&a==='page')
+  return key.length===5&&Array.isArray(b)&&b.every(status=>['backlog','in_progress','completed','cancelled'].includes(String(status)))&&
+   Number.isInteger(c)&&Number(c)>=1&&Number(c)<=50&&optionalText(key[4])
+ if(family==='calendar'&&(a==='blocks'||a==='entries'))
+  return key.length===4&&safeText(b)&&safeText(c)
  if(family==='review-items')return key.length===2&&reviewFilter(a)
  if(family==='v7-cards'||family==='cards-page')return key.length===2&&cardFilter(a)
  if(family==='cards')return key.length===3&&safeText(a)&&optionalText(b)

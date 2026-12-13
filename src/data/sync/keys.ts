@@ -78,12 +78,11 @@ export async function invalidateAfterWrite(client:QueryClient,prefixes:readonly 
  const expanded=writePrefixes(prefixes)
  // Cancel an initial in-flight read too: invalidateQueries alone can reuse a
  // request that started before the write and publish a stale future schedule.
- const cardKeys=new Set<string>(CARD_SCHEDULE_KEYS)
- if([...expanded].some(key=>cardKeys.has(key))){
-  await client.cancelQueries({predicate:query=>cardKeys.has(String(query.queryKey[0]))})
- }
+ const affected=(query:{queryKey:readonly unknown[]})=>expanded.has(String(query.queryKey[0]))
+ await client.cancelQueries({predicate:affected})
  if(!current())return
- await Promise.all([...expanded].map(prefix=>client.invalidateQueries({queryKey:[prefix]})))
+ await Promise.all([...expanded].map(prefix=>client.invalidateQueries({queryKey:[prefix],refetchType:'none'})))
+ if(current())await client.refetchQueries({type:'active',predicate:affected})
 }
 
 export function ownerChangePrefixes(resources:readonly string[],reset=false):Set<string>|null{
@@ -99,5 +98,7 @@ export function ownerChangePrefixes(resources:readonly string[],reset=false):Set
 export async function invalidateOwnerChanges(client:QueryClient,resources:readonly string[],reset=false):Promise<void>{
  const prefixes=ownerChangePrefixes(resources,reset)
  if(prefixes===null){await client.invalidateQueries();return}
- await Promise.all([...prefixes].map(prefix=>client.invalidateQueries({queryKey:[prefix]})))
+ // Mark every dependency stale before starting an active composite read.
+ await Promise.all([...prefixes].map(prefix=>client.invalidateQueries({queryKey:[prefix],refetchType:'none'})))
+ await client.refetchQueries({type:'active',predicate:query=>prefixes.has(String(query.queryKey[0]))})
 }
