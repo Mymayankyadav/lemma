@@ -75,7 +75,7 @@ export function reviewEntryIds(items: readonly ReviewQueueItem[], entries: reado
   const numbers = new Map(entries.map(row => [Number(reviewObject(row).entryNo), row.id]));
   const pending = new Set<string>();
   for (const item of items) {
-    if (item.type === 'entry') pending.add(item.row.id);
+    if (item.type === 'entry' && ids.has(item.row.id)) pending.add(item.row.id);
     if (item.type === 'suggestion') {
       const id = reviewText(item.row.meta.entryId) || reviewText(item.row.meta.targetEntryId) || item.row.refId;
       if (ids.has(id)) pending.add(id);
