@@ -46,6 +46,8 @@ type Props={
  /** Owner-selected elapsed minute of this local day, including 23/25-hour DST days. */
  scrubTo?:number|null;
  anchor?:RefObject<number|null>;
+ calendarOpening?:boolean;
+ emptyHint?:boolean;
  pendingId?:string;
  rollback?:{block:CalendarBlockRecord;startsAt:string;endsAt:string}|null;
 };
@@ -62,7 +64,7 @@ export function openingScroll(input:{sameDay:boolean;nowY:number;viewport:number
  const target=input.sameDay?input.nowY-input.viewport/3:(input.firstBlockTop??input.windowTop)-HOUR_PX/2;
  return Math.max(0,target);
 }
-export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,lookOf,onCreate,onEdit,onOpenEntry,onAdjust,onDropDay,onSwipe,suggested=[],draft=null,enterOf,scrubTo=null,anchor,pendingId,rollback}:Props){
+export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,lookOf,onCreate,onEdit,onOpenEntry,onAdjust,onDropDay,onSwipe,suggested=[],draft=null,enterOf,scrubTo=null,anchor,pendingId,rollback,calendarOpening=false,emptyHint=false}:Props){
  // Room's one-tap suggestions need room for a full touch target without covering the next suggested interval.
  const beta=useSurfaceBeta();
  const fontMeasure=useRef<HTMLSpanElement>(null),[hourScale,setHourScale]=useState(1);
@@ -95,12 +97,12 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
  const anchored=openingAnchor.current!=null?elapsedMinuteAt(date,zone,from,openingAnchor.current):null;
  const programmaticScroll=useRef<number|null>(null);
  const previousHour=useRef(HOUR_PX);
- const first=beta?0:Math.min(anchored===null?360:Math.floor(anchored/60)*60,360,...items.map(item=>Math.floor(item.startMinute/60)*60),scrubTo===null?360:Math.floor(scrubTo/60)*60);
+ const first=beta||calendarOpening?0:Math.min(anchored===null?360:Math.floor(anchored/60)*60,360,...items.map(item=>Math.floor(item.startMinute/60)*60),scrubTo===null?360:Math.floor(scrubTo/60)*60);
  const height=(whole-first)*HOUR_PX/60;
  const ticks=Array.from({length:Math.ceil((whole-first)/60)+1},(_,index)=>first+index*60).filter(minute=>minute<whole);
  const ghosts=useMemo(()=>suggested.filter(item=>Date.parse(item.start)>=from+first*MINUTE&&Date.parse(item.end)<=until),[suggested,from,until,first]);
  const earliest=Math.min(items[0]?.startMinute??Infinity,...ghosts.map(item=>(Date.parse(item.start)-from)/MINUTE));
- const openingMinute=beta?dayOpeningMinute(Number.isFinite(earliest)?earliest:undefined):null;
+ const openingMinute=beta&&!calendarOpening?dayOpeningMinute(Number.isFinite(earliest)?earliest:undefined):null;
  const openingRoom=openingMinute===null?undefined:{'--v7-cal-day-remaining':((whole-openingMinute)*HOUR_PX/60)+'px'} as CSSProperties;
  const slots=useMemo(()=>openDaySlots(first,whole,[
   ...items,...ghosts.filter(item=>item.onAccept).map(item=>({startMinute:(Date.parse(item.start)-from)/MINUTE,endMinute:(Date.parse(item.end)-from)/MINUTE})),
@@ -109,14 +111,16 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
  const slotIndex=nextSlot<0?slots.length-1:nextSlot,activeSlot=slots[slotIndex];
  const slotClock=activeSlot===undefined?'':clock(new Date(from+activeSlot*MINUTE).toISOString());
  const sameDay=now>=from&&now<until,nowY=(now-from)/(60*MINUTE)*HOUR_PX-first/60*HOUR_PX;
+ const workStart=elapsedMinuteAt(date,zone,from,480);
+ const hintMinute=emptyHint&&!draft?slots.find(minute=>minute>=Math.max(workStart,sameDay?Math.ceil((now-from)/MINUTE/60)*60:workStart)&&minute%60===0):undefined;
  const openingTarget=useRef<(viewport:number)=>number>(()=>0);
- openingTarget.current=viewport=>openingScroll({sameDay,nowY,viewport,
+ openingTarget.current=viewport=>calendarOpening&&!sameDay?Math.max(0,(workStart-first)*HOUR_PX/60):openingScroll({sameDay,nowY,viewport,
   firstBlockTop:items.length?items[0].top-first*HOUR_PX/60:null,windowTop:(480-first)*HOUR_PX/60});
  // Without an anchor (Today's side grid) the opening position depends on the grid's height, which can still settle
  // after mount while the page around it loads. Re-apply it until the reader scrolls.
  useLayoutEffect(()=>{
   const node=scroll.current;
-  if(!node||anchor||openingMinute!==null||typeof ResizeObserver==='undefined')return;
+  if(!node||(!calendarOpening&&anchor)||openingMinute!==null||typeof ResizeObserver==='undefined')return;
   // A height change can clamp scrollTop and fire a scroll event that looks like reading, so only real input
   // (wheel, touch, pointer or keys on the grid) ends the re-anchoring.
   let height=node.clientHeight,read=false;
@@ -131,15 +135,15 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
   });
   observer.observe(node);
   return()=>{observer.disconnect();for(const type of inputs)node.removeEventListener(type,reading);};
- },[anchor,openingMinute]);
+ },[anchor,openingMinute,calendarOpening]);
  useLayoutEffect(()=>{
   const node=scroll.current;if(!node)return;
   const before=previousHour.current;
   previousHour.current=HOUR_PX;
-  if(beta&&positionedByReader.current){
+  if((beta||calendarOpening)&&positionedByReader.current){
    if(before===HOUR_PX)return;
    node.scrollTop=node.scrollTop*HOUR_PX/before;
-  }else if(anchor?.current!=null)node.scrollTop=Math.max(0,(elapsedMinuteAt(date,zone,from,anchor.current)-first)*HOUR_PX/60);
+  }else if(!calendarOpening&&anchor?.current!=null)node.scrollTop=Math.max(0,(elapsedMinuteAt(date,zone,from,anchor.current)-first)*HOUR_PX/60);
   else if(openingMinute!==null)node.scrollTop=(openingMinute-first)*HOUR_PX/60;
   else node.scrollTop=openingTarget.current(node.clientHeight||480);
   programmaticScroll.current=node.scrollTop;
@@ -147,7 +151,7 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
   if(!beta&&anchor&&anchor.current==null)anchor.current=wallMinuteAt(from+(first+node.scrollTop*60/HOUR_PX)*MINUTE,zone);
   // Clock ticks must not steal the reader's scroll.
   // eslint-disable-next-line react-hooks/exhaustive-deps
- },[date,zone,first,HOUR_PX,anchor,beta,openingMinute]);
+ },[date,zone,first,HOUR_PX,anchor,beta,openingMinute,calendarOpening]);
  useLayoutEffect(()=>{
   const control=slotButton.current;
   if(control&&document.activeElement===control)control.scrollIntoView?.({block:'nearest',inline:'nearest'});
@@ -373,6 +377,7 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
     <div className="v7-cal-slots" onClick={createAt}>
      {ticks.map(minute=><i key={minute} aria-hidden="true" style={{top:(minute-first)*HOUR_PX/60}}/>)}
      {sameDay&&nowY>=0&&nowY<=height&&<b className="v7-cal-now" data-calendar-now="" aria-hidden="true" style={{top:nowY}}/>}
+     {hintMinute!==undefined&&<p className="v7-cal-empty-state" style={{top:(hintMinute-first)*HOUR_PX/60+5}}>Tap a free time to add a block · or use Plan my day</p>}
      {activeSlot!==undefined&&<>
       <span id={slotHelp} className="v7-sr-only">Use the Up and Down arrows to choose an open time. Press Enter or Space to continue.</span>
       <button ref={slotButton} type="button" className="v7-cal-key-slot" style={{top:(activeSlot-first)*HOUR_PX/60,height:HOUR_PX/4}}
