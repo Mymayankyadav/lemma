@@ -1,6 +1,7 @@
 import type { MoneySnapshot } from '../../data/money/contract';
 import { merchantLookupName } from '../../data/money/value';
 import { maskMoney, moneyText, parseRupees } from '../../features/money/format';
+import { v12On } from '../../ui/v12/flag';
 import type { SearchItem } from './searchModel';
 
 export function moneySearchItems(snapshot: MoneySnapshot | undefined, query: string, options: { invest: boolean; supplies: boolean; chat: boolean }): SearchItem[] {
@@ -10,7 +11,8 @@ export function moneySearchItems(snapshot: MoneySnapshot | undefined, query: str
   const actions = [
     result('home', 'Money', '/money', ['spending', 'finances']),
     result('log', 'Log money', '/money/log', ['Log a spend', 'received', 'transfer']),
-    result('entries', 'Spend entries', '/money/spend', ['ledger']),
+    result('entries', 'Spend entries', '/money/spend', ['ledger', 'Spending']),
+    ...(v12On() ? [result('budgets', 'Budgets', '/money/budgets'), result('bills', 'Bills', '/money/bills'), result('ask', 'Ask Lemma before you buy', '/money/ask'), ...(options.supplies ? [result('stock', 'Stock', '/money/supplies')] : [])] : []),
     result('accounts', 'Accounts', '/money/accounts', ['balances']),
     result('forecast', 'Cash forecast', '/money/forecast', ['safe to spend', 'reserve']),
     result('journal', 'Decision journal', '/money/decisions', ['wishlist', 'trials']),
