@@ -1,6 +1,7 @@
 import {queryOptions,useQuery,useQueryClient} from '@tanstack/react-query';
 import {useSyncExternalStore} from 'react';
 import {authGeneration,authOwner,authSignedOut,onAccountChange} from '../authBoundary';
+import {readDeviceSession} from '../deviceSession';
 import {getStudyApi} from './index';
 import type {CalendarBlockRecord,StudyEntryRecord,StudyRange} from './contract';
 
@@ -10,7 +11,9 @@ const snapshot=()=>authGeneration();
 export function useCalendarIdentity(){
  useSyncExternalStore(onAccountChange,snapshot,snapshot);
  const api=getStudyApi();
- return api.mode+':'+(authOwner()??'')+':'+authGeneration();
+ const saved=api.mode==='live'&&!authSignedOut()?readDeviceSession()?.ownerId:null;
+ const owner=authOwner()??saved??'';
+ return api.mode+':'+owner+':'+(saved&&owner===saved&&!authGeneration()?1:authGeneration());
 }
 export function calendarRangeQuery(identity:string,range:StudyRange){
  return queryOptions({queryKey:[rangeKey,identity,range.start,range.end] as const,
