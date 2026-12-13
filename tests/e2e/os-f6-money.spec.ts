@@ -8,8 +8,7 @@ type Mode = 'day' | 'night';
 const moneyFlags = 'v7Shell,v6Shell,money,moneySupplies,moneyInvest,moneyChat,moneyAdvanced,captureMenu';
 const moneyPage = (page: Page) => page.locator('main.money-page:not([data-view="loading"])');
 const moneyUrl = (path: string, enabled = true) => `/lemma/?demo=1&flags=${moneyFlags},${enabled ? 'v8Look' : '-v8Look'}#${path}`;
-const logAction = (page: Page) => moneyPage(page).getByRole('link', {name: 'Log money', exact: true})
-  .or(moneyPage(page).getByRole('button', {name: 'Log money', exact: true}));
+const logAction = (page: Page) => page.getByRole('complementary', {name: 'App controls'}).getByRole('button', {name: 'Log money', exact: true});
 const entryRow = (page: Page, title: string) => page.locator('.money-dense-entry').filter({has: page.getByText(title, {exact: true})});
 
 async function prepare(page: Page, mode: Mode = 'day', snapshot?: MoneySnapshot) {
