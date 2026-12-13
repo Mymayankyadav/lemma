@@ -437,6 +437,7 @@ for (const viewport of captureViewports) for (const mode of modes) {
 test('OS-F10J home area rows, review filter, and budgets rules menu', async ({page}) => {
   const snapshot = moneyScreenFixture();
   snapshot.settings.blurAmounts = true;
+  snapshot.entries.find(row => row.merchantText === 'Groceries')!.importBatchId = statementId;
   await prepare(page, 'day', snapshot);
   await openMoney(page, '/money');
   const main = moneyPage(page);
@@ -453,7 +454,7 @@ test('OS-F10J home area rows, review filter, and budgets rules menu', async ({pa
   await main.getByRole('button', {name: 'To check', exact: true}).click();
   await expect(entryRow(page, 'Metro fare')).toBeVisible();
   await expect(entryRow(page, 'Chai')).toHaveCount(0);
-  await main.getByRole('link', {name: /entries? to check · Review/}).click();
+  await main.getByRole('link', {name: /(?:entry|entries) to check · Review/}).click();
   await expect(page).toHaveURL(url => url.hash === '#/money/to-review');
   await expect(main.getByRole('button', {name: /Metro fare/})).toBeVisible();
 
@@ -463,6 +464,7 @@ test('OS-F10J home area rows, review filter, and budgets rules menu', async ({pa
   await filters.getByLabel('Source', {exact: true}).selectOption('statement');
   await filters.getByRole('button', {name: 'Apply filters'}).click();
   await expect(entryRow(page, 'Chai')).toHaveCount(0);
+  await expect(entryRow(page, 'Groceries')).toBeVisible();
 
   await openMoney(page, '/money/budgets');
   await main.getByRole('button', {name: 'Money options'}).click();
