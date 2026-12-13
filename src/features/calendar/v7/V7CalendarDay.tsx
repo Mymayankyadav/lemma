@@ -77,15 +77,18 @@ export default function V7CalendarDay(){
  const zone=settings.data?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
  const firstDay=settings.data?.weekStart??1,clock24h=settings.data?.clock24h??true;
  const desktop=useMinWidth(1100),wideControls=useMinWidth(700),compactWeek=!useMinWidth(WEEK_COMPACT_BREAKPOINT);
- const raw=params.get('date'),today=dayKey(new Date(),zone),date=validDayKey(raw)?raw:today,view=parseView(params.get('view')??(desktop?'week':'day'));
  const v12=v12On();
+ const [remembered,setRemembered]=useState(()=>{try{return localStorage.getItem('lemma.calendar.view')??'';}catch{return '';}});
+ const requested=params.get('view'),raw=params.get('date'),today=dayKey(new Date(),zone),date=validDayKey(raw)?raw:today,view=parseView(requested??(v12&&remembered?(remembered==='3 days'?'week':remembered):(desktop?'week':'day')));
+ const pinch=useRef<number|null>(null);
+ const [monthChoice,setMonthChoice]=useState('');
  const [calendarMenu,setCalendarMenu]=useState(false),menuTrigger=useRef<HTMLButtonElement|null>(null);
  const [zoneOpen,setZoneOpen]=useState(false);
  const compactHeader=beta&&!wideControls&&(view==='day'||view==='month');
  useEffect(()=>{if(view!=='day')viewChunks[view].warm();},[view]);
  // V12 (frame cal10-02): "3 days" is the week view with a three-day window, kept as ?span=3.
- const three=v12On()&&view==='week'&&params.get('span')==='3';
- const compactWindow=view==='week'&&(compactWeek||three);
+ const three=v12&&view==='week'&&(requested?params.get('span')==='3':remembered==='3 days');
+ const compactWindow=view==='week'&&(v12?three:compactWeek);
  const identity=useCalendarIdentity(),currentIdentity=useRef(identity);currentIdentity.current=identity;
  const client=useQueryClient(),cache=useCalendarRangeCache(identity);
  const range=useMemo(()=>loadRange(view,date,zone,firstDay,compactWindow),[view,date,zone,firstDay,compactWindow]);
@@ -201,16 +204,17 @@ export default function V7CalendarDay(){
  const currentPage=useRef({date,view,params});currentPage.current={date,view,params};
  const dueRows=useMemo(()=>dueToday.map(item=><DueRow key={item.key} item={item} zone={zone} projects={projects}/>),[dueToday,zone,projects]);
  function go(key:'view'|'date',value:string){
-  const next=new URLSearchParams(params);next.set('view',view);next.set('date',date);next.set(key,value);setParams(next);
+  const next=new URLSearchParams(params);next.set('view',view);if(three)next.set('span','3');next.set('date',date);next.set(key,value);setParams(next);
  }
  function chooseView(value:string){
+  if(v12){const choice=value.toLowerCase();setRemembered(choice);try{localStorage.setItem('lemma.calendar.view',choice);}catch{/* storage unavailable */}}
   const next=new URLSearchParams(params);next.set('date',date);
   if(value==='3 days'){next.set('view','week');next.set('span','3');}
   else{next.set('view',value.toLowerCase());next.delete('span');}
   return navigate({search:'?'+next.toString()});
  }
  function openDay(day:string){
-  const next=new URLSearchParams(params);next.set('view','day');next.set('date',day);next.delete('new');next.delete('edit');next.delete('start');setParams(next);
+  const next=new URLSearchParams(params);next.set('view','day');next.delete('span');next.set('date',day);next.delete('new');next.delete('edit');next.delete('start');setParams(next);
  }
  function sheetParams(startsAt?:string,edit?:string){
   opener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
@@ -347,11 +351,12 @@ export default function V7CalendarDay(){
  const dateText=view==='month'?monthWord:formatShortDate(date,{zone});
  const dateButtonText=view==='month'?monthLabel(date,'short'):dateText;
  // V12: the strip names the whole period the view shows (spec 7.3; frames cal10-01..05).
- const stripStart=view==='week'?(compactWindow&&(three||!v12)?weekWindowStart(date):weekStartDay(date,firstDay)):date;
- const stripEnd=view==='week'?(compactWindow&&(three||!v12)?shiftDay(date,v12?2:1):shiftDay(stripStart,6)):view==='agenda'?shiftDay(date,13):date;
+ const stripStart=view==='month'?date.slice(0,7)+'-01':view==='week'?(compactWindow&&(three||!v12)?weekWindowStart(date):weekStartDay(date,firstDay)):date;
+ const stripEnd=view==='month'?shiftDay(adjacentPeriod('month',stripStart,1),-1):view==='week'?(compactWindow&&(three||!v12)?shiftDay(date,v12?2:1):shiftDay(stripStart,6)):view==='agenda'?shiftDay(date,13):date;
  const stripText=view==='agenda'&&v12?'Agenda':view==='month'?monthWord:view==='day'?dateText:v12?v12RangeLabel(stripStart,stripEnd):civilRangeLabel(stripStart,stripEnd);
  const selectedView=three?'3 days':viewLabel(view);
- const planned=v12DaySummary(blocks.filter(block=>block.status==='planned'&&Date.parse(block.startsAt)<Date.parse(calendarRange(stripEnd,zone).end)&&Date.parse(block.endsAt)>Date.parse(calendarRange(stripStart,zone).start))).studyMinutes;
+ const rangeStart=Date.parse(calendarRange(stripStart,zone).start),rangeEnd=Date.parse(calendarRange(stripEnd,zone).end);
+ const planned=blocks.filter(block=>block.status==='planned'&&block.kind!=='busy').reduce((sum,block)=>sum+Math.max(0,Math.round((Math.min(rangeEnd,Date.parse(block.endsAt))-Math.max(rangeStart,Date.parse(block.startsAt)))/60000)),0);
  const inPeriod=view==='month'?today.slice(0,7)===date.slice(0,7):today>=stripStart&&today<=stripEnd;
  const calendarActions:ActionItem[]=[
   {label:'Go to today',icon:<RotateCcw/>,onClick:()=>go('date',today)},
@@ -364,8 +369,7 @@ export default function V7CalendarDay(){
   ...calendarActions.slice(1),
  ];
 
- const wrapWeek=(grid:ReactNode)=>v12?<V12ScheduleCard title={three?'Three-day schedule':'Week schedule'} zone={zone} today={today}
-  days={compactWindow&&!three?weekCells(weekStartDay(shownDay,firstDay)):undefined} date={shownDay} onPick={day=>go('date',day)}>{grid}</V12ScheduleCard>:grid;
+ const wrapWeek=(grid:ReactNode)=>grid;
  const paneKey=showSkeleton?'loading:'+view:shown?shownView+'|'+shownDay:null;
  const skeleton=<CalendarSkeleton view={view} compactWeek={compactWindow} shownAt={loadingAt} shaped={continuity}/>;
  const pane=showSkeleton?skeleton:shown&&<Suspense fallback={skeleton}>
@@ -408,7 +412,7 @@ export default function V7CalendarDay(){
   {v12&&<div className="v12-strip v12-e-calendar-row" role="toolbar" aria-label="Calendar controls" data-v12-chrome="strip">
    <BarSlot icon="chevron-left" label={'Previous '+periodName} onClick={()=>movePeriod(-1)}/>
    <button type="button" className="v12-strip-date" aria-label={'Choose date, '+stripText} aria-haspopup="dialog" aria-expanded={!!pickingDate}
-    onClick={event=>{event.currentTarget.focus({preventScroll:true});setPickingDate(true);}}>{stripText}</button>
+    onClick={event=>{event.currentTarget.focus({preventScroll:true});setMonthChoice(date.slice(0,7));setPickingDate(true);}}>{stripText}</button>
    <BarSlot icon="chevron-right" label={'Next '+periodName} onClick={()=>movePeriod(1)}/>
    <span className="v12-e-calendar-status" aria-live="polite">{!ready?'':planned?formatDuration(planned)+' planned':'Nothing planned'}</span>
    {loadingAt!==null&&shown&&!showSkeleton&&<span className="v7-sr-only" role="status">Updating calendar…</span>}
@@ -434,7 +438,8 @@ export default function V7CalendarDay(){
   </div>}
   {isFlagOn('money')&&(!v12||moneyDates)&&<MoneyCalendar date={date} view={view} firstDay={firstDay} onClose={v12?()=>setMoneyDates(false):undefined}/>}
   {!v12&&compactHeader&&loadingAt!==null&&shown&&!showSkeleton&&<span className="v7-sr-only" role="status">Updating calendar…</span>}
-  {v12&&pickingDate!==null&&<Suspense fallback={null}><JumpToDate open={pickingDate} date={date} today={today} zone={zone} firstDay={firstDay} dotsOf={stripDots}
+  {v12&&view==='month'&&<Sheet open={!!pickingDate} title="Choose month" onClose={()=>setPickingDate(false)} footer={<Button disabled={!/^\d{4}-\d{2}$/.test(monthChoice)} onClick={()=>{if(validDayKey(monthChoice+'-01')){go('date',monthChoice+'-01');setPickingDate(false);}}}>Show month</Button>}><label>Month <input type="month" value={monthChoice} onChange={event=>setMonthChoice(event.currentTarget.value)}/></label></Sheet>}
+  {v12&&view!=='month'&&pickingDate!==null&&<Suspense fallback={null}><JumpToDate open={pickingDate} date={date} today={today} zone={zone} firstDay={firstDay} dotsOf={stripDots}
    {...v12DaySummary(dayBlocksOf(date))} onClose={()=>setPickingDate(false)} onPick={day=>{setPickingDate(false);go('date',day);}}
    onAgenda={()=>{setPickingDate(false);const next=new URLSearchParams(params);next.set('view','agenda');next.set('date',date);next.delete('span');setParams(next);}}/></Suspense>}
   {!v12&&pickingDate!==null&&<Suspense fallback={null}><DatePicker hideTrigger compact open={pickingDate} onOpenChange={setPickingDate} label="Calendar date" value={date} today={today} onChange={day=>go('date',day)}/></Suspense>}
@@ -484,7 +489,9 @@ export default function V7CalendarDay(){
     value={scrub?.date===date?scrub.minute:Math.max(0,Math.min(1435,Math.round((now-Date.parse(dayRange.start))/300000)*5))}
     onChange={minute=>setScrub({date,minute})} format={minute=>clock(new Date(Date.parse(dayRange.start)+minute*60000).toISOString())}/>
   </Sheet>
-  <div className="v7-cal-content-slot" data-updating={loadingAt!==null&&shown&&!showSkeleton?true:undefined}>
+  <div className="v7-cal-content-slot" onTouchStartCapture={event=>{if(!v12||event.touches.length!==2||!['day','week'].includes(view))return;const [a,b]=Array.from(event.touches);pinch.current=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);}}
+   onTouchMoveCapture={event=>{if(pinch.current===null||event.touches.length!==2)return;const [a,b]=Array.from(event.touches);const ratio=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)/pinch.current;if(ratio<.75||ratio>1.33){pinch.current=null;const i=three?1:view==='day'?0:2;const next=['Day','3 days','Week'][i+(ratio<.75?1:-1)];if(next)void chooseView(next);}}}
+   onTouchEndCapture={()=>{pinch.current=null;}} onTouchCancelCapture={()=>{pinch.current=null;}} data-updating={loadingAt!==null&&shown&&!showSkeleton?true:undefined}>
    {continuity?<Suspense fallback={<div className="v7-cal-pane">{skeleton}</div>}>
     <AnimatedCalendarTransition paneKey={paneKey} busy={!showSkeleton&&!ready} transition={paneMotion}>{pane}</AnimatedCalendarTransition>
    </Suspense>:paneKey!==null&&<div key={paneKey} className="v7-cal-pane">{pane}</div>}
