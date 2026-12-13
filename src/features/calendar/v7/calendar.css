@@ -573,3 +573,5 @@ html[data-v8][data-v12] .v12-e-more {display:inline-flex;position:relative;}
 html[data-v8][data-v12] .v12-e-overdue-dot {position:absolute;right:7px;top:7px;width:8px;height:8px;border-radius:50%;background:var(--v7-role-status-warning);pointer-events:none;}
 html[data-v8][data-v12] .v7-cal-grid-actions[data-v12-planner-only] {display:contents;}
 html[data-v8][data-v12] .v12-e-zone {text-align:end;}
+
+html[data-v12] [role="menu"][aria-label="Calendar actions"] [aria-label="Tasks"] .v7-action-hint {color:var(--v7-role-status-warning);}
