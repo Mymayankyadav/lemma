@@ -155,7 +155,7 @@ function MailDetailV8({id, demo, zone, offline, actions, information, onBack}: V
     return () => {viewing = false;};
   }, [client, demo, id, offline, show, unread]);
   const item = message.data ? {kind: 'mail' as const, row: message.data} : null;
-  return <LifePanel page="mail" label="Indexed message" onBack={onBack} menu={item ? [
+  return <LifePanel page="mail" label="Indexed message" onBack={onBack} menuLabel="Mail actions" menu={item ? [
       {label: 'Add as task', icon: <ListPlus/>, disabled: offline, onClick: () => actions.choose(item, 'task')},
       {label: 'Add to calendar', icon: <CalendarPlus/>, disabled: offline, onClick: () => actions.choose(item, 'calendar')},
       {label: 'Dismiss', icon: <X/>, disabled: offline, onClick: () => actions.perform(item, {type: 'dismiss'})},

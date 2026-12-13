@@ -27,6 +27,8 @@ import {useCheckpoint,useHome,useProject,useSearchCards,useSettings} from '../..
 import {MathText} from '../../../ui/MathText';
 import type {CheckpointView,ProjectSummary,SessionSummary,Settings,Source} from '../../../data/types';
 import {DetailHeader} from '../../../app/v7/PageHeaders';
+import {v12On} from '../../../ui/v12/flag';
+import {V12GoalEntry} from '../../goals/GoalEntry';
 import {Margin} from '../../../app/v7/Margin';
 import {Button,Card,Chip,Segmented,Skeleton} from '../../../ui/v7/components';
 import {useOnline} from '../../../ui/v7/savedCopy';
@@ -329,7 +331,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
   setParams(next);
  }
  return <main id="main-content" ref={pathRoot} className={'v7-page v7-path '+klass} aria-label="Path" data-path-view={v8?pathView:undefined}>
-  <DetailHeader title={project.title} back="/projects" compact={<><Emblem subject={subject} seed={project.id} size={24} tier="glyph" animate={false}/><ProgressRing done={data.done} total={data.total}/></>}
+  <DetailHeader title={project.title} back="/projects" parent={v12On()&&hasExam&&tab==='Exam'&&sitting.status==='active'?'Exam':undefined} compact={<><Emblem subject={subject} seed={project.id} size={24} tier="glyph" animate={false}/><ProgressRing done={data.done} total={data.total}/></>}
    extraAction={<MoreActions label="More path actions" title={project.title} items={[
    {label:'Switch path',hint:'Open another path in the same place',icon:<MEANING_ICON.switchPath aria-hidden="true"/>,onClick:()=>setSwitcher(true)},
    ...(beta&&estimates.total>0&&!estimates.hasCapacity?[{label:'Set time',icon:<Clock3 aria-hidden="true"/>,onClick:()=>navigate(scheduleHref)}]:[]),
@@ -414,6 +416,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
     })}
    </ol>:<EmptyMoment title="No plan yet." action={{label:'Plan with your tutor',to:tutorHref(slug)}}/>)}
    {tab==='Plan'&&<PathEstimateDetails projectId={project.id} data={estimates.model}/>}
+   {tab==='Plan'&&v12On()&&<V12GoalEntry label="Track this course"/>}
    {tab==='Plan'&&(flags?.recheck_v2||flags?.time_block)&&<Disclosure label={flags?.recheck_v2?'Rechecks':'Study schedule'} mountWhenOpen><ProjectScheduler projectId={project.id}/></Disclosure>}
    {tab==='Sessions'&&<SessionRows slug={slug} sessions={data.sessions}/>}
    {tab==='Sources'&&<Suspense fallback={<Skeleton/>}><SourcesPanel sources={data.sources} projectId={project.id} focusSourceId={studyRepair?params.get('source'):null}/></Suspense>}

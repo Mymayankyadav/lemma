@@ -194,7 +194,7 @@ function SubjectSheet({subject,taken,current,onClose}:{subject:DataSubject;taken
    notify('Subject saved',{tone:'success'});onClose();
   }catch{notify('Could not save the subject.',{tone:'danger'});}finally{setBusy(false);}
  }
- return <Sheet open onClose={()=>{if(!busy)onClose();}} title={subject.name} dirty={dirty&&!busy}
+ return <Sheet open onClose={()=>{if(!busy)onClose();}} title={subject.name} page="Subjects" dirty={dirty&&!busy}
   footer={<SettingsSaveButtons changed={dirty&&!!glyph.trim()} busy={busy} onSave={()=>void save()}/>}>
   <div className={'v7-subject-preview '+subjectClass(colour)} aria-label="Preview"><Emblem subject={colour} seed={'subject-'+subject.id} size={96} animate={false}/><span className="v7-tag"><SubjectMark subject={colour}/><span>{subject.name}</span></span></div>
   <fieldset className="v7-subject-colours"><legend>Colour and emblem</legend>

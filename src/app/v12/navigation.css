@@ -159,3 +159,9 @@ html[data-v8][data-v12] .v7-shell:has(> .v12-controls > .v12-rail) .v12-session 
   html[data-v8][data-v12] .v12-rail-item .v12-nav-count { position: absolute; inset: 50% 12px auto auto; transform: translateY(-50%); box-shadow: none; }
   html[data-v8][data-v12] .v7-shell:has(> .v12-controls > .v12-rail) { --v7-rail-width: var(--v12-rail-wide); }
 }
+
+/* VP01: detail screens keep the navigation (frames path, checkpoint, card, session); their pinned action bar sits 12
+   above the floating bar instead of under it. */
+html[data-v8][data-v12] .v7-shell:has(> .v12-controls > .v12-nav) .v7-pinned-dock:not([data-inset="edge"]) {
+  inset-block-end: calc(var(--v12-nav-h) + var(--v12-nav-inset) + 12px + env(safe-area-inset-bottom, 0px));
+}

@@ -152,6 +152,273 @@ html[data-v8][data-v12] .v12-rescued { display: flex; flex-wrap: wrap; align-ite
 /* Today: the date and the greeting open the page. */
 html[data-v8][data-v12] .v12-today-header { display: block; }
 html[data-v8][data-v12] .v12-today-hello { padding: 16px 16px 6px; }
+
+/* Today's body (OS-F8 VP10, Q20), from the frame today-after (v93-shell .v93-dateline, .v93-search and .v93-home-*):
+   the long date with Schedule, the search field, then a grid of cards, one column on a phone and two beside it. */
+html[data-v8][data-v12] .v7-today[data-v12-today] { row-gap: 14px; }
+html[data-v8][data-v12] .v7-today[data-v12-today] .v8-today-top { gap: 0; }
+@media (min-width: 1100px) {
+  html[data-v8][data-v12] .v7-shell:not([data-immersive="true"]) > .v7-page.v7-today[data-v12-today] { --v7-page-margin: 24px; max-width: 1100px; }
+  html[data-v8][data-v12] .v7-today[data-v12-today] { grid-template-columns: minmax(0, 1fr); }
+  html[data-v8][data-v12] .v7-today[data-v12-today] > * { grid-column: 1 / -1; }
+}
+html[data-v8][data-v12] .v12-today-dateline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-block-size: 36px;
+  margin: 16px 0 8px;
+  color: var(--v12-muted);
+  font: 400 13px/1.4 var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v12-today-dateline > span { min-inline-size: 0; }
+/* Text links keep a 44 px target and give back the frame's 36 px of height. */
+html[data-v8][data-v12] :is(.v12-today-schedule, .v12-today-text-link) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  box-sizing: border-box;
+  min-block-size: 44px;
+  margin-block: -4px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--v12-accent-ink);
+  font: 600 13px/1.3 var(--v12-font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+html[data-v8][data-v12] .v12-today-schedule svg { inline-size: 18px; block-size: 18px; flex: none; }
+html[data-v8][data-v12] .v7-today [data-today-lemma-bar] .v8-universal-bar {
+  box-sizing: border-box;
+  gap: 10px;
+  min-block-size: 50px;
+  padding: 10px 14px;
+  border: 1px solid var(--v12-control-border);
+  border-radius: 14px;
+  background: var(--v12-surface);
+  color: var(--v12-muted);
+  font: 400 15px/1.4 var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v7-today [data-today-lemma-bar] .v8-universal-bar svg { inline-size: 21px; block-size: 21px; flex: none; }
+html[data-v8][data-v12] .v7-today [data-today-lemma-bar] .v8-universal-placeholder { color: var(--v12-muted); }
+html[data-v8][data-v12] .v7-today[data-v12-today] [data-today-lemma-bar] .v8-universal-command { display: none; }
+
+html[data-v8][data-v12] .v12-today-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  min-inline-size: 0;
+}
+html[data-v8][data-v12] .v12-today-card {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  margin: 0;
+  border: 1px solid var(--v12-border);
+  border-radius: 18px;
+  background: var(--v12-surface);
+  color: var(--v12-text);
+  overflow: hidden;
+}
+html[data-v8][data-v12] .v12-today-card h2 { margin: 0; color: var(--v12-text); font: 600 16px/1.3 var(--v12-font-ui); letter-spacing: -.015em; }
+html[data-v8][data-v12] .v12-today-card p { margin: 6px 0 0; color: var(--v12-muted); font: 400 14px/1.45 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-today-eyebrow {
+  display: block;
+  margin: 0 0 6px;
+  color: var(--v12-accent-ink);
+  font: 600 11px/1.4 var(--v12-font-ui);
+  letter-spacing: .075em;
+  text-transform: uppercase;
+}
+html[data-v8][data-v12] .v12-today-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-inline-size: 0;
+  padding: 10px 14px 6px;
+}
+
+/* The next small step. */
+html[data-v8][data-v12] .v12-today-focus { padding: 20px; background: linear-gradient(130deg, var(--v12-surface), var(--v12-accent-soft)); }
+html[data-v8][data-v12] .v12-today-focus h2 { font: 500 28px/1.12 var(--v12-font-display); letter-spacing: -.025em; overflow-wrap: anywhere; }
+html[data-v8][data-v12] .v12-today-focus p { margin: 8px 0 14px; font-size: 13px; line-height: 1.45; }
+html[data-v8][data-v12] .v12-today-focus h2 + .v12-today-focus-actions { margin-block-start: 14px; }
+html[data-v8][data-v12] .v12-today-focus-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+html[data-v8][data-v12] .v12-today-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  min-block-size: 44px;
+  margin: 0;
+  padding: 10px 15px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--v12-accent);
+  color: var(--v12-on-accent);
+  font: 600 14px/1.25 var(--v12-font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+html[data-v8][data-v12] .v12-today-primary svg { inline-size: 18px; block-size: 18px; flex: none; }
+html[data-v8][data-v12] .v12-today-primary:disabled { opacity: .57; cursor: default; }
+html[data-v8][data-v12] :is(.v12-today-quiet-icon, .v12-today-icon-link) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  inline-size: 44px;
+  block-size: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--v12-text);
+  text-decoration: none;
+  cursor: pointer;
+}
+html[data-v8][data-v12] :is(.v12-today-quiet-icon, .v12-today-icon-link) svg { inline-size: 22px; block-size: 22px; flex: none; }
+html[data-v8][data-v12] .v12-today-why {
+  min-block-size: 44px;
+  margin: 0 0 0 auto;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--v12-muted);
+  font: 600 13px/1.3 var(--v12-font-ui);
+  cursor: pointer;
+}
+
+/* Rows: Needs you, Make it yours and the goals entry (.v93-home-row). */
+html[data-v8][data-v12] .v12-today-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  min-block-size: 62px;
+  padding: 10px 14px;
+  border-block-start: 1px solid var(--v12-border);
+  color: var(--v12-text);
+  text-decoration: none;
+}
+html[data-v8][data-v12] .v12-today-goals > .v12-today-row { border: 0; }
+html[data-v8][data-v12] .v12-today-row > svg { inline-size: 18px; block-size: 18px; flex: none; color: var(--v12-muted); }
+html[data-v8][data-v12] :is(.v12-today-row-symbol, .v12-today-needs .v8-list-leading) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 34px;
+  inline-size: 34px;
+  block-size: 34px;
+  min-block-size: 34px;
+  border-radius: 11px;
+  background: var(--v12-accent-soft);
+  color: var(--v12-accent-ink);
+}
+html[data-v8][data-v12] :is(.v12-today-row-symbol, .v12-today-needs .v8-list-leading) svg { inline-size: 20px; block-size: 20px; }
+html[data-v8][data-v12] .v12-today-row-copy { flex: 1 1 auto; min-inline-size: 0; }
+html[data-v8][data-v12] .v12-today-row-copy strong { display: block; font: 600 14px/1.35 var(--v12-font-ui); overflow-wrap: anywhere; }
+html[data-v8][data-v12] .v12-today-row-copy small { display: block; margin-block-start: 2px; color: var(--v12-muted); font: 400 12px/1.35 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-today-needs.v8-today-needs { border-color: var(--v12-border); border-radius: 18px; background: var(--v12-surface); color: var(--v12-text); font-family: var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-today-needs .v8-today-needs-list > li { border-block-start: 1px solid var(--v12-border); }
+html[data-v8][data-v12] .v12-today-needs .v8-list-row { min-block-size: 62px; padding-inline-end: 6px; border: 0; background: transparent; }
+html[data-v8][data-v12] .v12-today-needs .v8-list-main { gap: 10px; min-block-size: 62px; padding: 10px 4px 10px 14px; background: var(--v12-surface); }
+html[data-v8][data-v12] .v12-today-needs .v8-today-needs-title { font: 600 14px/1.35 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-today-needs .v8-list-subtitle { color: var(--v12-muted); font: 400 12px/1.35 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-today-needs .v8-today-needs-action { min-block-size: 44px; border-color: var(--v12-control-border); border-radius: 12px; color: var(--v12-text); }
+
+/* Next in your day. */
+html[data-v8][data-v12] .v12-today-day { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 12px; align-items: center; padding: 14px; }
+html[data-v8][data-v12] .v12-today-day h2 { font-size: 15px; overflow-wrap: anywhere; }
+html[data-v8][data-v12] .v12-today-day h2 button {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+/* The title opens the block's details; its target is the whole middle column, card padding included (44 px and more). */
+html[data-v8][data-v12] .v12-today-day-copy { position: relative; min-inline-size: 0; }
+html[data-v8][data-v12] .v12-today-day h2 button::after { content: ""; position: absolute; inset: -14px 0; }
+html[data-v8][data-v12] .v12-today-day .v12-today-eyebrow { margin-block-end: 4px; font-size: 10px; }
+html[data-v8][data-v12] .v12-today-day p { margin: 3px 0 0; font-size: 12px; }
+html[data-v8][data-v12] .v12-today-day-time { display: grid; justify-items: center; gap: 5px; color: var(--v12-accent-ink); font: 600 12px/1 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-today-day-time svg { inline-size: 22px; block-size: 22px; }
+html[data-v8][data-v12] .v12-today-then { display: block; }
+html[data-v8][data-v12] .v12-today-then .v7-today-then { margin: 0; padding: 0; border: 0; list-style: none; }
+
+/* The app's own cards that stay on v12 Today (Up next for exams, Time you have now): the same card face. */
+html[data-v8][data-v12] .v7-today[data-v12-today] :is(.v7-today-up-next, .v7-today-time) {
+  padding: 10px 14px;
+  border: 1px solid var(--v12-border);
+  border-radius: 18px;
+  background: var(--v12-surface);
+  box-shadow: none;
+}
+html[data-v8][data-v12] .v7-today[data-v12-today] .v7-today-up-next .v7-card-title { margin: 0; font: 600 16px/1.3 var(--v12-font-ui); }
+
+/* Your spaces. */
+html[data-v8][data-v12] .v12-today-shortcuts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 8px 14px 14px; }
+html[data-v8][data-v12] .v12-today-shortcuts > a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  min-block-size: 68px;
+  padding: 8px 4px;
+  border: 1px solid var(--v12-border);
+  border-radius: 12px;
+  background: var(--v12-page);
+  color: var(--v12-text);
+  font: 500 12px/1.2 var(--v12-font-ui);
+  text-align: center;
+  text-decoration: none;
+}
+html[data-v8][data-v12] .v12-today-shortcuts svg { inline-size: 22px; block-size: 22px; color: var(--v12-accent-ink); }
+html[data-v8][data-v12] .v7-today[data-v12-today] :is(.v12-today-primary, .v12-today-quiet-icon, .v12-today-icon-link, .v12-today-why,
+  .v12-today-schedule, .v12-today-text-link, .v12-today-row, .v12-today-shortcuts > a, .v12-today-day h2 button):focus-visible {
+  outline: 2px solid var(--v12-focus);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  html[data-v8][data-v12] .v12-today-primary:not(:disabled):hover { filter: brightness(.93); }
+  html[data-v8][data-v12] :is(.v12-today-row, .v12-today-shortcuts > a, .v12-today-quiet-icon, .v12-today-icon-link):hover { background: var(--v12-sunken); }
+}
+@media (max-width: 600px) {
+  html[data-v8][data-v12] .v12-today-dateline { margin-block-start: 8px; font-size: 12px; }
+  html[data-v8][data-v12] .v12-today-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  html[data-v8][data-v12] .v7-today[data-v12-today] { row-gap: 12px; }
+  html[data-v8][data-v12] .v12-today-focus { padding: 16px; }
+  html[data-v8][data-v12] .v12-today-focus h2 { font-size: 25px; line-height: 1.13; }
+  html[data-v8][data-v12] :is(.v12-today-row, .v12-today-needs .v8-list-main) { min-block-size: 60px; }
+}
+@media (max-width: 360px) {
+  html[data-v8][data-v12] .v12-today-focus h2 { font-size: 23px; }
+  html[data-v8][data-v12] .v12-today-primary { gap: 8px; padding-inline: 12px; font-size: 13px; }
+}
+@media (forced-colors: active) {
+  html[data-v8][data-v12] .v12-today-card { border-color: CanvasText; }
+  html[data-v8][data-v12] .v12-today-primary { border: 1px solid ButtonText; background: ButtonFace; color: ButtonText; }
+}
 html[data-v8][data-v12] .v12-eyebrow { margin: 0; color: var(--v12-muted); font: 500 13px/18px var(--v12-font-ui); }
 html[data-v8][data-v12] .v12-greeting { margin: 2px 0 0; color: var(--v12-text); font: 500 32px/1.15 var(--v12-font-display); letter-spacing: -.01em; }
 
@@ -330,3 +597,186 @@ html[data-v8][data-v12] .v12-kit-sheet {
   overflow: hidden; border: 1px solid var(--v12-hairline); border-block-end: 0; border-radius: var(--v12-r-xl) var(--v12-r-xl) 0 0;
   background: var(--v12-surface); box-shadow: var(--v12-shadow-sheet);
 }
+
+/* V12 · Money page heading (frames money-*): a serif title with Hide beside it, and one muted line under it. */
+html[data-v8][data-v12] .v12-money-heading { display: grid; gap: 4px; margin-block: 16px 8px; }
+html[data-v8][data-v12] .v12-money-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+html[data-v8][data-v12] .v12-money-title {
+  margin: 0;
+  color: var(--v12-text);
+  font: 500 28px/34px var(--v12-font-display);
+  letter-spacing: -.025em;
+}
+html[data-v8][data-v12] .v12-money-heading > p { margin: 0; color: var(--v12-muted); font: 400 16px/24px var(--v12-font-ui); }
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .v12-money-title { font-size: 32px; line-height: 38px; }
+}
+/* The heading above names Budgets and Bills & income and carries Hide, so the views' own title rows go. */
+html[data-v8][data-v12] .v12-money-page[data-view="budgets"] .money-commitments-overview > .money-between:first-child,
+html[data-v8][data-v12] .v12-money-page[data-view="bills"] .money-commitments-overview > h2:first-child { display: none; }
+
+/* V12 · VP19 (frame cal10-01): the day is one card: the long date with its counts, the time column's head, the
+   grid, and on touch screens the hint under it. */
+html[data-v8][data-v12] .v7-cal[data-calendar-view="day"] .v7-cal-day-stack {
+  gap: 0;
+  border: 1px solid var(--v12-border);
+  border-radius: var(--v12-r-lg);
+  background: var(--v12-surface);
+}
+html[data-v8][data-v12] .v12-cal-day-head { display: grid; border-block-end: 1px solid var(--v12-border); }
+html[data-v8][data-v12] .v12-cal-day-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+}
+html[data-v8][data-v12] .v12-cal-day-title h2 { margin: 0; color: var(--v12-text); font: 600 16px/1.3 var(--v12-font-ui); letter-spacing: -0.015em; }
+html[data-v8][data-v12] .v12-cal-summary { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; max-inline-size: 52%; margin: 0; }
+html[data-v8][data-v12] .v12-cal-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 7px;
+  border: 1px solid color-mix(in srgb, var(--v7-role-status-info) 28%, transparent);
+  border-radius: 6px;
+  background: var(--v7-role-status-info-subtle);
+  color: var(--v7-role-status-info);
+  font: 600 11px/1.25 var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v12-cal-pill[data-tone="study"] {
+  border-color: color-mix(in srgb, var(--v7-role-status-success) 28%, transparent);
+  background: var(--v7-role-status-success-subtle);
+  color: var(--v7-role-status-success);
+}
+html[data-v8][data-v12] .v12-cal-cols {
+  display: grid;
+  grid-template-columns: max(44px, calc(2.2rem + var(--v7-space-2))) minmax(0, 1fr);
+  border-block-start: 1px solid var(--v12-border);
+}
+html[data-v8][data-v12] .v7-cal[data-compact-header] .v12-cal-cols { grid-template-columns: var(--v7-cal-day-gutter) minmax(0, 1fr); }
+html[data-v8][data-v12] .v12-cal-cols > span:first-child { align-self: center; justify-self: center; color: var(--v12-muted); font: 700 9px/1 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-cal-col {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-block-size: 46px;
+  border: 2px solid var(--v12-accent);
+  background: var(--v12-accent-soft);
+  color: var(--v12-muted);
+  font: 400 10px/1.2 var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v12-cal-col strong { color: var(--v12-accent-ink); font: 600 17px/1.2 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-cal-help {
+  margin: 0;
+  padding: 7px 9px;
+  border-block-start: 1px solid var(--v12-border);
+  color: var(--v12-muted);
+  font: 500 10px/1.4 var(--v12-font-ui);
+}
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .v12-cal-day-title h2 { font-size: 15px; }
+}
+
+/* V12 · VP20 (frames cal10-02, -03, -04): the multi-day grid and the month are each one card, with a title, the
+   zone, and on phones the week's day tiles above the grid. */
+html[data-v8][data-v12] .v12-cal-card {
+  display: grid;
+  min-inline-size: 0;
+  overflow: hidden;
+  border: 1px solid var(--v12-border);
+  border-radius: var(--v12-r-lg);
+  background: var(--v12-surface);
+}
+html[data-v8][data-v12] .v12-cal-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; }
+html[data-v8][data-v12] .v12-cal-card-head h2 { margin: 0; color: var(--v12-text); font: 600 16px/1.3 var(--v12-font-ui); letter-spacing: -0.015em; }
+html[data-v8][data-v12] .v12-cal-zone {
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--v7-role-status-info) 28%, transparent);
+  border-radius: 6px;
+  background: var(--v7-role-status-info-subtle);
+  color: var(--v7-role-status-info);
+  font: 600 11px/1.25 var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v12-cal-tiles { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0 12px 12px; list-style: none; }
+html[data-v8][data-v12] .v12-cal-tiles button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  inline-size: 100%;
+  min-block-size: 48px;
+  padding: 6px 0;
+  border: 1px solid var(--v12-border);
+  border-radius: var(--v12-r-sm);
+  background: var(--v12-surface);
+  color: var(--v12-text);
+  font: 400 11px/1.2 var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v12-cal-tiles button strong { font: 600 16px/1.2 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-cal-tiles button[aria-pressed="true"] { border-width: 2px; border-color: var(--v12-accent); background: var(--v12-accent-soft); color: var(--v12-accent-ink); }
+html[data-v8][data-v12] .v12-cal-card > .v7-wk, html[data-v8][data-v12] .v12-cal-card > .v7-mo { border: 0; border-block-start: 1px solid var(--v12-border); border-radius: 0; }
+/* Month (frame cal10-04): flat bordered cells with colour dots; no heat tint, no key. */
+html[data-v8][data-v12] .v12-cal-card .v7-mo { padding: 12px; gap: 8px; }
+html[data-v8][data-v12] .v12-cal-card .v7-mo-grid button { min-block-size: 44px; border-radius: 0; background: var(--v12-surface); box-shadow: inset 0 0 0 1px var(--v12-border); }
+html[data-v8][data-v12] .v12-cal-card .v7-mo-grid button[data-tint] { background: var(--v12-surface); color: var(--v12-text); }
+html[data-v8][data-v12] .v12-cal-card .v7-mo-grid button[data-outside] { color: var(--v12-muted); background: transparent; }
+html[data-v8][data-v12] .v12-cal-card .v7-mo-grid button[data-selected="true"] { outline: 2px solid var(--v12-accent); outline-offset: -2px; background: var(--v12-accent-soft); }
+html[data-v8][data-v12] .v12-cal-card .v7-mo-grid button[data-today="true"] { box-shadow: inset 0 0 0 1.5px var(--v12-accent); }
+html[data-v8][data-v12] .v12-cal-card .v7-mo-grid button > span { font: 500 13px/16px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-cal-card .v7-mo-legend { display: none; }
+html[data-v8][data-v12] .v12-strip-date { white-space: nowrap; flex: 0 1 auto; }
+/* The grid's column heads (frames cal10-02, -03): boxed, the picked day filled with the accent edge. */
+html[data-v8][data-v12] .v12-cal-card .v7-wk-head { border-block-start: 1px solid var(--v12-border); gap: 0; }
+html[data-v8][data-v12] .v12-cal-card .v7-wk-day { min-block-size: 44px; border-inline-start: 1px solid var(--v12-border); border-radius: 0; gap: 0; }
+html[data-v8][data-v12] .v12-cal-card .v7-wk-day small { font: 400 10px/1.2 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-cal-card .v7-wk-day > span { inline-size: auto; block-size: auto; border-radius: 0; box-shadow: none; font: 600 17px/1.2 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-cal-card .v7-wk-day[data-selected="true"] { box-shadow: inset 0 0 0 2px var(--v12-accent); background: var(--v12-accent-soft); }
+html[data-v8][data-v12] .v12-cal-card .v7-wk-day[data-today="true"] > span, html[data-v8][data-v12] .v12-cal-card .v7-wk-day[data-selected="true"] > span { box-shadow: none; background: transparent; color: var(--v12-accent-ink); }
+html[data-v8][data-v12] .v12-cal-card .v7-wk-day em { display: none; }
+
+/* Agenda (frame cal10-05): each day is a card; the picked day carries the week's tiles; blocks are tinted cards with their
+   time on top, and the gaps between them are dashed "free" rows that start a block. */
+html[data-v8][data-v12] .v7-ag { gap: 12px; }
+html[data-v8][data-v12] .v12-ag-card { gap: 10px; padding: 14px 12px 12px; border: 1px solid var(--v12-border); border-radius: var(--v12-r-lg); background: var(--v12-surface); }
+html[data-v8][data-v12] .v12-ag-card > .v7-ag-heading { position: static; padding: 0 4px; background: transparent; color: var(--v12-text); font: 600 16px/22px var(--v12-font-ui); letter-spacing: -.015em; }
+html[data-v8][data-v12] .v12-ag-card > .v12-cal-tiles { padding: 0; }
+html[data-v8][data-v12] .v12-ag-card .v7-ag-row {
+  grid-template-columns: minmax(0, 1fr); gap: 0; padding: 10px 12px 10px 28px;
+  border: 1px solid color-mix(in srgb, var(--v7-subject, var(--v12-border)) 32%, transparent); border-radius: var(--v12-r-md);
+  background: color-mix(in srgb, var(--v7-subject, var(--v12-sunken)) 13%, var(--v12-surface));
+}
+html[data-v8][data-v12] .v12-ag-card .v7-ag-row::before { inset-block: auto; inset-block-start: 15px; inset-inline-start: 12px; inline-size: 7px; block-size: 7px; border-radius: 50%; }
+html[data-v8][data-v12] .v12-ag-card .v7-ag-row[data-kind="busy"]::before { inline-size: 7px; background-image: none; background-color: var(--v12-muted); }
+html[data-v8][data-v12] .v12-ag-card .v7-ag-row > button { grid-template-columns: minmax(0, 1fr); gap: 2px; min-block-size: 0; }
+html[data-v8][data-v12] .v12-ag-card .v7-ag-time { font: 400 12px/16px var(--v12-font-mono); color: var(--v12-muted); }
+html[data-v8][data-v12] .v12-ag-card .v7-ag-body strong { font: 600 16px/22px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-ag-free > button {
+  display: flex; align-items: center; gap: 8px; inline-size: 100%; box-sizing: border-box; min-block-size: 36px; padding: 6px 12px; margin: 0;
+  border: 1px dashed color-mix(in srgb, var(--v7-role-status-success, var(--v12-accent)) 55%, transparent); border-radius: var(--v12-r-sm);
+  background: color-mix(in srgb, var(--v7-role-status-success, var(--v12-accent)) 8%, var(--v12-surface)); color: var(--v7-role-status-success, var(--v12-accent-ink)); font: 500 13px/18px var(--v12-font-mono); cursor: pointer;
+}
+html[data-v8][data-v12] .v12-ag-free > button small { margin-inline-start: auto; font: 400 12px/16px var(--v12-font-ui); }
+
+/* Life hub bodies (frames life, life-mail, life-web, life-memory): chevron rows, and on wide screens the activity page's
+   second column, "Your Life workspace". Row actions keep their controls (Reconnect, Review) drawn as the row's chevron. */
+html[data-v8][data-v12] .life-v8-inline-row > :is(a, button).v8-action-button.life-v8-outline-action {
+  display: inline-grid; place-items: center; inline-size: 44px; min-inline-size: 44px; block-size: 44px; padding: 0; border: 0; background: transparent;
+  box-shadow: none; color: transparent; font-size: 0; position: relative;
+}
+html[data-v8][data-v12] .life-v8-inline-row > :is(a, button).v8-action-button.life-v8-outline-action::after {
+  content: ""; inline-size: 18px; block-size: 18px; background: var(--v12-muted);
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M9.5 6l6 6-6 6'/></svg>") center / contain no-repeat;
+}
+html[data-v8][data-v12] .life-v8-workspace-row { color: inherit; text-decoration: none; grid-template-columns: 36px minmax(0, 1fr) 18px; }
+html[data-v8][data-v12] .life-v8-workspace-row > .v12-icon { color: var(--v12-muted); }
+html[data-v8][data-v12] .life-v8-workspace .life-v8-feed-list > li:not(:last-child) > .life-v8-workspace-row { border-block-end: 1px solid var(--v12-hairline); }
+html[data-v8][data-v12] .life-v8-workspace-row .life-v8-muted { display: block; font: 400 12px/16px var(--v12-font-ui); }
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .life-v8-activity { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; column-gap: 24px; }
+  html[data-v8][data-v12] .life-v8-activity > * { grid-column: 1 / -1; }
+  html[data-v8][data-v12] .life-v8-activity > [aria-labelledby="life-needs-you"], html[data-v8][data-v12] .life-v8-activity > [aria-labelledby="life-this-week"] { grid-column: 1; }
+  html[data-v8][data-v12] .life-v8-activity > .life-v8-workspace { grid-column: 2; grid-row: 1 / span 2; }
+}
+
+/* Reader: the visible Read with Claude button under the bar. */
+html[data-v8][data-v12] .reader-v12-share { display: inline-flex; align-items: center; gap: 6px; margin: 4px 16px 8px; min-block-size: 44px; }

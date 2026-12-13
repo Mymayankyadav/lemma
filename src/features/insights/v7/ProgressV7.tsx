@@ -31,6 +31,7 @@ import {CalendarDays,ChartColumn,ChevronRight,Plus,Share2} from 'lucide-react';
 import {useToast} from '../../../ui/Toast';
 import './progress.css';
 import {isFlagOn} from '../../../flags';
+import {v12On} from '../../../ui/v12/flag';
 
 
 type Tab='overview'|'learning';
@@ -48,6 +49,8 @@ export function ProgressTabs({current}:{current:Tab|'log'|'life'}){
   {(['overview','learning'] as const).map(tab=><Link key={tab} to={'/insights'+(tab==='overview'?'':'?tab='+tab)} aria-current={current===tab?'page':undefined}>{tabWords[tab]}</Link>)}
   {useOsNavigation()&&<Link to="/insights/life" aria-current={current==='life'?'page':undefined}>Life</Link>}
   <Link to="/log" aria-current={current==='log'?'page':undefined}>Log</Link>
+  {/* V12 · VP21 (Q5, Q16): the frames end the row with Goals & habits, a "Coming soon" preview. */}
+  {v12On()&&<Link to="/goals">Goals &amp; habits</Link>}
  </nav>;
 }
 

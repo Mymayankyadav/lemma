@@ -2,8 +2,8 @@ import {Link} from 'react-router';
 import {useHome} from '../../data/hooks';
 import {readerEnabled} from '../../features/reader/library/entry';
 
-type StudyPage = 'review' | 'paths' | 'cards' | 'atlas' | 'practice';
-const destinations: readonly {id: StudyPage; path: string; label: string}[] = [
+type StudyPage = 'review' | 'paths' | 'cards' | 'atlas' | 'practice' | 'library';
+const destinations: readonly {id: Exclude<StudyPage, 'library'>; path: string; label: string}[] = [
   {id: 'review', path: '/review', label: 'Review'},
   {id: 'paths', path: '/projects', label: 'Paths'},
   {id: 'cards', path: '/cards', label: 'Cards'},
@@ -18,6 +18,6 @@ export function StudyTabs({current}: {current: StudyPage}) {
       aria-label={label} aria-description={id === 'review' && due > 0 ? `${due} cards due` : undefined}>
       {label}{id === 'review' && due > 0 && <small aria-hidden="true"> {due > 99 ? '99+' : due}</small>}
     </Link>)}
-    {readerEnabled() && <Link to="/read">Library</Link>}
+    {readerEnabled() && <Link to="/read" aria-current={current === 'library' ? 'page' : undefined}>Library</Link>}
   </nav>;
 }

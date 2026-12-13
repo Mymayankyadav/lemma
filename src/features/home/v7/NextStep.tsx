@@ -27,6 +27,8 @@ import type {LifeTodayWorkspace} from './readLifeTodayDay';
 import {readScheduledCheckpoint, snapshotCheckpoint} from './scheduledCheckpoint';
 import {startsIn} from './todayModel';
 import {compactLiveReviewRound,useTodayReviewRound} from './useTodayReviewRound';
+import {V12Icon} from '../../../ui/v12/icons';
+import {v12BlockLine,v12StepLine} from './v12Today';
 
 const parts = ['Checks','Learn','Practice','Close'] as const;
 type Part = typeof parts[number];
@@ -41,6 +43,10 @@ type Props = {
   onFocus: () => void;
   onCommitmentDetails: (block:CalendarBlockRecord,opener:HTMLElement) => void;
   onStartFocus: (title: string, links?: StudyLinks) => void;
+  /** OS-F8 VP10: the v12 Today cards (frame today-after), with Needs you after the next step and the day's own cards after Next in your day. */
+  v12?: boolean;
+  needsSlot?: ReactNode;
+  daySlot?: ReactNode;
 };
 
 function LoopRibbon({part,closed,due,reviewed}:{part:Part;closed:boolean;due:number;reviewed:number}) {
@@ -166,6 +172,62 @@ export function NextStep(props: Props) {
   const leadCounts=new Map<string,number>();
   for(const slug of slugs??[]){const name=props.projects.find(project=>project.slug===slug)?.subject.name;if(name)leadCounts.set(name,(leadCounts.get(name)??0)+1);}
   const lead=[...leadCounts].sort((a,b)=>b[1]-a[1])[0]?.[0]??tutorPath?.subject.name;
+  const timeCard = capacity&&<section className="v7-today-time v7-card" aria-label="Time you have now" data-v7-layer="raised">
+      <Disclosure label={<><span>Time you have now</span><strong>{minutes} min</strong></>}>
+      <div className="v7-today-capacity" aria-busy={saving}>
+        <RulerSlider label="Time you have now" min={0} max={90} value={minutes} majorEvery={30} format={value=>value+' min'} tickFormat={String}
+          disabled={saving} onChange={value=>{setChosen(value);setSaved(false);}} onCommit={value=>{void plan(value);}}/>
+        {error?<p role="alert">{error} <button type="button" onClick={()=>{void plan(minutes);}}>Retry</button></p>:
+          <p className="v7-meta" role="status">{saved?'Plan updated for '+formatDuration(minutes):fit}</p>}
+      </div>
+      </Disclosure>
+    </section>;
+  const whySheet = <Sheet open={why} onClose={()=>setWhy(false)} title="Why this">
+    <p>{step.why}</p>
+    {step.successChance!==undefined&&<p>Estimated success · {step.successChance}%</p>}
+  </Sheet>;
+  if (props.v12) {
+    // V12 (frame today-after): one calm card for the next small step, then Needs you, then the next thing in the day.
+    const before = commitment&&step.minutes!==undefined&&props.now+step.minutes*60_000<=Date.parse(commitment.startsAt)
+      ? {clock:clock(commitment.startsAt),busy:commitment.kind==='busy'} : undefined;
+    const line = v12StepLine(step.minutes,before) ?? (automaticReview&&!resuming&&reviewCount!==0 ? props.due+' due' : null);
+    const action = step.action==='Start review' ? 'Begin review' : step.action;
+    return <>
+      <section className="v12-today-card v12-today-focus" aria-label="Your next step" data-v7-signature={props.signature}>
+        <span className="v12-today-eyebrow">Your next small step</span>
+        <h2>{step.title}</h2>
+        {line&&<p>{line}</p>}
+        <div className="v12-today-focus-actions">
+          {step.href?<Link className="v12-today-primary" to={step.href} viewTransition={sharedNavigation&&step.href==='/focus'}>
+            {action}<V12Icon name="arrow-right" size={18}/>
+          </Link>:<button type="button" className="v12-today-primary" disabled={saving||step.action==='Start focus'&&props.startingFocus}
+            aria-busy={saving||step.action==='Start focus'&&props.startingFocus||undefined} onClick={start}>
+            {action}<V12Icon name="arrow-right" size={18}/>
+          </button>}
+          {step.action!=='Quick focus'&&!props.pending&&<button type="button" className="v12-today-quiet-icon" aria-label="Quick focus"
+            aria-haspopup="dialog" onClick={props.onFocus}><V12Icon name="timer"/></button>}
+          <button type="button" className="v12-today-why" aria-haspopup="dialog" onClick={()=>setWhy(true)}>Why this</button>
+        </div>
+        {whySheet}
+      </section>
+      {props.needsSlot}
+      {commitment?<section className="v12-today-card v12-today-day" aria-label="Next in your day">
+        <div className="v12-today-day-time"><V12Icon name="calendar"/><strong>{clock(commitment.startsAt)}</strong></div>
+        <div className="v12-today-day-copy">
+          <span className="v12-today-eyebrow">Next in your day</span>
+          <h2><button type="button" aria-haspopup="dialog" onClick={event=>props.onCommitmentDetails(commitment,event.currentTarget)}>
+            {commitment.title}</button></h2>
+          <p>{v12BlockLine(commitment)}<span className="v7-sr-only"> · {startsIn(commitment.startsAt,props.now)}</span></p>
+        </div>
+        <Link className="v12-today-icon-link" to="/calendar?view=day" aria-label="Open schedule"><V12Icon name="chevron-right"/></Link>
+      </section>:hasTutor&&thenTutor&&tutorPath?.current&&<section className="v12-today-card v12-today-day v12-today-then" aria-label="Next in your day">
+        <span className="v12-today-eyebrow">Next in your day</span>
+        <ul className="v7-today-then"><NextTutorRow project={{...tutorPath,current:tutorPath.current}} href={thenTutor.href} workspace={props.workspace}/></ul>
+      </section>}
+      {props.daySlot}
+      {timeCard}
+    </>;
+  }
   return <>
     <section className={'v7-today-next v7-card'+(lead?' '+subjectClass(kitSubject(lead)):'')} aria-label="Your next step"
       data-v7-layer="raised" data-v7-signature={props.signature}>
@@ -192,10 +254,7 @@ export function NextStep(props: Props) {
           <Timer aria-hidden="true"/>
         </IconButton>}
       </div>
-      <Sheet open={why} onClose={()=>setWhy(false)} title="Why this">
-        <p>{step.why}</p>
-        {step.successChance!==undefined&&<p>Estimated success · {step.successChance}%</p>}
-      </Sheet>
+      {whySheet}
     </section>
     {(hasTutor||commitment)&&<section className="v7-today-later v7-card" aria-label="Later today" data-v7-layer="raised">
       <h2 className="v7-card-title">Later today</h2>
@@ -214,16 +273,7 @@ export function NextStep(props: Props) {
         </li>}
       </ul>
     </section>}
-    {capacity&&<section className="v7-today-time v7-card" aria-label="Time you have now" data-v7-layer="raised">
-      <Disclosure label={<><span>Time you have now</span><strong>{minutes} min</strong></>}>
-      <div className="v7-today-capacity" aria-busy={saving}>
-        <RulerSlider label="Time you have now" min={0} max={90} value={minutes} majorEvery={30} format={value=>value+' min'} tickFormat={String}
-          disabled={saving} onChange={value=>{setChosen(value);setSaved(false);}} onCommit={value=>{void plan(value);}}/>
-        {error?<p role="alert">{error} <button type="button" onClick={()=>{void plan(minutes);}}>Retry</button></p>:
-          <p className="v7-meta" role="status">{saved?'Plan updated for '+formatDuration(minutes):fit}</p>}
-      </div>
-      </Disclosure>
-    </section>}
+    {timeCard}
   </>;
 }
 

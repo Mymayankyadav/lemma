@@ -14,7 +14,7 @@ import {StudyTabs} from './StudyTabs';
 import './shellAppearance';
 import {BarSlot,V12Bar} from '../../ui/v12/AppBar';
 import {v12On} from '../../ui/v12/flag';
-import {SearchSlot,useHubTrailing} from '../../ui/v12/HubActions';
+import {useHubTrailing} from '../../ui/v12/HubActions';
 
 export const openSearch=(event:MouseEvent<HTMLButtonElement>)=>window.dispatchEvent(new CustomEvent('v7:search',{detail:event.currentTarget}));
 
@@ -107,10 +107,31 @@ function V7HubHeader({title,date,settings=false,inbox=true,display=false,control
   {children}
  </header>;
 }
+/** V12 · the parent line a detail bar shows under its title (assets-v12 frames, spec section 6): the place its Back
+ *  returns to. A page passes its own (a path's title over a checkpoint); otherwise it follows the fallback route. */
+export function v12ParentFor(back:string|undefined):string|undefined{
+ if(!back)return undefined;
+ const path=back.split(/[?#]/)[0];
+ if(/^\/projects\/?$/.test(path))return 'Paths';
+ if(/^\/cards\/?$/.test(path))return 'Cards';
+ if(/^\/(?:review|practice|atlas)\/?$/.test(path))return 'Study';
+ if(/^\/proposals\/?$/.test(path))return 'Inbox';
+ if(/^\/settings\/?$/.test(path))return 'Settings';
+ if(/^\/more\/?$/.test(path))return 'More';
+ if(/^\/(?:calendar|tasks)(?:\/|$)/.test(path))return 'Calendar';
+ if(/^\/life\/?$/.test(path))return 'Life';
+ if(/^\/money\/?$/.test(path))return 'Money';
+ if(/^\/insights\/?$/.test(path))return 'Progress';
+ return undefined;
+}
+/** V12 · a detail bar's Back names where it goes when the bar has a parent line ("Back to Paths"), as the frames do. */
+export const v12BackLabel=(parent?:ReactNode)=>typeof parent==='string'&&parent.trim()?'Back to '+parent.trim():'Back';
 /** B. Detail header: a sticky glass bar with Back, a short title and one action. */
-export function DetailHeader({title,back,action,extraAction,compact,focus,step}:{title:string;back?:string;action?:ReactNode;extraAction?:ReactNode;
- /** V12: a focus screen (checkpoint, tutor): Close, a centred title and step line, at most one action. */
+export function DetailHeader({title,back,action,extraAction,compact,focus,step,parent}:{title:string;back?:string;action?:ReactNode;extraAction?:ReactNode;
+ /** V12: a focus screen (tutor): Close, a centred title and step line, at most one action. */
  focus?:boolean;step?:ReactNode;
+ /** V12: the parent line under the title. Default: named after `back` (v12ParentFor); `null` shows none. */
+ parent?:string|null;
  /** R2 · F11: shown beside the bar title once the page's large title has scrolled away (an emblem thumbnail, a progress ring). */
  compact?:ReactNode}){
  const goBack=useDetailBack(back),location=useLocation(),ref=useRef<HTMLElement>(null);
@@ -147,10 +168,14 @@ export function DetailHeader({title,back,action,extraAction,compact,focus,step}:
  if(v12On()&&focus)return <V12Bar ref={ref} tier="focus" titleAs="p" title={title} sub={step}
   leading={<BarSlot icon="close" label="Close" onClick={goBack}/>}
   trailing={action||extraAction?[<nav key="actions" aria-label="Page actions" className="v7-page-actions">{action}{extraAction}</nav>]:[]}/>;
- // V12: the bar holds the lead, the titles and the actions only; the compact emblem and progress ring stay in the page.
- if(v12On())return <V12Bar ref={ref} tier="detail" titleAs="p" title={title}
-  leading={<BarSlot icon="back" label="Back" onClick={goBack}/>}
-  trailing={[<nav key="actions" aria-label="Page actions" className="v7-page-actions">{action??<SearchSlot/>}{extraAction}</nav>]}/>;
+ // V12: the bar holds the lead, the titles (with the parent line) and the page's own actions only: the frames' detail bars
+ // carry no default Search (Ctrl K and the hubs keep it). The compact emblem and progress ring stay in the page.
+ if(v12On()){
+  const sub=parent===null?undefined:parent??v12ParentFor(back);
+  return <V12Bar ref={ref} tier="detail" titleAs="p" title={title} sub={sub}
+   leading={<BarSlot icon="back" label={v12BackLabel(sub)} onClick={goBack}/>}
+   trailing={action||extraAction?[<nav key="actions" aria-label="Page actions" className="v7-page-actions">{action}{extraAction}</nav>]:[]}/>;
+ }
  return <header data-surface-role="S1" className="v7-detail-header" ref={ref} data-title-hidden={pageTitleVisible?'true':undefined}>
   <IconButton label="Back" onClick={goBack}><ChevronLeft aria-hidden="true"/></IconButton>
   <p className="v7-detail-title" aria-hidden="true">{compact&&<span className="v7-detail-compact">{compact}</span>}<span>{title}</span></p>

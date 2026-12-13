@@ -9,6 +9,8 @@ import {useSettings} from '../../data/hooks';
 import {formatDateTime, ownerZone} from '../../lib/format';
 import {chatLink} from '../../lib/chat';
 import {isFlagOn} from '../../flags';
+import {v12On} from '../../ui/v12/flag';
+import {V12Icon} from '../../ui/v12/icons';
 import {exampleBrokenRecipes, LIFE_PAGE_SIZE, listActivity, type ActivityGroup, type ActivityItem} from '../../data/life/feed';
 import {Button} from '../../ui/v7/components';
 import {Banner, Skeleton} from '../../ui/v8';
@@ -105,6 +107,25 @@ function LifeActivity() {
     {feeds.some(feed => feed.hasNextPage) && <Button variant="secondary" loading={feeds.some(feed => feed.isFetchingNextPage)}
       onClick={() => {for (const feed of feeds) if (feed.hasNextPage) void feed.fetchNextPage();}}>Load more activity</Button>}
   </LifePanel>;
+}
+
+/** V12 (frame life, wide: the second column): the Life pages that are not tabs. */
+const workspaceLinks=[
+ {to:'/life/weekly',title:'Weekly review',detail:'Study, schedule and deliveries',icon:CalendarClock},
+ {to:'/settings?section=integrations',title:'Phone data',detail:'Health, screen time and mail on Android',icon:Package},
+ {to:'/life/web',title:'Browser and Claude',detail:'Collections and browser session controls',icon:Globe},
+ {to:'/settings?section=security',title:'Life security',detail:'Review connected chats and scopes',icon:FileText},
+] as const;
+function LifeWorkspace(){
+ return <section className="life-v8-feed-group life-v8-workspace" aria-labelledby="life-workspace">
+  <h3 id="life-workspace">Your Life workspace</h3>
+  <ul className="life-v8-feed-list" role="list">{workspaceLinks.map(({to,title,detail,icon:Icon})=><li key={to}>
+   <Link className="life-v8-inline-row life-v8-workspace-row" to={to}>
+    <span className="life-v8-inline-icon"><Icon size={18} aria-hidden="true"/></span>
+    <span className="life-v8-inline-copy"><strong>{title}</strong><span className="life-v8-muted">{detail}</span></span>
+    <V12Icon name="chevron-right" size={18}/>
+   </Link></li>)}</ul>
+ </section>;
 }
 
 function ActivityListV8() {
@@ -233,6 +254,7 @@ function ActivityListV8() {
           <Link className="v8-control v8-action-button" to="/life/weekly">Weekly brief</Link>
         </div>}
       </section>
+      {v12On()&&<LifeWorkspace/>}
       {!!latestSync && <p className="life-v8-muted">Last synced {formatDateTime(new Date(latestSync), {zone})}</p>}
       <SavedLifeCalendar demo={demo} zone={zone} offline={offline}/>
     </div>

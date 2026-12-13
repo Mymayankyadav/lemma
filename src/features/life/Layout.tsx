@@ -35,14 +35,20 @@ type LifePanelProps = {
   onBack?: () => void;
   actions?: readonly AppBarAction[];
   menu?: readonly MenuAction[];
+  /** V12: a detail page's own title (default: the tab's label), its parent line (default "Life") and menu name. */
+  title?: string;
+  parent?: string;
+  menuLabel?: string;
 };
 
-function LifePanelV8({page, label, children, counts, onBack, actions, menu}: LifePanelProps) {
+function LifePanelV8({page, label, children, counts, onBack, actions, menu, title, parent, menuLabel}: LifePanelProps) {
   const navigate = useNavigate();
   useLifeSnoozeWake(getMode() === 'demo');
   const active = tabs.find(tab => tab.id === page)!;
   return <main id="main-content" className="v7-page life-v8-page">
-    <AppBar className="life-v8-bar" title={onBack ? active.label : 'Life'} onBack={onBack} actions={actions ?? [
+    {/* V12 (frames life-mail-seminar, life-web-collection): a detail page names its place under Life. */}
+    <AppBar className="life-v8-bar" title={onBack ? (v12On() && title) || active.label : 'Life'} onBack={onBack}
+      eyebrow={onBack && v12On() ? parent ?? 'Life' : undefined} menuLabel={v12On() ? menuLabel : undefined} actions={actions ?? [
       {label: 'Search', icon: <Search/>, onClick: openSearch},
       {label: 'Inbox', icon: <Inbox/>, onClick: () => void navigate('/proposals')},
     ]} menu={menu}/>
@@ -51,6 +57,8 @@ function LifePanelV8({page, label, children, counts, onBack, actions, menu}: Lif
       {!onBack && (v12On() ? <>
         <LifeTabsV8 page={page} counts={counts}/>
         <h2 className="life-v8-title">{active.label}</h2>
+        {/* V12 (frame life): Activity's line under its title. */}
+        {page === 'activity' && <p className="life-v12-intro">Updates that need your attention and what’s coming up.</p>}
       </> : <>
         <h2 className="life-v8-title">{active.label}</h2>
         <LifeTabsV8 page={page} counts={counts}/>

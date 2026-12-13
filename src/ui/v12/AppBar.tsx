@@ -1,4 +1,5 @@
 import type {MouseEventHandler, ReactNode, Ref} from 'react';
+import {Link, useInRouterContext} from 'react-router';
 import {ActionMenu, type MenuAction} from '../v8/ActionMenu';
 import {Mark} from './Mark';
 import {V12Icon, type V12IconName} from './icons';
@@ -6,6 +7,7 @@ import {BarSlot} from './BarSlot';
 import {ensureViewportWidth} from './viewport';
 import './chrome.css';
 import './screens.css';
+import './body.css';
 
 export {BarSlot, SheetHead} from './BarSlot';
 
@@ -61,12 +63,21 @@ export function trailingFor(tier: BarTier, actions: number, trailing: number, me
 const ACTION_ICON: Record<string, V12IconName> = {Search: 'search', Edit: 'edit', Share: 'share', Delete: 'trash', Filter: 'filter',
   Help: 'help', Download: 'download', Undo: 'undo', Settings: 'settings', Timer: 'timer', Bookmark: 'bookmark', Reload: 'reload'};
 
+/** V12 · the phone hub bar's mark is a link home, named as the frames name it ("Lemma, go to Today"). */
+function HubMark() {
+  const routed = useInRouterContext();
+  return routed ? <Link to="/" className="v12-slot v12-slot-mark" aria-label="Lemma, go to Today" title="Today"><Mark size={28} decorative/></Link>
+    : <span className="v12-slot v12-slot-mark"><Mark size={28} decorative/></span>;
+}
+
 export function V12Bar({tier, title, sub, onBack, onClose, leading, actions = [], trailing = [], menu, menuLabel = 'More',
   titleAs = 'h1', headingRef, className = '', ref, inert}: V12BarProps) {
   if (tier !== 'sheet') ensureViewportWidth();
   const shown = trailingFor(tier, actions.length, trailing.length, !!menu?.length);
-  const lead = leading ?? (tier === 'hub' ? <span className="v12-slot v12-slot-mark"><Mark size={28} decorative/></span>
-    : tier === 'detail' && onBack ? <BarSlot icon="back" label="Back" onClick={onBack}/>
+  // A detail bar's Back names its parent line ("Back to Money"), as the frames' Back does.
+  const backLabel = typeof sub === 'string' && sub.trim() ? `Back to ${sub.trim()}` : 'Back';
+  const lead = leading ?? (tier === 'hub' ? <HubMark/>
+    : tier === 'detail' && onBack ? <BarSlot icon="back" label={backLabel} onClick={onBack}/>
     : tier === 'focus' && onClose ? <BarSlot icon="close" label="Close" onClick={onClose}/>
     : null);
   const leadKind = tier === 'hub' && !leading ? 'mark' : !lead ? 'none' : tier === 'focus' ? 'close' : 'back';

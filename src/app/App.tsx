@@ -17,6 +17,7 @@ import { calendarRoute } from './calendarRoute'
 import { tasksRoute } from './tasksRoute'
 import { weekRoute } from './weekRoute'
 import {isFlagOn} from '../flags'
+import {v12On} from '../ui/v12/flag'
 import {v7Modules} from './v7/routeScreens'
 import {createLazyModule} from './lazyModule'
 import {lazyRoute} from './lazyRoute'
@@ -30,6 +31,10 @@ const DayRitual=createLazyModule(()=>import('../features/ritual/Page'))
 const TimeLog=createLazyModule(()=>import('../features/time-log/Page'))
 const WelcomeV7=createLazyModule(()=>import('../features/sign-in/v7/WelcomeV7'))
 const NotFoundV7=createLazyModule(()=>import('./v7/NotFoundV7'))
+const ComingSoonGoals=createLazyModule(()=>import('../features/goals/ComingSoonGoals'))
+const ComingSoonMindful=createLazyModule(()=>import('../features/mindful/ComingSoonMindful'))
+const ComingSoonGoalScreen=createLazyModule(()=>import('../features/v12preview/GoalScreens'))
+const ComingSoonMindfulScreen=createLazyModule(()=>import('../features/v12preview/MindfulScreens'))
 // TanStack's online listener can miss the event that preceded a cold offline launch.
 onlineManager.setOnline(navigator.onLine!==false)
 const networkMode=getMode()==='demo'?'always':'online'
@@ -55,6 +60,9 @@ const routes = [{element: <AuthGate><StudyUiRelease><AppShell /></StudyUiRelease
   ...['/p/:slug/tutor','/p/:slug/cp/:code/tutor'].map(path=>lazyRoute(path,v7Modules.tutor)),
   lazyRoute('/focus',v7Modules.focus),
   lazyRoute('/welcome',WelcomeV7),
+  // V12 (Q5, Q16): Goals & habits and Mindful practice are previews ("Coming soon") behind v12Look; no data, no writes.
+  // Like /notes/new they use AppShell's v7 fallback classification, so the navigation shows as the frames draw it.
+  ...(v12On()?[{...lazyRoute('/goals',ComingSoonGoals),handle:{notFound:true}},{...lazyRoute('/mindful',ComingSoonMindful),handle:{notFound:true}},{...lazyRoute('/goals/:screen',ComingSoonGoalScreen),handle:{notFound:true}},{...lazyRoute('/mindful/:screen',ComingSoonMindfulScreen),handle:{notFound:true}}]:[]),
  ]:[]),
  // V32: v7 explains unknown addresses; legacy goes to Today.
  v7?{...lazyRoute('*',NotFoundV7),handle:{notFound:true}}:{path:'*',element:<Navigate to="/" replace/>},

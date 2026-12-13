@@ -6,6 +6,7 @@ import type {ReaderColour} from '../../../data/reader';
 import {Dock} from '../../../ui/v7/Dock';
 import {recentSessionForMountedView} from '../../../ui/v7/recentScope';
 import {AppBar, Banner, Segmented, Sheet as V8Sheet, Skeleton} from '../../../ui/v8';
+import {v12On} from '../../../ui/v12/flag';
 import {MiniBrowserPrompt} from '../../mini/MiniBrowserPrompt';
 import {handleWorkspaceBrowserLink} from '../../mini/workspaceLinks';
 import {useMiniBrowserLayout} from '../../mini/useMiniBrowserLayout';
@@ -467,15 +468,24 @@ export default function ReadingView(props: Props) {
   }}>
     {v8 ? <div className="reader-v8-chrome">
       <div className="reader-v8-header-content" inert={chrome.collapsed || undefined}>
+        {/* V12 (frames reader-*): Search book and a Reading tools menu; Read with Claude, Contents and Marks move into it. */}
         <AppBar title={book.title} eyebrow={headerDetail || 'Reader'} onBack={() => {session.flush(); void navigate(book.returnTo);}}
-          actions={[{label: 'Read with Claude', icon: <BookOpen/>, onClick: share}]}
+          actions={v12On() ? [{label: 'Search book', icon: <Search/>, onClick: () => setSheet('search')}]
+            : [{label: 'Read with Claude', icon: <BookOpen/>, onClick: share}]}
+          menuLabel={v12On() ? 'Reading tools' : undefined}
           menu={[
+            ...(v12On() ? [{label: 'Read with Claude', onClick: share}, {label: 'Contents', onClick: () => setSheet('contents')},
+              {label: 'Marks', onClick: () => setSheet('marks')}] : []),
             {label: 'Bookmark this passage', onClick: () => {void marks.create({...marks.location(), kind: 'bookmark'});}, disabled: marks.working || !marks.owner},
             {label: book.pdf ? 'Original page' : 'Show original', onClick: openOriginal},
           ]}/>
         <div className="reader-v8-layers"><Segmented label="Reading layer" value={layer}
           options={READER_LAYERS.map(choice => ({value: choice, label: LAYER_TITLE[choice]}))}
           onChange={choice => {if (choice !== layer) visit({sectionId: section.id, page}, choice, 'layer');}}/></div>
+        {/* V12: the bar has room for Search and the Reading tools menu only, so Read with Claude (and its connector opt-in)
+            keeps a visible button under it, besides the menu item. */}
+        {v12On() && <button type="button" className="reader-v12-share v8-control v8-action-button" aria-haspopup="dialog"
+          data-connected={sharing.attached || undefined} onClick={share}><BookOpen size={16} aria-hidden="true"/>Read with Claude</button>}
       </div>
       <div className="reader-v8-progress" role="progressbar" aria-label="Book progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
         <span style={{width: `${percent}%`}}/>

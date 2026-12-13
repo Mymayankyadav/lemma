@@ -55,8 +55,28 @@ describe('V12 navigation', () => {
   ];
 
   it('marks one current hub, including screens that open from a hub', () => {
+    // Frames: Inbox and The week sit under Study; More and its Notebook under Today; Life progress under Life.
     expect(['/', '/calendar/week', '/money/spend', '/proposals', '/browser', '/more', '/settings']
-      .map(path => v12CurrentHub(path, destinations))).toEqual([0, 2, 3, 0, 3, 3, -1]);
+      .map(path => v12CurrentHub(path, destinations))).toEqual([0, 2, 3, 1, 3, 0, -1]);
+    expect(['/week', '/more/notebook', '/insights/life', '/insights', '/goals', '/mindful', '/nowhere/at/all']
+      .map(path => v12CurrentHub(path, destinations))).toEqual([1, 0, 3, 4, 4, 3, 0]);
+  });
+
+  it('treats Connections and the component kit as Settings pages', () => {
+    for (const path of ['/connections', '/kit']) {
+      expect(v12CurrentHub(path, destinations)).toBe(-1);
+      expect(v12NavigationFor(path, false)).toBe('hidden');
+      expect(v12NavigationFor(path, true)).toBe('shown');
+    }
+  });
+
+  it('marks Study current over the Reader library (frame reader-library)', () => {
+    expect(v12CurrentHub('/read', destinations)).toBe(1);
+  });
+
+  it('shows the bar over the Reader library but not over a book', () => {
+    expect(v12NavigationFor('/read', false)).toBe('shown');
+    expect(v12NavigationFor('/read/abc', false)).toBe('hidden');
   });
 
   it('hides the phone bar in Settings, the Reader and Pad, and the rail in the Reader and Pad', () => {

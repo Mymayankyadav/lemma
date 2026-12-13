@@ -37,12 +37,42 @@ export default function Notebook() {
     setEditing(null);
     if (scope === recentSession()) void notes.refetch();
   }
+  const newNote = <button ref={opener} type="button" className={v12 ? 'v12-btn v12-primary' : 'v8-control v8-action-button v8-primary'} disabled={!enabled}
+    onClick={() => setEditing(scope)}><Plus aria-hidden="true"/>New note</button>;
+  // V12 (frame more-notebook): "Notebook" over "More" with Notebook actions; the intro and New note share a row, each
+  // note is a panel, and Back to More closes the page.
+  if (v12) return <main id="main-content" className="v7-page workspace-notebook workspace-notebook-v12">
+    <AppBar title="Notebook" eyebrow="More" onBack={goBack} menuLabel="Notebook actions" menu={[
+      {label: 'New note', onClick: () => { if (enabled) setEditing(scope); }},
+      ...(isFlagOn('padLocal') ? [{label: 'Open device Pad', onClick: () => { window.location.hash = '/pad'; }}] : []),
+      {label: 'Back to More', onClick: () => { window.location.hash = '/more'; }},
+    ]}/>
+    <div className="v12-body">
+      <div className="v12-intro"><p className="v12-support">Your quick notes</p>{newNote}</div>
+      {notes.isPending && enabled && <Skeleton rows={3} label="Loading notes…"/>}
+      {notes.isError && <Banner kind="error" title="Notes could not be loaded" onRetry={() => {void notes.refetch();}}/>}
+      {notes.data?.items.length === 0 && <p className="v12-support">No quick notes yet. Add a note to keep it here.</p>}
+      {notes.data && <ul className="v12-plain workspace-notebook-v12-notes">{notes.data.items.map(note => {
+        const [first, ...rest] = note.body.trim().split('\n');
+        const title = first && first.length <= 100 ? first : 'Quick note';
+        const body = title === 'Quick note' ? note.body : rest.join('\n');
+        return <li key={note.id}><article className="v12-card">
+          <h2 className="v12-section-title">{title}</h2>
+          {body && <p>{body}</p>}
+          {!!note.attachments.length && <p className="v12-support">{attachmentSummary(note.attachments)}</p>}
+        </article></li>;
+      })}</ul>}
+      {notes.data && notes.data.total > notes.data.items.length && <p className="v12-support">Showing your latest {notes.data.items.length} quick notes.</p>}
+      <div className="v12-actions-row"><Link to="/more" className="v12-btn v12-secondary">Back to More</Link></div>
+    </div>
+    {editing === scope && <LazyOverlay key={scope} title="New note" source={capture} onClose={close}
+      returnTarget={() => opener.current} bodyProps={{onClose: close}}/>}
+  </main>;
   return <main id="main-content" className="v7-page workspace-notebook">
     <div className="workspace-notebook-heading">
       {/* V12 (frame more-notebook): a detail screen under More. */}
-      <AppBar title="Notebook" eyebrow={v12 ? 'More' : undefined} onBack={v12 ? goBack : undefined}/>
-      <button ref={opener} type="button" className="v8-control v8-action-button v8-primary" disabled={!enabled}
-        onClick={() => setEditing(scope)}><Plus aria-hidden="true"/>New note</button>
+      <AppBar title="Notebook"/>
+      {newNote}
     </div>
     <p className="workspace-notebook-intro">Your quick notes</p>
     {notes.isPending && enabled && <Skeleton rows={3} label="Loading notes…"/>}
