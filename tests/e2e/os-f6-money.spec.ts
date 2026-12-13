@@ -433,3 +433,39 @@ for (const viewport of captureViewports) for (const mode of modes) {
     }
   });
 }
+
+test('OS-F10J home area rows, review filter, and budgets rules menu', async ({page}) => {
+  const snapshot = moneyScreenFixture();
+  snapshot.settings.blurAmounts = true;
+  await prepare(page, 'day', snapshot);
+  await openMoney(page, '/money');
+  const main = moneyPage(page);
+  const areas = main.getByRole('list', {name: 'Money areas'});
+  await expect(areas.locator('.v12-row-title')).toHaveText(['Spending','Budgets','Bills','Investments','Decisions','Stock','Accounts']);
+  await expect(main.locator('.money-home-balances').getByRole('button', {name: 'Show amounts', exact: true})).toBeVisible();
+  await expect(main.getByRole('region', {name: 'Needs you'})).toBeVisible();
+  await expect(main.getByRole('navigation', {name: 'Money', exact: true})).toHaveCount(0);
+  await areas.getByRole('link', {name: 'Spending', exact: true}).click();
+  await expect(main.locator('header .v12-title')).toHaveText('Spending');
+  await expect(main.getByRole('navigation', {name: 'Spend', exact: true})).toHaveCount(0);
+  await expect(entryRow(page, 'Metro fare')).toBeVisible();
+  await expect(entryRow(page, 'Chai')).toBeVisible();
+  await main.getByRole('button', {name: 'To check', exact: true}).click();
+  await expect(entryRow(page, 'Metro fare')).toBeVisible();
+  await expect(entryRow(page, 'Chai')).toHaveCount(0);
+  await main.getByRole('link', {name: /entries? to check · Review/}).click();
+  await expect(page).toHaveURL(url => url.hash === '#/money/to-review');
+  await expect(main.getByRole('button', {name: /Metro fare/})).toBeVisible();
+
+  await openMoney(page, '/money/spend');
+  await main.getByRole('button', {name: 'More entry filters'}).click();
+  const filters = page.getByRole('dialog', {name: 'More entry filters'});
+  await filters.getByLabel('Source', {exact: true}).selectOption('statement');
+  await filters.getByRole('button', {name: 'Apply filters'}).click();
+  await expect(entryRow(page, 'Chai')).toHaveCount(0);
+
+  await openMoney(page, '/money/budgets');
+  await main.getByRole('button', {name: 'Money options'}).click();
+  await page.getByRole('menuitem', {name: 'Money rules', exact: true}).click();
+  await expect(page).toHaveURL(url => url.hash === '#/money/rules');
+});
