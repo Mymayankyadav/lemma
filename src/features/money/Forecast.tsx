@@ -28,7 +28,7 @@ function ForecastSheet({ v8, ...props }: { v8: boolean; open: boolean; title: Re
 }
 
 export function Forecast({ snapshot, afterChart }: { snapshot: MoneySnapshot; afterChart?: ReactNode }) {
-  const overview = afterChart !== undefined;
+  const overview = afterChart !== undefined || v12On();
   const [preview, setPreview] = useState<CashConfidence | null>(null);
   const certainty = preview ?? snapshot.settings.certainty;
   const [purchase, setPurchase] = useState(false);
