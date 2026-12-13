@@ -482,7 +482,9 @@ export default function ReadingView(props: Props) {
             {label: 'Bookmark this passage', onClick: () => {void marks.create({...marks.location(), kind: 'bookmark'});}, disabled: marks.working || !marks.owner},
             {label: book.pdf ? 'Original page' : 'Show original', onClick: openOriginal},
           ]}/>
-        {v12On()?<div className="reader-v8-layers"><ReaderModeButton value={layer} open={modeSheetOpen} onOpen={setModeSheetOpen} options={READER_LAYERS.map(choice=>({value:choice,label:choice==='crash'?'Crash plan':LAYER_TITLE[choice]}))} onChange={choice=>{if(choice!==layer)visit({sectionId:section.id,page},choice,'layer');}}/></div>:<div className="reader-v8-layers"><Segmented label="Reading layer" value={layer}
+        {v12On()?<div className="reader-v8-layers"><ReaderModeButton<ReadingLayer|'pdf'> value={book.pdf&&(splitOriginal||sheet==='original'||inlinePdf)?'pdf':layer} open={modeSheetOpen} onOpen={setModeSheetOpen}
+          options={[...READER_LAYERS.map(choice=>({value:choice,label:choice==='crash'?'Crash plan':choice==='original'&&book.pdf?'Reading':LAYER_TITLE[choice]})),...(book.pdf?[{value:'pdf' as const,label:'Original PDF'}]:[])]}
+          onChange={choice=>{if(choice==='pdf'){openOriginal();return;}setV8OriginalOpen(false);if(sheet==='original')setSheet(null);if(choice!==layer)visit({sectionId:section.id,page},choice,'layer');}}/></div>:<div className="reader-v8-layers"><Segmented label="Reading layer" value={layer}
           options={READER_LAYERS.map(choice => ({value: choice, label: LAYER_TITLE[choice]}))}
           onChange={choice => {if (choice !== layer) visit({sectionId: section.id, page}, choice, 'layer');}}/></div>}
         {/* V12: the bar has room for Search and the Reading tools menu only, so Read with Claude (and its connector opt-in)

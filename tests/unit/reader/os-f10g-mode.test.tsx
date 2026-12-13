@@ -16,13 +16,13 @@ it('names the current reading mode, lists all choices in a sheet, then closes an
  await act(async()=>root.render(<Harness/>));
  const trigger=()=>host.querySelector<HTMLButtonElement>('[data-reader-mode-button]')!;
  expect(trigger().textContent).toBe('Explained');
- expect(host.querySelector('dialog')).toBeNull();
+ expect(document.querySelector('dialog[open]')).toBeNull();
  await act(async()=>trigger().click());
- const choices=[...host.querySelectorAll<HTMLButtonElement>('[aria-label="Reading modes"] button')];
+ const choices=[...document.querySelectorAll<HTMLButtonElement>('[aria-label="Reading modes"] button')];
  expect(choices.map(button=>button.textContent)).toEqual(['Original','Explained','Crash plan']);
  expect(choices[1].getAttribute('aria-pressed')).toBe('true');
  await act(async()=>choices[2].click());
  expect(changed).toHaveBeenCalledWith('crash');
- expect(host.querySelector('dialog')).toBeNull();
+ expect(document.querySelector('dialog[open]')).toBeNull();
  expect(trigger().textContent).toBe('Crash plan');
 });

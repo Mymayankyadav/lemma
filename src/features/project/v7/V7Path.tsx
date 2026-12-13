@@ -386,7 +386,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
   {needsNextCourseDate&&<CourseContinuation project={project} zone={studyZone} online={online}
    onChanged={async()=>{await Promise.all([query.refetch(),exam.refresh(),queryClient.invalidateQueries({queryKey:['projects']})]);}}
    onArchive={()=>setStatus('archived','Path archived')}/>}
-  {sitting&&(!beta||tab==='Exam'||sitting.status==='active')&&<>
+  {sitting&&(!v12On()||tab==='Plan'||tab==='Exam')&&(!beta||tab==='Exam'||sitting.status==='active')&&<>
    {exam.sittings.length>1&&<label className="v7-exam-picker v7-field-group">Exam sitting
     <select className="v7-field" value={sitting.id} onChange={event=>setTab(tab,event.target.value)}>
      {exam.sittings.map(item=><option key={item.id} value={item.id}>{item.title} · {item.status}</option>)}
