@@ -28,7 +28,7 @@ import {useMinWidth} from '../../../app/v7/useMinWidth';
 import {useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/surfaceBeta';
 import TaskSheet from './TaskSheetV7';
 import {readCapturedTaskDraft} from '../taskDraft';
-import {applyFilter,civilDay,dayWord,dueChip,estimateText,groupTodo,isOverdue,noFilter,reorderedTasks,segmentOf,segments,swipeIntent,type Segment,type TaskFilter} from './tasksModel';
+import {applyFilter,civilDay,dayWord,dueChip,dueDay,estimateText,groupTodo,isOverdue,noFilter,reorderedTasks,segments,swipeIntent,type Segment,type TaskFilter} from './tasksModel';
 import './tasks.css';
 import {isFlagOn} from '../../../flags';
 import {v12On} from '../../../ui/v12/flag';
@@ -188,8 +188,8 @@ export default function TasksV7(){
   const projectId=item.type==='practice'?undefined:item.value.projectId;
   return (!filter.projectId||projectId===filter.projectId)&&(!term||[item.value.title,item.type==='task'?item.value.body:undefined,projectId?look.get(projectId)?.title:undefined].some(value=>value?.toLocaleLowerCase().includes(term)));
  };
- const sections=detailGroups(rows,dues,detailFilters,now,zone,detailMatch);
- const allOverdue=detailGroups(rows,dues,defaultDetailFilters,now,zone).find(group=>group.key==='overdue')?.items??[];
+ const sections=v12?detailGroups(rows,dues,detailFilters,now,zone,detailMatch):[];
+ const allOverdue=v12?detailGroups(rows,dues,defaultDetailFilters,now,zone).find(group=>group.key==='overdue')?.items??[]:[];
  const movable=allOverdue.filter(item=>item.type!=='deadline'||item.value.origin==='owner');
  async function rescheduleAll(){
   if(busy||!validDayKey(bulkDate)||bulkDate<civilDay(now,zone))return;
@@ -210,7 +210,7 @@ export default function TasksV7(){
   {v12?<V12Bar tier="detail" title="Tasks" sub="Calendar" onBack={()=>{void navigate("/calendar");}}/>:<HubHeader title={room||v8?'Tasks':'Calendar'} titleFollowsTab={!v8}>
    <nav className="v7-hub-tabs" aria-label="Calendar sections"><Link to="/calendar">Schedule</Link><Link to="/tasks" aria-current="page">Tasks</Link></nav>
   </HubHeader>}
-  {v12&&<><div className="v12-e-task-search"><input type="search" className="v7-field" placeholder="Search tasks" aria-label="Search tasks" value={query} onChange={event=>setQuery(event.currentTarget.value)}/><button type="button" aria-label="Filter tasks" aria-haspopup="dialog" onClick={()=>setFiltersOpen(true)}><SlidersHorizontal aria-hidden="true"/>{(detailFilterChanged(detailFilters)||!!filter.projectId)&&<i data-filter-active="" aria-hidden="true"/>}</button></div><p className="v7-meta v12-e-task-summary">{detailFilters.show.join(', ')||'Nothing selected'} · {detailFilters.status.join(' and ')||'No status selected'} · by {detailFilters.sort.toLowerCase()}{filter.projectId?' · '+filterTitle:''}</p></>}
+  {v12&&<><div className="v12-e-task-search"><input type="search" className="v7-field" placeholder="Search tasks" aria-label="Search tasks" value={query} onChange={event=>setQuery(event.currentTarget.value)}/><button type="button" aria-label="Filter tasks" aria-haspopup="dialog" onClick={()=>setFiltersOpen(true)}><SlidersHorizontal aria-hidden="true"/>{(detailFilterChanged(detailFilters)||!!filter.projectId)&&<i data-filter-active="" aria-hidden="true"/>}</button></div><p className="v7-meta v12-e-task-summary">{detailFilters.show.length===3&&detailFilters.status.length===2&&!detailFilters.status.includes('Done')?'Open tasks, deadlines and practice':detailFilters.show.join(', ')||'Nothing selected'} · {detailFilters.status.join(' and ')||'No status selected'} · by {detailFilters.sort.toLowerCase()}{filter.projectId?' · '+filterTitle:''}</p></>}
   {!v12&&overdue.total>0&&<Link className="v7-tk-overdue" to="/calendar?view=day&overdue=1" aria-label={overdue.total+' overdue. Triage'}>
    <StatusBadge tone="warning">{overdue.total} overdue</StatusBadge><span className="v7-meta">{room?overdueParts(overdue):'Tasks, deadlines and practice'} · Triage</span>
   </Link>}
@@ -247,7 +247,7 @@ export default function TasksV7(){
      {cursor?'Load more tasks to search more results.':undefined}
     </EmptyMoment>:null;
     const todoBlock=groups.length?groups.map(group=><section key={group.key} className="v7-tk-card" aria-label={group.label}>
-     <h2 className="v7-eyebrow">{group.label} · {group.items.length}</h2><ul>{group.items.map(task=>rowFor(task,group.items))}</ul></section>)
+     <h2 className="v7-eyebrow">{group.label} · {group.items.length}{group.key==='overdue'&&overdue.tasks>group.items.length?' of '+overdue.tasks+' tasks':''}</h2><ul>{group.items.map(task=>rowFor(task,group.items))}</ul></section>)
      :searchEmpty??<EmptyMoment art={total===0?undefined:'tasks'} title={total===0?'No tasks yet':'Nothing to do here'}
        action={v8&&total===0?{label:'Add a task',to:'/tasks?new=1'}:undefined}>
       {!v8?(total===0?'Use Capture to add one; it lands here.':'Tasks that match this view will appear here.'):undefined}
@@ -355,7 +355,7 @@ function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,on
     {/* TK4: one fixed order — due, priority, estimate, subject — that wraps as one unit. KC1: overdue is a Badge with its icon;
         KC2: the path carries its subject glyph, not a dot. */}
     <p className="v7-tk-chips">
-     {compact&&chip?<span data-tone={chip.tone}>{chip.text.replace('Overdue · ','')} · </span>:chip&&(chip.tone==='overdue'?<StatusBadge tone="warning">{chip.text}</StatusBadge>:<span className="v7-tk-chip" data-tone={chip.tone}>{chip.text}</span>)}
+     {compact&&chip?<span data-tone={chip.tone}>{dayWord(dueDay(task,zone)!,now,zone)}{estimate||look?' · ':''}</span>:chip&&(chip.tone==='overdue'?<StatusBadge tone="warning">{chip.text}</StatusBadge>:<span className="v7-tk-chip" data-tone={chip.tone}>{chip.text}</span>)}
      <span className="v7-tk-meta">{[done&&task.completedAt?'Done '+dayWord(civilDay(task.completedAt,zone),now,zone):null,!compact&&task.priority==='high'&&!closed?'High priority':null,estimate].filter(Boolean).join(' · ')}
       {look&&<span className="v7-tk-path">{(done&&task.completedAt)||(!compact&&task.priority==='high'&&!closed)||estimate?' · ':''}<SubjectGlyph klass={look.klass}/>{look.title}</span>}</span>
     </p>
