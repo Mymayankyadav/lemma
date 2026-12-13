@@ -32,11 +32,11 @@ async function openMoney(page: Page, path: string, enabled = true) {
 
 const redirects = [
   ['/money/overview', '/money'],
-  ['/money/outlook', '/money'],
-  ['/money/cash-outlook', '/money'],
-  ['/money/forecast', '/money'],
-  ['/money/forecast/chart', '/money'],
-  ['/money/spend/forecast', '/money'],
+  ['/money/outlook', '/money/forecast'],
+  ['/money/cash-outlook', '/money/forecast'],
+  ['/money/forecast', '/money/forecast'],
+  ['/money/forecast/chart', '/money/forecast'],
+  ['/money/spend/forecast', '/money/forecast'],
   ['/money/review', reviewPath],
   ['/money/to-check', reviewPath],
   ['/money/inbox', reviewPath],
@@ -343,6 +343,10 @@ for (const viewport of captureViewports) for (const mode of modes) {
       await page.getByRole('button', {name: 'Show amounts', exact: true}).click();
       await expect(page.getByText('Safe to spend', {exact: true}).first()).toBeVisible();
       await capture(page, testInfo, 'money-overview-chart');
+      await page.getByRole('link', {name: 'Forecast', exact: true}).click();
+      await expect(moneyPage(page)).toHaveAttribute('data-view', 'forecast');
+      const showForecast = moneyPage(page).getByRole('button', {name: 'Show amounts', exact: true});
+      if (await showForecast.count()) await showForecast.click();
       await page.getByRole('button', {name: /^cash on /i}).first().click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await capture(page, testInfo, 'money-forecast-day');
