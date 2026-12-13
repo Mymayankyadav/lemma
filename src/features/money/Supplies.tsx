@@ -171,7 +171,7 @@ export function Supplies({ snapshot, useFirst = false, combined = false }: { sna
   return <div className="money-stack money-supplies">
     {!items.length && !(combined && useFirst) && <MoneyEmpty title="No supplies yet" action={<MoneyLink to="/money/supplies/add" primary><Plus aria-hidden="true"/>Track an item</MoneyLink>}>Start with groceries or supplies you regularly run out of.</MoneyEmpty>}
     {useFirst && !!perishable.length && <div className="v7-card money-list">{perishable.map(inventoryRow)}</div>}
-    {useFirst && !perishable.length && items.length > 0 && <MoneyEmpty title="Nothing needs using soon">Items with an upcoming use-by date appear here.</MoneyEmpty>}
+    {useFirst && !perishable.length && (combined || items.length > 0) && <MoneyEmpty title="Nothing needs using soon">Items with an upcoming use-by date appear here.</MoneyEmpty>}
     {!useFirst && <><div className="money-two-columns">{areas.map(area => <MoneySection key={area} title={<PrivateText>{area}</PrivateText>}><div className="v7-card money-list">
       {items.filter(item => item.area === area).map(inventoryRow)}
     </div></MoneySection>)}</div>
