@@ -400,7 +400,7 @@ html[data-v8][data-v12] .v12-pv-body .v12-art-slot { justify-self: center; }
 html[data-v8][data-v12] .v12-pv-body :is(input, select, textarea):disabled { opacity: 1; }
 
 /* Focus with no session (frame focus-*): a soft ambient field behind the empty state, the pause as a second button. */
-html[data-v8][data-v12] .v7-focus-empty { background: radial-gradient(ellipse at 50% 55%, var(--v12-sunken) 0%, transparent 70%); min-block-size: calc(100dvh - 56px); padding-inline: 24px; }
+html[data-v8][data-v12] .v7-focus-empty { background: radial-gradient(ellipse 90% 70% at 50% 50%, color-mix(in srgb, var(--v12-border) 55%, var(--v12-sunken)) 0%, transparent 100%); min-block-size: calc(100dvh - 56px); padding-inline: 24px; }
 html[data-v8][data-v12] .v7-focus-empty .v7-hub-title { font: 500 36px/1.1 var(--v12-font-display); letter-spacing: -.03em; }
 
 /* Welcome (frame welcome-*): the lockup, then the steps; the footer sits at the foot with Next filling the row. */

@@ -84,3 +84,19 @@ Life hub bodies (G15), 20 VP20 feature frames (G16). Kept: desktop calendar side
 
 Frame bugs (not copied): review-run (round header over the "No review in progress" body), welcome (the mark clipped at the
 left edge), calendar day frames (the selected day's header drawn the full width).
+
+**Round 2**: re-captured the changed families (day and night) and compared again: 3 residual gaps, all fixed (the multi-day
+grids ran 88 px an hour where the frames draw about 40; Focus idle's ambient field was too faint; the grid's column heads
+were not boxed). Remaining after round 2 (small to medium, all open): block details, jump to date and planning as pages
+(cal10-14, -06, -16); agenda (cal10-05: week tiles, all-day row, free-time rows); settings dialogs and pages (capacity,
+backup, delete, capture token, study goal, tutor connect, subject pages); Manage sources as a page; reader bodies (the demo
+has no prepared book, so they could not be captured here); Life hub bodies (chevron rows, two columns); the 20 VP20
+feature frames (duplicate, repeat, time zones, travel buffers, sharing, polls, booking and the rest) have no screens;
+the desktop calendar keeps its side panel; the Q19 desktop palette. Kept as listed above.
+
+Checks (round 2 head): `npx tsc -b` pass; design lint 124 / 118 / 43 (baseline); full vitest pass (a worktree whose
+`node_modules` is a symlink outside the root makes the PDF worker imports fail; with a real copy all 937 files pass);
+Playwright Chromium `--trace off`: v12-audit, v12-golden, v12-tutor, os-l51-captures, v6-focus, v6-focus-modes,
+v7-focus-desk-clock-menu and the v7-calendar specs pass (148 of 148); v8-foundation 58 of 60 with the dock-clearance
+check failing on a different page each run, also on the branch before this round (3 of 3 runs there), so a timing flake
+that this task did not cause.
