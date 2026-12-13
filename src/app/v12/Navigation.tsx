@@ -30,9 +30,9 @@ export function v12NavigationFor(path: string, wide: boolean): 'shown' | 'hidden
  *  12 Dec 2026: the frame wins on looks): the Inbox, its proposals and The week open in Study; More, its Notebook and
  *  a page Lemma does not know in Today; Browser and Mindful practice in Life; Life stats and Goals and habits in Progress. */
 export function v12HubOwner(path: string): string | null {
-  if (/^\/(?:proposals|week)(?:\/|$)/.test(path) || /^\/read\/?$/.test(path)) return 'Study';
+  if (path === '/more/availability/reader' || /^\/(?:study|proposals|week)(?:\/|$)/.test(path) || /^\/read\/?$/.test(path)) return 'Study';
   if (/^\/more(?:\/notebook)?\/?$/.test(path)) return 'Today';
-  if (/^\/(?:browser|mindful)(?:\/|$)/.test(path)) return 'Life';
+  if (path === '/more/availability/money' || /^\/(?:browser|mindful)(?:\/|$)/.test(path)) return 'Life';
   if (/^\/(?:insights|log)(?:\/|$)/.test(path)) return 'Progress';
   if (/^\/goals(?:\/|$)/.test(path)) return 'Progress';
   return null;
@@ -77,6 +77,14 @@ export function v12HubSections(hub: string): HubSection[] {
   }
 }
 
+/** Match a section's own query keys, not transient filter/range parameters. */
+export function v12SectionSelected(to: string, pathname: string, search: string): boolean {
+  const [path, query] = to.split('?');
+  if (path !== pathname) return false;
+  const params = new URLSearchParams(search);
+  return [...new URLSearchParams(query)].every(([key, value]) => params.get(key) === value);
+}
+
 /** V12 · phone bottom navigation (floating bar, five items, then Capture) and the tablet (80) and desktop (240) rails.
  *  Order Today, Study, Calendar, Life, Progress; exactly one current item, the hub the screen belongs to. */
 export function V12Navigation({destinations, due, capture, session}: {
@@ -93,6 +101,7 @@ export function V12Navigation({destinations, due, capture, session}: {
   const count = due > 99 ? '99+' : String(due);
   const items = destinations.map((tab, index) => {
     const badge = tab.label === 'Today' && due > 0;
+    const sections = wide && index === active ? v12HubSections(tab.label) : [];
     return <Fragment key={tab.to}><Link to={tab.to} className={wide ? 'v12-rail-item' : 'v12-nav-item'}
       aria-current={index === active ? 'page' : undefined} aria-label={badge ? `${tab.label}, ${due} due` : tab.label}
       aria-keyshortcuts={String(index + 1)}>
@@ -101,9 +110,9 @@ export function V12Navigation({destinations, due, capture, session}: {
       <span className="v12-nav-label">{tab.label}</span>
       {badge && desktop && <span className="v12-nav-count" aria-hidden="true">{count}</span>}
     </Link>
-      {wide && index === active && v12HubSections(tab.label).length > 0 && <ul className="v12-rail-sections" aria-label={`${tab.label} sections`}>
-        {v12HubSections(tab.label).map(section => <li key={section.to}><Link to={section.to}
-          data-selected={section.to === pathname + search || (section.to === pathname && !section.to.includes('?')) ? '' : undefined}>{section.label}</Link></li>)}
+      {sections.length > 0 && <ul className="v12-rail-sections" aria-label={`${tab.label} sections`}>
+        {sections.map(section => <li key={section.to}><Link to={section.to}
+          data-selected={v12SectionSelected(section.to, pathname, search) ? '' : undefined}>{section.label}</Link></li>)}
       </ul>}
     </Fragment>;
   });

@@ -51,7 +51,7 @@ function V12HubHeader({title,inbox,headingRef,control,titleControl,extraAction,c
  *  bar names the hub, never the section (Paths, Cards and Atlas sit under "Study"). */
 export function v12HubName(path:string):string|undefined{
  if(path==='/')return 'Today';
- if(/^\/(?:projects|p|s|cards|atlas|review|practice|pad)(?:\/|$)/.test(path))return 'Study';
+ if(/^\/(?:study|projects|p|s|cards|atlas|review|practice|pad)(?:\/|$)/.test(path))return 'Study';
  if(/^\/(?:calendar|tasks)(?:\/|$)/.test(path))return 'Calendar';
  if(/^\/(?:life|money)(?:\/|$)/.test(path))return 'Life';
  if(/^\/(?:insights|log)(?:\/|$)/.test(path))return 'Progress';
@@ -120,7 +120,7 @@ export function v12ParentFor(back:string|undefined):string|undefined{
  const path=back.split(/[?#]/)[0];
  if(/^\/projects\/?$/.test(path))return 'Paths';
  if(/^\/cards\/?$/.test(path))return 'Cards';
- if(/^\/(?:review|practice|atlas)\/?$/.test(path))return 'Study';
+ if(/^\/(?:study|review|practice|atlas)\/?$/.test(path))return 'Study';
  if(/^\/proposals\/?$/.test(path))return 'Inbox';
  if(/^\/settings\/?$/.test(path))return 'Settings';
  if(/^\/more\/?$/.test(path))return 'More';

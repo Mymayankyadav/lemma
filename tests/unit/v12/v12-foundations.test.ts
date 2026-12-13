@@ -3,7 +3,7 @@ import {afterEach, describe, expect, it} from 'vitest';
 import {contrast} from '../../../scripts/brand/lemma-mark.mjs';
 import {TIER_LIMITS, trailingFor} from '../../../src/ui/v12/AppBar';
 import {SCENE_FOR, V12_SCENES, applyShowArtwork, chooseShowArtwork, readShowArtwork, sceneUrl} from '../../../src/ui/v12/Artwork';
-import {v12CurrentHub, v12NavigationFor, type V12Destination} from '../../../src/app/v12/Navigation';
+import {v12CurrentHub, v12NavigationFor, v12SectionSelected, type V12Destination} from '../../../src/app/v12/Navigation';
 import {v12HubName} from '../../../src/app/v7/PageHeaders';
 
 const tokens = JSON.parse(readFileSync('src/ui/v7/design-tokens.json', 'utf8')).v12;
@@ -72,6 +72,9 @@ describe('V12 navigation', () => {
 
   it('marks Study current over the Reader library (frame reader-library)', () => {
     expect(v12CurrentHub('/read', destinations)).toBe(1);
+    expect(v12CurrentHub('/study', destinations)).toBe(1);
+    expect(v12CurrentHub('/more/availability/reader', destinations)).toBe(1);
+    expect(v12CurrentHub('/more/availability/money', destinations)).toBe(3);
   });
 
   it('shows the bar over the Reader library but not over a book', () => {
@@ -126,3 +129,9 @@ describe('V12 artwork', () => {
     applyShowArtwork(true);
   });
 });
+
+ test('rail selection survives section filters without selecting another section',()=>{
+  expect(v12SectionSelected('/insights?tab=learning','/insights','?range=30&tab=learning')).toBe(true);
+  expect(v12SectionSelected('/insights?tab=learning','/insights','?range=30')).toBe(false);
+  expect(v12SectionSelected('/life/mail','/life/mail','?filter=important')).toBe(true);
+ });

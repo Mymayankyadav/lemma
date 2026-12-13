@@ -3,6 +3,7 @@ import {V12_FLAGS} from './helpers/v12-audit';
 
 const open = (path: string, v12 = true) => './?demo=1&flags=' + (v12 ? V12_FLAGS : V12_FLAGS.replace('v12Look','-v12Look')) + '#' + path;
 test('Life landing opens its sections as details and the active hub returns home', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
   await page.goto(open('/life'));
   await expect(page.getByRole('navigation', {name:'Life pages'})).toHaveCount(0);
   const rows = page.getByRole('list', {name:'Life sections'});
@@ -23,6 +24,7 @@ test('Life landing opens its sections as details and the active hub returns home
   }
 });
 test('Progress landing preserves deep links and owns all three details', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
   await page.goto(open('/insights'));
   await expect(page.getByRole('navigation',{name:'Progress sections'})).toHaveCount(0);
   const rows=page.getByRole('region',{name:'Progress destinations'});
@@ -62,4 +64,12 @@ test('legacy Life and Progress tabs stay visible',async ({page})=>{
   await expect(page.getByRole('navigation',{name:'Life pages'})).toBeVisible();
   await page.goto(open('/insights',false));
   await expect(page.getByRole('navigation',{name:'Progress sections'})).toBeVisible();
+});
+
+test('v12 workspace deep links do not require the old osNav choice', async ({page})=>{
+  await page.goto(open('/more').replace(',osNav,',',-osNav,'));
+  await expect(page.getByRole('link',{name:'Open Browser'})).toBeVisible();
+  await page.getByRole('link',{name:'Open Browser'}).click();
+  await expect(page.locator('header.v12-appbar .v12-title').first()).toHaveText('Browser');
+  await expect(page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Life',exact:true})).toHaveAttribute('aria-current','page');
 });

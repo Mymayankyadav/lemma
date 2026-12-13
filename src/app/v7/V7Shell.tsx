@@ -17,7 +17,7 @@ import {useMiniBrowserLayout} from '../../features/mini/useMiniBrowserLayout';
 import {browserLastTabAvailable,browserNewTabAvailable,openBrowser,openBrowserNewTab} from '../../platform/browser';
 import {externalLink,openBeside,popOutEnabled} from '../../features/popout/browser';
 import {IPadLinkHint} from '../../features/popout/IPadLinkHint';
-import {Link,matchPath,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
+import {Link,matchPath,matchRoutes,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
 import {clearToasts,toast} from '../../ui/Toast';
 import {Activity,BookOpen,CalendarDays,ChartColumn,ChevronDown,Ellipsis,Globe,GraduationCap,House,Pause,Play,Plus,Route,Search,Settings,Wallet} from 'lucide-react';
 import {MEANING_ICON} from '../../ui/v7/meanings';
@@ -91,6 +91,7 @@ const studyTab = {to: '/review', label: 'Study', Icon: GraduationCap,
 const lifeTab = {to: '/life', label: 'Life', Icon: Activity,
  match: (path: string) => path.startsWith('/life') || path.startsWith('/money')};
 const optionA = [classicTabs[0], studyTab, classicTabs[3], lifeTab, classicTabs[4]];
+const v12LandingTabs = [classicTabs[0], {...studyTab, to:'/study'}, classicTabs[3], lifeTab, classicTabs[4]];
 const moneyTab = {to: '/money', label: 'Money', Icon: Wallet,
  match: (path: string) => /^\/money(?:\/|$)/.test(path)||!!matchPath('/more/availability/money',path)||!!matchPath('/life/money',path)};
 const browserPath='/browser';
@@ -371,7 +372,10 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  const moneyEnabled=isFlagOn('money');
  const v12=v12On();
  // V12: the bottom navigation and rails are Today, Study, Calendar, Life, Progress (spec section 8).
- const destinations=v12?optionA:osNavigation==='B'?(v8Navigation?(moneyEnabled?optionBV8:optionBV8MoneyOff):(moneyEnabled?optionBV7:optionBV7MoneyOff)):osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
+ const dataRouter=useContext(UNSAFE_DataRouterContext);
+ // Part G supplies /study; isolated phase-one builds still have /review.
+ const studyLanding=dataRouter&&matchRoutes(dataRouter.router.routes,'/study')?.some(match=>match.route.path==='/study'||match.route.path==='study');
+ const destinations=v12?(studyLanding?v12LandingTabs:optionA):osNavigation==='B'?(v8Navigation?(moneyEnabled?optionBV8:optionBV8MoneyOff):(moneyEnabled?optionBV7:optionBV7MoneyOff)):osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome();
  const universalSearch=isFlagOn('universalSearch');
  const browserDestination=!universalSearch&&v8Navigation&&!!matchPath(browserPath,location.pathname);
@@ -380,7 +384,6 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  searchLocation.current=location.pathname+location.search;
  const compactToday=location.pathname==='/'&&isFlagOn('life')&&getMode()!=='demo';
  const {entry}=useActiveFocus(compactToday&&home.data?.todayWorkspace!==null);
- const dataRouter=useContext(UNSAFE_DataRouterContext);
  useRouteGround(location.pathname,location.search);
  const beta=uiBeta,foundations=uiBeta,screens=uiBeta,baseMotion=uiBeta;
  const intent=useRouteIntent(baseMotion),warm=useRef(intent.warm);
