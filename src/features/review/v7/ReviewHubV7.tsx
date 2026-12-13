@@ -8,7 +8,7 @@ import {MoreActions} from '../../../ui/v7/ActionSheet';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {formatShortDate} from '../../../lib/format';
 import {useStudyUi} from '../../../data/StudyUiRelease';
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {Illustration} from '../../../ui/v7/Illustration';
 import {Link,useNavigate,useSearchParams} from 'react-router';
 import {useQuery} from '@tanstack/react-query';
@@ -112,13 +112,26 @@ export default function ReviewHubV7(){
   setSelected(next);
  }
  const waitingForRound=loading||!!afterExam&&!restored;
+
  const count=batch.length,totalDue=result.allDue,fresh=batch.filter(card=>card.state.state===0).length;
  const nextDue=useQuery({queryKey:['next-study-due',decks.dataUpdatedAt,settings.dataUpdatedAt],
   enabled:repair&&!pathSlug&&!loading&&!failed&&totalDue===0,queryFn:async()=>await getApi().getNextStudyDue?.()??null});
  // V20: the count counts to its new value when the round changes (a subject, a deck, a refresh); shown at once on load.
  const shownCount=useAnimatedNumber(count,!loading&&!failed);
  const libraryCount=(home.data?.projects??[]).reduce((sum,project)=>sum+project.cardsCount,0);
- const empty=!loading&&!failed&&restored&&!active&&count===0&&totalDue===0;
+ // OS-F9 (Owner: Review said "No cards yet" while Today offered 20 and Paths showed 36 overdue): Today's count comes from
+ // the home snapshot, the deck tree and queue from their own reads. When the snapshot says cards are due and those reads came
+ // back empty, the reads are the suspect (a stale or interrupted copy): read them again once, and if they still disagree say
+ // so, with Retry, instead of "No cards yet". ("36 overdue" on Paths counts checkpoints, not cards.)
+ const homeDue=home.data?.due??0;
+ const disagree=!loading&&!failed&&restored&&!active&&count===0&&totalDue===0&&homeDue>0;
+ const reread=useRef(false),[rereading,setRereading]=useState(false);
+ useEffect(()=>{
+  if(!disagree||reread.current)return;
+  reread.current=true;setRereading(true);
+  void Promise.allSettled([decks.refetch(),cards.refetch(),settings.refetch()]).finally(()=>setRereading(false));
+ },[disagree,decks,cards,settings]);
+ const empty=!loading&&!failed&&restored&&!active&&count===0&&totalDue===0&&!disagree;
  const hasCards=libraryCount>0||!!nextDue.data;
  const checkingLibrary=empty&&!hasCards&&(home.isPending||nextDue.isFetching);
  useEffect(()=>{
@@ -166,12 +179,15 @@ export default function ReviewHubV7(){
     {nextDue.data&&<>Next review · <time dateTime={nextDue.data.day}>{formatShortDate(nextDue.data.day,{zone:settings.data?.timeZone})}</time>
      {' · '+nextDue.data.count+(nextDue.data.count===1?' card':' cards')}</>}
    </EmptyMoment>)}
+  {disagree&&rereading&&<div role="status" className="v7-rv-hero v7-rv-pending"><p className="v7-rv-note">Loading review decks…</p><span aria-hidden="true"/><span aria-hidden="true"/></div>}
+  {disagree&&!rereading&&<div role="alert" className="v7-rv-error"><p>Today counts {homeDue} {homeDue===1?'card':'cards'} due, but your review decks came back empty. Try again.</p>
+   <Button onClick={()=>{reread.current=true;setRereading(true);void Promise.allSettled([decks.refetch(),cards.refetch(),settings.refetch(),home.refetch()]).finally(()=>setRereading(false));}}>Retry</Button></div>}
   {(waitingForRound||checkingLibrary)&&<div role="status" className="v7-rv-hero v7-rv-pending">
    <p className="v7-rv-note">Loading review decks…</p><span aria-hidden="true"/><span aria-hidden="true"/>
   </div>}
   {!waitingForRound&&failed&&<div role="alert" className="v7-rv-error"><p>Erratum: your review decks didn’t load. Try again.</p>
    <Button onClick={()=>{void decks.refetch();void cards.refetch();void settings.refetch();}}>Retry</Button></div>}
-  {!waitingForRound&&!failed&&!empty&&<>
+  {!waitingForRound&&!failed&&!empty&&!disagree&&<>
    <section className="v7-rv-hero" aria-label="Review counts" data-v7-layer="raised">
     {shortRound&&<h2 className="v7-card-title">A manageable round</h2>}
     {/* A2 · IL-03: all caught up. */}
