@@ -47,7 +47,6 @@ import {RulerSlider} from '../../../ui/v7/RulerSlider';
 import {AnimatedCalendarTransition} from './transitionChunk';
 import {v12On} from '../../../ui/v12/flag';
 import {BarSlot} from '../../../ui/v12/AppBar';
-import {V12Icon} from '../../../ui/v12/icons';
 import {v12DaySummary,v12RangeLabel,zoneShortName} from './v12Calendar';
 
 const views=['Day','Week','Month','Agenda'] as const;
@@ -460,7 +459,7 @@ export default function V7CalendarDay(){
      </>:dots.map(klass=><SubjectGlyph key={klass} klass={klass}/>)}</i>
     </button>;})}
   </nav>}
-  {(view==='day'||view==='week'||view==='agenda'&&!desktop&&overdueCount>0||planOpen)&&<div className="v7-cal-grid-actions" data-view={view}>
+  {(view==='day'||view==='week'||view==='agenda'&&!desktop&&overdueCount>0||planOpen)&&<div className="v7-cal-grid-actions" data-view={view} data-v12-planner-only={v12||undefined}>
    {!v12&&ready&&overdueCount>0&&<StatusBadge tone="warning" onClick={()=>setOverdueOpen(true)} label={overdueCount+' overdue. Triage'}>{overdueCount} overdue</StatusBadge>}
    {!v12&&ready&&view==='day'&&!desktop&&dueToday.length>0&&<DayDueDisclosure key={date} count={dueToday.length}>{dueRows}</DayDueDisclosure>}
    {((view==='day'||view==='week')&&date>=today||planOpen)&&<SuggestionsBanner inline hideBanner={v12} date={date} zone={zone} openPlanner={planOpen}
