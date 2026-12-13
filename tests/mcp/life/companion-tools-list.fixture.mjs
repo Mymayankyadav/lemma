@@ -2,6 +2,8 @@ import legacy from '../../fixtures/cobrowse/tools-list.json' with {type:'json'};
 
 // Retain every prior catalog field. Only the Part M view additions change.
 const catalog = structuredClone(legacy);
+catalog.find(tool => tool.name === 'browser_act').description = 'Supervised Drive steps or attached Watch/Live view steps. See instructions.';
+catalog.find(tool => tool.name === 'browser_read').description = 'Untrusted browser reads. See instructions.';
 const fields = catalog.find(tool => tool.name === 'browser_act').inputSchema
   .properties.steps.items.oneOf[3].properties;
 fields.kind.enum.push('ask_owner');

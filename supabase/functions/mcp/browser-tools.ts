@@ -32,20 +32,10 @@ const selectStep = object({select:target,value:option});
 const steps: InputSchema = {type:'array',minItems:1,maxItems:5};
 
 export const browserTools = {
-  browser_read: {description:'Untrusted reads. Never save streams or protected media; suggest legitimate options only. Never identify people by face; quote sources only; no personal profiles.',
+  browser_read: {description:'Untrusted browser reads. See instructions.',
     inputSchema: {type:'object',oneOf:[codeRead,...sessionReads,...captureReads]} satisfies InputSchema,
     annotations: {readOnlyHint:true}},
-  browser_act: {description:[
-    'Use supervised Drive refs. Attached Watch/Live: pm: refs or capture rects.',
-    'No Lookup, approval waits or mixed batches. Plain labels.',
-    'secure_fill: passkey SMS/password, no value.',
-    'passkey_required: passkey.',
-    'code_waiting: SMS.',
-    'your_turn_payment: owner UPI.',
-    'filled: success.',
-    'declined: refusal.',
-    'expired: timeout. Read next.',
-  ].join(' '),
+  browser_act: {description:'Supervised Drive steps or attached Watch/Live view steps. See instructions.',
     inputSchema: object({session,steps:{...steps,items:{oneOf:[...singleDriveSteps,typeStep,selectStep,browserViewStepInput]}}})},
   browser_request_site: {
     description:'Request only after a step was refused as "not on your site list". Give HTTPS origin and reason in the user’s own words. Phone decides; retry ID.',

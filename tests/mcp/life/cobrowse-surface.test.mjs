@@ -50,6 +50,18 @@ test('S-11 tools/list matches its snapshot for both protocols and carries the co
   }
 });
 
+test('Part M discovery fits the existing response budget with Research enabled', async () => {
+  for (const version of [modern,legacy]) {
+    const response = await serveLife(request('tools/list',{},version),profile({researchEnabled:async () => true}));
+    assert.equal(response.status,200);
+    const body = await response.text();
+    assert.ok(Buffer.byteLength(body) <= 8000);
+    const tools = JSON.parse(body).result.tools;
+    assert.equal(tools.some(tool => tool.name === 'research'),true);
+    assert.deepEqual(tools.filter(tool => tool.name !== 'research'),catalog);
+  }
+});
+
 test('compact discovery retains strict server variants, bounds and target semantics before dispatch', async () => {
   const dispatched = [];
   const rejected = [];

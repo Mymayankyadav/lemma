@@ -111,7 +111,7 @@ test('next relays an audited expired question as no answer, not a guess or anoth
   const delivered = {...message,id:key,seq:1,created_at:'2026-12-08T10:00:01Z'};
   const answer = {...value,payload:{kind:'owner_messages',messages:[delivered]}};
   assert.deepEqual(await next({value:answer}),{value:answer});
-  assert.deepEqual(await next({code:'timeout'}),{code:'timeout'});
+  assert.deepEqual(await next({code:'expired'}),{code:'expired'});
   const db = {async rpc(name) {
     assert.equal(name,'life_browser_next');
     return {data:{value},error:null};
