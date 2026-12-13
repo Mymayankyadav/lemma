@@ -48,10 +48,13 @@ begin
   perform life_test.ok(done->>'status'='completed' and done->>'seen'='2' and done->>'finished_at' is not null,'finish records counts and timestamp');
   perform life_test.ok(public.ai_runs_finish(life_test.id('owner'),run,'cursor',counts,'completed')=done,'exact finish replay');
   perform life_test.denies(format('select public.ai_runs_finish(%L,%L,%L,%L,%L)',life_test.id('owner'),run,'changed',counts,'completed'),'22023');
+  update public.ai_tags set name='My seminars' where user_id=life_test.id('owner') and name='Seminar';
   second_run:=public.ai_runs_start(life_test.id('owner'),'claude','manual');
   perform life_test.ok(second_run->>'run_id'<>first_run->>'run_id' and second_run->>'cursor'='cursor','new run carries completed cursor');
   perform life_test.ok(jsonb_array_length(second_run->'tags')=4 and jsonb_array_length(second_run->'approval_policies')=4,
     'seed replay does not duplicate');
+  perform life_test.ok(exists(select 1 from jsonb_array_elements(second_run->'tags') t where t->>'name'='My seminars')
+    and not exists(select 1 from jsonb_array_elements(second_run->'tags') t where t->>'name'='Seminar'), 'renamed seed is not recreated');
 end
 $runs$;
 reset role;

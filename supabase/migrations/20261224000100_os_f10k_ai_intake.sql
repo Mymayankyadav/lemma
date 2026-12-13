@@ -112,6 +112,7 @@ create table public.approval_policies (
 create table public.ai_processing_settings (
   user_id uuid primary key references auth.users(id) on delete cascade,
   paused boolean not null default false,
+  defaults_seeded_at timestamptz,
   updated_at timestamptz not null default statement_timestamp()
 );
 

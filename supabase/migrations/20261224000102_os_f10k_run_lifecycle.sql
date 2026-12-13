@@ -7,6 +7,7 @@ declare
   run public.ai_runs;
   previous_cursor text;
   paused boolean;
+  seeded_at timestamptz;
 begin
   if pg_catalog.current_setting('role',true) is distinct from 'service_role' then
     perform pg_catalog.set_config('lemma.source','app',true);
@@ -21,13 +22,14 @@ begin
   -- Share a lock with Settings; a start which follows a committed pause must
   -- see it. Do not create a run or seed anything when paused.
   insert into public.ai_processing_settings(user_id) values (p_owner) on conflict (user_id) do nothing;
-  select s.paused into strict paused from public.ai_processing_settings s where s.user_id=p_owner for update;
+  select s.paused,s.defaults_seeded_at into strict paused,seeded_at from public.ai_processing_settings s where s.user_id=p_owner for update;
   if paused then return pg_catalog.jsonb_build_object('status','paused'); end if;
   perform pg_catalog.set_config('lemma.source',p_client,true);
   perform pg_catalog.set_config('lemma.tool','runs.start',true);
   perform pg_catalog.set_config('lemma.summary','Start AI intake run',true);
 
-  -- Seed rule tags once, never overwrite the owner's name-matched settings.
+  -- Seed once, including when the owner subsequently renames a tag or removes a policy.
+  if seeded_at is null then
   insert into public.ai_tags(user_id,name,description,color)
     values (p_owner,'Seminar','Seminar, talk or lecture announcements','grey'),
       (p_owner,'Deadline','Messages with a deadline or due date','grey'),
@@ -40,8 +42,10 @@ begin
     values (p_owner,'life','tag','*','auto','settings'),
       (p_owner,'money','categorise','*','auto','settings'),
       (p_owner,'life','task','mail','auto','settings'),
-      (p_owner,'money','spending','mail','auto','settings')
+      (p_owner,'money','spending','*','auto','settings')
     on conflict (user_id,family,kind,origin,tag_id) do nothing;
+    update public.ai_processing_settings s set defaults_seeded_at=statement_timestamp() where s.user_id=p_owner;
+  end if;
   select r.cursor into previous_cursor from public.ai_runs r where r.user_id=p_owner
     and r.status='completed' order by r.finished_at desc,r.run_id desc limit 1;
   insert into public.ai_runs(user_id,client,trigger,cursor)
