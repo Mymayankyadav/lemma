@@ -48,9 +48,7 @@ export function AnswerOverview({ snapshot, invest, supplies, proposals, reviewCo
         subtitle={<PrivateText>{notice.detail}</PrivateText>} onOpen={() => void navigate(notice.href)}/>)}
     </div> : !bills.incomplete && <p className="money-meta">No bills or decisions need your attention.</p>}
   </section>;
-  return <div className="money-answer-overview">
-    <div className={redesigned ? "v12-card money-home-balances" : undefined}>
-    {redesigned && <div className="v12-money-title-row"><h2>Balances</h2><button type="button" className="v12-hide-amounts" aria-pressed={hidden} aria-label={hidden ? "Show amounts" : "Hide amounts"} onClick={hidden ? reveal : conceal}>{hidden ? <Eye size={16}/> : <EyeOff size={16}/>}<span>{hidden ? "Show" : "Hide"}</span></button></div>}
+  const balances = <>
     <dl className="money-answer-strip" data-has-allowance={allowanceMinor !== undefined || undefined} aria-label="Cash overview">
       <div><dt>Balance</dt><dd><Amount minor={balanceMinor}/></dd></div>
       <div><dt>Reserve</dt><dd><Amount minor={reserveMinor}/></dd></div>
@@ -64,14 +62,19 @@ export function AnswerOverview({ snapshot, invest, supplies, proposals, reviewCo
     {dailyMinor !== undefined && allowanceMinor === undefined && <p className="money-answer-daily money-meta">
       About <ForecastCeiling minor={dailyMinor} daily approximate={false}/> a day
     </p>}
-    </div>
+  </>;
+  return <div className="money-answer-overview">
+    {redesigned ? <div className="v12-card money-home-balances">
+      <div className="v12-money-title-row"><h2>Balances</h2><button type="button" className="v12-hide-amounts" aria-pressed={hidden} aria-label={hidden ? "Show amounts" : "Hide amounts"} onClick={hidden ? reveal : conceal}>{hidden ? <Eye size={16}/> : <EyeOff size={16}/>}<span>{hidden ? "Show" : "Hide"}</span></button></div>
+      {balances}
+    </div> : balances}
     {redesigned ? <>
       <section className="money-answer-chart"><ul className="v12-rows"><li><Link className="v12-row" to="/money/forecast"><span className="v12-row-copy"><span className="v12-row-title">Forecast</span></span><span className="v12-row-end"><ChevronRight aria-hidden="true"/></span></Link></li></ul>
       {!snapshot.forecast && <p className="money-meta">{snapshot.accounts.some(account => !account.archived) ? <Link to="/money/accounts">Confirm balances to see a forecast</Link> : <Link to="/money/accounts/new">Add an account to see a forecast</Link>}</p>}</section>
       {showNeeds && next}
       {!showNeeds && bills.error && <MoneyError retry={bills.retry}>Could not load current bills.</MoneyError>}
       {!showNeeds && bills.loading && <MoneyLoading/>}
-      <MoneyAreaRows invest={invest} supplies={supplies} netWorth={snapshot.netWorth?.value} investmentValue={snapshot.investmentValue.value}/>
+      <MoneyAreaRows invest={invest} supplies={supplies} netWorth={snapshot.netWorth?.grade === "missing" ? undefined : snapshot.netWorth?.value} investmentValue={snapshot.investmentValue.grade === "missing" ? undefined : snapshot.investmentValue.value}/>
     </> : <><Forecast snapshot={snapshot} afterChart={next}/>
     <div className="money-answer-list" aria-label="Money accounts and investments">
       <ListRow title="Accounts" leading={<Landmark/>} value={<Amount minor={snapshot.netWorth?.value}/>}
