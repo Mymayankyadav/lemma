@@ -6,6 +6,7 @@ import type { MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Field, Sheet } from '../../ui/v7/components';
 import { ListRow, Sheet as V8Sheet } from '../../ui/v8';
+import { v12On } from '../../ui/v12/flag';
 import { useMoneyAction } from './actions';
 import { Amount, MoneyEmpty, MoneyFigure, MoneyLink, MoneyRow, MoneySection, PrivateText, useMoneyPrivacy } from './components';
 import { CashEventTotal, CashForecastSummary, cashBelowReserve, FanChart } from './FanChart';
@@ -55,7 +56,7 @@ export function Forecast({ snapshot, afterChart }: { snapshot: MoneySnapshot; af
       return <>
         <section className="money-answer-chart">
           <h2>Cash forecast</h2>
-          {hasAccounts ? <MoneyEmpty title="No current cash forecast" action={<MoneyLink to="/money/accounts">Check accounts</MoneyLink>}>
+          {v12On() ? <p className="money-meta">{hasAccounts ? <Link to="/money/accounts">Confirm balances to see a forecast</Link> : <Link to="/money/accounts/new">Add an account to see a forecast</Link>}</p> : hasAccounts ? <MoneyEmpty title="No current cash forecast" action={<MoneyLink to="/money/accounts">Check accounts</MoneyLink>}>
             Confirm balances and upcoming commitments to update the forecast.
           </MoneyEmpty> : <MoneyEmpty title="Add your first account" action={<MoneyLink to="/money/accounts/new" primary>Add account</MoneyLink>}>
             Start with cash, a bank account or a card. You can also <Link to="/money/import">import a statement</Link>.
