@@ -97,7 +97,7 @@ export default function ReviewHubV7(){
  const outlook=useMemo(()=>subjectForecast(forecast.data??[]),[forecast.data]);
  // Home supplies both the after-exam state and the OS-F9 consistency check.
  // Keep the same layout through background reads with an existing snapshot.
- const baseLoading=[decks,cards,settings,home].some(queryWaiting);
+ const baseLoading=[decks,cards,settings,home].some(queryWaiting)||!!afterExam&&queryWaiting(insights);
  const loading=baseLoading||!restored;
  const failed=[decks,cards,settings].some(queryFailed)||restoreFailed;
  // N151 · AN3: "as of HH:MM" beside the hub's numbers when any of them come from the saved copy, not the server.
@@ -117,8 +117,9 @@ export default function ReviewHubV7(){
  const noDue=!active&&count===0&&totalDue===0;
  // These two reads only matter for an empty queue. Start them together, even
  // while the unfinished round is being restored. The library owns first-use.
- const checkLibrary=!baseLoading&&!failed&&noDue;
- const library=useQuery({queryKey:['v7-cards','review-library'],enabled:checkLibrary,
+ const homeDue=home.data?.due??0;
+ const checkLibrary=!baseLoading&&!failed&&noDue&&homeDue===0;
+ const library=useQuery({queryKey:['cards','review-library'],enabled:checkLibrary,
   queryFn:()=>getApi().searchCardsPage({query:'',offset:0})});
  const checkNext=checkLibrary&&repair&&!pathSlug;
  const nextDue=useQuery({queryKey:['next-study-due',version],enabled:checkNext,
@@ -129,7 +130,6 @@ export default function ReviewHubV7(){
  // the home snapshot, the deck tree and queue from their own reads. When the snapshot says cards are due and those reads came
  // back empty, the reads are the suspect (a stale or interrupted copy): read them again once, and if they still disagree say
  // so, with Retry, instead of "No cards yet". ("36 overdue" on Paths counts checkpoints, not cards.)
- const homeDue=home.data?.due??0;
  const disagree=!loading&&!failed&&restored&&!active&&count===0&&totalDue===0&&homeDue>0;
  const reread=useRef(false),[rereading,setRereading]=useState(false);
  useEffect(()=>{
@@ -138,11 +138,12 @@ export default function ReviewHubV7(){
   void Promise.allSettled([decks.refetch(),cards.refetch(),settings.refetch()]).finally(()=>setRereading(false));
  },[disagree,decks,cards,settings]);
  const guardPending=rereading||disagree&&!reread.current;
- const checkingLibrary=checkLibrary&&(queryWaiting(library)||checkNext&&queryWaiting(nextDue));
  const libraryEmpty=library.data?.rows?.length===0&&library.data.nextOffset===null&&!nextDue.data;
+ const projects=useQuery({queryKey:['projects'],queryFn:()=>getApi().listProjects(),enabled:checkLibrary&&libraryEmpty});
+ const checkingLibrary=checkLibrary&&(queryWaiting(library)||checkNext&&queryWaiting(nextDue)||libraryEmpty&&queryWaiting(projects));
  const status=studyStatus({
   pending:loading||guardPending||checkingLibrary,
-  failed:failed||noDue&&queryFailed(home)||checkLibrary&&queryFailed(library)||disagree&&!guardPending,
+  failed:failed||noDue&&queryFailed(home)||checkLibrary&&(queryFailed(library)||libraryEmpty&&queryFailed(projects))||disagree&&!guardPending,
   empty:noDue,
  });
  const waitingForRound=status==='loading';
@@ -152,6 +153,7 @@ export default function ReviewHubV7(){
   const reads:Promise<unknown>[]=[decks.refetch(),cards.refetch(),settings.refetch(),home.refetch()];
   if(checkLibrary)reads.push(library.refetch());
   if(checkNext)reads.push(nextDue.refetch());
+  if(checkLibrary&&libraryEmpty)reads.push(projects.refetch());
   void Promise.allSettled(reads).finally(()=>setRereading(false));
  }
  useEffect(()=>{
@@ -165,8 +167,8 @@ export default function ReviewHubV7(){
      :hasScheduledReviews(forecast.data)?<Chart compact title="Due each day" kind="stacked" data={outlook.data}
       series={outlook.series} format={value=>String(Math.round(value))}
       summary={(forecast.data??[]).reduce((sum,day)=>sum+day.due,0).toLocaleString()+' due in 14 days'}/>
-     :queryWaiting(forecast)&&forecast.fetchStatus==='fetching'?<p role="status" className="v7-rv-note">Loading the forecast…</p>
      :forecast.data===undefined&&forecast.fetchStatus==='paused'?<p className="v7-rv-note">Connect to load the forecast.</p>
+     :queryWaiting(forecast)?<p role="status" className="v7-rv-note">Loading the forecast…</p>
      :<p className="v7-rv-note">No reviews scheduled in the next 14 days</p>}
    </div>
    <section className="v7-rv-section" aria-label="Memory, last 30 days">
@@ -198,7 +200,7 @@ export default function ReviewHubV7(){
    <p>{manageable.length} cards · about {Math.max(1,Math.ceil(manageable.length*secondsPerCard/60))} min</p>
    <div className="v7-exam-actions"><Button disabled={busy} onClick={()=>{void start(manageable,[...enabled])}}>Start manageable round</Button></div>
   </section>}
-  {status==='empty'&&(libraryEmpty?<FirstCardPanel reviewEmpty libraryEmpty hasPaths={(home.data?.projects??[]).some(project=>!project.system&&project.status!=='archived')}
+  {status==='empty'&&(libraryEmpty?<FirstCardPanel reviewEmpty libraryEmpty hasPaths={(projects.data??[]).some(path=>!path.system&&path.status!=='archived')}
    fallback={v12On()?<div className="v7-rv-first"><EmptyMoment art="review" title="No cards yet"/>
     <Link className="v7-button v7-primary" to="/cards?new=1"><span>Create your first card</span></Link></div>
     :<EmptyMoment art="review" title="No cards yet" action={{label:'Create your first card',to:'/cards?new=1'}}/>}/>

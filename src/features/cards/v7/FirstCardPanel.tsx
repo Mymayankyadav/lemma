@@ -49,7 +49,7 @@ function StandaloneCardPanel(props:OwnedPanelProps){
  const api=props.ownerId?getApi():getFirstCardDemoApi();
  const library=useQuery({queryKey:['first-use','first-card-library',props.ownerId],
   queryFn:()=>{if(!api)throw new Error('First card unavailable');return api.searchCardsPage({query:'',offset:0});},enabled:!!api});
- return <CardPanel {...props} libraryEmpty={library.isSuccess&&library.data.rows.length===0&&library.data.nextOffset===null}/>;
+ return <CardPanel {...props} libraryEmpty={library.isSuccess&&!library.isFetching&&library.data.rows.length===0&&library.data.nextOffset===null}/>;
 }
 function CardPanel({fallback=null,initial,onCancel,onSaved,stayOnSave,reviewEmpty=false,libraryEmpty=false,hasPaths,ownerId,epoch}:OwnedPanelProps){
  const navigate=useNavigate(),queryClient=useQueryClient(),heading=useId();
@@ -94,7 +94,7 @@ function CardPanel({fallback=null,initial,onCancel,onSaved,stayOnSave,reviewEmpt
      // Keep the entered values across reload without dispatching this rejected intent again.
      try{sessionStorage.setItem(pendingKey,JSON.stringify(rejected));}catch{/* Values remain available in this view. */}
      if(active())setPending(rejected);
-     void queryClient.invalidateQueries({queryKey:['first-use','first-card-library']});
+     void queryClient.invalidateQueries({predicate:query=>['first-use','cards','v7-cards'].includes(String(query.queryKey[0]))});
      return null;
     }
     // Known validation failures have not written anything; keep the text editable.
@@ -153,7 +153,7 @@ function CardPanel({fallback=null,initial,onCancel,onSaved,stayOnSave,reviewEmpt
   }}>Dismiss draft</Button>
   {error&&<p role="alert">{error}</p>}
  </section>;
- if(!api||!pending&&!open&&!empty)return fallback;
+ if(!api||!pending&&!open&&(!empty||hasPaths===undefined&&!projects.isSuccess))return fallback;
  const callToAction=(hasPaths??paths.length>0)?'Create your first card':'Create a path and card';
  if(reviewEmpty&&!open&&!pending)return <section aria-label="First card" className={v12On()?'v7-rv-first':undefined}>
   {v12On()?<><EmptyMoment art="review" title="No cards yet"/>

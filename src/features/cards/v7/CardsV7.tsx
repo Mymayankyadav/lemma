@@ -90,8 +90,9 @@ export default function CardsV7({embedded=false,selected,onFirst}:{embedded?:boo
  const loaded=useMemo(()=>cards.data?.pages.flatMap(page=>page.rows)??[],[cards.data]);
  const rows=useMemo(()=>sortCards(state==='due'?loaded.filter(row=>row.status!=='suspended'&&isDueToday(row,now,zone)):loaded,sort),[loaded,state,sort,now,zone]);
  const active=!!(slug||checkpoint||state!=='all'||comments||search);
- const status=studyStatus({pending:queryWaiting(cards)||state==='due'&&queryWaiting(settings)||!active&&rows.length===0&&queryWaiting(projects),
-  failed:queryFailed(cards)||state==='due'&&queryFailed(settings),empty:rows.length===0&&!cards.hasNextPage});
+ const needsPaths=!active&&rows.length===0&&!cards.hasNextPage;
+ const status=studyStatus({pending:queryWaiting(cards)||state==='due'&&queryWaiting(settings)||needsPaths&&queryWaiting(projects),
+  failed:queryFailed(cards)||state==='due'&&queryFailed(settings)||needsPaths&&queryFailed(projects),empty:rows.length===0&&!cards.hasNextPage});
  useEffect(()=>{if(status==='ready'||status==='empty')onFirst?.(rows[0]?.noteNo??null);},[status,rows,onFirst]);
  const bySlug=useMemo(()=>new Map((projects.data??[]).map(row=>[row.slug,row])),[projects.data]);
  const paths=(projects.data??[]).filter(row=>!row.system);
@@ -129,7 +130,7 @@ export default function CardsV7({embedded=false,selected,onFirst}:{embedded?:boo
    <Button small aria-haspopup="dialog" onClick={()=>setFiltersOpen(true)}>Filter{filterCount?' · '+filterCount:''}</Button>
   </div>}
   {status==='loading'&&<div className="v7-cards-pending" role="status" aria-label="Loading cards"><Skeleton/><Skeleton/></div>}
-  {status==='error'&&<div role="alert" className="v7-cards-empty"><p>Erratum: cards didn’t load. Try again.</p><Button onClick={()=>{void cards.refetch();if(state==='due')void settings.refetch();}}>Try again</Button></div>}
+  {status==='error'&&<div role="alert" className="v7-cards-empty"><p>Erratum: cards didn’t load. Try again.</p><Button onClick={()=>{void cards.refetch();if(state==='due')void settings.refetch();if(needsPaths)void projects.refetch();}}>Try again</Button></div>}
   {status==='ready'&&<ul className="v7-cards-list" aria-label="Cards">{rows.map(row=><Row key={row.noteNo} row={row} project={bySlug.get(row.projectSlug)} now={now} zone={zone} selected={selected}/>)}</ul>}
   {status==='empty'&&active&&<EmptyMoment art="cards" title="∅ No cards match these filters" action={{label:'Clear filters',onClick:()=>{setSlug('');setCheckpoint('');setState('all');setComments(false);setSearch('');}}}/>}
   {/* Keep a recoverable first-card draft accessible even if the write filled the library. */}
