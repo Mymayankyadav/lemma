@@ -331,7 +331,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
   setParams(next);
  }
  return <main id="main-content" ref={pathRoot} className={'v7-page v7-path '+klass} aria-label="Path" data-path-view={v8?pathView:undefined}>
-  <DetailHeader title={project.title} back="/projects" compact={<><Emblem subject={subject} seed={project.id} size={24} tier="glyph" animate={false}/><ProgressRing done={data.done} total={data.total}/></>}
+  <DetailHeader title={project.title} back="/projects" parent={v12On()&&hasExam&&tab==='Exam'&&sitting.status==='active'?'Exam':undefined} compact={<><Emblem subject={subject} seed={project.id} size={24} tier="glyph" animate={false}/><ProgressRing done={data.done} total={data.total}/></>}
    extraAction={<MoreActions label="More path actions" title={project.title} items={[
    {label:'Switch path',hint:'Open another path in the same place',icon:<MEANING_ICON.switchPath aria-hidden="true"/>,onClick:()=>setSwitcher(true)},
    ...(beta&&estimates.total>0&&!estimates.hasCapacity?[{label:'Set time',icon:<Clock3 aria-hidden="true"/>,onClick:()=>navigate(scheduleHref)}]:[]),

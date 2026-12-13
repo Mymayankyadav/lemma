@@ -205,7 +205,8 @@ export default function FocusV7(){
   {v12On()?<V12Bar tier="focus" titleAs="p" title="Focus" sub="No session running" leading={<BarSlot icon="close" label="Close" onClick={()=>{void navigate('/');}}/>}/>
    :<ImmersiveHeader leave={<Link className="v7-icon-button" to="/" aria-label="Back to Today"><ChevronDown aria-hidden="true"/></Link>} center={<span className="v7-meta">Focus</span>}/>}
   <div className="v7-focus-empty"><h1 className="v7-hub-title">No session running</h1><p className="v7-meta">Start one from Today, from a study block, or with Quick focus.</p>
-   <Link className="v7-button v7-primary" to="/"><span>Go to Today</span></Link></div>
+   <Link className="v7-button v7-primary" to="/"><span>Go to Today</span></Link>
+   {v12On()&&<Link className="v7-button v7-secondary" to="/mindful"><span>Take a mindful pause</span></Link>}</div>
  </>}</PopOutSurface>;
  const word=focusWord(entry),clock=focusClock(entry,now),eyebrow=focusEyebrow(entry),onBreak=word==='Break';
  const menuNote=clock.endsAt?'This phase ends at '+clockTime(clock.endsAt,Intl.DateTimeFormat().resolvedOptions().timeZone)+'.':undefined;

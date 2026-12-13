@@ -41,9 +41,9 @@ export default function ComingSoonGoals({today = new Date()}: {today?: Date}) {
           <p className="v12-practice-state">Planned today</p>
           <div className="v12-actions-row">
             <button type="button" className="v12-btn v12-primary" disabled>Log practice</button>
-            <button type="button" className="v12-link-button" disabled>View goal</button>
+            <Link className="v12-link-button" to="/goals/detail">View goal</Link>
           </div>
-          <button type="button" className="v12-link-button v12-practice-change" disabled>Change practice</button>
+          <Link className="v12-link-button v12-practice-change" to="/goals/plan">Change practice</Link>
         </section>
         <section className="v12-card v12-week" aria-labelledby="goals-week-title">
           <p className="v12-meta">{short(week[0], {month: 'short', day: 'numeric'})} – {short(week[6], {month: 'short', day: 'numeric'})}</p>
@@ -57,18 +57,18 @@ export default function ComingSoonGoals({today = new Date()}: {today?: Date}) {
           })}</ol>
           <div className="v12-week-inspector">
             <div><strong>{short(today, {weekday: 'short', month: 'short', day: 'numeric'})}</strong><p className="v12-support">No check-in recorded</p></div>
-            <button type="button" className="v12-link-button" disabled>Log this day</button>
+            <Link className="v12-link-button" to="/goals/log">Log this day</Link>
           </div>
-          <button type="button" className="v12-link-button" disabled>Set a weekly goal</button>
+          <Link className="v12-link-button" to="/goals/new">Set a weekly goal</Link>
         </section>
       </div>
       <section className="v12-section" aria-labelledby="goals-list-title">
         <h2 id="goals-list-title" className="v12-section-title">Your goals</h2>
         <ul className="v12-rows v12-goal-rows">{sampleGoals.map(goal => <li key={goal.title}>
-          <button type="button" className="v12-row" disabled>
+          <Link className="v12-row" to="/goals/detail">
             <span className="v12-row-copy"><span className="v12-row-title">{goal.title}</span><span className="v12-row-sub">{goal.line}</span></span>
             <span className="v12-row-end">{goal.target}<ChevronRight aria-hidden="true"/></span>
-          </button></li>)}</ul>
+          </Link></li>)}</ul>
       </section>
       <Link className="v12-link-button v12-coming-soon-more" to="/insights">Analytics overview</Link>
       <p className="v12-meta">Goals and habits are coming soon. Nothing you see here is recorded.</p>

@@ -1,5 +1,5 @@
 import {ChevronRight} from 'lucide-react';
-import {useNavigate} from 'react-router';
+import {Link, useNavigate} from 'react-router';
 import {AppBar} from '../../ui/v8';
 import '../../ui/v12/body.css';
 
@@ -23,17 +23,17 @@ export default function ComingSoonMindful() {
         <p className="v12-feature-eyebrow">1 minute · Touch or sight</p>
         <h2 id="mindful-feature-title" className="v12-display v12-feature-title">At your desk</h2>
         <p className="v12-support">Arrive at the desk before opening the next thing.</p>
-        <div className="v12-actions-row"><button type="button" className="v12-btn v12-primary" disabled>Open practice</button></div>
+        <div className="v12-actions-row"><Link className="v12-btn v12-primary" to="/mindful/setup">Open practice</Link></div>
       </section>
       <section className="v12-section" aria-labelledby="mindful-more-title">
         <h2 id="mindful-more-title" className="v12-section-title">More practices</h2>
         <ul className="v12-rows">{practices.map(practice => <li key={practice.title}>
-          <button type="button" className="v12-row" disabled>
+          <Link className="v12-row" to="/mindful/setup">
             <span className="v12-row-copy"><span className="v12-row-title">{practice.title}</span><span className="v12-row-sub">{practice.line}</span></span>
             <span className="v12-row-end" aria-hidden="true"><ChevronRight/></span>
-          </button></li>)}</ul>
+          </Link></li>)}</ul>
       </section>
-      <button type="button" className="v12-link-button v12-coming-soon-more" disabled>Practice history<ChevronRight aria-hidden="true"/></button>
+      <Link className="v12-link-button v12-coming-soon-more" to="/mindful/history">Practice history<ChevronRight aria-hidden="true"/></Link>
     </div>
   </main>;
 }

@@ -25,15 +25,15 @@ frame's tier).
 | VP17 settings | done | index groups and titles (Q10), page bars and the Beta page |
 | VP15 reader | partly | library under Study (tabs, Library current), reading bar (Search book, Reading tools); reader page bodies not done |
 | VP19 calendar | partly | day card head, empty state, help line, Tasks count, range labels, money dates behind a menu item |
-| VP20 calendar new | not done | 3-day view, phone week tiles, sheets as detail pages |
+| VP20 calendar new | partly | 3 days view (`?view=week&span=3`), week and three-day cards with the zone and the phone's day tiles, month card; sheets as detail pages, agenda and the 20 feature frames not done |
 | VP16 life / progress | partly | Life detail bars (titles, parent lines, menus), Activity line; hub bodies stay v8 |
 | VP14 round / tutor | partly | Focus, review round and welcome bars; tutor bars unchanged |
 | VP10 today | done | body redesigned to today-after and today-first-use (Q20) |
 | VP13 path | partly | bars match; session bar "Sessions"; Track this course / Log focus time entries |
 | VP12 study hub | bars and structure match | no change found needed in jsdom; visual check waits for captures |
 | VP11 search | structure matches | Lemma bar chips, groups and footer already match; names kept (below); desktop palette (Q19) not done |
-| VP21 goals & habits | partly | overview "Coming soon" preview at `/goals`; entries from Progress, More, Today, path, session |
-| VP22 mindful | partly | library "Coming soon" preview at `/mindful`; entries from Life, More, Today |
+| VP21 goals & habits | done as drawn | overview and the ten sub-screens (`/goals/:screen`: new, detail, edit, plan, log, history, sources, review, milestones, manage), every control off, links only between previews |
+| VP22 mindful | done as drawn | library and the seven sub-screens (`/mindful/:screen`: setup, narration, player, paused, transcript, reflection, history), every control off; Focus (idle) offers "Take a mindful pause" |
 
 ### Kept where the frame and the app differ (behaviour kept, look matched)
 
@@ -68,3 +68,19 @@ frame's tier).
 2. `path-exam-countdown` shows the parent line "Exam" where `path-exam` shows "Paths"; the app keeps "Paths".
 3. cal10-25 (shutdown) or the app's Close the day?
 4. Today's View all: the frame links to Inbox; here it opens the full Needs you list. Keep?
+
+### Rounds (Owner's method: compare, one fix pass, re-check)
+
+Captures: Playwright Chromium, flags `v8Look,v12Look` (and the shell flags), Beta on, demo data, day and night, phone 390x844,
+tablet 1180x820, desktop 1280x800; side-by-side pairs of every captured frame against its frame. 491 of the 804 core
+frames per mode are reachable by one route and a few clicks; the rest are flows the demo cannot reach (reader bodies need a
+prepared book, oauth, money writes) or VP20 feature frames with no screen yet.
+
+**Round 1**: 17 gaps listed. Fixed: Goals and Mindful sub-screens (G1, G2), the 3 days view, week and three-day cards, phone
+day tiles, month card (G3 to G6), Focus idle (ambient field, mindful pause), Welcome (Close, lockup, footer), Settings index
+row icons on phones, path-exam countdown parent line "Exam" (frame). Open after round 1: block details, jump to date and
+planning as pages (G10), agenda (G11), settings dialogs and pages (G12), source manager page (G13), reader bodies (G14),
+Life hub bodies (G15), 20 VP20 feature frames (G16). Kept: desktop calendar side panel (G17).
+
+Frame bugs (not copied): review-run (round header over the "No review in progress" body), welcome (the mark clipped at the
+left edge), calendar day frames (the selected day's header drawn the full width).

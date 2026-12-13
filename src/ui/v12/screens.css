@@ -677,3 +677,59 @@ html[data-v8][data-v12] .v12-cal-help {
 @media (min-width: 900px) {
   html[data-v8][data-v12] .v12-cal-day-title h2 { font-size: 15px; }
 }
+
+/* V12 · VP20 (frames cal10-02, -03, -04): the multi-day grid and the month are each one card, with a title, the
+   zone, and on phones the week's day tiles above the grid. */
+html[data-v8][data-v12] .v12-cal-card {
+  display: grid;
+  min-inline-size: 0;
+  overflow: hidden;
+  border: 1px solid var(--v12-border);
+  border-radius: var(--v12-r-lg);
+  background: var(--v12-surface);
+}
+html[data-v8][data-v12] .v12-cal-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; }
+html[data-v8][data-v12] .v12-cal-card-head h2 { margin: 0; color: var(--v12-text); font: 600 16px/1.3 var(--v12-font-ui); letter-spacing: -0.015em; }
+html[data-v8][data-v12] .v12-cal-zone {
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--v7-role-status-info) 28%, transparent);
+  border-radius: 6px;
+  background: var(--v7-role-status-info-subtle);
+  color: var(--v7-role-status-info);
+  font: 600 11px/1.25 var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v12-cal-tiles { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0 12px 12px; list-style: none; }
+html[data-v8][data-v12] .v12-cal-tiles button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  inline-size: 100%;
+  min-block-size: 48px;
+  padding: 6px 0;
+  border: 1px solid var(--v12-border);
+  border-radius: var(--v12-r-sm);
+  background: var(--v12-surface);
+  color: var(--v12-text);
+  font: 400 11px/1.2 var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v12-cal-tiles button strong { font: 600 16px/1.2 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-cal-tiles button[aria-pressed="true"] { border-width: 2px; border-color: var(--v12-accent); background: var(--v12-accent-soft); color: var(--v12-accent-ink); }
+html[data-v8][data-v12] .v12-cal-card > .v7-wk, html[data-v8][data-v12] .v12-cal-card > .v7-mo { border: 0; border-block-start: 1px solid var(--v12-border); border-radius: 0; }
+/* Month (frame cal10-04): flat bordered cells with colour dots; no heat tint, no key. */
+html[data-v8][data-v12] .v12-cal-card .v7-mo { padding: 12px; gap: 8px; }
+html[data-v8][data-v12] .v12-cal-card .v7-mo-grid button { min-block-size: 44px; border-radius: 0; background: var(--v12-surface); box-shadow: inset 0 0 0 1px var(--v12-border); }
+html[data-v8][data-v12] .v12-cal-card .v7-mo-grid button[data-tint] { background: var(--v12-surface); color: var(--v12-text); }
+html[data-v8][data-v12] .v12-cal-card .v7-mo-grid button[data-outside] { color: var(--v12-muted); background: transparent; }
+html[data-v8][data-v12] .v12-cal-card .v7-mo-grid button[data-selected="true"] { outline: 2px solid var(--v12-accent); outline-offset: -2px; background: var(--v12-accent-soft); }
+html[data-v8][data-v12] .v12-cal-card .v7-mo-grid button[data-today="true"] { box-shadow: inset 0 0 0 1.5px var(--v12-accent); }
+html[data-v8][data-v12] .v12-cal-card .v7-mo-grid button > span { font: 500 13px/16px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-cal-card .v7-mo-legend { display: none; }
+html[data-v8][data-v12] .v12-strip-date { white-space: nowrap; flex: 0 1 auto; }
+/* The grid's column heads (frames cal10-02, -03): boxed, the picked day filled with the accent edge. */
+html[data-v8][data-v12] .v12-cal-card .v7-wk-head { border-block-start: 1px solid var(--v12-border); gap: 0; }
+html[data-v8][data-v12] .v12-cal-card .v7-wk-day { min-block-size: 44px; border-inline-start: 1px solid var(--v12-border); border-radius: 0; gap: 0; }
+html[data-v8][data-v12] .v12-cal-card .v7-wk-day small { font: 400 10px/1.2 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-cal-card .v7-wk-day > span { inline-size: auto; block-size: auto; border-radius: 0; box-shadow: none; font: 600 17px/1.2 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-cal-card .v7-wk-day[data-selected="true"] { box-shadow: inset 0 0 0 2px var(--v12-accent); background: var(--v12-accent-soft); }
+html[data-v8][data-v12] .v12-cal-card .v7-wk-day[data-today="true"] > span, html[data-v8][data-v12] .v12-cal-card .v7-wk-day[data-selected="true"] > span { box-shadow: none; background: transparent; color: var(--v12-accent-ink); }
+html[data-v8][data-v12] .v12-cal-card .v7-wk-day em { display: none; }

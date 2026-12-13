@@ -344,3 +344,72 @@ html[data-v8][data-v12] .v12-goal-rows .v12-row-end { display: inline-flex; alig
 /* Goal entries on a path (Track this course) and a session (Log focus time): they open the Goals & habits preview. */
 html[data-v8][data-v12] .v12-goal-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-block-start: 8px; }
 html[data-v8][data-v12] .v12-goal-entry-status { color: var(--v12-muted); font: 400 13px/18px var(--v12-font-ui); }
+
+/* Goals & habits and Mindful sub-screens (VP21, VP22): the frames' forms, tables and cards, every control off. */
+html[data-v8][data-v12] .v12-pv-body { gap: 16px; }
+html[data-v8][data-v12] .v12-pv-links { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--v12-muted); font: 400 14px/20px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-pv-links a, html[data-v8][data-v12] .v12-pv-right { display: inline-flex; align-items: center; gap: 2px; min-block-size: 44px; color: var(--v12-accent-ink); font: 600 15px/20px var(--v12-font-ui); text-decoration: none; }
+html[data-v8][data-v12] .v12-pv-links a:last-child:not(:first-child), html[data-v8][data-v12] .v12-pv-right { text-decoration: underline; text-underline-offset: 3px; }
+html[data-v8][data-v12] .v12-pv-links svg { inline-size: 16px; block-size: 16px; }
+html[data-v8][data-v12] .v12-pv-title { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+html[data-v8][data-v12] .v12-pv-card { display: grid; gap: 12px; }
+html[data-v8][data-v12] .v12-pv-card > .v12-h2 { font-size: 18px; line-height: 24px; }
+html[data-v8][data-v12] .v12-pv-field { display: grid; gap: 4px; color: var(--v12-text); font: 600 14px/20px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-pv-field :is(input, select, textarea) {
+  box-sizing: border-box; inline-size: 100%; min-block-size: 44px; padding: 8px 12px; border: 1px solid var(--v12-control-border);
+  border-radius: var(--v12-r-sm); background: var(--v12-surface); color: var(--v12-text); font: 400 16px/24px var(--v12-font-ui); opacity: 1;
+}
+html[data-v8][data-v12] .v12-pv-field textarea { min-block-size: 76px; resize: none; }
+html[data-v8][data-v12] .v12-pv-field ::placeholder { color: var(--v12-muted); opacity: 1; }
+html[data-v8][data-v12] .v12-pv-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+html[data-v8][data-v12] .v12-pv-choices { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+html[data-v8][data-v12] .v12-pv-choices legend { padding: 0; color: var(--v12-text); font: 600 14px/20px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-pv-options { display: grid; gap: 8px; }
+html[data-v8][data-v12] .v12-pv-options.v12-pv-chips { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+html[data-v8][data-v12] .v12-pv-option {
+  display: flex; align-items: center; gap: 8px; min-block-size: 44px; padding: 0 12px; border: 1px solid var(--v12-border);
+  border-radius: var(--v12-r-sm); background: var(--v12-surface); color: var(--v12-text); font: 400 15px/20px var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v12-pv-option[data-on] { background: var(--v12-accent-soft); border-color: var(--v12-accent); }
+html[data-v8][data-v12] .v12-pv-option input { accent-color: var(--v12-accent); }
+html[data-v8][data-v12] .v12-pv-chip {
+  min-block-size: 44px; border: 1px solid var(--v12-control-border); border-radius: var(--v12-r-sm); background: var(--v12-surface);
+  color: var(--v12-text); font: 500 14px/20px var(--v12-font-ui); opacity: 1;
+}
+html[data-v8][data-v12] .v12-pv-chip[aria-pressed="true"] { border-color: var(--v12-accent); background: var(--v12-accent-soft); color: var(--v12-accent-ink); }
+html[data-v8][data-v12] .v12-pv-kv { display: grid; margin: 0; }
+html[data-v8][data-v12] .v12-pv-kv > div { display: flex; justify-content: space-between; gap: 12px; padding-block: 8px; border-block-end: 1px solid var(--v12-hairline); color: var(--v12-muted); font: 400 14px/20px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-pv-kv dd { margin: 0; color: var(--v12-text); font-weight: 600; text-align: end; }
+html[data-v8][data-v12] .v12-pv-entries { display: grid; gap: 0; }
+html[data-v8][data-v12] .v12-pv-entries li { display: grid; gap: 2px; padding-block: 12px; border-block-end: 1px solid var(--v12-hairline); }
+html[data-v8][data-v12] .v12-pv-entries li:last-child { border-block-end: 0; }
+html[data-v8][data-v12] .v12-pv-entries strong { font: 650 18px/24px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-pv-entry-actions { display: flex; gap: 16px; padding-block-start: 6px; }
+html[data-v8][data-v12] .v12-pv-timeline { display: grid; }
+html[data-v8][data-v12] .v12-pv-timeline li { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; padding-block: 14px; border-block-start: 1px solid var(--v12-hairline); }
+html[data-v8][data-v12] .v12-pv-timeline code { color: var(--v12-muted); font: 400 14px/24px var(--v12-font-mono, ui-monospace, monospace); }
+html[data-v8][data-v12] .v12-pv-timeline strong { font: 650 16px/24px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-pv-milestones { display: grid; gap: 10px; }
+html[data-v8][data-v12] .v12-pv-milestones li { display: grid; gap: 2px; padding: 12px; border: 1px solid var(--v12-border); border-radius: var(--v12-r-sm); background: var(--v12-surface); }
+html[data-v8][data-v12] .v12-pv-milestones li[data-earned] { border-color: var(--v7-role-status-success); background: var(--v7-role-status-success-subtle); }
+html[data-v8][data-v12] .v12-pv-milestones .v12-display { font-size: 20px; }
+html[data-v8][data-v12] .v12-pv-player { display: grid; gap: 8px; }
+html[data-v8][data-v12] .v12-pv-player progress { inline-size: 100%; block-size: 8px; accent-color: var(--v12-accent); }
+html[data-v8][data-v12] .v12-pv-quote { font-size: 22px; line-height: 1.3; }
+html[data-v8][data-v12] .v12-pv-body .v12-art-slot { justify-self: center; }
+html[data-v8][data-v12] .v12-pv-body :is(input, select, textarea):disabled { opacity: 1; }
+
+/* Focus with no session (frame focus-*): a soft ambient field behind the empty state, the pause as a second button. */
+html[data-v8][data-v12] .v7-focus-empty { background: radial-gradient(ellipse at 50% 55%, var(--v12-sunken) 0%, transparent 70%); min-block-size: calc(100dvh - 56px); padding-inline: 24px; }
+html[data-v8][data-v12] .v7-focus-empty .v7-hub-title { font: 500 36px/1.1 var(--v12-font-display); letter-spacing: -.03em; }
+
+/* Welcome (frame welcome-*): the lockup, then the steps; the footer sits at the foot with Next filling the row. */
+html[data-v8][data-v12] .v7-welcome { align-content: start; padding-block-start: 0; }
+html[data-v8][data-v12] .v12-welcome-lockup { justify-self: start; margin-block-start: 8px; }
+html[data-v8][data-v12] .v7-welcome-foot[data-v12-foot] { align-items: center; margin-block-start: auto; padding-block-start: 8px; }
+html[data-v8][data-v12] .v7-welcome-foot[data-v12-foot] > :last-child:not(:first-child) { flex: 1 1 auto; }
+
+/* Settings index: the frames draw the row icons on tablet and desktop only. */
+@media (max-width: 719px) {
+  html[data-v8][data-v12] .settings-v12-groups .v12-icon-tile { display: none; }
+}

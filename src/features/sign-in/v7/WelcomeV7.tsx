@@ -16,6 +16,7 @@ import './welcome.css';
 import {isFlagOn} from '../../../flags';
 import RoomWelcome from './RoomWelcome';
 import {SCENE_FOR, V12Art} from '../../../ui/v12/Artwork';
+import {Lockup} from '../../../ui/v12/Mark';
 
 const steps=['Connect your tutor','Start your first path','Your day'] as const;
 
@@ -47,12 +48,13 @@ function LegacyWelcome(){
  }
  return <main id="main-content" className="v7-welcome" aria-label="Welcome">
   {/* V12: every welcome step is a focus screen: centred title and step line, no navigation. */}
-  {v8&&(step===1||v12On())?<AppBar tier={v12On()?'focus':undefined} title={steps[step]} eyebrow={`${v12On()?'Welcome · ':''}Step ${step+1} of ${steps.length}`}/>:
+  {v8&&(step===1||v12On())?<AppBar tier={v12On()?'focus':undefined} onClose={v12On()?()=>{navigate('/');}:undefined} title={steps[step]} eyebrow={`${v12On()?'Welcome · ':''}Step ${step+1} of ${steps.length}`}/>:
   <header className="v7-welcome-head">
    <p className="v7-eyebrow">{'Step '+(step+1)+' of 3'}</p>
    <ol className="v7-welcome-dots" aria-hidden="true">{steps.map((_,index)=><li key={index} data-done={index<=step||undefined}/>)}</ol>
    <h1 className={foundations?'v7-welcome-title':'v7-learn-title'}>{steps[step]}</h1>
   </header>}
+  {v12On()&&step===0&&<Lockup size={48} className="v12-welcome-lockup"/>}
   {v12On()&&step===0&&<V12Art scene={SCENE_FOR.welcome} size="hero"/>}
   {step===0&&<section className="v7-welcome-body" aria-label={steps[0]}>
    <p>Lemma works with your AI tutor. Add this address as a connector in Claude or ChatGPT, then ask your tutor to read your study record.</p>
@@ -72,7 +74,7 @@ function LegacyWelcome(){
    <Switch label="Reminders" checked={remind} onChange={setRemind}/>
    <Button variant="primary" loading={busy} onClick={()=>{void saveDay();}}>Finish</Button>
   </section>}
-  <div className="v7-welcome-foot"><Button variant="ghost" disabled={busy} onClick={next}>{step<2?'Skip this step':'Skip and finish'}</Button>
+  <div className="v7-welcome-foot" data-v12-foot={v12On()||undefined}><Button variant="ghost" disabled={busy} onClick={next}>{step<2?'Skip this step':'Skip and finish'}</Button>
    {step===0&&<Button variant={foundations?'primary':'secondary'} onClick={next}>Next</Button>}</div>
  </main>;
 }
