@@ -68,6 +68,26 @@ export function mergeReviewQueue(snapshot: MoneySnapshot, suggestions: readonly 
   });
 }
 
+/** Identify ledger entries represented by the current review queue, including
+ * categorisation proposals and evidence suggestions that replace fallback rows. */
+export function reviewEntryIds(items: readonly ReviewQueueItem[], entries: readonly Entry[]) {
+  const ids = new Set(entries.map(row => row.id));
+  const numbers = new Map(entries.map(row => [Number(reviewObject(row).entryNo), row.id]));
+  const pending = new Set<string>();
+  for (const item of items) {
+    if (item.type === 'entry') pending.add(item.row.id);
+    if (item.type === 'suggestion') {
+      const id = reviewText(item.row.meta.entryId) || reviewText(item.row.meta.targetEntryId) || item.row.refId;
+      if (ids.has(id)) pending.add(id);
+    }
+    if (item.type === 'proposal') for (const number of proposalEntryNos(item.row)) {
+      const id = numbers.get(number);
+      if (id) pending.add(id);
+    }
+  }
+  return pending;
+}
+
 export type ReviewPatch = Record<string, unknown>;
 export function reviewText(value: unknown) {
   return typeof value === 'string' ? value : '';
