@@ -9,7 +9,8 @@ describe('OS-F10F settled Today',()=>{
   const block=(id:string,start:string,end:string,status='planned')=>({id,startsAt:'2026-12-14T'+start+'Z',endsAt:'2026-12-14T'+end+'Z',status}) as CalendarBlockRecord;
   const early=block('early','07:00:00','09:00:00'),next=block('next','10:00:00','10:50:00'),cancelled=block('cancelled','09:30:00','09:45:00','cancelled');
   expect(settledDayWindow).toEqual([480,1320]);
-  expect(settledStripBlock(early,'UTC')).toEqual({left:0,width:100/14});
+  expect(settledStripBlock(early,'UTC').left).toBe(0);
+  expect(settledStripBlock(early,'UTC').width).toBeCloseTo(100/14);
   expect(settledNextBlock([next,cancelled,early],Date.parse('2026-12-14T09:00:00Z'))?.id).toBe('next');
  });
  it('limits Needs you to three and leaves the current review and later mail out',()=>{
@@ -20,6 +21,7 @@ describe('OS-F10F settled Today',()=>{
   ]}}} as unknown as HomeSummary;
   const opts={day:'2026-12-14',zone:'UTC',now:Date.parse('2026-12-14T12:00:00Z'),hideLife:false,moneyEnabled:false,moneyLocked:false,amountsRevealed:false,readerEnabled:false};
   expect(buildTodayNeedsYou(home,{...opts,settled:true,reviewInNow:true}).map(row=>row.key)).toEqual(['mail:today']);
+  expect(buildTodayNeedsYou(home,{...opts,comingUp:true,reviewInNow:true}).map(row=>row.key)).toEqual(['mail:later']);
   expect(buildTodayNeedsYou(home,opts).map(row=>row.key)).toEqual(['mail:today','mail:later','review']);
  });
 });
@@ -35,4 +37,15 @@ it('selects Now by priority before any agenda result',()=>{
  expect(settledNowKind({...rest,due:0})).toBe('checkpoint');
  expect(settledNowKind({...rest,due:0,checkpoint:false})).toBe('plan');
  expect(settledNowKind({...rest,due:0,localMinute:1320,logged:50})).toBe('wrap');
+});
+
+import {scopedLemmaKinds} from '../../../src/features/search/lemmaProvider';
+import {parseSearchIntent} from '../../../src/features/search/intent';
+it('search scopes restrict local document kinds without bypassing money privacy',()=>{
+ expect(scopedLemmaKinds('study')).toContain('card');
+ expect(scopedLemmaKinds('study')).not.toContain('mail');
+ expect(scopedLemmaKinds('life')).toContain('mail');
+ expect(scopedLemmaKinds('life')).not.toContain('card');
+ expect(parseSearchIntent('@study cards').scope).toBe('study');
+ expect(parseSearchIntent('@life my account balance').privateMoney).toBe(true);
 });

@@ -29,7 +29,7 @@ function classify(raw: string, options: SearchOptions) {
   const privateMoney = intent.privateMoney || money.privateMatch || !!options.privateMoneyHint;
   // Classification is synchronous. Discarding a completed local match cannot shorten the lookup.
   return { intent: { ...intent, privateMoney, answer: privateMoney ? undefined : intent.answer, kind: privateMoney ? 'money' as const : intent.kind },
-    moneyRows: intent.scope === 'all' || intent.scope === 'money' ? money.rows : [] };
+    moneyRows: intent.scope === 'all' || intent.scope === 'money' || intent.scope === 'life' ? money.rows : [] };
 }
 
 /** Use the same local classification for key shortcuts and for automatic providers. */
@@ -96,8 +96,8 @@ export function startSearch(raw: string, options: SearchOptions, onRows: (rows: 
     webFirst: options.webFirst && intent.scope === 'all' && intent.kind === 'text' });
   const local = localRows(intent, moneyRows, options);
   const canLoadProviders = !intent.privateMoney && intent.kind !== 'math' && intent.kind !== 'command';
-  const providers = canLoadProviders ? [...(!options.deferExternal && (intent.scope === 'all' || intent.scope === 'lemma') && intent.query.length >= 2 ? [lemmaProvider] : []),
-    ...(options.providers ?? []).filter(provider => !options.deferExternal || provider.localOnly)] : [];
+  const providers = canLoadProviders ? [...(!options.deferExternal && (['all','lemma','study','life'].includes(intent.scope)) && intent.query.length >= 2 ? [lemmaProvider] : []),
+    ...(intent.scope==='study'||intent.scope==='life'?[]:options.providers ?? []).filter(provider => !options.deferExternal || provider.localOnly)] : [];
   // The explicit web action is ready immediately. Give the first results a short
   // window to rank together before painting the fallback for ordinary text.
   const fallback = intent.kind === 'text' && intent.scope === 'all' && providers.length

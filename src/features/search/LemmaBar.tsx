@@ -7,6 +7,7 @@ import {useHome} from '../../data/hooks';
 import {useMoneySnapshot} from '../../data/money/queries';
 import {useMoneyLocked} from '../money/appLock';
 import {useAmountsRevealed} from '../money/amountReveal';
+import {v12On} from '../../ui/v12/flag';
 import {isFlagOn} from '../../flags';
 import {chatLink} from '../../lib/chat';
 import {browserAvailable,openBrowser} from '../../platform/browser';
@@ -23,7 +24,7 @@ import {browserSearchProviders,hasBrowserSearch,hasBrowserSuggestions,hasBrowser
 import type {SearchAction,SearchGroupName,SearchOptions,SearchRow,SearchScope} from './types';
 import './lemma-bar.css';
 
-const scopeNames:Record<SearchScope,string>={all:'All',web:'Web',lemma:'Lemma',money:'Money',browser:'Browser',tabs:'Tabs',ask:'Ask'};
+const scopeNames:Record<SearchScope,string>={all:'All',study:'Study',life:'Life',web:'Web',lemma:'Lemma',money:'Money',browser:'Browser',tabs:'Tabs',ask:'Ask'};
 const groupIcons={ 'Go to':Globe,Commands:Command,Answers:Calculator,Money:Wallet,Lemma:BookOpen,'Saved links':BookOpen,
  Browser:Globe,Web:Search,Ask:MessageCircle,Recents:History,Pinned:Pin };
 const privateQueryKey=(query:string)=>query.trim().toLowerCase();
@@ -87,7 +88,8 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  const idle=!query.trim();
  const showMoneyStatus=moneyEnabled&&(intent.privateMoney||intent.scope==='money')&&(locked||!money.data);
  const pinned=useMemo(()=>new Set(readSearchHistory(session).pins.map(row=>row.id)),[session,historyRevision]);
- const chips:SearchScope[]=['all','web','lemma',...(moneyEnabled?['money' as const]:[]),...(browser?['browser' as const]:[]),'ask'];
+ const settled=v12On()&&!moneyOnly;
+ const chips:SearchScope[]=settled?['all','study','life','web']:['all','web','lemma',...(moneyEnabled?['money' as const]:[]),...(browser?['browser' as const]:[]),'ask'];
  if(intent.scope==='tabs'&&!chips.includes('tabs'))chips.splice(chips.length-1,0,'tabs');
  useLayoutEffect(()=>{input.current?.focus();},[]);
  useEffect(()=>()=>{clearTimeout(longPress.current?.timer);},[]);
@@ -219,7 +221,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   </button>;
  };
  let cursor=0;
- return <section className="lemma-bar" aria-label="Lemma search">
+ return <section className={'lemma-bar'+(settled?' lemma-bar-settled':'')} aria-label="Lemma search">
   <div className="lemma-bar-entry">
    <div className="lemma-bar-field-wrap"><Search aria-hidden="true"/><input ref={input} data-v7-autofocus="true" type="search" role="combobox" className="lemma-bar-field"
     aria-label="Search" aria-autocomplete="list" aria-expanded={list.length>0} aria-controls={listId}
@@ -247,6 +249,17 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   </div>
   {error&&<p role="alert" className="lemma-bar-error">{error}</p>}
   <div ref={results} className="lemma-bar-results" aria-busy={busy||Boolean(waitingForMoney&&intent.query)}>
+   {settled&&idle&&<div className="lemma-bar-idle-sections">
+    {(intent.scope==='all'||intent.scope==='study')&&<section aria-label="In your study"><h3 className="lemma-bar-group-name">In your study</h3>
+     <button type="button" className="lemma-bar-suggestion" onClick={()=>navigateRow({id:'paths',group:'Lemma',title:'Your paths',score:0,action:{type:'navigate',to:'/projects'}},'/projects')}>Your paths<ArrowUpRight aria-hidden="true"/></button>
+     {(home.data?.due??0)>0&&<button type="button" className="lemma-bar-suggestion" onClick={()=>navigateRow({id:'review',group:'Lemma',title:'Review cards',score:0,action:{type:'navigate',to:'/review'}},'/review')}>Review cards<ArrowUpRight aria-hidden="true"/></button>}
+    </section>}
+    {(intent.scope==='all'||intent.scope==='life')&&<section aria-label="Do something"><h3 className="lemma-bar-group-name">Do something</h3>
+     <button type="button" className="lemma-bar-suggestion" onClick={()=>{chooseScope('ask');input.current?.focus();}}>Ask Claude<ArrowUpRight aria-hidden="true"/></button>
+     <button type="button" className="lemma-bar-suggestion" onClick={()=>navigateRow({id:'focus',group:'Lemma',title:'Start a focus',score:0,action:{type:'navigate',to:'/today?quick=1'}},'/today?quick=1')}>Start a focus<ArrowUpRight aria-hidden="true"/></button>
+    </section>}
+    {(intent.scope==='all'||intent.scope==='web')&&<section aria-label="Web"><h3 className="lemma-bar-group-name">Web</h3><button type="button" className="lemma-bar-suggestion" onClick={()=>{chooseScope('web');input.current?.focus();}}>Search the web<ArrowUpRight aria-hidden="true"/></button></section>}
+   </div>}
    <div id={listId} role="listbox" aria-label="Search results">
     {groups.map(group=><div key={group.id} role="group" aria-label={group.continued ? group.name+' continued' : group.name+', '+group.total+(group.total===1?' result':' results')} className="lemma-bar-group">
      {!group.continued&&<h3 className="lemma-bar-group-name" aria-hidden="true">{group.name}<span>{group.total}</span></h3>}
@@ -258,7 +271,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
     {locked?'Unlock Money to see Money results.':waitingForMoney?'Preparing private Money search…':'Money could not be loaded.'}
     {showMoneyStatus&&!locked&&!waitingForMoney&&<button type="button" onClick={()=>{void money.refetch();}}>Try again</button>}
    </p>}
-   {idle&&<button type="button" className="lemma-bar-suggestion" onClick={()=>navigateRow({id:'suggestion',group:'Lemma',title:(home.data?.due??0)>0?'Start review':'Open your study paths',score:0,action:{type:'navigate',to:(home.data?.due??0)>0?'/review':'/projects'}},(home.data?.due??0)>0?'/review':'/projects')}>
+   {idle&&!settled&&<button type="button" className="lemma-bar-suggestion" onClick={()=>navigateRow({id:'suggestion',group:'Lemma',title:(home.data?.due??0)>0?'Start review':'Open your study paths',score:0,action:{type:'navigate',to:(home.data?.due??0)>0?'/review':'/projects'}},(home.data?.due??0)>0?'/review':'/projects')}>
     {(home.data?.due??0)>0?home.data!.due+' reviews due · Start':'Open your study paths'}<ArrowUpRight aria-hidden="true"/>
    </button>}
   </div>
