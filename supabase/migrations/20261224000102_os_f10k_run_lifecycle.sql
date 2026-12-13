@@ -30,12 +30,13 @@ begin
 
   -- Seed once, including when the owner subsequently renames a tag or removes a policy.
   if seeded_at is null then
-  insert into public.ai_tags(user_id,name,description,color)
-    values (p_owner,'Seminar','Seminar, talk or lecture announcements','grey'),
-      (p_owner,'Deadline','Messages with a deadline or due date','grey'),
-      (p_owner,'Delivery','Delivery updates','grey'),
-      (p_owner,'Order','Order and purchase confirmations','grey')
-    on conflict (user_id,lower(btrim(name))) do nothing;
+  insert into public.ai_tags(user_id,name,description,color,rule_kind)
+    values (p_owner,'Seminar','Seminar, talk or lecture announcements','grey','seminar'),
+      (p_owner,'Deadline','Messages with a deadline or due date','grey','deadline'),
+      (p_owner,'Delivery','Delivery updates','grey','delivery'),
+      (p_owner,'Order','Order and purchase confirmations','grey','order')
+    on conflict (user_id,lower(btrim(name))) do update set rule_kind=excluded.rule_kind
+      where ai_tags.rule_kind is null;
   -- Default policy rows are configuration only. A future proposal writer
   -- must still enforce all evidence, confidence and undo exclusions.
   insert into public.approval_policies(user_id,family,kind,origin,mode,created_from)
