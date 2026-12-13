@@ -52,14 +52,14 @@ describe('OS-F8 · V12 Money page headings (frames money-*)', () => {
 });
 
 describe('OS-F8 · V12 Money frame', () => {
-  async function render(path: string) {
+  async function render(path: string, snapshot = buildMoneyPersona()) {
     window.history.replaceState(null, '', '/?demo=1&flags=money,moneySupplies,moneyInvest,v7Shell,v8Look,v12Look');
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     document.body.append(host);
     const root = createRoot(host);
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    query.setQueryData(['money', 'demo:default', 'snapshot'], buildMoneyPersona());
+    query.setQueryData(['money', 'demo:default', 'snapshot'], snapshot);
     await act(async () => root.render(<QueryClientProvider client={query}><MemoryRouter initialEntries={[path]}><MoneyPage/></MemoryRouter></QueryClientProvider>));
     return { host, done: async () => {
       await act(async () => root.unmount());
@@ -81,6 +81,19 @@ describe('OS-F8 · V12 Money frame', () => {
       expect(host.querySelector('header.v12-appbar button[aria-label="Search"]')).not.toBeNull();
       expect(host.querySelector('.money-answer-overview a[href="/money/ask"]')?.textContent).toBe('Ask Lemma before you buy');
       expect(host.querySelector('nav[aria-label="Money"]')).not.toBeNull();
+    } finally { await done(); }
+  });
+
+  it('OS-F10C explains an unset reserve and links to balances without a nested empty card', async () => {
+    const snapshot = buildMoneyPersona();
+    snapshot.settings.reserveMinor = 0;
+    snapshot.safeToSpend = null;
+    snapshot.forecast = null;
+    const { host, done } = await render('/money', snapshot);
+    try {
+      expect(host.querySelector('.money-answer-ceiling a[href="/money/settings"]')?.textContent).toBe('Set a reserve to see this');
+      expect(host.querySelector('a[href="/money/accounts"]')?.closest('.money-answer-chart')?.textContent ?? host.querySelector('.money-answer-chart')?.textContent).toContain('Confirm balances to see a forecast');
+      expect(host.querySelector('.money-answer-chart .money-empty')).toBeNull();
     } finally { await done(); }
   });
 
