@@ -20,10 +20,16 @@ test('v12 mail detail, single search, rule tags, live filters and unread state',
   await expect(row.locator('[aria-label="Unread"]')).toBeVisible();
   await expect(row.locator('[data-origin="rule"]')).toHaveText('Deadline');
   await expect(row.locator('.life-mail-summary')).toHaveText(/Submission deadline/);
+  await expect(row.locator('.life-mail-sender')).toContainText('Gmail');
+  await expect(row.locator('time')).not.toBeEmpty();
+  await expect(row.locator('.life-mail-subject > span').first()).toHaveCSS('white-space', 'nowrap');
+  await expect(row.locator('.life-mail-summary')).toHaveCSS('white-space', 'nowrap');
+  expect((await row.boundingBox())!.height).toBeLessThanOrEqual(96);
   await expect(row.locator('.lucide-ellipsis')).toHaveCount(0);
   await expect(main.locator('.life-mail-banner').getByRole('button', {name: 'Reconnect Gmail'})).toBeVisible();
   await expect(main.locator('.life-v8-source-banner')).toHaveCount(0);
   await expect(main.locator('.life-mail-banner')).toHaveCSS('display', 'flex');
+  expect((await main.locator('.life-mail-banner').boundingBox())!.height).toBeLessThanOrEqual(64);
   await main.getByRole('button', {name: 'Reconnect Gmail'}).click();
   await expect(main.getByRole('button', {name: 'Reconnect Gmail'})).toHaveCount(0);
   await expect(main.locator('.life-mail-banner')).toContainText('Connected');
@@ -37,16 +43,18 @@ test('v12 mail detail, single search, rule tags, live filters and unread state',
   await sheet.getByRole('checkbox', {name: 'Unread'}).check();
   await page.keyboard.press('Escape');
   await expect(filter).toHaveAttribute('data-active', 'true');
+  await expect(filter.locator('.life-mail-filter-dot')).toBeVisible();
   await expect(row).toBeVisible();
   await expect(lifeRow(page, 'Algebraic topology seminar')).toHaveCount(0);
   await row.locator('.v8-list-main').click();
   await expect(page.getByRole('heading', {name: 'Problem set 6'})).toBeVisible();
-  await page.getByRole('button', {name: /^Back/}).click();
+  await page.getByRole('button', {name: 'Back to Mail'}).click();
   await expect(row).toHaveCount(0);
   await filter.click();
   await sheet.getByRole('button', {name: 'Reset filters'}).click();
   await page.keyboard.press('Escape');
   await expect(filter).toHaveAttribute('data-active', 'false');
+  await expect(filter.locator('.life-mail-filter-dot')).toHaveCount(0);
   await expect(row).toBeVisible();
   await main.getByRole('searchbox').fill('Algebraic topology');
   await expect(lifeRow(page, 'Algebraic topology seminar')).toBeVisible();
@@ -65,7 +73,14 @@ test('v12 mail swipe and accessible action menu use the same actions', async ({p
   await expect(row).toBeVisible();
   await row.getByRole('button', {name: 'Actions for Problem set 6'}).click();
   await expect(page.getByRole('menuitem', {name: 'Snooze'})).toBeVisible();
+  await page.getByRole('menuitem', {name: 'Done', exact: true}).click();
+  await expect(row).toHaveCount(0);
+  await page.locator('.v8-snackbar').getByRole('button', {name: 'Undo'}).click();
+  await expect(row).toBeVisible();
+  await swipeLifeRow(page, 'Problem set 6', 'left');
+  await expect(page.getByRole('dialog', {name: /Snooze/})).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', {name: /Snooze/})).toHaveCount(0);
   await row.locator('.v8-list-main').dispatchEvent('pointerdown', {pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, clientX: 120, clientY: 200});
   await page.clock.fastForward(700);
   await expect(page.getByRole('menuitem', {name: 'Add as task'})).toBeVisible();
@@ -98,4 +113,13 @@ test('v12 off retains the original mail search, filter and row action', async ({
   await expect(row.getByText('Unread', {exact: true})).toBeVisible();
   await row.getByRole('button', {name: 'Actions for Problem set 6'}).click();
   await expect(page.getByRole('menuitem', {name: 'Done'})).toBeVisible();
+});
+
+test('mail index information has only the sheet-head Close control in v12', async ({page}) => {
+  await openLifeV8(page, '/life/mail', 'day', 'A', 'v12Look');
+  await page.locator('header[data-tier="detail"]').getByRole('button', {name: 'More'}).click();
+  await page.getByRole('menuitem', {name: 'Mail index information'}).click();
+  const sheet = page.getByRole('dialog', {name: 'Mail index'});
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole('button', {name: 'Close', exact: true})).toHaveCount(1);
 });
