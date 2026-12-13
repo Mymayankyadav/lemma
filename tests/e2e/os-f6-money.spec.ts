@@ -108,6 +108,7 @@ test('OS-L53 Log money opens from Money and Capture, saves, and offers Undo', as
   await prepare(page, 'day', snapshot);
   await openMoney(page, '/money');
   const dialog = page.getByRole('dialog', {name: 'Log money', exact: true});
+  await expect(moneyPage(page).locator('.money-answer-actions')).toHaveCount(0);
   await logAction(page).click();
   await expect(dialog).toBeVisible();
   await page.keyboard.press('Escape');
@@ -373,7 +374,8 @@ for (const viewport of captureViewports) for (const mode of modes) {
     test('Log sheet', async ({page}, testInfo) => {
       await prepare(page, mode);
       await openMoney(page, '/money');
-      await logAction(page).click();
+      await expect(moneyPage(page).locator('.money-answer-actions')).toHaveCount(0);
+  await logAction(page).click();
       const dialog = page.getByRole('dialog', {name: 'Log money', exact: true});
       await expect(dialog).toBeVisible();
       await dialog.getByLabel('Amount (₹)', {exact: true}).fill('46.25');
