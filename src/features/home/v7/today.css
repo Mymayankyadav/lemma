@@ -424,3 +424,13 @@
 .v7-today-life .money-today-card {
   padding-inline: 0;
 }
+
+/* OS-F10F: settled Today body; keep the flag-off ruler and card styles intact. */
+html[data-v8][data-v12] .v12-today-grid {gap:10px;}
+html[data-v8][data-v12] .v12-today-grid > .v12-today-card {border-radius:16px;padding:12px;}
+html[data-v8][data-v12] .v12-settled-day,html[data-v8][data-v12] .v12-settled-paths {display:grid;gap:8px;min-width:0;}
+html[data-v8][data-v12] .v12-settled-day h3 {font:600 14px/1.3 var(--v8-sans);margin:4px 0 0;}
+html[data-v8][data-v12] .v12-settled-strip {display:grid;gap:4px;padding:8px 8px 16px;}
+html[data-v8][data-v12] .v12-today-grid .v12-today-row {min-height:52px;text-align:start;}
+html[data-v8][data-v12] .v12-today-grid .v12-today-row-symbol {width:32px;height:32px;}
+html[data-v8][data-v12] .v12-today-count {border-radius:999px;background:var(--v8-page);color:var(--v8-secondary);padding:6px 9px;font-size:12px;white-space:nowrap;}

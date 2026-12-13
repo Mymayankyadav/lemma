@@ -28,7 +28,7 @@ import {readScheduledCheckpoint, snapshotCheckpoint} from './scheduledCheckpoint
 import {startsIn} from './todayModel';
 import {compactLiveReviewRound,useTodayReviewRound} from './useTodayReviewRound';
 import {V12Icon} from '../../../ui/v12/icons';
-import {reviewRoundTitle,v12BlockLine,v12StepLine,wrapUpLine} from './v12Today';
+import {reviewRoundTitle,v12StepLine,wrapUpLine} from './v12Today';
 
 const parts = ['Checks','Learn','Practice','Close'] as const;
 type Part = typeof parts[number];
@@ -216,7 +216,7 @@ export function NextStep(props: Props) {
     </>;
     return <>
       <section className="v12-today-card v12-today-focus" aria-label="Your next step" data-v7-signature={props.signature}>
-        <span className="v12-today-eyebrow">Your next small step</span>
+        <span className="v12-today-eyebrow">Now</span>
         <h2>{step.title}</h2>
         {line&&<p>{line}</p>}
         <div className="v12-today-focus-actions">
@@ -233,21 +233,7 @@ export function NextStep(props: Props) {
         {whySheet}
       </section>
       {props.needsSlot}
-      {commitment?<section className="v12-today-card v12-today-day" aria-label="Next in your day">
-        <div className="v12-today-day-time"><V12Icon name="calendar"/><strong>{clock(commitment.startsAt)}</strong></div>
-        <div className="v12-today-day-copy">
-          <span className="v12-today-eyebrow">Next in your day</span>
-          <h2><button type="button" aria-haspopup="dialog" onClick={event=>props.onCommitmentDetails(commitment,event.currentTarget)}>
-            {commitment.title}</button></h2>
-          <p>{v12BlockLine(commitment)}<span className="v7-sr-only"> · {startsIn(commitment.startsAt,props.now)}</span></p>
-        </div>
-        <Link className="v12-today-icon-link" to="/calendar?view=day" aria-label="Open schedule"><V12Icon name="chevron-right"/></Link>
-      </section>:hasTutor&&thenTutor&&tutorPath?.current&&<section className="v12-today-card v12-today-day v12-today-then" aria-label="Next in your day">
-        <span className="v12-today-eyebrow">Next in your day</span>
-        <ul className="v7-today-then"><NextTutorRow project={{...tutorPath,current:tutorPath.current}} href={thenTutor.href} workspace={props.workspace}/></ul>
-      </section>}
       {props.daySlot}
-      {timeCard}
     </>;
   }
   return <>

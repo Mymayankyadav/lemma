@@ -56,6 +56,8 @@ import './today.css';
 import {SCENE_FOR, V12Art} from '../../../ui/v12/Artwork';
 import {V12Icon} from '../../../ui/v12/icons';
 import {v12TodayDate} from './v12Today';
+import {SettledDay,SettledPaths} from './SettledToday';
+import {dueDay} from '../../tasks/v7/tasksModel';
 
 const MorningBrief=retryNamed(()=>import('../../life/brief/View'),module=>module.MorningBrief);
 const BlockSheet=retryLazy(()=>import('../../calendar/block-sheet/BlockSheet'));
@@ -292,23 +294,19 @@ export default function V7Today(){
  // Next in your day, Goals and habits and Your spaces. The strip, targets, Continue tiles and Life card stay on v8.
  const v12Home=v8&&v12On()&&beta&&ready,v12Grid=v12Home&&!firstRun,v12First=v12Home&&firstRun;
  const showBrief=isFlagOn('lifeBriefing')&&!hideLife;
+ const extraNeeds = [
+  ...(pending>0?[{key:'proposals',title:`${pending} ${pending===1?'proposal':'proposals'}`,detail:'Decide in the Inbox',to:'/proposals'}]:[]),
+  ...(showBrief&&hourNow<12?[{key:'brief',title:'Morning brief',detail:'See what matters today',open:()=>setBriefOpen(true)}]:[]),
+  ...(data?.tasks??[]).filter(task=>{const dueDate=dueDay(task,zone);return (task.status==='backlog'||task.status==='in_progress')&&!!dueDate&&dueDate<=day;}).map(task=>({key:task.id,title:task.title,detail:dueDay(task,zone)===day?'Due today':'Overdue',to:'/tasks'})),
+  ...(data?.topics??[]).filter(topic=>topic.archivedAt===null&&topic.nextDueDate!==null&&topic.nextDueDate<=day).map(topic=>({key:topic.id,title:topic.title,detail:'Practice due',to:'/practice#topic-'+topic.id})),
+ ];
  const needsYou=home.data?<TodayNeedsYou home={home.data} day={day} zone={zone} now={now} hideLife={hideLife||!lifeEnabled}
+  extra={extraNeeds} reviewInNow={v12Grid&&!entry&&!(next&&Date.parse(next.startsAt)<=now)&&due>0}
   onRefresh={()=>home.refetch()} onStartReview={()=>navigate('/review?start=1')}/>:null;
- const v12Day=v12Home?<>
-  {/* Goals & habits are a preview (Q5): the entry says so rather than showing a sample goal. */}
-  <div className="v12-today-card v12-today-goals"><TodayRow to="/goals" icon={<V12Icon name="progress"/>} title="Your goals & habits" line="Coming soon"/></div>
-  <section className="v12-today-card v12-today-spaces" aria-label="Your spaces">
-   <div className="v12-today-card-top"><h2>Your spaces</h2>
-    {showBrief&&!firstRun?<button type="button" className="v12-today-text-link" aria-haspopup="dialog" onClick={()=>setBriefOpen(true)}>Morning brief</button>
-     :<Link className="v12-today-text-link" to="/more">All spaces</Link>}
-   </div>
-   <div className="v12-today-shortcuts">
-    <Link to="/review"><BookOpen aria-hidden="true"/>Study</Link>
-    {isFlagOn('reader')&&<Link to="/read"><BookOpen aria-hidden="true"/>Reader</Link>}
-    <Link to="/mindful"><Leaf aria-hidden="true"/>Mindful</Link>
-    {lifeEnabled&&<Link to="/life"><SquareCheck aria-hidden="true"/>Life</Link>}
-   </div>
-  </section>
+ const v12Day=v12Grid&&home.data?<>
+  <SettledDay home={home.data} day={day} zone={zone} now={now} blocks={blocks} logged={logged} planned={planned} hideLife={hideLife||!lifeEnabled}
+    subjectClassOf={id=>subjectClass(subjectOf(id).subject)} onBlock={(block,opener)=>{blockOpener.current=opener;setEditingBlock(block);}}/>
+  <SettledPaths projects={projects} blocks={blocks} entries={data?.entries??[]} day={day} zone={zone}/>
  </>:undefined;
  const nextStepCard=<NextStep key={day} now={now} day={day} zone={zone} clock24h={settings.data?.clock24h??true} localMinute={localMinute(date,zone)} logged={logged} focusMinutes={settings.data?.focusDefaults?.focus_minutes??25}
   due={due} reviewed={data?.answered??0} reviewMinutes={reviewMinutes??10} pending={!!entry} closed={!!data?.closed}
@@ -440,7 +438,7 @@ export default function V7Today(){
     {pending>0&&<Link className="v7-today-need" to="/proposals"><span className="v7-today-fan" aria-hidden="true"><i/><i/><i/></span><span><strong>{pending} {pending===1?'proposal':'proposals'} from your tutor</strong><small>Decide in the Inbox.</small></span><ChevronRight aria-hidden="true"/></Link>}
    </section>}
    {!v12Grid&&continuePaths}
-   {examRows&&<TodayUpNext>{examRows}</TodayUpNext>}
+   {!v12Grid&&examRows&&<TodayUpNext>{examRows}</TodayUpNext>}
    {beta&&!v12Grid&&dailyTargets}
    {!lifeEnabled&&beta&&!v12Grid&&money&&<MoneyTodayCard card={money}/>}
    {!beta&&offerClose(hourNow,!!data?.closed)&&<section className="v7-card v7-today-close" aria-label="Close the day">

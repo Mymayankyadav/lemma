@@ -17,7 +17,7 @@ type Row<K, T> = {kind: K; item: T; key: string; title: string; detail?: string}
 export type NeedsYouRow = Row<'approval', TodayApproval> | Row<'drive', TodayDrive> | Row<'bill', TodayBill> |
   Row<'mail', TodayMailDeadline> | Row<'review', number> | Row<'research', Candidate<'research'>> | Row<'reading', TodayReading>;
 
-export const todayNeedsYouLimit = 5;
+export const todayNeedsYouLimit = 3;
 
 type Options = {
   day: string;
@@ -29,6 +29,9 @@ type Options = {
   amountsRevealed: boolean;
   readerEnabled: boolean;
   localReading?: TodayReading | null;
+  /** Settled Today separates upcoming items and avoids repeating the current review. */
+  settled?: boolean;
+  reviewInNow?: boolean;
 };
 
 const withKey = <K extends string, T extends {id: string}>(kind: K, item: T, title: string, detail?: string): Row<K, T> =>
@@ -38,13 +41,13 @@ const endsLater = <T extends {expiresAt: string}>(items: readonly T[], now: numb
   items.filter(item => Date.parse(item.expiresAt) > now).sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
 
 export function buildTodayNeedsYou(home: HomeSummary, options: Options): NeedsYouRow[] {
-  const {now, day, zone, hideLife, moneyEnabled, moneyLocked, amountsRevealed, readerEnabled, localReading} = options;
+  const {now, day, zone, hideLife, moneyEnabled, moneyLocked, amountsRevealed, readerEnabled, localReading, settled, reviewInNow} = options;
   const data = home.life?.needsYou;
   const money = moneyEnabled && home.money && !home.money.hidden ? home.money : null;
   const moneyHidden = Boolean(money?.blurAmounts && !amountsRevealed);
   const moneyDay = data?.billDay ?? null;
   const billDay = validDayKey(moneyDay) ? moneyDay : day;
-  const through = shiftDay(billDay, 3);
+  const through = shiftDay(billDay, settled ? 1 : 3);
   const time = {zone, now: new Date(now)};
   const rows: NeedsYouRow[] = [];
 
@@ -65,14 +68,14 @@ export function buildTodayNeedsYou(home: HomeSummary, options: Options): NeedsYo
   }
 
   if (!hideLife) {
-    rows.push(...(data?.mailDeadlines ?? []).filter(item => item.scheduleDate ? validDayKey(item.scheduleDate) && item.scheduleDate >= day
-      : Date.parse(item.at) >= now).map(item => withKey('mail', item, item.title,
+    rows.push(...(data?.mailDeadlines ?? []).filter(item => item.scheduleDate ? validDayKey(item.scheduleDate) && item.scheduleDate >= day && (!settled || item.scheduleDate <= shiftDay(day, 1))
+      : Date.parse(item.at) >= now && (!settled || dayKey(new Date(item.at), zone) <= shiftDay(day, 1))).map(item => withKey('mail', item, item.title,
       item.scheduleDate ? formatShortDate(item.scheduleDate, time) : formatTimeLeft({kind: 'instant', at: item.at}, time))));
   }
 
-  if (home.due > 0) rows.push({kind: 'review', item: home.due, key: 'review', title: `${home.due} ${home.due === 1 ? 'card' : 'cards'} due`});
+  if (home.due > 0 && !reviewInNow) rows.push({kind: 'review', item: home.due, key: 'review', title: `${home.due} ${home.due === 1 ? 'card' : 'cards'} due`});
 
-  if (readerEnabled) {
+  if (readerEnabled && !settled) {
     if (!hideLife) rows.push(...(data?.research ?? []).filter(item => item.reportId?.trim()).map(item => withKey('research', item, item.question)));
     const reading = data?.reading ?? localReading;
     if (reading) rows.push(withKey('reading', reading, reading.title));
