@@ -46,7 +46,6 @@ import {isFlagOn} from '../../../flags';
 import {RulerSlider} from '../../../ui/v7/RulerSlider';
 import {AnimatedCalendarTransition} from './transitionChunk';
 import {v12On} from '../../../ui/v12/flag';
-import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {BarSlot} from '../../../ui/v12/AppBar';
 import {v12DaySummary,v12RangeLabel,zoneShortName} from './v12Calendar';
 
@@ -384,13 +383,12 @@ export default function V7CalendarDay(){
      {shownView==='day'&&<div className="v7-cal-day-stack" onWheel={()=>{if(!compactHeader)setCollapsed(true);}}
       onTouchMove={event=>{if(!compactHeader&&!(event.target as Element).closest('[data-grid-move],[data-grid-resize]'))setCollapsed(true);}}>
       {v12&&zone!==Intl.DateTimeFormat().resolvedOptions().timeZone&&<span className="v7-meta v12-e-zone">{zoneShortName(zone)}</span>}
-      <DayGrid calendarOpening emptyHint={v12&&(dayBlocks.length===0&&savedSlices(entries,dayRange).length===0&&!suggested.length&&!visibleSlots.length)} scrubTo={scrub?.date===shownDay?scrub.minute:null} enterOf={enter} suggested={[...suggested,...visibleSlots]}
+      <DayGrid calendarOpening emptyHint={dayBlocks.length===0&&savedSlices(entries,dayRange).length===0&&!suggested.length&&!visibleSlots.length} scrubTo={scrub?.date===shownDay?scrub.minute:null} enterOf={enter} suggested={[...suggested,...visibleSlots]}
        draft={ready&&params.get('new')==='block'?{start:quickStart(date,zone,params.get('start')),minutes:blockMinutes}:null}
        date={shownDay} zone={zone} clock={clock} entries={entries} blocks={blocks} busy={saving} now={now} lookOf={lookOf}
        anchor={continuity?anchor:undefined} pendingId={pendingMove?.identity===identity?pendingMove.block.id:undefined} rollback={continuity&&rollback?.identity===identity?rollback:null}
        onCreate={startsAt=>sheetParams(startsAt)} onEdit={block=>sheetParams(undefined,block.id)} onOpenEntry={openEntry} onAdjust={adjust}
        onDropDay={dropDay} onSwipe={direction=>go('date',shiftDay(date,direction))}/>
-      {!v12&&(dayBlocks.length===0&&savedSlices(entries,dayRange).length===0&&!suggested.length&&!visibleSlots.length)&&<div className="v7-cal-empty-state"><EmptyMoment art="calendar" title="Nothing planned" action={{label:'Add a block',onClick:()=>sheetParams()}}/></div>}
       {v12&&!desktop&&<p className="v12-cal-help" aria-hidden="true">Tap to edit. Hold to move or create.</p>}
      </div>}
  </Suspense>;

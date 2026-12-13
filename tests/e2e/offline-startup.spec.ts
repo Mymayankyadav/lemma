@@ -197,7 +197,8 @@ for(const flag of ['v12Look','-v12Look'])test('owner switch retires the disk not
  await context.setOffline(true)
  await page.evaluate(({key,auth})=>localStorage.setItem(key,JSON.stringify(auth)),{key:authKey,auth:session(otherOwner)})
  await page.reload()
- await expect(page.getByText('Connect once to save Today on this device.')).toBeVisible()
+ // v8Look draws the offline state as a banner, not the old subhead.
+ await expect(page.getByText('Connect to load Today.',{exact:true})).toBeVisible()
  await expect(page.getByText(pathTitle,{exact:true})).toHaveCount(0)
  await expect.poll(()=>hasSnapshot(owner)).toBe(false)
  state.id=otherOwner

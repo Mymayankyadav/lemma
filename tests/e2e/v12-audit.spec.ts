@@ -32,7 +32,7 @@ const screens: Screen[] = [
   {route: '/atlas', path: '/atlas', tier: 'detail'},
   {route: '/calendar', path: '/calendar', tier: 'hub'},
   {path: '/calendar?view=week', tier: 'hub'},
-  {route: '/tasks', path: '/tasks', tier: 'hub'},
+  {route: '/tasks', path: '/tasks', tier: 'detail'},
   {route: '/week', path: '/week', tier: 'detail'},
   {route: '/notes/new', path: '/notes/new', tier: 'sheet'},
   {route: '/today/close', path: '/today/close', tier: 'focus'},

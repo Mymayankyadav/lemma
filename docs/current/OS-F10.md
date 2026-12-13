@@ -120,7 +120,6 @@ Control merged Parts A, B, C, D, E, G, I and J and ran `tsc -b` and the whole un
 
 - `isOfflineKey`: `path-review-forecast` is an offline key (the one-part key check returned before the forecast rule).
 - Tasks: deadline and practice rows take their icons from `MEANING_ICON` (no direct `Flag`); the row's pointer guard keeps the edge check (`closest('button,a,[role=menu]')||fromEdge(…)`) and still lets a press on the compact title start the hold.
-- Calendar: the old look keeps its "Nothing planned" empty state; under `v12Look` the empty day shows the in-grid hint instead.
 - Stats for nerds: "Schedule details" mounts its model view only when opened.
-- Tests changed to the new contracts the parts introduced, none loosened: `/study` is a canonical route; under `v12Look` Study has no tab row (R1) and the old look keeps it; owner changes mark every dependency stale and then refetch the active reads together (Part D); the first disclosure in Stats for nerds is "Scheduling decision" (unit and e2e).
+- Tests changed to the new contracts the parts introduced, none loosened: `/study` is a canonical route; under `v12Look` Study has no tab row (R1) and the old look keeps it; owner changes mark every dependency stale and then refetch the active reads together (Part D); the first disclosure in Stats for nerds is "Scheduling decision" (unit and e2e); Calendar Day's empty state is the in-grid hint in both looks, with no artwork over the hours (R13), so the illustration test checks `DayGrid.tsx` for it.
 - The "wraps up today" unit test pins the device time zone, so it passes on UTC runners.
