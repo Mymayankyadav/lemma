@@ -5,6 +5,7 @@ import {MemoryRouter} from 'react-router';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {dayKey} from '../../src/features/calendar/model';
 import {nextLifeSnooze} from '../../src/data/life/rowActions';
+import * as feed from '../../src/data/life/feed';
 import {getMoneyApi} from '../../src/data/money/api';
 import {getStudyApi, setStudyApiForTests} from '../../src/data/study';
 import {emptyStudyApi} from '../../src/data/study/contract';
@@ -110,6 +111,36 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe('Life landing settles once', () => {
+  it.each([false, true])('waits for the important-mail count before rendering activity (v12=%s)', async v12 => {
+    if (v12) window.history.replaceState(null, '', '/?demo=1&flags=life,v8Look,v12Look');
+    let finish!: (rows: Awaited<ReturnType<typeof feed.listMail>>) => void;
+    vi.spyOn(feed, 'listMail').mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+    await renderLife('/life', <LifeActivity/>);
+    expect(host.querySelector('#life-needs-you')).toBeNull();
+    expect(host.querySelector('#life-this-week')).toBeNull();
+    expect(host.textContent).not.toContain('You’re caught up.');
+    expect(host.querySelector('[aria-label="Loading Life activity"]')).not.toBeNull();
+    await act(async () => finish([]));
+    await settle();
+    expect(host.querySelector('#life-needs-you')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Loading Life activity"]')).toBeNull();
+    if (v12) expect(host.querySelector('[aria-label="Life sections"] a[aria-label="Mail"]')?.textContent).toContain('0 important messages');
+  });
+
+  it('shows one retryable error instead of an incomplete V12 landing', async () => {
+    window.history.replaceState(null, '', '/?demo=1&flags=life,v8Look,v12Look');
+    vi.spyOn(feed, 'listMail').mockRejectedValueOnce(new Error('Mail unavailable'));
+    await renderLife('/life', <LifeActivity/>);
+    expect(host.textContent).toContain('Some activity could not be loaded');
+    expect(host.querySelector('#life-needs-you')).toBeNull();
+    expect(host.querySelector('[aria-label="Life sections"]')).toBeNull();
+    await click(button(host, 'Retry'));
+    expect(host.querySelector('#life-needs-you')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Life sections"]')).not.toBeNull();
+  });
 });
 
 describe('v8 Life mail actions', () => {

@@ -109,7 +109,7 @@ export function LifePanel(props: LifePanelProps) {
 export function LifeGate({children}: {children: ReactNode}) {
   useSurfaceBeta();
   if (isFlagOn('life')) return isFlagOn('v8Look') ? <SnackbarProvider>{children}</SnackbarProvider> : children;
-  if (!isFlagOn('osNav')) return <NotFoundV7/>;
+  if (!v12On() && !isFlagOn('osNav')) return <NotFoundV7/>;
   return <main id="main-content" className="v7-page">
     <HubHeader title="Life"/>
     <section className="life-data-panel" aria-label="Life availability">

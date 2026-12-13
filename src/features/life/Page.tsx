@@ -2,6 +2,7 @@ import {useInfiniteQuery, useQuery, useQueryClient} from '@tanstack/react-query'
 import {Activity, ArrowUpRight, CalendarClock, FileText, Globe, Mail, Package, RefreshCw, Sparkles, TriangleAlert} from 'lucide-react';
 import {Link, Navigate, useLocation, useNavigate} from 'react-router';
 import {CompanionPhoneData} from '../../app/v12/CompanionPhoneData';
+import {hubLoadState} from '../../app/v12/hubLoadState';
 import {lazy, Suspense, useRef, type ReactNode} from 'react';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {integrationQueryKey, integrations, readIntegrations} from '../../data/life/integrations';
@@ -52,8 +53,8 @@ function useActivityFeed(group: ActivityGroup, demo: boolean, zone: string, enab
 function LifeActivity() {
   const demo = getMode() === 'demo';
   const settings = useSettings(), zone = ownerZone(settings.data);
-  const deliveriesFeed = useActivityFeed('deliveries', demo, zone, demo || settings.isSuccess);
-  const weekFeed = useActivityFeed('week', demo, zone, demo || settings.isSuccess);
+  const deliveriesFeed = useActivityFeed('deliveries', demo, zone, demo || !!settings.data);
+  const weekFeed = useActivityFeed('week', demo, zone, demo || !!settings.data);
   const feeds = [deliveriesFeed, weekFeed];
   const proposals = useLifeNeedsReview(demo);
   const sources = useQuery({queryKey: integrationQueryKey(demo), queryFn: () => readIntegrations(demo)});
@@ -65,9 +66,10 @@ function LifeActivity() {
   const collections = pending.filter(row => row.kind === 'collection');
   const brokenRecipes = demo ? exampleBrokenRecipes : [];
 
+  const status = hubLoadState([settings, ...feeds, proposals, sources]);
   return <LifePanel page="activity" label="Activity">
-    {(feeds.some(feed => feed.isPending) || proposals.isPending || sources.isPending) && !settings.isError && <p role="status">Loading Life activity…</p>}
-    {(feeds.some(feed => feed.isError) || proposals.isError || sources.isError || settings.isError) && <p role="alert">Some activity could not be loaded.{' '}
+    {status === 'loading' && <p role="status">Loading Life activity…</p>}
+    {(status === 'error' || (status === 'ready' && [settings, ...feeds, proposals, sources].some(read => read.isError))) && <p role="alert">Some activity could not be loaded.{' '}
       <Button onClick={() => {
         for (const feed of feeds) {
           if (feed.isFetchNextPageError) void feed.fetchNextPage();
@@ -77,6 +79,7 @@ function LifeActivity() {
         if (sources.isError) void sources.refetch();
         if (settings.isError) void settings.refetch();
       }}>Retry</Button></p>}
+    {status === 'ready' && <>
     <Group title="Needs you" empty={sources.isSuccess && proposals.isSuccess &&
       needsReview.length === 0 && needsConnection.length === 0 && brokenRecipes.length === 0}>
       {needsConnection.map(source => <li key={source.provider} className="life-feed-row">
@@ -107,20 +110,20 @@ function LifeActivity() {
     </Group>
     {feeds.some(feed => feed.hasNextPage) && <Button variant="secondary" loading={feeds.some(feed => feed.isFetchingNextPage)}
       onClick={() => {for (const feed of feeds) if (feed.hasNextPage) void feed.fetchNextPage();}}>Load more activity</Button>}
+    </>}
   </LifePanel>;
 }
 
 /** A real landing, not a second set of hub tabs. Counts use the existing feed/query sources. */
-function LifeSections() {
-  const demo = getMode() === 'demo';
-  const mail = useLifeMailFeed(demo, 'Important');
-  const queue = useLifeReviewQueue(demo);
+function LifeSections({mailCount, moreMail, memoryCount, collectionCount}: {
+  mailCount: number; moreMail: boolean; memoryCount?: number; collectionCount?: number;
+}) {
   const pending = (count: number | undefined, fallback: string) => count === undefined ? fallback : count + ' waiting';
   const sections = [
-    {to: '/life/mail', title: 'Mail', detail: mail.data ? visibleLifeRows(mail.data).length + (mail.hasNextPage ? '+' : '') + ' important messages' : 'Important messages', icon: Mail},
+    {to: '/life/mail', title: 'Mail', detail: mailCount + (moreMail ? '+' : '') + ' important messages', icon: Mail},
     {to: isFlagOn('money') ? '/money' : '/life/money', title: 'Money', detail: isFlagOn('money') ? 'Balances, spending and bills' : 'Turned off on this device', icon: Package},
-    {to: '/life/web', title: 'Web', detail: pending(queue.data?.collectionCount, 'Saved collections'), icon: Globe},
-    {to: '/life/memory', title: 'Memory', detail: pending(queue.data?.memoryCount, 'Saved memories'), icon: FileText},
+    {to: '/life/web', title: 'Web', detail: pending(collectionCount, 'Saved collections'), icon: Globe},
+    {to: '/life/memory', title: 'Memory', detail: pending(memoryCount, 'Saved memories'), icon: FileText},
     {to: '/mindful', title: 'Mindful practice', detail: 'Coming soon', icon: Sparkles},
     {to: '/browser', title: 'Browser', detail: 'Tabs and saved pages', icon: Globe},
     {to: '/life?section=companion', title: 'Companion', detail: 'Coming soon', icon: Sparkles},
@@ -146,6 +149,7 @@ function ActivityListV8() {
   const week = useLifeActivityFeed(demo, zone, 'week', demo || !!settings.data);
   const sources = useQuery({queryKey: integrationQueryKey(demo), queryFn: () => readIntegrations(demo)});
   const proposals = useLifeReviewQueue(demo);
+  const mail = useLifeMailFeed(demo, 'Important');
   const actions = useLifeActions(demo, zone);
   const touchStart = useRef<{x: number; y: number}>(null);
   const needsConnection = (sources.data ?? []).filter(source => source.status === 'needs_auth' || source.status === 'error');
@@ -158,9 +162,9 @@ function ActivityListV8() {
   const rows = [...visibleLifeRows(deliveries.data), ...visibleLifeRows(week.data)];
   const hasWeekItems = rows.length > 0 || readingLists.length > 0;
   const feeds = [deliveries, week];
-  const loadingNeeds = (!sources.data && sources.isPending) || (!proposals.data && proposals.isPending);
-  const loadingWeek = (!settings.isError || !!settings.data) && feeds.some(feed => !feed.data && feed.isPending);
-  const failed = feeds.some(feed => feed.isError) || sources.isError || proposals.isError || settings.isError;
+  const reads = [settings, ...feeds, sources, proposals, mail];
+  const status = hubLoadState(reads);
+  const failed = status === 'error' || (status === 'ready' && reads.some(read => read.isError));
   const latestSync = (sources.data ?? []).reduce((latest, source) => {
     const synced = Date.parse(source.syncedAt ?? '');
     return Number.isFinite(synced) ? Math.max(latest, synced) : latest;
@@ -181,6 +185,7 @@ function ActivityListV8() {
     }
     if (sources.isError) void sources.refetch();
     if (proposals.isError) void proposals.refetch();
+    if (mail.isError) void mail.refetch();
     if (settings.isError) void settings.refetch();
   }
 
@@ -200,9 +205,10 @@ function ActivityListV8() {
       {offline && <Banner kind="offline" detail={visibleNeedsCount || hasWeekItems
         ? 'Showing activity already loaded on this device.' : 'Reconnect to load your activity.'}/>}
       {!offline && failed && <Banner kind="error" title="Some activity could not be loaded" onRetry={retry}/>}
+      {status === 'loading' && !offline && <Skeleton label="Loading Life activity" rows={v12On() ? 9 : 5}/>}
+      {status === 'ready' && <>
       <section className="life-v8-feed-group" aria-labelledby="life-needs-you">
         <h3 id="life-needs-you">Needs you {!!needsCount && <span className="life-v8-count">{needsCount}</span>}</h3>
-        {loadingNeeds && !offline && <Skeleton label="Loading items that need you" rows={2}/>}
         {visibleNeedsCount > 0 && <ul className="life-v8-feed-list" role="list">
           {needsConnection.map(source => <li className="life-v8-inline-row" key={source.provider}>
             <span className="life-v8-inline-icon"><Mail size={18} aria-hidden="true"/></span>
@@ -234,10 +240,10 @@ function ActivityListV8() {
           <Link className="v8-control v8-action-button" to="/proposals">Review all pending items</Link>}
         {sources.isSuccess && proposals.isSuccess && !visibleNeedsCount && <p className="life-v8-muted">You’re caught up.</p>}
       </section>
-      {v12On() && <LifeSections/>}
+      {v12On() && <LifeSections mailCount={visibleLifeRows(mail.data).length} moreMail={mail.hasNextPage}
+        memoryCount={proposals.data?.memoryCount} collectionCount={proposals.data?.collectionCount}/>}
       <section className="life-v8-feed-group" aria-labelledby="life-this-week">
         <h3 id="life-this-week">This week</h3>
-        {loadingWeek && !offline && <Skeleton label="Loading Life activity" rows={3}/>}
         {hasWeekItems && <ul className="life-v8-feed-list" role="list">
           {readingLists.map(row => <li className="life-v8-inline-row" key={row.id}>
             <span className="life-v8-inline-icon"><Sparkles size={18} aria-hidden="true"/></span>
@@ -266,6 +272,7 @@ function ActivityListV8() {
       </section>
       {!!latestSync && <p className="life-v8-muted">Last synced {formatDateTime(new Date(latestSync), {zone})}</p>}
       <SavedLifeCalendar demo={demo} zone={zone} offline={offline}/>
+      </>}
     </div>
     <LifeActionSheets actions={actions} zone={zone} offline={offline}/>
   </LifePanel>;

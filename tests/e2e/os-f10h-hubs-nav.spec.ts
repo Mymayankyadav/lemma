@@ -74,3 +74,10 @@ test('v12 workspace deep links do not require the old osNav choice', async ({pag
   await expect(page.locator('header.v12-appbar .v12-title').first()).toHaveText('Browser');
   await expect(page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Life',exact:true})).toHaveAttribute('aria-current','page');
 });
+
+ test('Life disabled remains a reachable hub when v12 is on without osNav', async ({page}) => {
+  await page.goto(open('/life').replace(',osNav,',',-osNav,').replace(',life,',',-life,'));
+  await expect(page.getByRole('region',{name:'Life availability'})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Open Beta settings'})).toBeVisible();
+  await expect(page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Life',exact:true})).toHaveAttribute('aria-current','page');
+});
