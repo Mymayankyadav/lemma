@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import MoneyPage from '../../../src/features/money/Page';
 import { buildMoneyPersona } from '../../../src/data/money/persona';
 import { moneyViewDate } from '../../../src/features/money/format';
+import { moneySearchItems } from '../../../src/app/v7/moneySearch';
 import { v12MoneyHeading } from '../../../src/features/money/v12Headings';
 
 describe('OS-F8 · V12 Money page headings (frames money-*)', () => {
@@ -66,8 +67,8 @@ describe('OS-F8 · V12 Money frame', () => {
       expect(matching.some(block => /position\s*:\s*(sticky|fixed)/.test(block))).toBe(false);
     }
   });
-  async function render(path: string, snapshot = buildMoneyPersona()) {
-    window.history.replaceState(null, '', '/?demo=1&flags=money,moneySupplies,moneyInvest,v7Shell,v8Look,v12Look');
+  async function render(path: string, snapshot = buildMoneyPersona(), v12 = true) {
+    window.history.replaceState(null, '', `/?demo=1&flags=money,moneySupplies,moneyInvest,v7Shell,v8Look,${v12 ? 'v12Look' : '-v12Look'}`);
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     document.body.append(host);
@@ -91,10 +92,10 @@ describe('OS-F8 · V12 Money frame', () => {
       expect(host.querySelector('.money-answer-overview')).not.toBeNull();
       expect(host.querySelector('.money-answer-actions')).toBeNull();
       expect(host.querySelector('.v12-money-heading')).toBeNull();
-      expect(host.querySelector('.v12-money-head .v12-hide-amounts')).not.toBeNull();
+      expect(host.querySelector('.money-home-balances .v12-hide-amounts')).not.toBeNull();
       expect(host.querySelector('header.v12-appbar button[aria-label="Search"]')).not.toBeNull();
       expect(host.querySelector('.money-answer-overview a[href="/money/ask"]')?.textContent).toBe('Ask Lemma before you buy');
-      expect(host.querySelector('nav[aria-label="Money"]')).not.toBeNull();
+      expect(host.querySelector('nav[aria-label="Money"]')).toBeNull();
     } finally { await done(); }
   });
 
@@ -117,7 +118,7 @@ describe('OS-F8 · V12 Money frame', () => {
       const bar = host.querySelector('header.v12-appbar')!;
       expect(bar.querySelector('button[aria-label="Search"]')).not.toBeNull();
       expect(bar.querySelector('button[aria-label="Money options"]')).not.toBeNull();
-      expect(Array.from(host.querySelectorAll('nav[aria-label="Spend"] a'), link => link.textContent)).toEqual(['Entries', 'To check', 'Budgets', 'Bills']);
+      expect(host.querySelectorAll('nav[aria-label="Spend"], nav[aria-label="Money"]')).toHaveLength(0);
       const heading = host.querySelector('.v12-money-heading')!;
       expect(heading.querySelector('h2')?.textContent).toBe('To check');
       expect(heading.querySelector('.v12-hide-amounts')).not.toBeNull();
@@ -133,8 +134,8 @@ describe('OS-F8 · V12 Money frame', () => {
     const decisions = await render('/money/decisions');
     try {
       const chips = decisions.host.querySelector('.v12-money-head nav[aria-label="Decisions"]');
-      expect(Array.from(chips?.querySelectorAll('a') ?? [], link => link.textContent)).toEqual(['Journal', 'Wishlist', 'Experiments']);
-      expect(decisions.host.querySelectorAll('nav[aria-label="Decisions"]')).toHaveLength(1);
+      expect(chips).toBeNull();
+      expect(decisions.host.querySelectorAll('nav[aria-label="Decisions"]')).toHaveLength(0);
       expect(decisions.host.querySelector('.v12-money-heading h2.v7-sr-only')?.textContent).toBe('Decisions');
     } finally { await decisions.done(); }
   });
@@ -148,6 +149,77 @@ describe('OS-F8 · V12 Money frame', () => {
       expect(host.querySelector('.v12-money-unavailable h2')?.textContent).toBe('Continue in Money');
       expect(Array.from(host.querySelectorAll('.v12-money-unavailable .v12-btn'), link => link.textContent)).toEqual(['Open overview', 'Find an entry']);
       expect(Array.from(host.querySelectorAll('.v12-money-unavailable .v12-row-title'), row => row.textContent)).toEqual(['Accounts', 'Imports', 'Inbox']);
+    } finally { await done(); }
+  });
+  it('OS-F10J renders the ordered home area rows and moves the chart to Forecast', async () => {
+    const { host, done } = await render('/money');
+    try {
+      expect(Array.from(host.querySelectorAll('[aria-label="Money areas"] .v12-row-title'), el => el.textContent)).toEqual(['Spending','Budgets','Bills','Investments','Decisions','Stock','Accounts']);
+      expect(Array.from(host.querySelectorAll('[aria-label="Money areas"] a'), el => el.getAttribute('href'))).toEqual(['/money/spend','/money/budgets','/money/bills','/money/invest','/money/decisions','/money/supplies','/money/accounts']);
+      expect(host.querySelector('.money-answer-chart a[href="/money/forecast"]')?.textContent).toBe('Forecast');
+      expect(host.querySelector('.money-answer-chart svg[role="img"]')).toBeNull();
+    } finally { await done(); }
+  });
+
+  it.each([
+    ['/money/decisions', 'Decisions', ['Waiting to decide', 'Trials running', 'Decided']],
+    ['/money/wishlist', 'Decisions', ['Waiting to decide', 'Trials running', 'Decided']],
+    ['/money/experiments', 'Decisions', ['Waiting to decide', 'Trials running', 'Decided']],
+    ['/money/supplies', 'Stock', ['Use first', 'Shopping list', 'By area']],
+    ['/money/supplies/list', 'Stock', ['Use first', 'Shopping list', 'By area']],
+    ['/money/supplies/use-first', 'Stock', ['Use first', 'Shopping list', 'By area']],
+    ['/money/bills', 'Bills', ['Upcoming','Paid']],
+    ['/money/invest', 'Investments', ['Holdings','Tools']],
+  ] as const)('OS-F10J %s opens its detail page without tabs, with ordered sections', async (path, title, sections) => {
+    const { host, done } = await render(path);
+    try {
+      expect(host.querySelector('header.v12-appbar .v12-title')?.textContent).toBe(title);
+      expect(host.querySelectorAll('nav[aria-label="Money"], nav[aria-label="Spend"], nav[aria-label="Invest"], nav[aria-label="Decisions"], nav[aria-label="Stock"]')).toHaveLength(0);
+      const headings = Array.from(host.querySelectorAll('h2,h3'), el => el.textContent);
+      let previous = -1;
+      for (const section of sections) {
+        const index = headings.indexOf(section);
+        expect(index).toBeGreaterThan(previous);
+        previous = index;
+      }
+      if (path === '/money/invest') for (const tool of ['/money/invest/look','/money/invest/goals','/money/invest/rebalance','/money/invest/tax']) {
+        expect(host.querySelector('a[href="' + tool + '"]')).not.toBeNull();
+      }
+    } finally { await done(); }
+  });
+
+  it('OS-F10J omits Needs you when there is nothing waiting', async () => {
+    const snapshot = buildMoneyPersona();
+    snapshot.entries = [];
+    snapshot.decisions = [];
+    snapshot.wishlist = [];
+    snapshot.obligations = [];
+    snapshot.series = [];
+    snapshot.proposals = [];
+    snapshot.investPlans = [];
+    snapshot.notices = [];
+    const { host, done } = await render('/money', snapshot);
+    try {
+      expect(host.querySelector('[aria-label="Needs you"]')).toBeNull();
+    } finally { await done(); }
+  });
+
+  it('OS-F10J makes the area destinations searchable with feature gates', async () => {
+    const { done } = await render('/money');
+    try {
+      const actions = moneySearchItems(undefined, '', { invest: true, supplies: true, chat: true });
+      expect(actions.map(item => item.to)).toEqual(expect.arrayContaining(['/money/budgets','/money/bills','/money/supplies','/money/ask']));
+      expect(moneySearchItems(undefined, '', { invest: false, supplies: false, chat: false }).map(item => item.to)).not.toContain('/money/supplies');
+    } finally { await done(); }
+  });
+
+  it('OS-F10J preserves the v8 home tab row when v12Look is off', async () => {
+    const { host, done } = await render('/money', buildMoneyPersona(), false);
+    try {
+      expect(host.querySelector('nav[aria-label="Money"]')).not.toBeNull();
+      expect(host.querySelector('.money-home-balances')).toBeNull();
+      expect(host.querySelector('[aria-label="Money areas"]')).toBeNull();
+      expect(host.querySelector('.money-answer-chart')).not.toBeNull();
     } finally { await done(); }
   });
 });

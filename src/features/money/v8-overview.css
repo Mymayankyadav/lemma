@@ -118,6 +118,34 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .v12-money-page .money-home-balances {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .v12-money-page .money-home-balances .money-answer-strip {
+    border: 0;
+    background: transparent;
+  }
+
+  .v12-money-page[data-v12-money="home"] .money-answer-chart {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .v12-money-page .money-home-balances .money-answer-daily {
+    margin: 0;
+  }
+
+  .v12-money-page [aria-label="Money areas"] .v12-row-end {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: auto;
+  }
+
   @media (min-width: 540px) {
     .money-answer-strip[data-has-allowance] {
       grid-template-columns: repeat(4, minmax(0, 1fr));

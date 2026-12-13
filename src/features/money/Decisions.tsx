@@ -401,16 +401,17 @@ function Journal({ snapshot }: { snapshot: MoneySnapshot }) {
 
 export function Decisions({ snapshot, section = 'journal', chips = true }: { snapshot: MoneySnapshot; section?: DecisionSection; chips?: boolean }) {
   const v8 = isFlagOn('v8Look');
+  const areaPage = v8 && !chips;
   const order: DecisionSection[] = [section, ...(['journal', 'wishlist', 'trials'] as const).filter(item => item !== section)];
   const sections = {
-    journal: <MoneySection key="journal" title="Journal"><Journal snapshot={snapshot}/></MoneySection>,
-    wishlist: <MoneySection key="wishlist" title="Wishlist"><Wishlist snapshot={snapshot}/></MoneySection>,
-    trials: <MoneySection key="trials" title="Spending trials"><Experiments snapshot={snapshot}/></MoneySection>,
+    journal: <MoneySection key="journal" title={areaPage ? "Decided" : "Journal"}><Journal snapshot={snapshot}/></MoneySection>,
+    wishlist: <MoneySection key="wishlist" title={areaPage ? "Waiting to decide" : "Wishlist"}><Wishlist snapshot={snapshot}/></MoneySection>,
+    trials: <MoneySection key="trials" title={areaPage ? "Trials running" : "Spending trials"}><Experiments snapshot={snapshot}/></MoneySection>,
   };
   return <div className="money-stack">
     {v8 && chips && <MoneyTabs label="Decisions" links={sectionTabs} current={sectionPaths[section]}/>}
-    {sections[order[0]]}
-    {isFlagOn('moneySupplies') && (!v8 || section === 'journal') && <MoneySection title="Shopping"><div className="v7-card money-list">
+    {areaPage ? [sections.wishlist, sections.trials, sections.journal] : sections[order[0]]}
+    {!areaPage && isFlagOn('moneySupplies') && (!v8 || section === 'journal') && <MoneySection title="Shopping"><div className="v7-card money-list">
       <MoneyRow title="Shopping list" to="/money/supplies/list"/>
       <MoneyRow title="Track stock" to="/money/supplies"/>
     </div></MoneySection>}
