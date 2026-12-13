@@ -564,3 +564,12 @@
 }
 :where(html[data-v7][data-v7-beta]) .v7-mo-swatches > strong {flex-basis:100%;font-weight:600;}
 :where(html[data-v7][data-v7-beta]) .v7-mo-grid i .v7-subject-symbol {font-size:12px;}
+
+/* OS-F10E: the dedicated v12 calendar has one navigation row, without changing the embedded Today grid. */
+html[data-v8][data-v12] .v7-cal .v12-e-calendar-row {gap:0;padding-inline:0;min-width:0;}
+html[data-v8][data-v12] .v7-cal .v12-e-calendar-row .v12-strip-date {padding-inline:0;overflow:hidden;text-overflow:ellipsis;display:block;min-width:0;}
+html[data-v8][data-v12] .v12-e-calendar-status {flex:1;min-width:0;font:500 12px/1.2 var(--v12-font-ui);color:var(--v12-muted);text-align:center;}
+html[data-v8][data-v12] .v12-e-more {display:inline-flex;position:relative;}
+html[data-v8][data-v12] .v12-e-overdue-dot {position:absolute;right:7px;top:7px;width:8px;height:8px;border-radius:50%;background:var(--v7-role-status-warning);pointer-events:none;}
+html[data-v8][data-v12] .v7-cal-grid-actions[data-v12-planner-only] {display:contents;}
+html[data-v8][data-v12] .v12-e-zone {text-align:end;}
