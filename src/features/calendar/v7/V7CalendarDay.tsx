@@ -111,7 +111,7 @@ export default function V7CalendarDay(){
  },[pendingMove,rawBlocks,identity]);
  const [now,setNow]=useState(()=>Date.now()),[suggested,setSuggested]=useState<SuggestedBlock[]>([]);
  const [scrub,setScrub]=useState<{date:string;minute:number}|null>(null);
- const [pickingDate,setPickingDate]=useState<boolean|null>(null),[browse,setBrowse]=useState(false),[collapsed,setCollapsed]=useState(!wideControls);
+ const [pickingDate,setPickingDate]=useState<boolean|null>(null),[browse,setBrowse]=useState(false),[collapsed,setCollapsed]=useState(v12&&!wideControls);
  // V12: Money dates come from the Calendar menu (frames draw no Money card on the schedule).
  const [moneyDates,setMoneyDates]=useState(false);
  const [addedSlots,setAddedSlots]=useState<ReadonlyMap<string,CalendarBlockRecord>>(new Map()),changingSlot=useRef(false);
@@ -309,7 +309,7 @@ export default function V7CalendarDay(){
  const shiftWindow=(direction:1|-1)=>go('date',shiftDay(date,direction));
  const movePeriod=(direction:1|-1)=>three?go('date',shiftDay(date,3*direction)):compactWindow&&!v12?shiftWindow(direction):go('date',adjacentPeriod(view,date,direction));
  const periodName=view==='month'?'month':three?'3 days':compactWindow&&!v12?'day':'week';
- useEffect(()=>setCollapsed(!wideControls),[view,wideControls]);
+ useEffect(()=>setCollapsed(v12&&!wideControls),[view,wideControls,v12]);
  const rankedSlots=(atlas.data?.slots??[]).filter(({slot})=>addedSlots.has(slot.id)
   ||!blocks.some(block=>block.status!=='cancelled'&&Date.parse(block.startsAt)<Date.parse(slot.ends_at)&&Date.parse(block.endsAt)>Date.parse(slot.starts_at)));
  const slotRange=view==='week'?range:dayRange;
@@ -376,7 +376,7 @@ export default function V7CalendarDay(){
        const next=new URLSearchParams(params);next.set('view','day');next.set('date',day);next.set('quick','1');next.delete('new');next.delete('edit');next.delete('start');setParams(next);}}/>}
      {shownView==='day'&&<div className="v7-cal-day-stack" onWheel={()=>{if(!compactHeader)setCollapsed(true);}}
       onTouchMove={event=>{if(!compactHeader&&!(event.target as Element).closest('[data-grid-move],[data-grid-resize]'))setCollapsed(true);}}>
-      {v12&&(wideControls||!collapsed)&&<V12DayHead day={shownDay} today={today} zone={zone} blocks={dayBlocksOf(shownDay)}/>}
+      {v12&&<V12DayHead compact={!wideControls&&collapsed} day={shownDay} today={today} zone={zone} blocks={dayBlocksOf(shownDay)}/>}
       <DayGrid calendarOpening emptyHint={dayBlocks.length===0&&savedSlices(entries,dayRange).length===0&&!suggested.length&&!visibleSlots.length} scrubTo={scrub?.date===shownDay?scrub.minute:null} enterOf={enter} suggested={[...suggested,...visibleSlots]}
        draft={ready&&params.get('new')==='block'?{start:quickStart(date,zone,params.get('start')),minutes:blockMinutes}:null}
        date={shownDay} zone={zone} clock={clock} entries={entries} blocks={blocks} busy={saving} now={now} lookOf={lookOf}
@@ -501,13 +501,13 @@ function V12ScheduleCard({title,zone,today,days,date,onPick,children}:{title:str
  </section>;
 }
 
-function V12DayHead({day,zone,blocks}:{day:string;today:string;zone:string;blocks:CalendarBlockRecord[]}){
+function V12DayHead({day,zone,blocks,compact}:{day:string;today:string;zone:string;blocks:CalendarBlockRecord[];compact:boolean}){
  const {timed,studyMinutes}=v12DaySummary(blocks);
  const weekday=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',weekday:'short'}).format(new Date(day+'T12:00:00Z'));
- return <div className="v12-cal-day-head">
-  <div className="v12-cal-day-title"><h2>{v12DayTitle(day)}</h2>
+ return <div className="v12-cal-day-head" data-collapsed={compact||undefined}>
+  {!compact&&<div className="v12-cal-day-title"><h2>{v12DayTitle(day)}</h2>
    <p className="v12-cal-summary"><span className="v12-cal-pill" data-tone="blocks">{timed} timed {timed===1?'block':'blocks'}</span>
-    {studyMinutes>0&&<span className="v12-cal-pill" data-tone="study">{formatDuration(studyMinutes)} study</span>}</p></div>
+    {studyMinutes>0&&<span className="v12-cal-pill" data-tone="study">{formatDuration(studyMinutes)} study</span>}</p></div>}
   <div className="v12-cal-cols" aria-hidden="true"><span>{zoneShortName(zone)}</span><span className="v12-cal-col">{weekday}<strong>{Number(day.slice(8))}</strong></span></div>
  </div>;
 }
