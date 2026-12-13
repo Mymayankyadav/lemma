@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronRight, Hourglass, Landmark, Package, Plus, ReceiptText } from 'lucide-react';
+import { CalendarDays, ChevronRight, Hourglass, Landmark, Package, ReceiptText } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import type { MoneySnapshot } from '../../data/money/contract';
 import { ListRow } from '../../ui/v8';
@@ -7,6 +7,7 @@ import { useBillCommitments } from './billCommitments';
 import { usePendingBill } from './BillsOverview';
 import { Forecast } from './Forecast';
 import { ForecastCeiling } from './ForecastCeiling';
+import { v12On } from '../../ui/v12/flag';
 import { moneyDate } from './format';
 import { moneyOverviewFigures, moneyOverviewNeeds } from './overviewPresentation';
 import './v8-overview.css';
@@ -48,7 +49,7 @@ export function AnswerOverview({ snapshot, invest, supplies, proposals, reviewCo
     <dl className="money-answer-strip" data-has-allowance={allowanceMinor !== undefined || undefined} aria-label="Cash overview">
       <div><dt>Balance</dt><dd><Amount minor={balanceMinor}/></dd></div>
       <div><dt>Reserve</dt><dd><Amount minor={reserveMinor}/></dd></div>
-      <div className="money-answer-ceiling"><dt>Safe to spend</dt><dd><ForecastCeiling minor={safeToSpendMinor}/></dd>
+      <div className="money-answer-ceiling"><dt>Safe to spend</dt>{v12On() && snapshot.settings.reserveMinor === 0 && safeToSpendMinor == null ? <dd className="money-answer-context"><Link to="/money/settings">Set a reserve to see this</Link></dd> : <dd><ForecastCeiling minor={safeToSpendMinor}/></dd>}
         {horizonOn && <dd className="money-answer-context">Through {moneyDate(horizonOn)}</dd>}
       </div>
       {allowanceMinor !== undefined && <div><dt>Allowance</dt><dd><Amount minor={allowanceMinor}/></dd>
@@ -69,11 +70,6 @@ export function AnswerOverview({ snapshot, invest, supplies, proposals, reviewCo
           subtitle={item.status === 'low' ? 'Running low' : item.status === 'out' ? 'Out of stock' : 'Use soon'}
           onOpen={() => void navigate(`/money/supplies/${item.id}`)}/>)}
     </div>
-    <div className="money-answer-actions">
-      <Link className="v8-control v8-action-button v8-primary" to="/money/log" state={{ moneyBackground: '/money', moneyReturnTo: '/money' }}>
-        <Plus size={18} aria-hidden="true"/> Log money
-      </Link>
-      <Link className="v8-control v8-action-button" to="/money/ask">Ask Lemma</Link>
-    </div>
+    <Link className="money-action" to="/money/ask">Ask Lemma before you buy</Link>
   </div>;
 }
