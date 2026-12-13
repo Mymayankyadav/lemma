@@ -46,7 +46,6 @@ import { V12Icon } from '../../ui/v12/icons';
 import { PendingMoneyChanges } from './PendingMoneyChanges';
 import { v12MoneyHeading } from './v12Headings';
 import { SCENE_FOR, V12Art } from '../../ui/v12/Artwork';
-import { InvestmentTools } from './MoneyAreas';
 export { moneyAreas } from './MoneyAreas';
 
 const spendTabs = [
@@ -178,7 +177,7 @@ function V12MoneyFrame({ title, back, view, snapshot, search, menu, children }: 
   const { pathname } = useLocation();
   const { hidden, reveal, conceal } = useMoneyPrivacy();
   const home = view === 'overview';
-  const canonical = view === 'decisions' ? '/money/decisions' : view === 'supplies' ? '/money/supplies' : pathname.replace(/\/$/, '');
+  const canonical = home ? '/money' : view === 'decisions' ? '/money/decisions' : view === 'supplies' ? '/money/supplies' : pathname.replace(/\/$/, '');
   const heading = v12MoneyHeading(canonical, view, snapshot);
   const items = Children.toArray(children).filter(item => !(isValidElement(item) && item.type === MoneyTabs));
   const hide = !home && (snapshot || view === 'share') ? <button type="button" className="v12-hide-amounts" aria-pressed={hidden}
@@ -216,7 +215,7 @@ function MoneyRoute({ snapshot, path, entryState }: { snapshot: MoneySnapshot; p
     ...(supplies && v12On() ? [{ to: '/money/supplies', label: 'Stock' }] : [])];
   const hub = (current: string) => <MoneyTabs label="Money" links={tabs} current={current}/>;
 
-  if (v8 && path === '/money/to-review') return <MoneyFrame title={reviewLabel()} view="review" snapshot={snapshot}>{hub('/money/spend')}
+  if (v8 && path === '/money/to-review') return <MoneyFrame title={reviewLabel()} view="review" back={v12On() ? "/money/spend" : "/money"} snapshot={snapshot}>{hub('/money/spend')}
     <MoneyTabs label="Spend" links={v8SpendTabs()} current={path}/>
     <MoneyReviewQueue snapshot={snapshot} initialId={typeof state?.reviewId === 'string' ? state.reviewId : undefined}/>
   </MoneyFrame>;
@@ -270,7 +269,7 @@ function MoneyRoute({ snapshot, path, entryState }: { snapshot: MoneySnapshot; p
     const manyUrgent = stockToUseFirst(snapshot.supplies, moneyViewDate(snapshot)).length > 1;
     const links = manyUrgent || v12On() ? [...supplyTabs, { to: useFirstStock, label: 'Use first' }] : supplyTabs;
     return <MoneyFrame title="Stock" view="supplies" back={v12On() ? '/money' : '/money/decisions'} snapshot={snapshot}>{hub(v12On() ? '/money/supplies' : '/money/decisions')}
-      <MoneyTabs label="Stock" links={links} current={path}/>{v8 && v12On() ? <div className="money-stack"><MoneySection title="Use first"><Supplies snapshot={snapshot} useFirst/></MoneySection><MoneySection title="Shopping list"><ShoppingList snapshot={snapshot}/></MoneySection><MoneySection title="By area"><Supplies snapshot={snapshot} combined/></MoneySection></div> : path === '/money/supplies/list' ? <ShoppingList snapshot={snapshot}/> : <Supplies key={path} snapshot={snapshot} useFirst={path === useFirstStock}/>}
+      <MoneyTabs label="Stock" links={links} current={path}/>{v8 && v12On() ? <div className="money-stack"><MoneySection title="Use first"><Supplies snapshot={snapshot} useFirst combined/></MoneySection><MoneySection title="Shopping list"><ShoppingList snapshot={snapshot}/></MoneySection><MoneySection title="By area"><Supplies snapshot={snapshot} combined/></MoneySection></div> : path === '/money/supplies/list' ? <ShoppingList snapshot={snapshot}/> : <Supplies key={path} snapshot={snapshot} useFirst={path === useFirstStock}/>}
     </MoneyFrame>;
   }
   if (supplies && path.startsWith('/money/supplies/')) return <MoneyFrame title="Supply" view="supply" back="/money/supplies" snapshot={snapshot}>
@@ -279,7 +278,7 @@ function MoneyRoute({ snapshot, path, entryState }: { snapshot: MoneySnapshot; p
   const investViews = { '/money/invest': Portfolio, '/money/invest/look': LookThrough, '/money/invest/goals': Goals, '/money/invest/rebalance': Rebalance, '/money/invest/tax': Tax };
   const InvestView = investViews[path as keyof typeof investViews];
   if (invest && InvestView) return <MoneyFrame title={v8 && v12On() ? path === '/money/invest' ? 'Investments' : investTabs.find(tab => tab.to === path)!.label : 'Invest'} view="invest" back={v8 && v12On() && path !== '/money/invest' ? '/money/invest' : '/money'} snapshot={snapshot}>{hub('/money/invest')}
-    <MoneyTabs label="Invest" links={investTabs} current={path}/><InvestView snapshot={snapshot}/>{v8 && v12On() && path === '/money/invest' && <InvestmentTools/>}
+    <MoneyTabs label="Invest" links={investTabs} current={path}/><InvestView snapshot={snapshot}/>
   </MoneyFrame>;
   if (invest && path === '/money/invest/add') return <MoneyFrame title="Add holding" view="holding" back="/money/invest" snapshot={snapshot}><HoldingEditor snapshot={snapshot}/></MoneyFrame>;
   if (invest && path === '/money/invest/import') return <MoneyFrame title="Import investments" view="invest-import" back="/money/invest" snapshot={snapshot}><InvestmentImport snapshot={snapshot}/></MoneyFrame>;
