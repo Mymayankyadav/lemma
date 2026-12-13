@@ -31,11 +31,11 @@ describe('OS-F8 · V12 Money page headings (frames money-*)', () => {
     expect(v12MoneyHeading('/money/supplies', 'supplies', snapshot)).toMatchObject({ title: 'Stock', hidden: true });
   });
 
-  it('dates the overview, spending, budgets and portfolio from the snapshot', () => {
+  it('omits the overview heading and dates spending, budgets and portfolio from the snapshot', () => {
     const today = moneyViewDate(snapshot);
     const [year, month] = today.split('-').map(Number);
     const monthName = new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
-    expect(v12MoneyHeading('/money', 'overview', snapshot)?.intro).toContain(`${monthName} ${year}`);
+    expect(v12MoneyHeading('/money', 'overview', snapshot)).toBeNull();
     const posted = snapshot.entries.filter(entry => entry.kind === 'expense' && entry.status === 'posted' && entry.valueOn.startsWith(today.slice(0, 7))).length;
     expect(v12MoneyHeading('/money/spend', 'spend', snapshot)?.intro).toBe(`${monthName} ${year} · ${posted} recorded ${posted === 1 ? 'expense' : 'expenses'}`);
     expect(v12MoneyHeading('/money/budgets', 'budgets', snapshot)?.intro).toBe(`See what’s left in each ${monthName} envelope.`);
@@ -70,6 +70,19 @@ describe('OS-F8 · V12 Money frame', () => {
       vi.unstubAllGlobals();
     } };
   }
+
+  it('OS-F10C keeps Hide, Search and the Ask link without the duplicate overview heading or sticky actions', async () => {
+    const { host, done } = await render('/money');
+    try {
+      expect(host.querySelector('.money-answer-overview')).not.toBeNull();
+      expect(host.querySelector('.money-answer-actions')).toBeNull();
+      expect(host.querySelector('.v12-money-heading')).toBeNull();
+      expect(host.querySelector('.v12-money-head .v12-hide-amounts')).not.toBeNull();
+      expect(host.querySelector('header.v12-appbar button[aria-label="Search"]')).not.toBeNull();
+      expect(host.querySelector('.money-answer-overview a[href="/money/ask"]')?.textContent).toBe('Ask Lemma before you buy');
+      expect(host.querySelector('nav[aria-label="Money"]')).not.toBeNull();
+    } finally { await done(); }
+  });
 
   it('carries Search and the Money menu, the To check chip, and the heading with Hide beside it', async () => {
     const { host, done } = await render('/money/to-review');
