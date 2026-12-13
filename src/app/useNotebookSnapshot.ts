@@ -3,6 +3,7 @@ import {useQueryClient,type QueryClient} from '@tanstack/react-query'
 import {authGeneration,authOwner,authSignedOut,onAccountChange} from '../data/authBoundary'
 import {readDeviceSession,subscribeDeviceSession} from '../data/deviceSession'
 import {clearOwnerChangesCursor} from '../data/sync'
+import {retireNotebookCalls} from '../data/sync/notebookCalls'
 import {claimOfflineOwner,clearOfflineHandoff,deleteOfflineSnapshot,forgetOfflineCursor,hydrateOfflineSnapshot,isOfflineKey,saveOfflineSnapshot,stageOfflineHandoff,offlineKeyForGeneration} from '../lib/offline-cache'
 import {invalidatePreBootSnapshot} from '../features/home/v7/lifeWorkspaceBoot'
 
@@ -27,6 +28,7 @@ export function watchNotebookAccount(client:QueryClient,initial:NotebookSession|
  let owner=initial?.ownerId??authOwner(),session=initial
  const retire=(previous:string)=>{
   accountRevisions.set(client,(accountRevisions.get(client)??0)+1)
+  retireNotebookCalls(client)
   prepared.delete(client)
   void client.cancelQueries()
   client.removeQueries({predicate:query=>query.queryKey[0]!=='auth'})

@@ -79,6 +79,17 @@ describe('N54.1 owner changes and targeted invalidation', () => {
   await applyOwnerChangePage(client, page([], 0, true), false)
   expect(client.getQueryState(['atlas'])?.isInvalidated).toBe(true)
  })
+ it('does not refetch the replacement account after journal invalidation yields',async()=>{
+  const client=queryClient()
+  client.setQueryData(['tasks'],1)
+  const refetch=vi.spyOn(client,'refetchQueries')
+  let current=true
+  const pending=invalidateOwnerChanges(client,['tasks'],false,()=>current)
+  current=false
+  await pending
+  expect(refetch).not.toHaveBeenCalled()
+  client.clear()
+ })
  it('rejects malformed or out-of-order pages instead of advancing the cursor', () => {
   expect(() => parseOwnerChangePage({ changes: [], nextCursor: 7, reset: false }, 8)).toThrow()
   expect(() => parseOwnerChangePage(page([delta('tasks', 2), delta('tasks', 1)], 1), 0)).toThrow()

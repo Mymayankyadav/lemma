@@ -94,7 +94,7 @@ function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges
     // refetch (if any) must start after we observed the change.
     if(reset||resources.length)await client.cancelQueries({predicate:query=>query.queryKey[0]!=='auth'&&query.queryKey[0]!=='bootstrap'&&affected(query.queryKey)})
     if(!current())return
-    await invalidateOwnerChanges(client, resources, reset)
+    await invalidateOwnerChanges(client, resources, reset,current)
     if (!current()) return
     const canWrite=()=>current()&&authOwner()===owner&&session?.ownerId===owner
     if(!persistenceBlocked&&canWrite()&&(reset||resources.length||page.nextCursor!==restoredOfflineCursor(client,owner))){
@@ -119,7 +119,7 @@ function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges
    if(current()&&!pendingReset){
     pendingReset=true
     await client.cancelQueries({predicate:query=>query.queryKey[0]!=='auth'&&query.queryKey[0]!=='bootstrap'}).catch(()=>undefined)
-    if(current())await invalidateOwnerChanges(client,[],true).catch(()=>undefined)
+    if(current())await invalidateOwnerChanges(client,[],true,current).catch(()=>undefined)
    }
    retryCount = Math.min(retryCount + 1, 6)
    delay = Math.min(MAX_BACKOFF_MS, 1_000 * 2 ** retryCount)

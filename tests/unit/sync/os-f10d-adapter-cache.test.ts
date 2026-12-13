@@ -3,7 +3,7 @@ import {QueryClient} from '@tanstack/react-query'
 import {deferredApi} from '../../../src/data/deferredApi'
 import {publishAuth} from '../../../src/data/authBoundary'
 import {CARD_SCHEDULE_KEYS} from '../../../src/data/sync/keys'
-import {bindNotebookCalls,observeCoreCall,observeTaskCall,observeStudyCall} from '../../../src/data/sync/notebookCalls'
+import {bindNotebookCalls,observeCoreCall,observeTaskCall,observeStudyCall,retireNotebookCalls} from '../../../src/data/sync/notebookCalls'
 import {NotebookQueryClient} from '../../../src/data/sync/queryClient'
 
 afterEach(()=>{bindNotebookCalls();publishAuth(null)})
@@ -17,7 +17,7 @@ describe('OS-F10D imperative adapter cache',()=>{
   owner()
   const cache=new QueryClient(),receipt=vi.fn(async()=>({ok:true}))
   bindNotebookCalls(cache)
-  const api=deferredApi('live',async()=>({mode:'live' as const,[method]:receipt}),[],observeCoreCall) as Record<typeof method,()=>Promise<unknown>>
+  const api=deferredApi('live',async()=>({mode:'live' as const,[method]:receipt}),[],observeCoreCall) as unknown as Record<typeof method,()=>Promise<unknown>>
   for(const key of CARD_SCHEDULE_KEYS)cache.setQueryData([key],{due:'2027-01-10'})
   await api[method]()
   await vi.waitFor(()=>{for(const key of CARD_SCHEDULE_KEYS)expect(cache.getQueryState([key])?.isInvalidated).toBe(true)})
@@ -34,6 +34,19 @@ describe('OS-F10D imperative adapter cache',()=>{
   expect(await observeTaskCall('listTasks',[tasks],request)).toEqual({items:[{title:'Cached task'}]})
   expect(await observeStudyCall('listCalendarBlocks',[range],request)).toEqual([{title:'Cached block'}])
   expect(request).not.toHaveBeenCalled()
+  cache.clear()
+ })
+ it('discards a direct receipt after a device retirement even before an SDK event',async()=>{
+  owner()
+  const cache=new QueryClient()
+  bindNotebookCalls(cache)
+  let release!:()=>void
+  const pending=observeCoreCall('resetCard',[],()=>new Promise(resolve=>{release=()=>resolve({ok:true})}))
+  retireNotebookCalls(cache)
+  cache.setQueryData(['cards'],['replacement notebook'])
+  release()
+  await pending
+  expect(cache.getQueryState(['cards'])?.isInvalidated).toBe(false)
   cache.clear()
  })
  it('does not invalidate another owner after a direct scheduling receipt arrives late',async()=>{

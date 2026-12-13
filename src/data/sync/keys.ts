@@ -44,7 +44,7 @@ export const RESOURCE_KEYS: Readonly<Record<string, readonly string[]>> = {
  calendar_blocks: ['calendar', 'focus', 'time-log', 'home', 'planner', 'day-plans'],
  study_entries: ['focus', 'time-log', 'home', 'calendar', 'progress'],
  study_intervals: ['focus', 'time-log', 'home', 'calendar', 'progress'],
- study_events: ['focus', 'time-log', 'progress', 'home'],
+ study_events: ['focus', 'time-log', 'progress', 'home', 'calendar'],
  study_goals: ['home', 'progress', 'focus'],
  presets: ['presets', 'focus', 'settings'],
  day_plans: ['day-plans', 'planner', 'calendar', 'home', 'ritual'],
@@ -95,10 +95,11 @@ export function ownerChangePrefixes(resources:readonly string[],reset=false):Set
  if(prefixes.has('progress'))prefixes.add('progress-study')
  return prefixes
 }
-export async function invalidateOwnerChanges(client:QueryClient,resources:readonly string[],reset=false):Promise<void>{
+export async function invalidateOwnerChanges(client:QueryClient,resources:readonly string[],reset=false,current:()=>boolean=()=>true):Promise<void>{
+ if(!current())return
  const prefixes=ownerChangePrefixes(resources,reset)
  if(prefixes===null){await client.invalidateQueries();return}
  // Mark every dependency stale before starting an active composite read.
  await Promise.all([...prefixes].map(prefix=>client.invalidateQueries({queryKey:[prefix],refetchType:'none'})))
- await client.refetchQueries({type:'active',predicate:query=>prefixes.has(String(query.queryKey[0]))})
+ if(current()&&prefixes.size)await client.refetchQueries({type:'active',predicate:query=>prefixes.has(String(query.queryKey[0]))})
 }

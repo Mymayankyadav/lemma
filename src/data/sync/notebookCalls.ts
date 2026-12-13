@@ -9,21 +9,23 @@ import {LemmaError} from '../api'
 import {isFlagOn} from '../../flags'
 import {invalidateAfterWrite} from './keys'
 
-let bound:QueryClient|undefined
+let bound:QueryClient|undefined,revision=0
 /** App owns one notebook client; tests may bind and unbind their own. */
-export function bindNotebookCalls(client?:QueryClient):void{bound=client}
+export function bindNotebookCalls(client?:QueryClient):void{bound=client;revision++}
+export function retireNotebookCalls(client:QueryClient):void{if(bound===client)revision++}
 function scope(){
- const client=bound,mode=getMode(),profile=getDemoProfile()
+ const client=bound,mode=getMode(),profile=getDemoProfile(),epoch=revision
  const generation=authGeneration(),session=readDeviceSession(),owner=authOwner()??session?.ownerId
- const current=()=>bound===client&&getMode()===mode&&(mode==='demo'?getDemoProfile()===profile:
+ const current=()=>bound===client&&revision===epoch&&getMode()===mode&&(mode==='demo'?getDemoProfile()===profile:
   !authSignedOut()&&(!authOwner()||authOwner()===owner)&&
   (authGeneration()===generation||generation===0&&authGeneration()===1&&authOwner()===owner)&&
-  (!session||(readDeviceSession()?.ownerId===session.ownerId&&readDeviceSession()?.sessionId===session.sessionId)))
+  (!session||(session.ownerId===owner&&readDeviceSession()?.ownerId===session.ownerId&&readDeviceSession()?.sessionId===session.sessionId)))
  return {client,mode,owner,current}
 }
 function read(key:readonly unknown[],invoke:()=>Promise<unknown>):Promise<unknown>{
  const {client,mode,owner,current}=scope()
- if(!client||mode!=='live'||!owner||!isFlagOn('v6Shell')||!current())return invoke()
+ if(!client||mode!=='live'||!owner||!isFlagOn('v6Shell'))return invoke()
+ if(!current())return Promise.reject(new LemmaError('auth','The signed-in account changed.'))
  return client.fetchQuery({queryKey:key,queryFn:async()=>{
   if(!current())throw new LemmaError('auth','The signed-in account changed.')
   const data=await invoke()
