@@ -1,4 +1,4 @@
-import type {QueryClient} from '@tanstack/react-query'
+import {hashKey,type QueryClient} from '@tanstack/react-query'
 import type {Settings,UiPreferences} from '../data/types'
 
 /** AND-8: a bounded, read-only snapshot. Never persist auth, connector or push state. */
@@ -36,8 +36,8 @@ export function isOfflineSettings(value:unknown):value is OfflineSettings {
  if(!Object.hasOwn(ui,'mode')||!validMode(ui.mode)||Object.keys(ui).some(key=>key!=='mode'&&key!=='family'))return false
  return !Object.hasOwn(ui,'family')||validFamily(ui.family)
 }
-export type OfflineKey=readonly string[]
-export interface OfflineEntry {key:string[];data:unknown;savedAt:number}
+export type OfflineKey=readonly unknown[]
+export interface OfflineEntry {key:unknown[];data:unknown;savedAt:number}
 export interface OfflineSnapshot {v:1;savedAt:number;entries:OfflineEntry[]}
 
 /** The UI object has an index signature; do not copy it wholesale. */
@@ -50,22 +50,62 @@ export function projectOfflineSettings(settings:Settings):OfflineSettings {
   mixDecks:settings.mixDecks,newPerDay:settings.newPerDay
  }
 }
+const safeText=(value:unknown):value is string=>typeof value==='string'&&!privateValue.test(value)
+const safeNumber=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value)
+const optionalText=(value:unknown)=>value==null||safeText(value)
+const keyObject=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&Object.getPrototypeOf(value)===Object.prototype
+function cardFilter(value:unknown):boolean{
+ if(!keyObject(value)||!safeText(value.query))return false
+ return Object.entries(value).every(([key,item])=>{
+  switch(key){
+   case 'query':return safeText(item)
+   case 'projectSlug':case 'checkpointCode':case 'noteStatus':return optionalText(item)
+   case 'state':case 'offset':return item===undefined||safeNumber(item)
+   case 'hasOpenComments':return item===undefined||typeof item==='boolean'
+   default:return false
+  }
+ })
+}
+function reviewFilter(value:unknown):boolean{
+ if(!keyObject(value)||Object.keys(value).length!==5)return false
+ return Array.isArray(value.decks)&&value.decks.every(safeText)&&
+  (value.sessionId===null||safeText(value.sessionId))&&(value.conceptSlug===null||safeText(value.conceptSlug))&&
+  typeof value.includeNew==='boolean'&&typeof value.newOnly==='boolean'
+}
+function ownerIdentity(value:unknown,owner?:string):boolean{
+ if(!owner||!safeText(value))return false
+ const [mode,id,generation,...extra]=value.split(':')
+ return mode==='live'&&id===owner&&/^\d+$/.test(generation??'')&&!extra.length
+}
+/** Explicit query shapes: never allow an arbitrary prefix (especially home/workspace). */
 export function isOfflineKey(key:readonly unknown[],owner?:string):key is OfflineKey {
- if(!key.every(part=>typeof part==='string'))return false
- if(key.length===1)return ['home','projects','decks','styles','settings'].includes(key[0] as string)
- if(key.length===2)return key[0]==='project'&&typeof key[1]==='string'&&!!key[1]
- if(owner&&(key[0]==='exam'||key[0]==='exam-attempts')&&key[1]!==owner)return false
- if(key.length===4&&key[0]==='exam')return key.slice(1).every(Boolean)
- if(key.length===5&&key[0]==='exam-attempts')return key.slice(1).every(Boolean)&&/^\d+$/.test(String(key[4]))
- if(key.length===3)return key[0]==='checkpoint'&&typeof key[1]==='string'&&!!key[1]&&typeof key[2]==='string'&&!!key[2]
- return false
+ const [family,a,b,c]=key
+ if(key.length===1)return ['home','projects','decks','styles','settings','atlas','proposals','subjects','review-log','tasks'].includes(String(family))
+ if(family==='review-items')return key.length===2&&reviewFilter(a)
+ if(family==='v7-cards'||family==='cards-page')return key.length===2&&cardFilter(a)
+ if(family==='cards')return key.length===3&&safeText(a)&&optionalText(b)
+ if(family==='insights')return key.length===2&&[1,7,30,90].includes(a as number)
+ if(family==='path-review-forecast'||family==='next-study-due')
+  return key.length>=1&&key.length<=3&&key.slice(1).every(value=>safeText(value)||safeNumber(value))
+ if(family==='calendar-ranges'||family==='progress-study')
+  return key.length===4&&ownerIdentity(a,owner)&&safeText(b)&&safeText(c)
+ if(family==='calendar-dues')
+  return (key.length===2||key.length===3&&b==='tasks')&&ownerIdentity(a,owner)
+ if(family==='home'&&a==='today-day')
+  return key.length===8&&b==='live'&&c===null&&!!owner&&key[4]===owner&&safeNumber(key[5])&&safeText(key[6])&&safeText(key[7])
+ if(!key.every(safeText))return false
+ if(key.length===2)return (family==='project'||family==='proposal')&&!!a
+ if(owner&&(family==='exam'||family==='exam-attempts')&&a!==owner)return false
+ if(key.length===4&&family==='exam')return key.slice(1).every(Boolean)
+ if(key.length===5&&family==='exam-attempts')return key.slice(1).every(Boolean)&&/^\d+$/.test(String(key[4]))
+ return key.length===3&&family==='checkpoint'&&!!a&&!!b
 }
 /** Normalize API/Push/Widget and private credential key spellings before redaction.
  * Never let snake_case, kebab-case, dots or spaces bypass the offline allowlist. */
 const privateKey=(key:string):boolean=>{
  const normalized=key.replace(/[^a-z0-9]/gi,'').toLowerCase()
  // Keep the nested Life and Money projections out of the study offline snapshot.
- return normalized==='life'||normalized==='money'||normalized.startsWith('money')||normalized==='auth'||normalized==='authscope'||normalized==='endpoint'||
+ return normalized==='life'||normalized==='todayworkspace'||normalized==='money'||normalized.startsWith('money')||normalized==='auth'||normalized==='authscope'||normalized==='endpoint'||
   /(?:connector|secret|token|authorization|credential|subscription|pushkey|widgetkey|sessionkey|password|apikey|refreshkey|p256dh|authkey|privatekey|servicerolekey|accesskey|vapidkey)/.test(normalized)
 }
 const privateValue=/(?:\/functions\/v1\/mcp\/|\/mcp\/[^\s/]+|bearer\s+\S+|SENTINEL-SECRET|sb_secret_|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b)/i
@@ -76,23 +116,29 @@ export function scrubOfflineData(value:unknown):unknown {
   if(depth>32)return null
   if(typeof input==='string')return privateValue.test(input)?null:input
   if(input===null||typeof input==='number'||typeof input==='boolean')return input
-  if(Array.isArray(input))return input.map(item=>clean(item,depth+1))
   if(typeof input!=='object'||input instanceof Date)return null
   if(seen.has(input))return null
   seen.add(input)
+  if(Array.isArray(input)){
+   const result=input.map(item=>clean(item,depth+1))
+   seen.delete(input)
+   return result
+  }
   const result:Record<string,unknown>={}
   for(const [key,item] of Object.entries(input)){
-   if(privateKey(key))continue
+   if(privateKey(key)||key==='__proto__')continue
    result[key]=clean(item,depth+1)
   }
+  seen.delete(input)
   return result
  }
  return clean(value,0)
 }
 function sizeOf(value:unknown):number{return encoder.encode(JSON.stringify(value)).byteLength}
 function projectSlug(entry:OfflineEntry):string|null {
- if(entry.key[0]==='exam'||entry.key[0]==='exam-attempts')return entry.key[3]??null
- return entry.key[0]==='project'||entry.key[0]==='checkpoint'?entry.key[1]??null:null
+ const slug=entry.key[0]==='exam'||entry.key[0]==='exam-attempts'?entry.key[3]:
+  entry.key[0]==='project'||entry.key[0]==='checkpoint'?entry.key[1]:null
+ return typeof slug==='string'?slug:null
 }
 /** Oldest project/checkpoint entries go first; keep at most five project slugs. */
 export function boundOfflineEntries(entries:OfflineEntry[],now=Date.now(),maxBytes=OFFLINE_MAX_BYTES,owner?:string):OfflineEntry[]{
@@ -104,7 +150,7 @@ export function boundOfflineEntries(entries:OfflineEntry[],now=Date.now(),maxByt
   .filter(e=>e.key[0]!=='settings'||isOfflineSettings(e.data))
  const latest=new Map<string,OfflineEntry>()
  for(const entry of valid){
-  const key=JSON.stringify(entry.key),previous=latest.get(key)
+  const key=hashKey(entry.key),previous=latest.get(key)
   if(!previous||entry.savedAt>=previous.savedAt)latest.set(key,entry)
  }
  let result=[...latest.values()]
@@ -127,7 +173,7 @@ export function snapshotFromClient(client:QueryClient,now=Date.now(),owner?:stri
    ?projectOfflineSettings(query.state.data as Settings):query.state.data
   entries.push({key:[...query.queryKey],data,savedAt:query.state.dataUpdatedAt||now})
  }
- return {v:1,savedAt:now,entries:boundOfflineEntries(entries,now)}
+ return {v:1,savedAt:now,entries:boundOfflineEntries(entries,now,OFFLINE_MAX_BYTES,owner)}
 }
 /** Tab-local, bounded, redacted handoff: full-page reloads can occur before
  * an idle IndexedDB save. The next successful save merges this temporary
@@ -165,11 +211,11 @@ export function stageOfflineHandoff(userId:string,key:readonly unknown[],data:un
  if(!name||!store||!isOfflineKey(key,userId)||!Number.isFinite(savedAt)||savedAt>now||now-savedAt>OFFLINE_MAX_AGE_MS)return
  try{
   const prior=handoffRecord(userId,now,store)?.snapshot??null
-  const serializedKey=JSON.stringify(key)
-  if(prior?.entries.some(entry=>JSON.stringify(entry.key)===serializedKey&&entry.savedAt>=savedAt))return
+  const serializedKey=hashKey(key)
+  if(prior?.entries.some(entry=>hashKey(entry.key)===serializedKey&&entry.savedAt>=savedAt))return
   const safeData=key[0]==='settings'?projectOfflineSettings(data as Settings):data
   const next=mergeOfflineSnapshots(prior,{v:1,savedAt:now,
-   entries:[{key:[...key],data:safeData,savedAt}]},now)
+   entries:[{key:[...key],data:safeData,savedAt}]},now,userId)
   store.setItem(name,JSON.stringify(next))
  }catch{/* Quota/private mode: online use and IndexedDB saves continue. */}
 }
@@ -241,7 +287,7 @@ export async function readOfflineSnapshot(userId:string,now=Date.now()):Promise<
    snapshot.savedAt>now||now-snapshot.savedAt>OFFLINE_MAX_AGE_MS||!Array.isArray(snapshot.entries))return readOfflineHandoff(userId,now)
   const saved={v:1 as const,savedAt:snapshot.savedAt,entries:boundOfflineEntries(snapshot.entries,now,OFFLINE_MAX_BYTES,userId)}
   const handoff=readOfflineHandoff(userId,now)
-  return handoff?mergeOfflineSnapshots(saved,handoff,now):saved
+  return handoff?mergeOfflineSnapshots(saved,handoff,now,userId):saved
  }finally{db.close()}
 }
 export async function hydrateOfflineSnapshot(userId:string,client:QueryClient,now=Date.now(),
