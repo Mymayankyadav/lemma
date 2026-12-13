@@ -278,7 +278,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview,
     })}</ul>;
   }
 
-  const extraRows = settled ? extra : [];
+  const extraRows = settled ? extra : extra.filter(row=>row.key==='old-tasks'||row.key==='behind-plan');
   const total = rows.length + extraRows.length;
   const selected = rows.find(row=>row.key===selectedKey);
   const selectedActions = selected ? rowActions(selected) : null;
@@ -296,8 +296,9 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview,
     </section> : <section className="v8-today-needs" aria-labelledby={heading}>
       <h2 id={heading}>Needs you</h2>
       {list(rows.slice(0, todayNeedsYouLimit))}
-      {rows.length > todayNeedsYouLimit && <button className="v8-control v8-action-button" type="button" aria-haspopup="dialog"
-        onClick={() => setShowAll(true)}>See all ({rows.length})</button>}
+      {extraList(extraRows.slice(0,Math.max(0,todayNeedsYouLimit-rows.length)))}
+      {(total > todayNeedsYouLimit || extraRows.some(row=>row.dismiss)) && <button className="v8-control v8-action-button" type="button" aria-haspopup="dialog"
+        onClick={() => setShowAll(true)}>See all ({total})</button>}
     </section>)}
     <Sheet open={showAll} onClose={() => setShowAll(false)} title="Needs you" cancelLabel="Done">
       <div ref={bindAllHost}>

@@ -56,6 +56,7 @@ type Props = {
   onToggleFocus?: (entry:StudyEntryRecord)=>void;
   needsSlot?: ReactNode;
   daySlot?: ReactNode;
+  reviewPreview?: ReturnType<typeof useTodayReviewRound>;
 };
 
 function LoopRibbon({part,closed,due,reviewed}:{part:Part;closed:boolean;due:number;reviewed:number}) {
@@ -148,7 +149,8 @@ export function NextStep(props: Props) {
     }
   }
   const automaticReview = recommendation.href==='/review?start=1';
-  const review = useTodayReviewRound(automaticReview&&!props.workspace,props.afterExam);
+  const ownReview = useTodayReviewRound(automaticReview&&!props.workspace&&!props.reviewPreview,props.afterExam);
+  const review=props.reviewPreview??ownReview;
   const compact = automaticReview&&props.workspace&&settings.data
     ?compactLiveReviewRound(props.workspace.reviewProjects,props.afterExam,settings.data.reviewBudget):undefined;
   const slugs = compact?.projects ?? review.cards?.map(card=>card.projectSlug);

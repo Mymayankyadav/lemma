@@ -68,3 +68,15 @@ it('puts bills in Coming up only, bounds later deadlines and respects amount mas
  expect(upcoming[0].title).toBe('Upcoming bill');
  expect(upcoming[0].detail).not.toContain('1234');
 });
+
+import {todayLayoutStatus} from '../../../src/features/home/v7/todayModel';
+it('settles the screen only after settings, active focus and the review preview',()=>{
+ const base={hasHome:true,hasDay:true,settingsPending:false,focusPending:false,unavailable:false};
+ expect(todayLayoutStatus({...base,settingsPending:true})).toBe('loading');
+ expect(todayLayoutStatus({...base,focusPending:true})).toBe('loading');
+ expect(todayLayoutStatus({...base,reviewPending:true})).toBe('loading');
+ expect(todayLayoutStatus({...base,reviewFailed:true})).toBe('error');
+ expect(todayLayoutStatus({...base,hasDay:false,unavailable:true})).toBe('error');
+ expect(todayLayoutStatus({...base,unavailable:true})).toBe('ready');
+ expect(todayLayoutStatus(base)).toBe('ready');
+});
