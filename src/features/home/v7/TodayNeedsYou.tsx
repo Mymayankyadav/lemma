@@ -1,5 +1,5 @@
 import {useQueryClient, type QueryClient} from '@tanstack/react-query';
-import {Activity, CheckCircle2, Clock3, ShieldAlert, Square, X} from 'lucide-react';
+import {Activity, CheckCircle2, ChevronRight, Clock3, ShieldAlert, Square, X} from 'lucide-react';
 import {Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore} from 'react';
 import {useNavigate} from 'react-router';
 import {retryLazy} from '../../../app/lazyModule';
@@ -257,10 +257,16 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
     const v12 = v12On();
     return <ul className="v8-today-needs-list">{items.map(row => {
       const {label, primary, menu} = rowActions(row), {label: state, icon: Icon} = status[row.kind];
+      // OS-F9 (frame today-after-phone, Owner: the outlined Open/Watch buttons "looks ugly"): a v12 row is the frame's chevron
+      // row. The whole row is the one action, named after it for assistive technology; the row menu keeps the rest.
+      if (v12) return <li key={row.key} data-needs-kind={row.kind}>
+        <ListRow leading={<Icon size={20}/>} onOpen={primary} value={<ChevronRight size={18} aria-hidden="true"/>}
+          title={<span className="v8-today-needs-title"><span>{row.title}</span><span className="v7-sr-only">, {state}, {label}</span></span>}
+          subtitle={row.detail} actions={menu} menuLabel={`Actions for ${row.title}`}/>
+      </li>;
       return <li key={row.key} data-needs-kind={row.kind}>
-        <ListRow leading={v12 ? <Icon size={20}/> : undefined}
-          title={v12 ? <span className="v8-today-needs-title"><span>{row.title}</span><span className="v7-sr-only">, {state}</span></span>
-            : <span className="v8-today-needs-title"><span>{row.title}</span>
+        <ListRow leading={undefined}
+          title={<span className="v8-today-needs-title"><span>{row.title}</span>
               <span className="v8-today-needs-status"><Icon size={14} aria-hidden="true"/>{state}</span></span>}
           subtitle={row.detail} value={<button className="v8-control v8-action-button v8-today-needs-action" type="button" onClick={primary}><span>{label}</span></button>}
           actions={menu} menuLabel={`Actions for ${row.title}`}/>

@@ -21,11 +21,14 @@ html[data-v8][data-v12] .v12-appbar {
   gap: 4px;
   box-sizing: border-box;
   inline-size: auto;
-  block-size: var(--v12-bar-h);
+  /* OS-F9: the bar owns the top inset (the Android app is edge to edge: Capacitor's SystemBars gives --safe-area-inset-top,
+     older WebViews report env() as 0; --v7-safe-top is the larger of the two). Its colour runs under the status bar and
+     its controls start below it, in a browser (inset 0) as before. */
+  block-size: calc(var(--v12-bar-h) + var(--v7-safe-top, 0px));
   text-align: start;
-  min-block-size: var(--v12-bar-h);
+  min-block-size: calc(var(--v12-bar-h) + var(--v7-safe-top, 0px));
   margin: 0;
-  padding: 0 var(--v12-inset);
+  padding: var(--v7-safe-top, 0px) var(--v12-inset) 0;
   border: 0;
   border-block-end: 1px solid var(--v12-hairline);
   border-radius: 0;
@@ -176,7 +179,7 @@ html[data-v8][data-v12] .v12-grabber {
 
 /* Tablet and desktop: 64 high, 24 inset, 21 px titles; the mark lives in the rail, never in the bar. */
 @media (min-width: 900px) {
-  html[data-v8][data-v12] .v12-appbar { block-size: var(--v12-bar-h-lg); min-block-size: var(--v12-bar-h-lg); padding: 0 14px 0 var(--v12-inset-lg); }
+  html[data-v8][data-v12] .v12-appbar { block-size: calc(var(--v12-bar-h-lg) + var(--v7-safe-top, 0px)); min-block-size: calc(var(--v12-bar-h-lg) + var(--v7-safe-top, 0px)); padding: var(--v7-safe-top, 0px) 14px 0 var(--v12-inset-lg); }
   html[data-v8][data-v12] .v12-appbar .v12-title { font-size: 21px; line-height: 28px; }
   html[data-v8][data-v12] .v12-appbar[data-tier="focus"] .v12-title { font-size: 17px; line-height: 22px; }
   html[data-v8][data-v12] .v12-appbar[data-tier="hub"] > [data-v12-lead] { display: none; }
@@ -257,3 +260,19 @@ html[data-v8][data-v12] .v7-welcome:has(> .v12-appbar) { padding-block-start: 0;
 /* A pop-out window (popout/PopOutSurface) copies the opener's root style, its --v12-vw included; a bar in the window
    measures the window. */
 html[data-v8][data-v12] .lemma-popout-window { --v12-vw: 100vw; }
+
+/* OS-F9: sheets and full-height layers pinned to the top honour the same inset. v8's sheet and the Lemma bar read env()
+   alone, which is 0 in the Android app's WebView (the inset arrives as --safe-area-inset-top), so a tall sheet's head
+   and the Lemma bar's field were drawn under the status bar. */
+@media (max-width: 899px) {
+  html[data-v8][data-v12] .v8-sheet {
+    block-size: clamp(min(190px, 95dvh), calc(var(--v8-sheet-size) + var(--v8-sheet-drag, 0px)), calc(100dvh - var(--v7-safe-top, 0px)));
+  }
+  html[data-v8][data-v12] .v8-sheet[data-v8-detent="full"] { --v8-sheet-size: calc(100dvh - max(8px, var(--v7-safe-top, 0px))); }
+}
+@media (min-width: 900px) { html[data-v8][data-v12] .v8-sheet { padding-block-start: var(--v7-safe-top, 0px); } }
+@media (max-width: 699px) {
+  html[data-v8][data-v12] .lemma-bar-dialog.v7-sheet.v7-sheet-full { padding-top: var(--v7-safe-top, 0px); }
+}
+/* The tutor page pads its top by the inset itself; with the v12 focus bar (which now owns the inset) it must not twice. */
+html[data-v8][data-v12] .lemma-tutor.v7-page:has(> .v12-appbar) { padding-top: 0; }

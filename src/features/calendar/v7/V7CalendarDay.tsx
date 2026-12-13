@@ -65,6 +65,8 @@ const DatePicker=retryNamed(()=>import('../../../ui/v7/DatePicker'),module=>modu
 const JumpToDate=retryNamed(()=>import('./JumpToDate'),module=>module.JumpToDate);
 const LoggedSessionSheet=retryNamed(()=>import('./LoggedSessionSheet'),module=>module.LoggedSessionSheet);
 const EntrySheetV7=retryNamed(()=>import('../../time-log/v7/EntrySheetV7'),module=>module.EntrySheetV7);
+/** How long the first Calendar paint waits for the due rows and overdue tasks before showing the day without them. */
+const ACTIONS_GRACE_MS=1500;
 type Move={identity:string;block:CalendarBlockRecord;startsAt:string;endsAt:string;day?:string;origin:string};
 type PageAnchor={view:CalendarView;date:string;identity:string;data:CalendarRangeData};
 
@@ -118,7 +120,15 @@ export default function V7CalendarDay(){
  // The initial action row and grid commit together. Cached or paused reads can
  // still display the saved calendar before network access resumes.
  const waitingOnActions=dueQuery.isPending&&dueQuery.isFetching||overdueTasks.isPending&&overdueTasks.isFetching;
- const ready=!!schedule.data&&!schedule.isPlaceholderData&&(!!last||!waitingOnActions);
+ // OS-F9 (Owner: the Day view kept showing grey blocks): the due rows and overdue tasks are secondary reads (three paged
+ // lists); a slow or stalled one no longer holds the day back. After a moment the grid shows and those rows fill in.
+ const [actionsLate,setActionsLate]=useState(false);
+ useEffect(()=>{
+  if(!waitingOnActions){setActionsLate(false);return;}
+  const timer=window.setTimeout(()=>setActionsLate(true),ACTIONS_GRACE_MS);
+  return ()=>window.clearTimeout(timer);
+ },[waitingOnActions]);
+ const ready=!!schedule.data&&!schedule.isPlaceholderData&&(!!last||!waitingOnActions||actionsLate);
  const shown=ready?{view,date}:continuity?last:null;
  const swap=useRef<'earlier'|'later'|'view'>('view');
  if(ready&&last){

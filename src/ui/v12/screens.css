@@ -156,7 +156,7 @@ html[data-v8][data-v12] .v12-today-hello { padding: 16px 16px 6px; }
 /* Today's body (OS-F8 VP10, Q20), from the frame today-after (v93-shell .v93-dateline, .v93-search and .v93-home-*):
    the long date with Schedule, the search field, then a grid of cards, one column on a phone and two beside it. */
 html[data-v8][data-v12] .v7-today[data-v12-today] { row-gap: 14px; }
-html[data-v8][data-v12] .v7-today[data-v12-today] .v8-today-top { gap: 0; }
+html[data-v8][data-v12] .v7-today[data-v12-today] .v8-today-top { gap: 0; padding-block-start: 0; /* the bar owns the inset */ }
 @media (min-width: 1100px) {
   html[data-v8][data-v12] .v7-shell:not([data-immersive="true"]) > .v7-page.v7-today[data-v12-today] { --v7-page-margin: 24px; max-width: 1100px; }
   html[data-v8][data-v12] .v7-today[data-v12-today] { grid-template-columns: minmax(0, 1fr); }
@@ -337,6 +337,10 @@ html[data-v8][data-v12] .v12-today-needs .v8-list-main { gap: 10px; min-block-si
 html[data-v8][data-v12] .v12-today-needs .v8-today-needs-title { font: 600 14px/1.35 var(--v12-font-ui); }
 html[data-v8][data-v12] .v12-today-needs .v8-list-subtitle { color: var(--v12-muted); font: 400 12px/1.35 var(--v12-font-ui); }
 html[data-v8][data-v12] .v12-today-needs .v8-today-needs-action { min-block-size: 44px; border-color: var(--v12-control-border); border-radius: 12px; color: var(--v12-text); }
+/* OS-F9: the frame's chevron row (today-after-phone): tile, title over detail, a chevron; no outlined button. */
+html[data-v8][data-v12] .v12-today-needs button.v8-list-main { inline-size: 100%; text-align: start; color: var(--v12-text); font-family: var(--v12-font-ui); cursor: pointer; }
+html[data-v8][data-v12] .v12-today-needs .v8-list-value { display: flex; align-items: center; flex: none; color: var(--v12-muted); }
+html[data-v8][data-v12] .v12-today-needs .v8-list-value svg { inline-size: 18px; block-size: 18px; }
 
 /* Next in your day. */
 html[data-v8][data-v12] .v12-today-day { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 12px; align-items: center; padding: 14px; }
@@ -531,10 +535,10 @@ html[data-v8][data-v12] .v12-hub-extra > nav:not(:last-child) { margin-block-end
 
 /* Atlas (frame atlas-phone): the v12 detail bar sits above the map; the floating map controls start below it. */
 html[data-v8][data-v12] .v7-atlas > .v12-appbar { position: relative; z-index: calc(var(--v7-z-sticky) + 1); background: var(--v12-page); }
-html[data-v8][data-v12] .v7-atlas-bar[data-v12-bar] .v7-atlas-toolbar { inset-block-start: calc(var(--v12-bar-h) + 8px); }
+html[data-v8][data-v12] .v7-atlas-bar[data-v12-bar] .v7-atlas-toolbar { inset-block-start: calc(var(--v12-bar-h) + var(--v7-safe-top, 0px) + 8px); }
 html[data-v8][data-v12] .v7-atlas[data-view="list"] .v7-atlas-bar[data-v12-bar] { min-block-size: 64px; }
 @media (min-width: 900px) {
-  html[data-v8][data-v12] .v7-atlas-bar[data-v12-bar] .v7-atlas-toolbar { inset-block-start: calc(var(--v12-bar-h-lg) + 8px); }
+  html[data-v8][data-v12] .v7-atlas-bar[data-v12-bar] .v7-atlas-toolbar { inset-block-start: calc(var(--v12-bar-h-lg) + var(--v7-safe-top, 0px) + 8px); }
 }
 
 /* QA gate (spec section 13): tabs at least 44 wide, bar icons 22 in 44 slots, chrome text 12 or larger, and Today's
@@ -780,3 +784,16 @@ html[data-v8][data-v12] .life-v8-workspace-row .life-v8-muted { display: block; 
 
 /* Reader: the visible Read with Claude button under the bar. */
 html[data-v8][data-v12] .reader-v12-share { display: inline-flex; align-items: center; gap: 6px; margin: 4px 16px 8px; min-block-size: 44px; }
+
+/* OS-F9 (frame today-loading): Ready when you are, two tiles for what stays available while the day loads. */
+html[data-v8][data-v12] .v12-today-ready { padding: 18px 16px; }
+html[data-v8][data-v12] .v12-today-ready h2 { font: 600 17px/1.3 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-today-ready p { margin: 6px 0 14px; color: var(--v12-muted); font-size: 14px; line-height: 1.45; }
+html[data-v8][data-v12] .v12-today-ready-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+html[data-v8][data-v12] .v12-today-ready-tiles a {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  box-sizing: border-box; min-block-size: 68px; border: 1px solid var(--v12-control-border); border-radius: 14px;
+  background: var(--v12-page); color: var(--v12-text); font: 500 14px/1.2 var(--v12-font-ui); text-decoration: none;
+}
+html[data-v8][data-v12] .v12-today-ready-tiles svg { inline-size: 22px; block-size: 22px; }
+html[data-v8][data-v12] .v12-today-loading { display: grid; gap: 14px; margin-block-start: 14px; }

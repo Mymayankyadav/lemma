@@ -1,7 +1,7 @@
 import {plateUrl} from '../../../ui/v7/Illustration';
 import {Emblem} from '../../../ui/v7/Emblem';
 import {useStateGround} from '../../../ui/v7/grounds';
-import {useRef,useState,type CSSProperties,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {Link} from 'react-router';
 import {useQuery} from '@tanstack/react-query';
 import {CalendarClock,Check,ChevronRight,CircleDashed,Info,Play,Plus,Timer} from 'lucide-react';
@@ -94,6 +94,8 @@ function NextTutorRow({project,href,workspace}:{project:ProjectSummary & {curren
   </li>;
 }
 
+/** How long the step card may say "Finding your next step…" before it shows the frame's loading card instead. */
+const AGENDA_GRACE_MS=800;
 export function NextStep(props: Props) {
   const {enabled,query} = useAgenda();
   const settings = useSettings();
@@ -112,6 +114,14 @@ export function NextStep(props: Props) {
     staleTime:30_000,
   });
   const waitingForAgenda = enabled && query.isPending;
+  // OS-F9: a quick agenda read keeps the step card as it is; only a slow one (the Owner saw a long "Finding your next
+  // step…") turns into the frame's today-loading card.
+  const [agendaSlow,setAgendaSlow] = useState(false);
+  useEffect(()=>{
+    if(!waitingForAgenda){setAgendaSlow(false);return;}
+    const timer=window.setTimeout(()=>setAgendaSlow(true),AGENDA_GRACE_MS);
+    return ()=>window.clearTimeout(timer);
+  },[waitingForAgenda]);
   const known = props.workspace && course && target ? snapshotCheckpoint(course,props.workspace.checkpointSources) : checkpoint.data;
   const recommendation = nextStep(read,{...props,active:props.pending,scopedReview,checkpoint:known,
     loadingCheckpoint:checkpoint.isFetching&&!checkpoint.data,waitingForAgenda});
@@ -192,6 +202,18 @@ export function NextStep(props: Props) {
       ? {clock:clock(commitment.startsAt),busy:commitment.kind==='busy'} : undefined;
     const line = v12StepLine(step.minutes,before) ?? (automaticReview&&!resuming&&reviewCount!==0 ? props.due+' due' : null);
     const action = step.action==='Start review' ? 'Begin review' : step.action;
+    // OS-F9 (frame today-loading): while the agenda loads the card says what the loading Today says, with the frame's
+    // Open calendar, so the page does not change shape when the real step arrives.
+    const checking = waitingForAgenda && agendaSlow && recommendation.title === 'Finding your next step…';
+    if (checking) return <>
+      <section className="v12-today-card v12-today-focus" aria-label="Your next step" aria-busy="true" data-v7-signature={props.signature}>
+        <span className="v12-today-eyebrow">Updating today</span>
+        <h2>Checking your day</h2>
+        <p>Your schedule is loading. Your spaces are still available.</p>
+        <div className="v12-today-focus-actions"><Link className="v12-today-primary" to="/calendar">Open calendar<V12Icon name="arrow-right" size={18}/></Link></div>
+      </section>
+      {props.needsSlot}
+    </>;
     return <>
       <section className="v12-today-card v12-today-focus" aria-label="Your next step" data-v7-signature={props.signature}>
         <span className="v12-today-eyebrow">Your next small step</span>
