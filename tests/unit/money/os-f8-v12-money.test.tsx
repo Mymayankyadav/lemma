@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import MoneyPage from '../../../src/features/money/Page';
 import { buildMoneyPersona } from '../../../src/data/money/persona';
 import { moneyViewDate } from '../../../src/features/money/format';
+import { moneySearchItems } from '../../../src/app/v7/moneySearch';
 import { v12MoneyHeading } from '../../../src/features/money/v12Headings';
 
 describe('OS-F8 · V12 Money page headings (frames money-*)', () => {
@@ -184,6 +185,31 @@ describe('OS-F8 · V12 Money frame', () => {
       if (path === '/money/invest') for (const tool of ['/money/invest/look','/money/invest/goals','/money/invest/rebalance','/money/invest/tax']) {
         expect(host.querySelector('a[href="' + tool + '"]')).not.toBeNull();
       }
+    } finally { await done(); }
+  });
+
+  it('OS-F10J omits Needs you when there is nothing waiting', async () => {
+    const snapshot = buildMoneyPersona();
+    snapshot.entries = [];
+    snapshot.decisions = [];
+    snapshot.wishlist = [];
+    snapshot.obligations = [];
+    snapshot.series = [];
+    snapshot.proposals = [];
+    snapshot.investPlans = [];
+    snapshot.notices = [];
+    const { host, done } = await render('/money', snapshot);
+    try {
+      expect(host.querySelector('[aria-label="Needs you"]')).toBeNull();
+    } finally { await done(); }
+  });
+
+  it('OS-F10J makes the area destinations searchable with feature gates', async () => {
+    const { done } = await render('/money');
+    try {
+      const actions = moneySearchItems(undefined, '', { invest: true, supplies: true, chat: true });
+      expect(actions.map(item => item.to)).toEqual(expect.arrayContaining(['/money/budgets','/money/bills','/money/supplies','/money/ask']));
+      expect(moneySearchItems(undefined, '', { invest: false, supplies: false, chat: false }).map(item => item.to)).not.toContain('/money/supplies');
     } finally { await done(); }
   });
 
