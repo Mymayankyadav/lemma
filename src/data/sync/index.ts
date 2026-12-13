@@ -3,8 +3,8 @@ import { getMode } from '../mode'
 import { isFlagOn } from '../../flags'
 import { PAGE_SIZE, parseOwnerChangePage, readOwnerChanges } from './feed'
 import { invalidateOwnerChanges,ownerChangePrefixes } from './keys'
-import {deleteOfflineSnapshot,forgetOfflineCursor,isOfflineKey,restoredOfflineCursor,saveOfflineCheckpoint} from '../../lib/offline-cache'
-import {authGeneration,authOwner,authSignedOut} from '../authBoundary'
+import {deleteOfflineSnapshot,forgetOfflineCursor,restoredOfflineCursor,saveOfflineCheckpoint} from '../../lib/offline-cache'
+import {authGeneration,authOwner,authSignedOut,onAccountChange} from '../authBoundary'
 import {readDeviceSession} from '../deviceSession'
 
 export type ReadOwnerChanges = (cursor: number) => Promise<unknown>
@@ -48,23 +48,32 @@ function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges
  let inFlight = false
  let retryCount = 0
  let timer: ReturnType<typeof setTimeout> | null = null
+ // Capture before the RPC, not after it: even A -> B -> A must discard A's
+ // old response. Storage changes can precede the SDK account notification.
+ const generation=authGeneration(),session=readDeviceSession()
+ const current=()=>!disposed&&activeOwner===owner&&activeClient===client&&
+  authGeneration()===generation&&!authSignedOut()&&(!authOwner()||authOwner()===owner)&&
+  (!session||(readDeviceSession()?.ownerId===session.ownerId&&readDeviceSession()?.sessionId===session.sessionId))
+ const unfence=onAccountChange(()=>{
+  if(!current()&&activeOwner===owner&&activeClient===client)clearOwnerChangesCursor()
+ })
 
  const isVisible = () => document.visibilityState !== 'hidden' && navigator.onLine !== false
  const schedule = (ms: number) => {
   if (timer !== null) clearTimeout(timer)
   timer = null
-  if (disposed || activeOwner !== owner || !isVisible()) return
+  if (!current() || !isVisible()) return
   timer = setTimeout(() => { timer = null; void poll() }, ms)
  }
  const poll = async () => {
-  if (disposed || activeOwner !== owner || !isVisible()) return
+  if (!current() || !isVisible()) return
   if (inFlight) return
   inFlight = true
   let delay = POLL_INTERVAL_MS
   try {
    const requestedCursor = cursor
    const page = parseOwnerChangePage(await read(requestedCursor), requestedCursor)
-   if (disposed || activeOwner !== owner) return
+   if (!current()) return
    const draining = page.changes.length === PAGE_SIZE && page.nextCursor > requestedCursor
    const resources = [...new Set([...pendingResources, ...page.changes.map(change => change.resource)])]
    const reset = pendingReset || (page.reset && !resetWasApplied)
@@ -77,21 +86,19 @@ function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges
     const affected=(key:readonly unknown[])=>prefixes===null||prefixes.has(String(key[0]))
     // Do not let a pre-delta request finish after the checkpoint. The active
     // refetch (if any) must start after we observed the change.
-    if(reset||resources.length)await client.cancelQueries({predicate:query=>isOfflineKey(query.queryKey,owner)&&affected(query.queryKey)})
-    if(disposed||activeOwner!==owner)return
+    if(reset||resources.length)await client.cancelQueries({predicate:query=>query.queryKey[0]!=='auth'&&query.queryKey[0]!=='bootstrap'&&affected(query.queryKey)})
+    if(!current())return
     await invalidateOwnerChanges(client, resources, reset)
-    if (disposed || activeOwner !== owner) return
-    const generation=authGeneration(),session=readDeviceSession()
-    const canWrite=()=>!disposed&&activeOwner===owner&&activeClient===client&&!authSignedOut()&&authOwner()===owner&&
-     authGeneration()===generation&&session?.ownerId===owner&&readDeviceSession()?.sessionId===session.sessionId
+    if (!current()) return
+    const canWrite=()=>current()&&authOwner()===owner&&session?.ownerId===owner
     if(!persistenceBlocked&&canWrite()&&(reset||resources.length||page.nextCursor!==restoredOfflineCursor(client,owner))){
      // A boot RPC may establish a checkpoint by returning an empty synthetic
      // page. Drop older disk-only projections in that case too.
      const jumped=!page.changes.length&&page.nextCursor>requestedCursor
      const written=await saveOfflineCheckpoint(owner,client,page.nextCursor,key=>jumped||affected(key),canWrite).catch(()=>false)
-     if(!written&&!disposed&&activeOwner===owner&&activeClient===client)persistenceBlocked=true
+     if(!written&&current())persistenceBlocked=true
     }
-    if(disposed||activeOwner!==owner)return
+    if(!current())return
     pendingResources = []
     pendingReset = false
    }
@@ -103,7 +110,7 @@ function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges
   } catch {
    // A transport or malformed-page failure cannot certify cached data. Keep
    // the previous durable cursor, refresh, and require a reset at the tail.
-   if(!disposed&&activeOwner===owner&&!pendingReset){
+   if(current()&&!pendingReset){
     pendingReset=true
     await invalidateOwnerChanges(client,[],true).catch(()=>undefined)
    }
@@ -111,13 +118,13 @@ function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges
    delay = Math.min(MAX_BACKOFF_MS, 1_000 * 2 ** retryCount)
   } finally {
    inFlight = false
-   if (!disposed && activeOwner === owner) {
+   if (current()) {
     schedule(delay)
    }
   }
  }
  const wake = () => {
-  if (disposed || activeOwner !== owner || !isVisible()) {
+  if (!current() || !isVisible()) {
    if (timer !== null) clearTimeout(timer)
    timer = null
    return
@@ -132,6 +139,7 @@ function beginPolling(owner: string, client: QueryClient, read: ReadOwnerChanges
  wake()
  return () => {
   disposed = true
+  unfence()
   if (timer !== null) clearTimeout(timer)
   window.removeEventListener('focus', wake)
   window.removeEventListener('online', wake)

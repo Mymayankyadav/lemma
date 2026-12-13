@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyOwnerChangePage, parseOwnerChangePage } from '../../../src/data/sync/feed'
 import { clearOwnerChangesCursor, subscribeOwnerChanges } from '../../../src/data/sync'
-import { invalidateOwnerChanges } from '../../../src/data/sync/keys'
+import { CARD_SCHEDULE_KEYS,invalidateAfterWrite,invalidateOwnerChanges } from '../../../src/data/sync/keys'
 
 const delta = (resource: string, cursor = 1) => ({
  cursor, resource, record_id: 'record', version: 1, op: 'insert' as const, tombstone: false,
@@ -40,6 +40,32 @@ describe('N54.1 owner changes and targeted invalidation', () => {
   expect(client.getQueryState(['tasks'])?.isInvalidated).toBe(true)
   expect(client.getQueryState(['calendar'])?.isInvalidated).toBe(true)
   expect(client.getQueryState(['atlas'])?.isInvalidated).toBe(false)
+ })
+ it.each(['cards','notes','reviews','review_corrections','review_run_items','card_comments','projects','settings'])('invalidates every scheduling and library projection for a %s journal entry',async resource=>{
+  const client=queryClient()
+  for(const key of CARD_SCHEDULE_KEYS)client.setQueryData([key],{due:'2027-01-10'})
+  client.setQueryData(['atlas-unrelated'],1)
+  await invalidateOwnerChanges(client,[resource])
+  for(const key of CARD_SCHEDULE_KEYS)expect(client.getQueryState([key])?.isInvalidated).toBe(true)
+  expect(client.getQueryState(['atlas-unrelated'])?.isInvalidated).toBe(false)
+  client.clear()
+ })
+ it.each(['cards','decks','settings','card'])('invalidates future-card projections after a local %s write',async prefix=>{
+  const client=queryClient()
+  for(const key of CARD_SCHEDULE_KEYS)client.setQueryData([key],{due:'2027-01-10'})
+  await invalidateAfterWrite(client,[prefix])
+  for(const key of CARD_SCHEDULE_KEYS)expect(client.getQueryState([key])?.isInvalidated).toBe(true)
+  client.clear()
+ })
+ it('does not invalidate a replacement account after a write cancellation yields',async()=>{
+  const client=queryClient()
+  client.setQueryData(['cards'],['new owner'])
+  let current=true
+  const pending=invalidateAfterWrite(client,['cards'],()=>current)
+  current=false
+  await pending
+  expect(client.getQueryState(['cards'])?.isInvalidated).toBe(false)
+  client.clear()
  })
  it('invalidates all owner queries on reset or a future unregistered resource', async () => {
   const client = queryClient()

@@ -2,10 +2,11 @@ import {QueryClient} from '@tanstack/react-query'
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import {clearOwnerChangesCursor,subscribeOwnerChanges} from '../../../src/data/sync'
 import {publishAuth} from '../../../src/data/authBoundary'
+import {notebookSessionFence,prepareNotebookSnapshot,watchNotebookAccount} from '../../../src/app/useNotebookSnapshot'
 import {claimOfflineOwner,deleteOfflineSnapshot,hydrateOfflineSnapshot,readOfflineSnapshot,restoredOfflineCursor,saveOfflineCheckpoint,stageOfflineHandoff,OFFLINE_MAX_AGE_MS} from '../../../src/lib/offline-cache'
 
-const device=vi.hoisted(()=>({session:null as {ownerId:string;sessionId:string}|null}))
-vi.mock('../../../src/data/deviceSession',()=>({readDeviceSession:()=>device.session}))
+const device=vi.hoisted(()=>({session:null as {ownerId:string;sessionId:string}|null,listeners:new Set<()=>void>()}))
+vi.mock('../../../src/data/deviceSession',()=>({readDeviceSession:()=>device.session,subscribeDeviceSession:(change:()=>void)=>{device.listeners.add(change);return ()=>device.listeners.delete(change)}}))
 type Callback=(()=>void)|null
 function memoryDatabase(){
  const records=new Map<string,unknown>()
@@ -65,6 +66,66 @@ afterEach(()=>{
  vi.restoreAllMocks()
 })
 describe('OS-F10D durable checkpoints',()=>{
+ it('clears a returning notebook on logout before the shell mounts',async()=>{
+  memoryDatabase()
+  const source=client(),boot=client()
+  source.setQueryData(home,{title:'Owner A'})
+  await saveOfflineCheckpoint(owner,source,42,()=>false)
+  const stop=watchNotebookAccount(boot,device.session)
+  try{
+   const hydration=prepareNotebookSnapshot(device.session!,boot)
+   device.session=null
+   publishAuth(null)
+   expect(await hydration).toBeNull()
+   expect(boot.getQueryData(home)).toBeUndefined()
+   expect(restoredOfflineCursor(boot,owner)).toBe(0)
+   expect(await readOfflineSnapshot(owner)).toBeNull()
+  }finally{stop();source.clear();boot.clear()}
+ })
+ it('fences an A to B to A round trip and a storage-only owner switch',async()=>{
+  memoryDatabase()
+  const boot=client(),session=device.session!
+  const stop=watchNotebookAccount(boot,session)
+  const fence=notebookSessionFence(session)
+  try{
+   boot.setQueryData(home,{title:'Owner A'})
+   await saveOfflineCheckpoint(owner,boot,42,()=>false)
+   device.session={ownerId:'owner-b',sessionId:'session-b'}
+   for(const listener of device.listeners)listener()
+   expect(boot.getQueryData(home)).toBeUndefined()
+   expect(restoredOfflineCursor(boot,owner)).toBe(0)
+   publishAuth({id:'owner-b'})
+   device.session=session
+   publishAuth({id:owner})
+   expect(fence()).toBe(false)
+   expect(await readOfflineSnapshot(owner)).toBeNull()
+  }finally{stop();boot.clear()}
+ })
+ it('discards a held poll across an account round trip, before invalidation or persistence',async()=>{
+  memoryDatabase()
+  const a=client()
+  a.setQueryData(home,{due:1})
+  await saveOfflineCheckpoint(owner,a,42,()=>false)
+  vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
+  let release!:(page:unknown)=>void
+  const held=new Promise<unknown>(resolve=>{release=resolve})
+  const read=vi.fn(()=>held)
+  const invalidate=vi.spyOn(a,'invalidateQueries')
+  const stop=subscribeOwnerChanges(owner,a,read)
+  try{
+   await vi.advanceTimersByTimeAsync(0)
+   expect(read).toHaveBeenCalledExactlyOnceWith(42)
+   device.session={ownerId:'owner-b',sessionId:'session-b'}
+   publishAuth({id:'owner-b'})
+   device.session={ownerId:owner,sessionId:'session-a'}
+   publishAuth({id:owner})
+   release({changes:[{cursor:43,resource:'cards',record_id:'card',version:2,op:'update',tombstone:false}],nextCursor:43,reset:false})
+   await vi.advanceTimersByTimeAsync(0)
+   expect(invalidate).not.toHaveBeenCalled()
+   expect(restoredOfflineCursor(a,owner)).toBe(0)
+   expect(await readOfflineSnapshot(owner)).toBeNull()
+  }finally{stop();a.clear()}
+ })
  it('an aborted atomic write cannot advance the cursor past its cached projections',async()=>{
   const db=memoryDatabase(),a=client()
   a.setQueryData(deck,['old'])

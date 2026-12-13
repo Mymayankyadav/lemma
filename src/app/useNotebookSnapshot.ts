@@ -1,18 +1,60 @@
 import {useLayoutEffect} from 'react'
 import {useQueryClient,type QueryClient} from '@tanstack/react-query'
 import {authGeneration,authOwner,authSignedOut,onAccountChange} from '../data/authBoundary'
-import {readDeviceSession} from '../data/deviceSession'
+import {readDeviceSession,subscribeDeviceSession} from '../data/deviceSession'
+import {clearOwnerChangesCursor} from '../data/sync'
 import {claimOfflineOwner,clearOfflineHandoff,deleteOfflineSnapshot,forgetOfflineCursor,hydrateOfflineSnapshot,isOfflineKey,saveOfflineSnapshot,stageOfflineHandoff} from '../lib/offline-cache'
 import {invalidatePreBootSnapshot} from '../features/home/v7/lifeWorkspaceBoot'
 
 type NotebookSession=NonNullable<ReturnType<typeof readDeviceSession>>
 const prepared=new WeakMap<QueryClient,{session:NotebookSession;promise:Promise<number|null>}>()
+/** A first SDK confirmation of the saved owner is allowed. A logout or a
+ * round trip through another account is not, even if the same session returns. */
+export function notebookSessionFence(session:NotebookSession):()=>boolean{
+ const generation=authGeneration(),initialOwner=authOwner()
+ return ()=>{
+  const current=readDeviceSession(),owner=authOwner(),currentGeneration=authGeneration()
+  return !authSignedOut()&&(!owner||owner===session.ownerId)&&
+   current?.ownerId===session.ownerId&&current.sessionId===session.sessionId&&
+   (currentGeneration===generation||(!initialOwner&&currentGeneration===generation+1&&owner===session.ownerId))
+ }
+}
+
+/** Install before any disk hydration or router mount. AuthGate's layout
+ * effect is too late for a sign-out while IndexedDB is opening. */
+export function watchNotebookAccount(client:QueryClient,initial:NotebookSession|null):()=>void{
+ let owner=initial?.ownerId??authOwner(),session=initial
+ const retire=(previous:string)=>{
+  prepared.delete(client)
+  void client.cancelQueries()
+  client.removeQueries({predicate:query=>query.queryKey[0]!=='auth'})
+  clearOwnerChangesCursor()
+  forgetOfflineCursor(client,previous)
+  void deleteOfflineSnapshot(previous).catch(()=>undefined)
+ }
+ const stopAuth=onAccountChange(user=>{
+  const next=user?.id??null
+  if(owner&&owner!==next)retire(owner)
+  owner=next
+  const current=readDeviceSession()
+  session=current?.ownerId===next?current:null
+ })
+ const stopDevice=subscribeDeviceSession(()=>{
+  const current=readDeviceSession()
+  if(session&&(current?.ownerId!==session.ownerId||current.sessionId!==session.sessionId)){
+   retire(session.ownerId)
+   session=null
+  }
+  if(current?.ownerId===owner)session=current
+ })
+ return ()=>{stopAuth();stopDevice()}
+}
+
 /** The router and auth shell share one hydration, tied to the saved login. */
 export function prepareNotebookSnapshot(session:NotebookSession,client:QueryClient):Promise<number|null>{
  const prior=prepared.get(client)
  if(prior?.session.ownerId===session.ownerId&&prior.session.sessionId===session.sessionId)return prior.promise
- const canRead=()=>!authSignedOut()&&(!authOwner()||authOwner()===session.ownerId)&&
-  readDeviceSession()?.ownerId===session.ownerId&&readDeviceSession()?.sessionId===session.sessionId
+ const canRead=notebookSessionFence(session)
  if(canRead())void claimOfflineOwner(session.ownerId).catch(()=>undefined)
  const promise=hydrateOfflineSnapshot(session.ownerId,client,Date.now(),{canHydrate:canRead,acceptKey:key=>key[0]!=='settings'}).catch(()=>null)
  prepared.set(client,{session,promise})
@@ -25,11 +67,8 @@ export function useNotebookSnapshot(owner:string):void {
   const session=readDeviceSession()
   if(session?.ownerId!==owner)return
   let active=true
-  const canRead=()=>{
-   if(!active||authSignedOut()||(authOwner()&&authOwner()!==owner))return false
-   const current=readDeviceSession()
-   return current?.ownerId===owner&&current.sessionId===session.sessionId
-  }
+  const sameSession=notebookSessionFence(session)
+  const canRead=()=>active&&sameSession()
   // Settings in the snapshot are a small projection, not a complete Settings response.
   void prepareNotebookSnapshot(session,client)
    .then(()=>{if(canRead())invalidatePreBootSnapshot(client,owner)})
