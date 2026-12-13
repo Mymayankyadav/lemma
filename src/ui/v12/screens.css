@@ -733,3 +733,47 @@ html[data-v8][data-v12] .v12-cal-card .v7-wk-day > span { inline-size: auto; blo
 html[data-v8][data-v12] .v12-cal-card .v7-wk-day[data-selected="true"] { box-shadow: inset 0 0 0 2px var(--v12-accent); background: var(--v12-accent-soft); }
 html[data-v8][data-v12] .v12-cal-card .v7-wk-day[data-today="true"] > span, html[data-v8][data-v12] .v12-cal-card .v7-wk-day[data-selected="true"] > span { box-shadow: none; background: transparent; color: var(--v12-accent-ink); }
 html[data-v8][data-v12] .v12-cal-card .v7-wk-day em { display: none; }
+
+/* Agenda (frame cal10-05): each day is a card; the picked day carries the week's tiles; blocks are tinted cards with their
+   time on top, and the gaps between them are dashed "free" rows that start a block. */
+html[data-v8][data-v12] .v7-ag { gap: 12px; }
+html[data-v8][data-v12] .v12-ag-card { gap: 10px; padding: 14px 12px 12px; border: 1px solid var(--v12-border); border-radius: var(--v12-r-lg); background: var(--v12-surface); }
+html[data-v8][data-v12] .v12-ag-card > .v7-ag-heading { position: static; padding: 0 4px; background: transparent; color: var(--v12-text); font: 600 16px/22px var(--v12-font-ui); letter-spacing: -.015em; }
+html[data-v8][data-v12] .v12-ag-card > .v12-cal-tiles { padding: 0; }
+html[data-v8][data-v12] .v12-ag-card .v7-ag-row {
+  grid-template-columns: minmax(0, 1fr); gap: 0; padding: 10px 12px 10px 28px;
+  border: 1px solid color-mix(in srgb, var(--v7-subject, var(--v12-border)) 32%, transparent); border-radius: var(--v12-r-md);
+  background: color-mix(in srgb, var(--v7-subject, var(--v12-sunken)) 13%, var(--v12-surface));
+}
+html[data-v8][data-v12] .v12-ag-card .v7-ag-row::before { inset-block: auto; inset-block-start: 15px; inset-inline-start: 12px; inline-size: 7px; block-size: 7px; border-radius: 50%; }
+html[data-v8][data-v12] .v12-ag-card .v7-ag-row[data-kind="busy"]::before { inline-size: 7px; background-image: none; background-color: var(--v12-muted); }
+html[data-v8][data-v12] .v12-ag-card .v7-ag-row > button { grid-template-columns: minmax(0, 1fr); gap: 2px; min-block-size: 0; }
+html[data-v8][data-v12] .v12-ag-card .v7-ag-time { font: 400 12px/16px var(--v12-font-mono); color: var(--v12-muted); }
+html[data-v8][data-v12] .v12-ag-card .v7-ag-body strong { font: 600 16px/22px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-ag-free > button {
+  display: flex; align-items: center; gap: 8px; inline-size: 100%; box-sizing: border-box; min-block-size: 36px; padding: 6px 12px; margin: 0;
+  border: 1px dashed color-mix(in srgb, var(--v7-role-status-success, var(--v12-accent)) 55%, transparent); border-radius: var(--v12-r-sm);
+  background: color-mix(in srgb, var(--v7-role-status-success, var(--v12-accent)) 8%, var(--v12-surface)); color: var(--v7-role-status-success, var(--v12-accent-ink)); font: 500 13px/18px var(--v12-font-mono); cursor: pointer;
+}
+html[data-v8][data-v12] .v12-ag-free > button small { margin-inline-start: auto; font: 400 12px/16px var(--v12-font-ui); }
+
+/* Life hub bodies (frames life, life-mail, life-web, life-memory): chevron rows, and on wide screens the activity page's
+   second column, "Your Life workspace". Row actions keep their controls (Reconnect, Review) drawn as the row's chevron. */
+html[data-v8][data-v12] .life-v8-inline-row > :is(a, button).v8-action-button.life-v8-outline-action {
+  display: inline-grid; place-items: center; inline-size: 44px; min-inline-size: 44px; block-size: 44px; padding: 0; border: 0; background: transparent;
+  box-shadow: none; color: transparent; font-size: 0; position: relative;
+}
+html[data-v8][data-v12] .life-v8-inline-row > :is(a, button).v8-action-button.life-v8-outline-action::after {
+  content: ""; inline-size: 18px; block-size: 18px; background: var(--v12-muted);
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M9.5 6l6 6-6 6'/></svg>") center / contain no-repeat;
+}
+html[data-v8][data-v12] .life-v8-workspace-row { color: inherit; text-decoration: none; grid-template-columns: 36px minmax(0, 1fr) 18px; }
+html[data-v8][data-v12] .life-v8-workspace-row > .v12-icon { color: var(--v12-muted); }
+html[data-v8][data-v12] .life-v8-workspace .life-v8-feed-list > li:not(:last-child) > .life-v8-workspace-row { border-block-end: 1px solid var(--v12-hairline); }
+html[data-v8][data-v12] .life-v8-workspace-row .life-v8-muted { display: block; font: 400 12px/16px var(--v12-font-ui); }
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .life-v8-activity { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; column-gap: 24px; }
+  html[data-v8][data-v12] .life-v8-activity > * { grid-column: 1 / -1; }
+  html[data-v8][data-v12] .life-v8-activity > [aria-labelledby="life-needs-you"], html[data-v8][data-v12] .life-v8-activity > [aria-labelledby="life-this-week"] { grid-column: 1; }
+  html[data-v8][data-v12] .life-v8-activity > .life-v8-workspace { grid-column: 2; grid-row: 1 / span 2; }
+}

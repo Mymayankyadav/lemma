@@ -6,7 +6,7 @@ import {Button,IconButton} from './Controls';
 import {dismissTopLayer, isLayerHandoff, layerLauncher, registerLayer, requestLayerClose, topLayerElement, type DismissReason} from './layers';
 import {finishChoiceExit, finishSheetExit, prepareSheetStep, retainSheetExit} from './sheetPresence';
 import './layers.css';
-import {SheetHead} from '../v12/BarSlot';
+import {PageHead,SheetHead} from '../v12/BarSlot';
 import {v12On} from '../v12/flag';
 
 /** A phone selection step can render alongside the editor, outside its scrolling body, without losing its state. */
@@ -63,6 +63,8 @@ export interface SheetProps {
   historyEntry?: boolean;
   returnTarget?: () => HTMLElement | null;
   surfaceRole?: 'S3' | 'S5';
+  /** V12: the frames draw this sheet as a page (detail bar with this parent line); other looks keep the sheet. */
+  page?: string;
 }
 function presentation(open:boolean,owner:HTMLDialogElement|null) {
   const beta = open && surfaceBetaEnabled();
@@ -185,7 +187,7 @@ function DialogSheet(props: SheetProps & {motion: boolean;foundations: boolean})
       release();
     };
   }, [open, surfaceRole, props.motion, id]);
-  return <dialog ref={ref} className={`v7-sheet${full ? ' v7-sheet-full' : ''}${className ? ' '+className : ''}`}
+  return <dialog ref={ref} className={`v7-sheet${full ? ' v7-sheet-full' : ''}${className ? ' '+className : ''}${props.page && v12On() ? ' v12-page-sheet' : ''}`}
     aria-labelledby={id} data-surface-role={surfaceRole} data-v7-layer="overlay" data-sheet-motion={props.motion ? '' : undefined}
     data-v7-detent={props.foundations ? full ? 'large' : 'content' : undefined}
     onKeyDown={event => {
@@ -222,9 +224,10 @@ function SheetEyebrow({label}: {label?: string}) {
   return label && uiBeta ? <span className="v7-sheet-eyebrow">{label}</span> : null;
 }
 
-export function SheetHeader({title,id,onBack,onClose,closeLabel='Close',hideTitle,eyebrow}: Pick<SheetProps,'title'|'onBack'|'closeLabel'|'hideTitle'|'eyebrow'> & {id:string;onClose?:()=>void}) {
+export function SheetHeader({title,id,onBack,onClose,closeLabel='Close',hideTitle,eyebrow,page}: Pick<SheetProps,'title'|'onBack'|'closeLabel'|'hideTitle'|'eyebrow'|'page'> & {id:string;onClose?:()=>void}) {
  const uiBeta=useSurfaceBeta();
  // V12: the sheet head keeps every Back the v7 head has (a step inside a sheet, a chooser over its editor).
+ if(v12On()&&page)return <PageHead id={id} title={title} parent={page} onBack={onBack??onClose} backLabel={onBack?'Back':closeLabel}/>;
  if(v12On())return <SheetHead id={id} title={title} hideTitle={hideTitle} onBack={onBack} onClose={onClose} closeLabel={closeLabel}/>;
   return <header className="v7-sheet-header">
     {onBack&&<IconButton label="Back" onClick={onBack}><ChevronLeft aria-hidden="true"/></IconButton>}

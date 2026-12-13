@@ -62,6 +62,7 @@ const viewChunks={
 const WeekGrid=lazyFromModule(viewChunks.week.read),MonthGrid=lazyFromModule(viewChunks.month.read),AgendaList=lazyFromModule(viewChunks.agenda.read);
 const OverdueSheetV7=retryLazy(()=>import('./OverdueSheetV7'));
 const DatePicker=retryNamed(()=>import('../../../ui/v7/DatePicker'),module=>module.DatePicker);
+const JumpToDate=retryNamed(()=>import('./JumpToDate'),module=>module.JumpToDate);
 const LoggedSessionSheet=retryNamed(()=>import('./LoggedSessionSheet'),module=>module.LoggedSessionSheet);
 const EntrySheetV7=retryNamed(()=>import('../../time-log/v7/EntrySheetV7'),module=>module.EntrySheetV7);
 type Move={identity:string;block:CalendarBlockRecord;startsAt:string;endsAt:string;day?:string;origin:string};
@@ -363,7 +364,7 @@ export default function V7CalendarDay(){
      {shownView==='month'&&<MonthSection v12={v12} date={shownDay} today={today} zone={zone} firstDay={firstDay} clock={clock} entries={entries} blocks={blocks} dues={dues} lookOf={lookOf}
       onPick={day=>go('date',day)} onOpen={openDay} onEdit={block=>sheetParams(undefined,block.id)}/>}
      {shownView==='agenda'&&<AgendaList date={shownDay} today={today} zone={zone} clock={clock} clock24h={clock24h} entries={entries} blocks={blocks} dues={dues} projects={projects}
-      lookOf={lookOf} onEdit={block=>sheetParams(undefined,block.id)} onOpenEntry={openEntry} onAdd={day=>{
+      lookOf={lookOf} onEdit={block=>sheetParams(undefined,block.id)} onOpenEntry={openEntry} v12={v12?{firstDay,onPick:day=>go('date',day),onCreate:startsAt=>sheetParams(startsAt)}:undefined} onAdd={day=>{
        const next=new URLSearchParams(params);next.set('view','day');next.set('date',day);next.set('quick','1');next.delete('new');next.delete('edit');next.delete('start');setParams(next);}}/>}
      {shownView==='day'&&<div className="v7-cal-day-stack" onWheel={()=>{if(!compactHeader)setCollapsed(true);}}
       onTouchMove={event=>{if(!compactHeader&&!(event.target as Element).closest('[data-grid-move],[data-grid-resize]'))setCollapsed(true);}}>
@@ -419,7 +420,10 @@ export default function V7CalendarDay(){
   </div>}
   {isFlagOn('money')&&(!v12||moneyDates)&&<MoneyCalendar date={date} view={view} firstDay={firstDay} onClose={v12?()=>setMoneyDates(false):undefined}/>}
   {!v12&&compactHeader&&loadingAt!==null&&shown&&!showSkeleton&&<span className="v7-sr-only" role="status">Updating calendar…</span>}
-  {pickingDate!==null&&<Suspense fallback={null}><DatePicker hideTrigger compact open={pickingDate} onOpenChange={setPickingDate} label="Calendar date" value={date} today={today} onChange={day=>go('date',day)}/></Suspense>}
+  {v12&&pickingDate!==null&&<Suspense fallback={null}><JumpToDate open={pickingDate} date={date} today={today} zone={zone} firstDay={firstDay} dotsOf={stripDots}
+   {...v12DaySummary(dayBlocksOf(date))} onClose={()=>setPickingDate(false)} onPick={day=>{setPickingDate(false);go('date',day);}}
+   onAgenda={()=>{setPickingDate(false);const next=new URLSearchParams(params);next.set('view','agenda');next.set('date',date);next.delete('span');setParams(next);}}/></Suspense>}
+  {!v12&&pickingDate!==null&&<Suspense fallback={null}><DatePicker hideTrigger compact open={pickingDate} onOpenChange={setPickingDate} label="Calendar date" value={date} today={today} onChange={day=>go('date',day)}/></Suspense>}
   {desktop&&<aside className="v7-cal-desktop-panel" data-v7-layer="raised" aria-label="Selected day">
    <h2 className="v7-headline">{monthWord}</h2>
    <div className="v7-mini-month" role="group" aria-label="Choose a date">

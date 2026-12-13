@@ -1,6 +1,7 @@
 import type {ButtonHTMLAttributes, MouseEventHandler, ReactNode, Ref} from 'react';
 import {V12Icon, type V12IconName} from './icons';
 import './chrome.css';
+import './pages.css';
 
 /** V12 · a 44 px bar slot holding one 22 px icon (spec section 6). Other button attributes (a page's data-* hooks, such
  *  as Money's search scope) pass through, as the v8 bar's IconButton passed them. */
@@ -26,5 +27,18 @@ export function SheetHead({id, title, hideTitle, onBack, onClose, closeLabel = '
       <h2 id={id} ref={headingRef} className={hideTitle ? 'v7-sr-only' : 'v12-title'} tabIndex={-1} data-reading-anchor="">{title}</h2>
     </div>
     <div className="v12-actions">{onClose && <BarSlot icon="close" label={closeLabel} onClick={onClose}/>}</div>
+  </header>;
+}
+
+/** V12 · a sheet the frames draw as a page: the detail tier's Back, title and parent line. The dialog keeps its name,
+ *  focus and Escape; Back closes it (or steps back, for a sheet with steps). */
+export function PageHead({id, title, parent, onBack, backLabel}: {id: string; title: ReactNode; parent: string; onBack?: () => void;
+  backLabel: string}) {
+  return <header className="v12-pg-head" data-tier="detail" data-v12-chrome="">
+    {onBack && <BarSlot icon="back" label={backLabel} onClick={onBack}/>}
+    <div className="v12-titles">
+      <h2 id={id} className="v12-title" tabIndex={-1} data-reading-anchor="">{title}</h2>
+      <span className="v12-sub">{parent}</span>
+    </div>
   </header>;
 }
