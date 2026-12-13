@@ -101,8 +101,11 @@ describe('V12 Life progress (frame life-progress)', () => {
 });
 
 describe('V12 Study tabs (frame reader-library)', () => {
-  it('marks Library as the current Study tab on the Reader library', () => {
+  it('has no Study tab row under v12 (OS-F10 R1: Study is a landing); the old look still marks Library as current', () => {
     history.replaceState({}, '', '/?demo=1&flags=v7Shell,v8Look,v12Look,reader');
+    show(<StudyTabs current="library"/>, '/read');
+    expect(host.querySelector('nav[aria-label="Study sections"]')).toBeNull();
+    history.replaceState({}, '', '/?demo=1&flags=v7Shell,v8Look,reader');
     show(<StudyTabs current="library"/>, '/read');
     const tabs = [...host.querySelectorAll('nav[aria-label="Study sections"] a')];
     expect(tabs.map(tab => tab.textContent?.replace(/\s+\d+$/, ''))).toEqual(['Review', 'Paths', 'Cards', 'Atlas', 'Practice', 'Library']);

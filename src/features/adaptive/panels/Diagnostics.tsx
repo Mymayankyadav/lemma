@@ -51,7 +51,7 @@ export function Diagnostics() {
         {agenda.query.data?.practice?.status==='available'&&<><dt>Practice estimate</dt><dd>{Math.round((agenda.query.data.practice.forecast?.probability??agenda.query.data.practice.native)*100)}%</dd></>}
       </dl> : <p>No decision yet.</p>}
     </Disclosure>
-    <Disclosure label="Schedule details"><StudyModelDetailsContent/></Disclosure>
+    <Disclosure label="Schedule details" mountWhenOpen><StudyModelDetailsContent/></Disclosure>
     {isFlagOn('atlasV3') && <>
       <Disclosure label="Knowledge by area">
        <div className="v7-atlas-scroll"><table><thead><tr><th>Area</th>{['Knowledge','Select','Execute','Transfer'].map(label=><th key={label}>{label}</th>)}</tr></thead>

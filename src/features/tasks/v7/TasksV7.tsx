@@ -2,10 +2,11 @@ import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {fromEdge} from '../../../ui/v7/edges';
+import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {haptic} from '../../../ui/v7/haptics';
 import {useCallback,useEffect,useMemo,useRef,useState,type PointerEvent as ReactPointerEvent} from 'react';
 import {Link,useLocation,useNavigate,useSearchParams} from 'react-router';
-import {Ban,CalendarPlus,Check,ChevronDown,ChevronUp,Flag,GripVertical,Minus,Pencil,Play,RotateCcw,SlidersHorizontal,Trash2} from 'lucide-react';
+import {Ban,CalendarPlus,Check,ChevronDown,ChevronUp,GripVertical,Minus,Pencil,Play,RotateCcw,SlidersHorizontal,Trash2} from 'lucide-react';
 import {useHome,useSettings} from '../../../data/hooks';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import {createIntentRead} from '../../../app/v7/intentRead';
@@ -242,7 +243,7 @@ export default function TasksV7(){
   {phase==='ready'&&<>
    {v12?<>{sections.length?sections.map(group=><section key={group.key} className="v7-tk-card v12-e-task-section" aria-label={group.label}>
     <header><h2 className="v7-eyebrow">{group.label} · {group.items.length}{group.key==='overdue'&&group.items.length!==allOverdue.length?' of '+allOverdue.length:''}</h2>{group.key==='overdue'&&<Button small variant="ghost" onClick={()=>{setBulkDate(shiftDay(civilDay(now,zone),1));setBulkOpen(true);}}>Reschedule all</Button>}</header>
-    <ul>{group.items.map(item=>item.type==='task'?rowFor(item.value,group.items.flatMap(other=>other.type==='task'&&other.value.status===item.value.status?[other.value]:[])):<li key={item.key} className="v7-tk-row" data-due-id={item.key}><div className="v7-tk-main"><span className="v12-e-due-icon"><Flag aria-hidden="true"/></span><div className="v7-tk-body"><p className="v7-tk-title">{item.value.title}</p><p className="v7-tk-chips"><span data-tone={item.overdue?'overdue':undefined}>{item.date?dayWord(item.date,now,zone):'No date'}</span> · {item.type==='deadline'?'Deadline':'Practice'}{item.type==='deadline'&&item.value.remainingMinutes!=null?' · '+estimateText(item.value.remainingMinutes):''}{item.type==='deadline'&&item.value.projectId&&look.get(item.value.projectId)?' · '+look.get(item.value.projectId)?.title:''}</p></div><Button small variant="ghost" onClick={()=>navigate(item.type==='deadline'?'/calendar?view=day&date='+(item.date<civilDay(now,zone)?civilDay(now,zone):item.date)+'&plan=1':'/practice#topic-'+item.value.id)}>{item.type==='deadline'?'Plan':'Practice'}</Button></div></li>)}</ul></section>):<EmptyMoment title={term?'No matching tasks':'Nothing to do here'} action={term?{label:'Clear search',onClick:()=>setQuery('')}:total===0?{label:'Add a task',to:'/tasks?new=1'}:undefined}/>}</>:(()=>{
+    <ul>{group.items.map(item=>item.type==='task'?rowFor(item.value,group.items.flatMap(other=>other.type==='task'&&other.value.status===item.value.status?[other.value]:[])):<li key={item.key} className="v7-tk-row" data-due-id={item.key}><div className="v7-tk-main"><span className="v12-e-due-icon">{item.type==='deadline'?<MEANING_ICON.deadline aria-hidden="true"/>:<MEANING_ICON.practice aria-hidden="true"/>}</span><div className="v7-tk-body"><p className="v7-tk-title">{item.value.title}</p><p className="v7-tk-chips"><span data-tone={item.overdue?'overdue':undefined}>{item.date?dayWord(item.date,now,zone):'No date'}</span> · {item.type==='deadline'?'Deadline':'Practice'}{item.type==='deadline'&&item.value.remainingMinutes!=null?' · '+estimateText(item.value.remainingMinutes):''}{item.type==='deadline'&&item.value.projectId&&look.get(item.value.projectId)?' · '+look.get(item.value.projectId)?.title:''}</p></div><Button small variant="ghost" onClick={()=>navigate(item.type==='deadline'?'/calendar?view=day&date='+(item.date<civilDay(now,zone)?civilDay(now,zone):item.date)+'&plan=1':'/practice#topic-'+item.value.id)}>{item.type==='deadline'?'Plan':'Practice'}</Button></div></li>)}</ul></section>):<EmptyMoment title={term?'No matching tasks':'Nothing to do here'} action={term?{label:'Clear search',onClick:()=>setQuery('')}:total===0?{label:'Add a task',to:'/tasks?new=1'}:undefined}/>}</>:(()=>{
     const searchEmpty=term?<EmptyMoment title="No matching tasks" action={{label:'Clear search',onClick:()=>setQuery('')}}>
      {cursor?'Load more tasks to search more results.':undefined}
     </EmptyMoment>:null;
@@ -324,7 +325,7 @@ function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,on
   setDrawn(true);drawTimer.current=window.setTimeout(()=>{haptic('check');save();},Math.round(motionV1.base*1000));
  };
  const reopen=()=>{void onChange(task,{status:'backlog'},{message:'Task reopened',undo:{status:task.status}});};
- const down=(event:ReactPointerEvent<HTMLDivElement>)=>{if(closed||(event.target as HTMLElement).closest(compact?'button:not(.v12-e-task-title),a,[role=menu]':'button,a,[role=menu]')||fromEdge(event.clientX))return;start.current={x:event.clientX,y:event.clientY};holdFired.current=false;if(compact)holdTimer.current=window.setTimeout(()=>{holdFired.current=true;setDx(0);setHoldMenu(true);},500);};
+ const down=(event:ReactPointerEvent<HTMLDivElement>)=>{const target=event.target as HTMLElement,title=compact&&target.closest('.v12-e-task-title');if(closed||!title&&target.closest('button,a,[role=menu]')||fromEdge(event.clientX))return;start.current={x:event.clientX,y:event.clientY};holdFired.current=false;if(compact)holdTimer.current=window.setTimeout(()=>{holdFired.current=true;setDx(0);setHoldMenu(true);},500);};
  const move=(event:ReactPointerEvent<HTMLDivElement>)=>{const origin=start.current;if(!origin)return;const x=event.clientX-origin.x,y=event.clientY-origin.y;if(Math.abs(x)>8||Math.abs(y)>8)window.clearTimeout(holdTimer.current);if(Math.abs(x)>8&&Math.abs(x)>Math.abs(y))setDx(Math.max(-140,Math.min(140,x)));};
  const up=(event:ReactPointerEvent<HTMLDivElement>)=>{
   window.clearTimeout(holdTimer.current);const origin=start.current;start.current=null;if(!origin||holdFired.current)return;

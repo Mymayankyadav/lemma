@@ -73,7 +73,7 @@ export function SettingsDiagnostics() {
             <dd>{Math.round((agenda.practice.forecast?.probability ?? agenda.practice.native) * 100)}%</dd></>}
         </dl> : <p>No decision yet.</p>}
       </Disclosure>
-      <Disclosure label="Schedule details"><StudyModelDetailsContent /></Disclosure>
+      <Disclosure label="Schedule details" mountWhenOpen><StudyModelDetailsContent /></Disclosure>
       {atlasEnabled && <>
         <Disclosure label="Knowledge by area">
           <div className="v7-atlas-scroll"><table><thead><tr><th>Area</th>
