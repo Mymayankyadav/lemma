@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap;
 set local search_path = public, extensions, pg_temp;
-select plan(31);
+select plan(45);
 
 select is((select relpersistence::text from pg_class where oid='lemma_life.private_companion_items'::regclass),'u','private table is unlogged');
 select ok((select relrowsecurity from pg_class where oid='lemma_life.private_companion_items'::regclass),'RLS enabled');
@@ -213,5 +213,21 @@ select ok(not exists(select 1 from lemma_life.private_companion_audit a join os_
   where to_jsonb(a)::text like '%SYNTHETIC-PRIVATE-%' or to_jsonb(a)::text like '%private-path%'),'audit never contains private text, title or URL path');
 select ok(exists(select 1 from lemma_life.private_companion_audit a join os_l66_test f on a.owner_id=f.owner_id
   where a.kind='capture' and a.operation='put' and a.outcome='done' and a.site_domain='example.invalid'),'audit has only categorical metadata and domain');
+-- Conservative audit-domain module: longest recognized suffix wins.
+select is(lemma_life.private_companion_audit_domain('courses.example.com'),'example.com','single-label suffix drops subdomains');
+select is(lemma_life.private_companion_audit_domain('example.org'),'example.org','already registrable domain is retained');
+select is(lemma_life.private_companion_audit_domain('staff.school.ac.uk'),'school.ac.uk','ac.uk suffix');
+select is(lemma_life.private_companion_audit_domain('shop.example.co.uk'),'example.co.uk','co.uk suffix');
+select is(lemma_life.private_companion_audit_domain('a.b.example.co.in'),'example.co.in','co.in suffix');
+select is(lemma_life.private_companion_audit_domain('internal.example.com.au'),'example.com.au','com.au suffix');
+select is(lemma_life.private_companion_audit_domain('co.uk'),'omitted','public suffix alone is omitted');
+select is(lemma_life.private_companion_audit_domain('foo.example.unknown'),'omitted','unknown suffix is omitted');
+select is(lemma_life.private_companion_audit_domain('foo.example.uk'),'omitted','unrecognized country suffix is not guessed');
+select is(lemma_life.private_companion_audit_domain('192.0.2.1'),'omitted','IP address omitted');
+select is(lemma_life.private_companion_audit_domain('example.com/private-path'),'omitted','path is omitted');
+select is(lemma_life.private_companion_audit_domain('a..example.com'),'omitted','malformed host is omitted');
+select is(lemma_life.private_companion_audit_domain(null),'omitted','missing domain is literal omitted');
+select ok(exists(select 1 from lemma_life.private_companion_audit a join os_l66_test f on a.owner_id=f.owner_id
+  where a.site_domain='omitted'),'audit stores literal omitted for missing or refused domain');
 select * from finish();
 rollback;
