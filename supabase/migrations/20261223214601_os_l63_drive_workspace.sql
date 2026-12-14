@@ -46,23 +46,68 @@ begin
  end if;
 end $bucket$;
 
-create function public.drive_file_offer(p_owner uuid,p_task text,p_client uuid,p_name text,p_hash text,p_size integer,p_mime text,p_purpose text) returns jsonb
+create function public.drive_file_offer(p_owner uuid,p_task text,p_client uuid,p_name text,p_hash text,p_size integer,p_mime text,p_purpose text,p_file text default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare t lemma_life.drive_tasks; m lemma_life.drive_task_participants; f lemma_life.drive_task_files; v lemma_life.drive_task_file_versions; ts timestamptz; path text;
+declare t lemma_life.drive_tasks; m lemma_life.drive_task_participants; f lemma_life.drive_task_files; v lemma_life.drive_task_file_versions; ts timestamptz; path text; next_version integer; grant_expiry timestamptz;
 begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  m:=lemma_life.drive_task_actor(t.id,p_client);
- if m.output_kind is distinct from p_purpose or m.output_generation is distinct from t.generation then raise exception 'Offer not approved' using errcode='42501'; end if;
- insert into lemma_life.drive_task_files(task_id,name) values(t.id,p_name) returning * into f;
+ if p_file is null then
+  if m.output_kind is distinct from p_purpose or m.output_generation is distinct from t.generation then raise exception 'Offer not approved' using errcode='42501'; end if;
+  insert into lemma_life.drive_task_files(task_id,name) values(t.id,p_name) returning * into f;
+  next_version:=1;
+  grant_expiry:=t.retention_until;
+ else
+  select * into f from lemma_life.drive_task_files where task_id=t.id and ref=p_file;
+  if not found then raise exception 'Offer not approved' using errcode='42501'; end if;
+  select max(g.expires) into grant_expiry from lemma_life.drive_task_grants g
+   where g.task_id=t.id and g.participant_id=m.id and g.resource='file' and g.resource_ref=f.ref
+   and g.access in ('upload','offer') and g.generation=t.generation and g.revoked is null and g.expires>clock_timestamp();
+  if grant_expiry is null then raise exception 'Offer not approved' using errcode='42501'; end if;
+  -- The task row lock serializes all offers, including simultaneous appends.
+  select coalesce(max(version),0)+1 into next_version from lemma_life.drive_task_file_versions where file_id=f.id;
+ end if;
  ts:=clock_timestamp();
  path:=t.ref||'/'||f.ref||'/'||replace(gen_random_uuid()::text,'-','');
  insert into lemma_life.drive_task_file_versions(task_id,file_id,version,sha256,size,mime,purpose,offered_by,generation,staging_path,object_path,staged,expires)
- values(t.id,f.id,1,p_hash,p_size,p_mime,p_purpose,m.id,t.generation,'staging/'||path,'admitted/'||path,ts,ts+interval '15 minutes') returning * into v;
- return jsonb_build_object('file',f.ref,'version',v.ref,'path',v.staging_path,'expires',v.expires);
+ values(t.id,f.id,next_version,p_hash,p_size,p_mime,p_purpose,m.id,t.generation,'staging/'||path,'admitted/'||path,ts,ts+interval '15 minutes') returning * into v;
+ return jsonb_build_object('file',f.ref,'version',v.ref,'path',v.staging_path,'expires',v.expires,'authorization_expires',least(v.expires,t.retention_until,grant_expiry));
 end
 $$;
-revoke all on function public.drive_file_offer(uuid,text,uuid,text,text,integer,text,text) from public, anon, authenticated, service_role;
-grant execute on function public.drive_file_offer(uuid,text,uuid,text,text,integer,text,text) to service_role;
+revoke all on function public.drive_file_offer(uuid,text,uuid,text,text,integer,text,text,text) from public, anon, authenticated, service_role;
+grant execute on function public.drive_file_offer(uuid,text,uuid,text,text,integer,text,text,text) to service_role;
+
+-- Recheck the exact staged version before issuing or accepting an upload
+-- capability. Only the service can call this; the signed transport binds the version.
+create function public.drive_file_upload_target(p_version text) returns jsonb
+language plpgsql security definer set search_path = '' as $
+declare t lemma_life.drive_tasks; m lemma_life.drive_task_participants; v lemma_life.drive_task_file_versions;
+ f lemma_life.drive_task_files; grant_expiry timestamptz;
+begin
+ select d.* into t from lemma_life.drive_tasks d join lemma_life.drive_task_file_versions w on w.task_id=d.id where w.ref=p_version;
+ if not found then return null; end if;
+ t:=lemma_life.drive_task_lock(t.user_id,t.ref);
+ select * into v from lemma_life.drive_task_file_versions where task_id=t.id and ref=p_version and generation=t.generation
+  and admitted is null and deleted is null and expires>clock_timestamp();
+ if not found then return null; end if;
+ select * into m from lemma_life.drive_task_participants where id=v.offered_by and task_id=t.id and state='active';
+ if not found then return null; end if;
+ if not exists(select 1 from public.life_clients c where c.user_id=t.user_id and c.oauth_client_id::text=m.principal and c.status='active') then return null; end if;
+ if v.version=1 then
+  if m.output_kind is distinct from v.purpose or m.output_generation is distinct from t.generation then return null; end if;
+  grant_expiry:=t.retention_until;
+ else
+  select * into f from lemma_life.drive_task_files where id=v.file_id and task_id=t.id;
+  select max(g.expires) into grant_expiry from lemma_life.drive_task_grants g
+   where g.task_id=t.id and g.participant_id=m.id and g.resource='file' and g.resource_ref=f.ref
+   and g.access in ('upload','offer') and g.generation=t.generation and g.revoked is null and g.expires>clock_timestamp();
+  if grant_expiry is null then return null; end if;
+ end if;
+ return jsonb_build_object('path',v.staging_path,'expires',least(v.expires,t.retention_until,grant_expiry),'size',v.size,'mime',v.mime);
+end
+$;
+revoke all on function public.drive_file_upload_target(text) from public, anon, authenticated, service_role;
+grant execute on function public.drive_file_upload_target(text) to service_role;
 
 create function public.drive_file_admission_candidate(p_owner uuid,p_task text,p_client uuid,p_version text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
