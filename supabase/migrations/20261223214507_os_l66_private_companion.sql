@@ -63,6 +63,7 @@ returns text language sql immutable security definer set search_path = '' as $$
   with suffixes(suffix,labels) as (values
     ('com',1),('org',1),('net',1),('edu',1),('gov',1),('mil',1),
     ('info',1),('biz',1),('name',1),('app',1),('dev',1),('io',1),('invalid',1),
+    ('de',1),('fr',1),('ch',1),('nl',1),('se',1),('no',1),('fi',1),('dk',1),('be',1),('at',1),('ie',1),
     ('co.uk',2),('ac.uk',2),('org.uk',2),('gov.uk',2),('net.uk',2),('sch.uk',2),
     ('co.in',2),('ac.in',2),('org.in',2),('gov.in',2),('net.in',2),('edu.in',2),
     ('com.au',2),('net.au',2),('org.au',2),('edu.au',2),('gov.au',2),
@@ -124,7 +125,7 @@ declare
   at_time timestamptz := clock_timestamp();
   inserted boolean;
   site text;
-  capture_kinds jsonb := '[]';
+  ref_kinds jsonb := '[]';
   ref text;
 begin
   if current_setting('role',true) is distinct from 'service_role' then return false; end if;
@@ -204,9 +205,10 @@ begin
     for ref in select x.id from jsonb_array_elements_text(content->'capture_ids') with ordinality x(id,n) order by x.n loop
       if exists(select 1 from lemma_life.private_companion_items c
           where (c.owner_id,c.session_id,c.device_id,c.generation,c.kind)=(p_owner,p_session,p_device,p_generation,'capture')
-            and c.id::text=ref and c.attachment_version is not distinct from p_attachment_version
+            and c.id::text=ref and (p_kind='handoff_turn' or c.tab_ref=p_tab_ref)
+            and c.attachment_version is not distinct from p_attachment_version
             and lemma_life.private_companion_current(c)) then
-        capture_kinds:=capture_kinds||'["private"]'::jsonb;
+        ref_kinds:=ref_kinds||'["private"]'::jsonb;
       elsif p_kind='handoff_turn'
         and not exists(select 1 from lemma_life.private_companion_items c where (c.owner_id,c.id)=(p_owner,ref::uuid))
         and exists(select 1 from public.life_owner_captures c
@@ -214,7 +216,7 @@ begin
             and c.attachment_version is not distinct from p_attachment_version
             and (c.pinned or c.expires_at>clock_timestamp())
             and lemma_life.cobrowse_upload_is_current(p_owner,p_session)) then
-        capture_kinds:=capture_kinds||'["personal"]'::jsonb;
+        ref_kinds:=ref_kinds||'["personal"]'::jsonb;
       else
         perform lemma_life.private_companion_log(p_owner,p_kind,'put','refused',null); return false;
       end if;
@@ -224,7 +226,7 @@ begin
   insert into lemma_life.private_companion_items(owner_id,session_id,device_id,device_key_id,generation,attachment_version,
     attached_grant_id,tab_ref,id,kind,payload,image,upload_sha256,created_at,expires_at,capture_kinds)
   values(p_owner,p_session,p_device,ctx.device_key_id,p_generation,p_attachment_version,binding.grant_id,p_tab_ref,
-    p_id,p_kind,p_payload,p_image,p_result_sha256,at_time,at_time+interval '30 minutes',capture_kinds)
+    p_id,p_kind,p_payload,p_image,p_result_sha256,at_time,at_time+interval '30 minutes',ref_kinds)
   on conflict do nothing;
   inserted := found;
   if not inserted then
@@ -232,7 +234,7 @@ begin
       where (i.owner_id,i.id,i.session_id,i.device_id,i.generation,i.tab_ref,i.kind,i.upload_sha256)=
         (p_owner,p_id,p_session,p_device,p_generation,p_tab_ref,p_kind,p_result_sha256)
         and i.attachment_version is not distinct from p_attachment_version and lemma_life.private_companion_current(i)
-        and i.payload=p_payload and i.image is not distinct from p_image and i.capture_kinds=capture_kinds) into inserted;
+        and i.payload=p_payload and i.image is not distinct from p_image and i.capture_kinds=ref_kinds) into inserted;
   end if;
   perform lemma_life.private_companion_log(p_owner,p_kind,'put',case when inserted then 'done' else 'refused' end,
     case when inserted then site else null end);
@@ -386,7 +388,8 @@ begin
           page_base=cursor_at
           where (c.owner_id,c.id)=(i.owner_id,i.id);
         projected := jsonb_build_object('turn',((i.payload->'content')-array['turn_id','sent_at']) || flags ||
-          jsonb_build_object('code',i.payload->>'code','state','claimed','expires_at',lemma_life.cobrowse_wire_time(i.expires_at)));
+          jsonb_build_object('code',i.payload->>'code','state','claimed','expires_at',lemma_life.cobrowse_wire_time(i.expires_at)),
+          'since',lemma_life.cobrowse_wire_time(cursor_at));
         outcome := 'done';
       end if;
     end if;
@@ -467,7 +470,7 @@ begin
       -- The ordinal, not the number of extant items, advances the page.
       -- Keep the missing item's original slot; no alternate-store lookup.
       for ordinal in pos+1..least(pos+4,total) loop
-        ref:=(handoff.payload#>'{content,capture_ids}'->>(ordinal-1))::uuid;
+        ref:=((handoff.payload#>'{content,capture_ids}')->>(ordinal-1))::uuid;
         privacy:=handoff.capture_kinds->>(ordinal-1);
         entry:=null;
         if privacy='private' then
@@ -744,7 +747,7 @@ begin
           where (c.owner_id,c.session_id,c.device_id,c.generation,c.kind)=(p_owner,p_session,p_device,p_generation,'capture')
             and c.id::text=ref and c.attachment_version is not distinct from p_attachment_version
             and lemma_life.private_companion_current(c)) then
-        capture_kinds:=capture_kinds||'["private"]'::jsonb;
+        ref_kinds:=ref_kinds||'["private"]'::jsonb;
       elsif p_kind='handoff_turn'
         and not exists(select 1 from lemma_life.private_companion_items c where (c.owner_id,c.id)=(p_owner,ref::uuid))
         and exists(select 1 from public.life_owner_captures c
@@ -752,7 +755,7 @@ begin
             and c.attachment_version is not distinct from p_attachment_version
             and (c.pinned or c.expires_at>clock_timestamp())
             and lemma_life.cobrowse_upload_is_current(p_owner,p_session)) then
-        capture_kinds:=capture_kinds||'["personal"]'::jsonb;
+        ref_kinds:=ref_kinds||'["personal"]'::jsonb;
       else
         perform lemma_life.private_companion_log(p_owner,p_kind,'put','refused',null); return false;
       end if;
