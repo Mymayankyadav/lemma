@@ -98,3 +98,21 @@ export async function readCaptureCounts(db:SupabaseClient,id:string){
   if(data.length<100)return counts;
  }
 }
+
+/** Sign only images belonging to the current owner's source capture, not AI-supplied URLs or paths. */
+export async function readReceiptImages(db:SupabaseClient,owner:string,origin:string):Promise<string[]>{
+ const uuid=/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+ if(!origin.startsWith('capture:')||!uuid.test(origin.slice(8)))return [];
+ const {data,error}=await db.from('quick_captures').select('attachments').eq('user_id',owner).eq('id',origin.slice(8)).maybeSingle();
+ if(error)throw new Error('Could not read receipt photos.');
+ const files=Array.isArray(data?.attachments)?data.attachments:[];
+ const ids=[...new Set(files.flatMap((file:unknown)=>{
+  if(!file||typeof file!=='object'||!('id' in file)||typeof file.id!=='string'||!uuid.test(file.id)||!('mime' in file)||typeof file.mime!=='string'||!['image/jpeg','image/png','image/webp','image/gif'].includes(file.mime))return [];
+  return [file.id];
+ }))];
+ return Promise.all(ids.map(async id=>{
+  const signed=await db.storage.from('quick-captures').createSignedUrl(owner+'/'+id,300);
+  if(signed.error||!signed.data?.signedUrl)throw new Error('Receipt photo is unavailable.');
+  return signed.data.signedUrl;
+ }));
+}

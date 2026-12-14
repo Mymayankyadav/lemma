@@ -7,7 +7,8 @@ import {MathText} from '../../ui/MathText';
 import type {ApprovalInboxRow} from '../../data/approval-inbox';
 import type {Json} from '../../data/live/database.types';
 import {authGeneration,onAccountChange} from '../../data/authBoundary';
-import {captureSettingsOwner,assertSettingsOwner} from '../settings/v8/settingsOwnerWrite';
+import {readReceiptImages} from '../../data/ai-inbox';
+import {captureSettingsOwner,assertSettingsOwner,settingsOwnerClient} from '../settings/v8/settingsOwnerWrite';
 import {v12On} from '../../ui/v12/flag';
 import {getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
@@ -22,7 +23,22 @@ import './aiInbox.css';
 const labels={study:'Study',money:'Money',life:'Life',access:'Access',browser:'Access'};
 function object(value:unknown):Record<string,unknown>{return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};}
 function field(value:unknown){return typeof value==='string'||typeof value==='number'?String(value):null;}
-function Preview({row}:{row:ApprovalInboxRow}){
+function ReceiptImages({origin}:{origin:string}){
+ const [urls,setUrls]=useState<string[]>([]),[error,setError]=useState(false);
+ useEffect(()=>{
+  let active=true;
+  const scope=captureSettingsOwner();
+  setUrls([]);setError(false);
+  const stop=onAccountChange(()=>{active=false;setUrls([]);});
+  void (async()=>{
+   try{const {db,owner,verify}=await settingsOwnerClient(scope);const images=await readReceiptImages(db,owner,origin);verify();if(active)setUrls(images);}
+   catch{if(active)setError(true);}
+  })();
+  return ()=>{active=false;stop();};
+ },[origin]);
+ return <div className="ai-receipt-images">{urls.map((url,index)=><img key={url} src={url} alt={`Receipt photo ${index+1}`} referrerPolicy="no-referrer"/>)}{error&&<p role="status">Receipt photos unavailable.</p>}</div>;
+}
+function Preview({row,open}:{row:ApprovalInboxRow;open:boolean}){
  const preview=object(row.preview),payload=object(preview.payload??preview.patch);
  const card=row.family==='study'&&(row.kind==='card'||row.kind==='card_edit');
  const faces=card?['front','back']:['front','back'].filter(key=>typeof payload[key]==='string');
@@ -34,7 +50,7 @@ function Preview({row}:{row:ApprovalInboxRow}){
   <p>{row.summary}</p><p>Source: {row.origin_label}{row.origin_item_ref?.startsWith('mail:')&&<> · <Link to={'/life/mail?message='+encodeURIComponent(row.origin_item_ref.slice(5))}>Open message</Link></>}</p>
   {faces.map(key=>{const current=key==='front'?row.currentCard?.front:row.currentCard?.back;const proposed=field(payload[key])??current;return <div className="ai-preview-face" key={key}><strong>{key==='front'?'Front':'Back'}</strong>{current!=null&&current!==proposed&&<><small>Current</small><MathText source={current}/><small>Proposed</small></>}{proposed!=null?<MathText source={proposed}/>:<p>Not supplied</p>}</div>;})}
   {plan&&<section aria-label="Plan changes"><h4>Plan changes</h4>{steps.length?<ol>{steps.map((step,index)=>{const item=object(step);return <li key={index}><strong>{field(item.op)??field(item.title)??'Checkpoint'}</strong> {field(item.code)??''} {field(item.title)??''}<p>{JSON.stringify(item)}</p></li>;})}</ol>:<p>Review the proposed plan details below.</p>}</section>}
-  {spending&&<section aria-label="Receipt preview" className="ai-preview-face"><h4>Receipt</h4><dl><div><dt>Merchant</dt><dd>{field(payload.merchant)??'Not supplied'}</dd></div><div><dt>Amount</dt><dd>{moneyAmount??'Not supplied'}</dd></div><div><dt>Date</dt><dd>{field(payload.value_on)??'Not supplied'}</dd></div><div><dt>Category</dt><dd>{field(payload.category)??field(payload.category_id)??'Not supplied'}</dd></div><div><dt>Evidence</dt><dd>{field(object(payload.evidence).kind)??field(payload.evidence)??'Not supplied'}</dd></div></dl></section>}
+  {spending&&<section aria-label="Receipt preview" className="ai-preview-face"><h4>Receipt</h4><dl><div><dt>Merchant</dt><dd>{field(payload.merchant)??'Not supplied'}</dd></div><div><dt>Amount</dt><dd>{moneyAmount??'Not supplied'}</dd></div><div><dt>Date</dt><dd>{field(payload.value_on)??'Not supplied'}</dd></div><div><dt>Category</dt><dd>{field(payload.category)??field(payload.category_id)??'Not supplied'}</dd></div><div><dt>Evidence</dt><dd>{field(object(payload.evidence).kind)??field(payload.evidence)??'Not supplied'}</dd></div></dl>{open&&row.origin_item_ref?.startsWith('capture:')&&row.captureSource?.files.some(file=>file.mime.startsWith('image/'))&&<ReceiptImages key={row.origin_item_ref} origin={row.origin_item_ref}/>}</section>}
   {row.family==='access'&&<p>{field(preview.client_label)} · {field(preview.scope)} · {field(preview.requested_seconds)} seconds</p>}
   {row.family==='browser'&&<p>{field(preview.origin)} · {field(preview.access_level)} · {field(preview.reason)}</p>}
   {row.family!=='access'&&row.family!=='browser'&&<dl>{Object.entries(payload).filter(([key])=>!faces.includes(key)).map(([key,value])=><div key={key}><dt>{key.replaceAll('_',' ')}</dt><dd>{field(value)??JSON.stringify(value)}</dd></div>)}</dl>}
@@ -43,7 +59,7 @@ function Preview({row}:{row:ApprovalInboxRow}){
  </div>;
 }
 export function ApprovalRow({row,now,busy,hidden,onDecision,onUndo,onBrowser}:{row:ApprovalInboxRow;now:number;busy:boolean;hidden:boolean;onDecision:(row:ApprovalInboxRow,decision:'approve'|'reject',edits?:Json)=>void;onUndo:(row:ApprovalInboxRow)=>void;onBrowser?:(row:ApprovalInboxRow,action:'deny'|'allow')=>void}){
- const [choice,setChoice]=useState(''),[text,setText]=useState('');
+ const [choice,setChoice]=useState(''),[text,setText]=useState(''),[open,setOpen]=useState(false);
  const pending=pendingRequest(row,now),preview=object(row.preview),payload=object(preview.payload);
  const clarify=row.kind==='clarify',choices=Array.isArray(payload.options)?payload.options.map(object):[];
  const [draft,setDraft]=useState<Record<string,string>|null>(null);
@@ -55,7 +71,7 @@ export function ApprovalRow({row,now,busy,hidden,onDecision,onUndo,onBrowser}:{r
  const edits=clarify?(choice?{choice_id:choice}:text.trim()?{text:text.trim()}:undefined):Object.keys(changes).length?changes:undefined;
  return <li className="ai-inbox-row">
   <span className="ai-family" data-family={row.family}>{labels[row.family]}</span>
-  {hidden?<p>Money request · amounts hidden</p>:<details><summary>{row.title}</summary><Preview row={row}/></details>}
+  {hidden?<p>Money request · amounts hidden</p>:<details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{row.title}</summary><Preview row={row} open={open}/></details>}
   {!hidden&&row.live&&<p>Expires in {secondsRemaining(row.expires_at,now)??'—'}</p>}
   {!hidden&&pending&&clarify&&<fieldset><legend>Answer</legend>{choices.map(item=><label key={String(item.id)}><input type="radio" name={row.request_id} checked={choice===item.id} onChange={()=>{setChoice(String(item.id));setText('');}}/>{field(item.label)}</label>)}
    {payload.allow_text===true&&<label>Your answer<input value={text} maxLength={500} onChange={event=>{setText(event.target.value);setChoice('');}}/></label>}</fieldset>}

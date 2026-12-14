@@ -27,3 +27,6 @@
 .ai-inbox-edit textarea{width:100%;min-height:44px;resize:vertical;background:var(--paper);color:var(--ink);border:1px solid var(--hair);border-radius:6px;padding:8px}
 .ai-inbox[data-v12=true] .ai-inbox-row,.ai-settings-panel[data-v12=true] .ai-settings-form{border:1px solid var(--hair);border-radius:16px;margin-block:8px;background:var(--paper)}
 .ai-inbox[data-v12=true] .ai-preview-face{border-radius:12px;background:var(--paper-2)}
+
+.ai-receipt-images{display:grid;gap:8px;min-width:0}
+.ai-receipt-images img{display:block;max-width:100%;height:auto;max-height:420px;object-fit:contain}
