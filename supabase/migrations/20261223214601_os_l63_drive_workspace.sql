@@ -80,7 +80,7 @@ grant execute on function public.drive_file_offer(uuid,text,uuid,text,text,integ
 -- Recheck the exact staged version before issuing or accepting an upload
 -- capability. Only the service can call this; the signed transport binds the version.
 create function public.drive_file_upload_target(p_version text) returns jsonb
-language plpgsql security definer set search_path = '' as $
+language plpgsql security definer set search_path = '' as $$
 declare t lemma_life.drive_tasks; m lemma_life.drive_task_participants; v lemma_life.drive_task_file_versions;
  f lemma_life.drive_task_files; grant_expiry timestamptz;
 begin
@@ -105,7 +105,7 @@ begin
  end if;
  return jsonb_build_object('path',v.staging_path,'expires',least(v.expires,t.retention_until,grant_expiry),'size',v.size,'mime',v.mime);
 end
-$;
+$$;
 revoke all on function public.drive_file_upload_target(text) from public, anon, authenticated, service_role;
 grant execute on function public.drive_file_upload_target(text) to service_role;
 
