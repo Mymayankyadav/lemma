@@ -216,7 +216,7 @@ try{
   return saved;
  };
  assert.equal((await publicPropose('spending',spending,'public-spending')).family,'money');
- assert.equal((await publicPropose('clarify',{question:'Pick a category',options:[{id:'a',label:'Food'}]},'public-clarify',{family:'money'})).family,'money');
+ assert.equal((await publicPropose('clarify',{question:'Pick a category',options:[{id:'a',label:'Food'},{id:'b',label:'Other'}]},'public-clarify',{family:'money'})).family,'money');
  assert.equal((await publicPropose('tag',{name:'Public tag'},'public-tag')).family,'life');
  assert.equal((await publicPropose('watch',{title:'Public watch',criteria:'A public tool test'},'public-watch')).family,'life');
 
