@@ -3,6 +3,7 @@ import type {LifeDatabase} from '../life-gateway.ts';
 import {isObject, type JsonObject} from '../life-schema.ts';
 import {driveCaller,driveRpc,requireDriveMember,type DrivePurpose} from './records.ts';
 import {driveRef} from './refs.ts';
+import {mintWorkspaceUpload, type WorkspaceUploadConfig} from './workspace-upload.ts';
 
 export const DRIVE_WORKSPACE_BUCKET = 'drive-workspace';
 const maxBytes = 20 * 1024 * 1024;
@@ -10,13 +11,12 @@ const types = ['application/pdf','image/jpeg','image/png','image/webp','text/pla
 type StorageResult<T> = PromiseLike<{data:T | null;error:unknown}>;
 export interface DriveStorage {
   from(bucket: string): {
-    createSignedUploadUrl(path: string, options: {upsert: false}): StorageResult<{signedUrl:string}>;
     createSignedUrl(path: string, seconds: number): StorageResult<{signedUrl:string}>;
     download(path: string): StorageResult<Blob>;
     upload(path: string, bytes: Blob, options: {upsert: false;contentType:string}): StorageResult<unknown>;
   };
 }
-type FileOffer = {name:string;sha256:string;size:number;mime:string;purpose:DrivePurpose};
+type FileOffer = {name:string;sha256:string;size:number;mime:string;purpose:DrivePurpose;file?:string};
 type FileVersion = {kind:'file_version';ref:string;task:string;file:string;name:string;version:number;
   sha256:string;size:number;mime:string;purpose:DrivePurpose;staged:string;expires:string;delete_attempts:number;
   admitted?:string;admitted_by?:string;seconds_left:number};
@@ -42,7 +42,7 @@ async function stored<T>(result: StorageResult<T>): Promise<T> {
   return data;
 }
 
-export function driveWorkspace(db: LifeDatabase, storage: DriveStorage, caller: OAuthCaller, signal: AbortSignal) {
+export function driveWorkspace(db: LifeDatabase, storage: DriveStorage, caller: OAuthCaller, signal: AbortSignal, uploadConfig?: WorkspaceUploadConfig) {
   const rpc = (name: string,task: string,args: JsonObject={}) =>
     driveRpc(db,name,{...driveCaller(caller,task),...args},signal);
   const bucket = () => storage.from(DRIVE_WORKSPACE_BUCKET);
@@ -50,14 +50,24 @@ export function driveWorkspace(db: LifeDatabase, storage: DriveStorage, caller: 
     async offer(task: string,input: FileOffer) {
       await requireDriveMember(db,caller,task,signal);
       const info = fileInfo(input);
-      const row = await rpc('drive_file_offer',task,{p_name:input.name,p_hash:info.sha256,p_size:info.size,p_mime:info.mime,p_purpose:input.purpose});
+      const row = await rpc('drive_file_offer',task,{p_name:input.name,p_hash:info.sha256,p_size:info.size,p_mime:info.mime,p_purpose:input.purpose,p_file:input.file===undefined?null:driveRef(input.file)});
       if (!isObject(row)) throw new Error('Workspace offer refused');
       const file = driveRef(row.file), version = driveRef(row.version), expires = date(row.expires);
-      if (Date.parse(expires)<=Date.now()) throw new Error('Workspace offer expired');
-      const {signedUrl} = await stored(bucket().createSignedUploadUrl(pathFor(row.path,'staging'),{upsert:false}));
-      await requireDriveMember(db,caller,task,signal);
-      if (typeof signedUrl!=='string' || Date.parse(expires)<=Date.now()) throw new Error('Workspace offer expired');
-      return {file,version,expires,upload_url:signedUrl};
+      if (input.file!==undefined && file!==input.file) throw new Error('Workspace offer refused');
+      const path = pathFor(row.path,'staging');
+      const target = await driveRpc(db,'drive_file_upload_target',{p_version:version},signal);
+      if (!isObject(target) || target.path!==path) throw new Error('Workspace offer refused');
+      const expiry = Math.min(Date.parse(expires),Date.parse(date(row.authorization_expires)),
+        Date.parse(date(target.expires)),caller.expiresAt*1000);
+      const config = uploadConfig ?? (typeof Deno==='undefined' ? undefined : {
+        baseUrl:Deno.env.get('SUPABASE_URL') ?? '', secret:Deno.env.get('PUSH_SHARED_SECRET') ?? '',
+      });
+      if (!config) throw new Error('Workspace upload signer unavailable');
+      const upload = await mintWorkspaceUpload(config,version,expiry);
+      const latest = await driveRpc(db,'drive_file_upload_target',{p_version:version},signal);
+      if (!isObject(latest) || latest.path!==path || Date.parse(date(latest.expires))<upload.deadline*1000 ||
+          Date.now()>=upload.deadline*1000) throw new Error('Workspace offer refused');
+      return {file,version,expires,upload_url:upload.url,expires_in:Math.floor((upload.deadline*1000-Date.now())/1000)};
     },
     async admit(task: string,version: string) {
       await requireDriveMember(db,caller,task,signal,['workspace']);
@@ -84,12 +94,13 @@ export function driveWorkspace(db: LifeDatabase, storage: DriveStorage, caller: 
       const row = await rpc('drive_file_read',task,args);
       if (!isObject(row)) throw new Error('Workspace read refused');
       const path = pathFor(row.path,'admitted'), expiry = Date.parse(date(row.expires));
-      const ttl = Math.min(10,Math.floor((expiry-Date.now())/1000)-1,Math.floor(caller.expiresAt-Date.now()/1000)-1);
+      const deadline = Math.min(expiry,caller.expiresAt*1000);
+      const ttl = Math.min(60,Math.floor((deadline-Date.now())/1000)-1);
       if (ttl<1) throw new Error('Workspace read expired');
       const {signedUrl} = await stored(bucket().createSignedUrl(path,ttl));
       const latest = await rpc('drive_file_read',task,args);
       if (!isObject(latest) || latest.path!==path || latest.expires!==row.expires ||
-          Date.now()+1000>=expiry || typeof signedUrl!=='string') throw new Error('Workspace read refused');
+          Date.now()+ttl*1000>deadline || typeof signedUrl!=='string') throw new Error('Workspace read refused');
       return {version,url:signedUrl,expires_in:ttl};
     },
     async list(task: string): Promise<FileVersion[]> {

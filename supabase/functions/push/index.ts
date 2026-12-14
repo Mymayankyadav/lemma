@@ -11,6 +11,7 @@ import {handleAction,runNoticeTick,sendRow,type NoticeDb,type NoticeOptions,type
 import type {NoticeFacts,NoticePrefs} from './notice.ts';
 import {sendLifeAccessNotice,sendLifeStopNotice} from './life-access.ts';
 import {driveWorkspaceCleanup, type WorkspaceCandidate} from './drive-workspace-cleanup.ts';
+import {acceptWorkspaceUpload} from '../mcp/drive/workspace-upload.ts';
 
 function database(): PushDb {
   const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {auth: {persistSession: false}});
@@ -70,6 +71,20 @@ function noticeOptions(): NoticeOptions {
 
 Deno.serve(async request => {
   try {
+    // Purpose-bound signed PUT; never falls through to notification handling.
+    if (new URL(request.url).searchParams.has('driveWorkspaceUpload')) {
+      const admin = createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false}});
+      return await acceptWorkspaceUpload(request,Deno.env.get('PUSH_SHARED_SECRET') ?? '',{
+        target: async version => {
+          const {data,error} = await admin.rpc('drive_file_upload_target',{p_version:version});
+          return error ? null : data;
+        },
+        upload: async (path,bytes,options) => {
+          const {error} = await admin.storage.from('drive-workspace').upload(path,bytes,options);
+          if (error) throw new Error('Workspace upload failed');
+        },
+      });
+    }
     // {"act":{"token"}} is a notification button tap: the signed token is the credential (no shared secret, no JWT).
     // {"tick":true} runs the reminder tick (pg_cron, every five minutes); anything else drains the timer outbox.
     const body = request.method === 'POST' ? await request.clone().json().catch(() => ({})) as {tick?: unknown; act?: unknown; tutorInkCleanup?: unknown; driveWorkspaceCleanup?: unknown; lifeAccess?: unknown; lifeStop?: unknown} : {};
