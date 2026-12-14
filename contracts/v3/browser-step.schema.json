@@ -888,7 +888,8 @@
             "required": [
               "dx",
               "dy"
-            ]
+            ],
+            "type": "object"
           }
         }
       ]
