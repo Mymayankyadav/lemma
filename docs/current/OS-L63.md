@@ -8,4 +8,4 @@ Added private bucket metadata, staged and immutable admitted path records, servi
 
 ## Part C · Service layer
 
-Pending.
+Added opaque reference checks, typed OAuth membership and main-only lifecycle wrappers, a separate device-owner adapter for OS-L64, and workspace offer/admit/read/list wrappers. Admission hashes actual staged bytes and uploads to a separate immutable path with upsert disabled. Read signing is bounded to 10 seconds and rechecks authorization. Added MCP boundary tests for nonmembers, worker role and staging-only upload. Unverified: no runtime. Remaining: strict instantaneous revocation of already-issued signed URLs is not supported by native Storage signing; strict upload transport expiry also needs a design decision. No tools or phone handlers registered.
