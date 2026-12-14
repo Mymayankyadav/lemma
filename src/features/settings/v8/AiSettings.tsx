@@ -3,13 +3,23 @@ import {Link} from 'react-router';
 import {useQueryClient} from '@tanstack/react-query';
 import {useSettings} from '../../../data/hooks';
 import {getMode} from '../../../data/mode';
-import type {AiTag,AiWatch,AiPolicy,AiCommand} from '../../../data/ai-inbox';
+import type {AiTag,AiWatch,AiPolicy,AiCommand,AiMailData} from '../../../data/ai-inbox';
+import type {SearchSetting} from './settingsIndex';
 import {Button,Skeleton} from '../../../ui/v7/components';
 import {useAiCommand,useAiSettings} from '../../proposals/useAiInbox';
 import {useSettingsOwnerMutation,writeOwnerSettings} from './settingsOwnerWrite';
 import '../../proposals/aiInbox.css';
 
 type Save=(command:AiCommand)=>void;
+export function aiSettingsSearchRows(enabled:boolean):SearchSetting[]{
+ return enabled?[{id:'section-ai',label:'AI',breadcrumb:['Settings'],href:'/settings?section=ai',anchor:'settings-section-heading',
+  synonyms:'AI processing intake connector tags watches approval rules run history pause automation mail'}]:[];
+}
+export const demoAiSettings:AiMailData['settings']={
+ tags:[{id:'demo-seminar',name:'Seminar',description:'Seminar announcements',color:'grey',ai_applies:true,watch:false,rule_kind:'seminar',created_by:'owner'}],
+ watches:[{id:'demo-watch',title:'Upcoming seminars',criteria:'Watch for seminar announcements',tag_ids:['demo-seminar'],status:'No updates yet',active:true,last_checked_at:null,next_check_hint:null}],
+ policies:[],runs:[],paused:false,
+};
 const defaults=[{family:'life',kind:'tag',origin:'*'},{family:'life',kind:'watch',origin:'*'},{family:'life',kind:'task',origin:'mail'},{family:'money',kind:'spending',origin:'*'},{family:'money',kind:'categorise',origin:'*'},{family:'study',kind:'card',origin:'*'},{family:'study',kind:'plan',origin:'*'}];
 const autoKinds=new Set(['life:tag','life:watch','life:task','money:spending']);
 export function ApprovalRules({policies,save,busy}:{policies:AiPolicy[];save:Save;busy:boolean}){
@@ -33,13 +43,14 @@ function WatchEditor({watch,tags,save,busy}:{watch?:AiWatch;tags:AiTag[];save:Sa
 export function AiSettingsPanel({rulesOnly=false}:{rulesOnly?:boolean}){
  const query=useAiSettings(true),command=useAiCommand(),settings=useSettings(),cache=useQueryClient(),[error,setError]=useState('');
  const enable=useSettingsOwnerMutation(async(value:boolean,scope)=>{if(!settings.data)throw new Error('Settings unavailable');await writeOwnerSettings({flags:{...settings.data.flags,aiIntake:value}},scope);},async()=>{await cache.invalidateQueries({queryKey:['settings']});});
- const busy=command.isPending||enable.isPending;
+ const demo=getMode()==='demo';
+ const busy=demo||command.isPending||enable.isPending;
  const save:Save=operation=>{if(busy)return;setError('');void command.mutateAsync(operation).catch(()=>setError('Could not confirm the change. Refresh before trying again.'));};
- if(getMode()==='demo')return <p>AI processing requires a signed-in workspace.</p>;
- if(query.isPending||(!rulesOnly&&settings.isPending))return <Skeleton/>;
- if(query.isError||(!rulesOnly&&settings.isError)||!query.data)return <p role="alert">AI settings could not load. <Button onClick={()=>{void query.refetch();void settings.refetch();}}>Try again</Button></p>;
- const data=query.data;
+ if(!demo&&(query.isPending||(!rulesOnly&&settings.isPending)))return <Skeleton/>;
+ if(!demo&&(query.isError||(!rulesOnly&&settings.isError)||!query.data))return <p role="alert">AI settings could not load. <Button onClick={()=>{void query.refetch();void settings.refetch();}}>Try again</Button></p>;
+ const data=demo?demoAiSettings:query.data!;
  return <div className="v7-settings-body">
+  {demo&&<p role="status">Demo example · AI processing and changes require a signed-in workspace.</p>}
   {(error||enable.isError)&&<p role="alert">{error||'Could not update AI processing access.'}</p>}
   {!rulesOnly&&<label><input type="checkbox" checked={settings.data?.flags?.aiIntake===true} disabled={busy} onChange={event=>enable.mutate(event.target.checked)}/> Enable AI intake connector</label>}
   <label><input type="checkbox" checked={data.paused} disabled={busy} onChange={event=>save({name:'ai_set_paused',args:{p_paused:event.target.checked}})}/> Pause AI processing</label>
