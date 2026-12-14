@@ -7,7 +7,7 @@ const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite
 async function run(researchInstalled) {
 const db = new PGlite();
 const todayMigrations = ['20261222061900_today_needs_you.sql', '20261222061901_today_needs_you_phone_wake.sql',
-  '20261222061902_today_needs_you_research_reports.sql'];
+  '20261222061902_today_needs_you_research_reports.sql', '20261224000104_os_f10k_approval_projection.sql'];
 const migrations = new URL('../../../supabase/migrations/', import.meta.url);
 const q = async (sql, args) => (await db.query(sql, args)).rows[0];
 const load = async name => db.exec(await readFile(new URL(name, migrations), 'utf8'));
