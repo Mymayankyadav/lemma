@@ -180,7 +180,11 @@ export async function readPrivateCobrowse(db: LifeDatabase,caller: OAuthCaller,k
     throw new Error('Private Companion transaction failed');
   }
   if (!isObject(data)) throw new Error('Invalid Private Companion receipt');
-  if (data.miss === true && closed(data,['miss'])) return null;
+  if (data.miss === true && closed(data,['miss'])) {
+    if ((op === 'turn' && typeof args.code === 'string' && /^[IO01]/u.test(args.code)) ||
+        (op === 'captures' && typeof args.since === 'string' && /^9[0-9]{3}-/u.test(args.since))) return {code:'refused'};
+    return null;
+  }
   if (op === 'capture' && isObject(data.personal) && closed(data,['personal']) &&
       closed(data.personal,['capture','untrusted']) && data.personal.untrusted === true &&
       validOwnerCapture(data.personal.capture) && typeof args.capture_id === 'string' &&
@@ -192,12 +196,13 @@ export async function readPrivateCobrowse(db: LifeDatabase,caller: OAuthCaller,k
   if (!privateFields(value) || !closed(data,['value','image_base64'])) throw new Error('Invalid Private Companion receipt');
   const flags = {private:true,live_only:true,notice:privateNotice,untrusted:true};
   if (op === 'turn') {
-    if (!closed(value,['private','live_only','turn']) || image_base64 !== undefined || !privateFields(value.turn)) {
+    if (!closed(value,['private','live_only','turn','since']) || image_base64 !== undefined || !privateFields(value.turn) ||
+        (value.since !== undefined && !validCobrowseTimestamp(value.since))) {
       throw new Error('Invalid Private turn receipt');
     }
     const {private:_,live_only:__,...turn} = value.turn;
     if (!validHandoffTurn(turn) || turn.state !== 'claimed' || turn.code !== args.code) throw new Error('Invalid Private turn');
-    return {value:{...flags,turn:value.turn}};
+    return {value:{...flags,turn:value.turn,...(value.since !== undefined && {since:value.since})}};
   }
   if (op === 'captures') {
     const {captures,messages,since,has_more} = value;
