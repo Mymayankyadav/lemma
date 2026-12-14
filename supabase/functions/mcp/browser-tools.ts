@@ -2,7 +2,7 @@ import {browserSecureFillInput,browserViewStepInput} from './browser-wire.ts';
 import {openObjectArm,type ToolInputSchema} from './browser-tool-schema.ts';
 import type {InputSchema} from './life-schema.ts';
 import {siteAccessRequestInput} from './browser-wire.ts';
-import {browserV3ReadFields,browserV3Marks,browserV3StepInputs} from './browser-v3.ts';
+import {browserV3ReadFields,browserV3Marks,browserV3StepInputs,browserV3TextInput} from './browser-v3.ts';
 
 const session: InputSchema = {type:'string',format:'uuid'};
 const target: InputSchema = {type:'string',pattern:'^e[0-9]{1,5}$'};
@@ -30,7 +30,7 @@ const captureReads = [
 const singleDriveSteps = [
   object({navigate:target}),object({click:target}),object({scroll:{enum:['up','down']}}),browserSecureFillInput,
 ];
-const typeStep = object({type:target,text:{type:'string',minLength:1,maxLength:300}});
+const typeStep = object({type:target,text:browserV3TextInput});
 const selectStep = object({select:target,value:option});
 const steps: InputSchema = {type:'array',minItems:1,maxItems:5};
 
