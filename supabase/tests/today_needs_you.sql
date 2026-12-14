@@ -146,6 +146,10 @@ $$;
 
 -- OS-F10K: inspect the real five-family projection without changing the Today fixtures.
 savepoint os_f10k_projection;
+-- log_change() records one action per transaction, and an action may touch one owner only.
+-- This fixture file is one transaction and needs rows for two owners, so seed them with the
+-- change-log triggers off; the guard itself stays untouched and is exercised elsewhere.
+set local session_replication_role=replica;
 insert into public.proposals(user_id,id,project_id,kind,payload,origin,reason)
 select owner_id,site_request,project_id,'card',jsonb_build_object('front',name||' fixture question','back','Answer'),'other','Fixture study'
 from today_owners;
@@ -154,6 +158,7 @@ select owner_id,site_request,'note',name||' fixture note','{"body":"Fixture"}'::
 insert into public.money_proposals(user_id,id,kind,title,patch,reason,snapshot_hash,expires_at)
 select owner_id,site_request,'categorise',name||' fixture money','{}'::jsonb,'Fixture money',repeat('a',64),now()+interval '1 hour'
 from today_owners;
+set local session_replication_role=origin;
 
 set local role authenticated;
 select pg_temp.today_identity('Owner');

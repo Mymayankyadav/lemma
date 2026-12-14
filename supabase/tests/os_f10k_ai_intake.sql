@@ -151,9 +151,9 @@ begin
   exception when sqlstate '22023' then null;
   end;
   reset role;
-  if not exists(select 1 from public.ai_item_tags where (user_id,item_ref,tag_id)=(u,'mail:'||mail,tag_owner) and source='owner' and not removed)
-    or not exists(select 1 from public.ai_item_tags where (user_id,item_ref,tag_id)=(u,'mail:'||mail,tag_removed) and source='owner' and removed)
-    or not exists(select 1 from public.ai_item_tags where (user_id,item_ref,tag_id)=(u,'mail:'||mail,tag_ai) and source='ai' and confidence=0.95) then
+  if not exists(select 1 from public.ai_item_tags t where (t.user_id,t.item_ref,t.tag_id)=(u,'mail:'||mail,tag_owner) and t.source='owner' and not t.removed)
+    or not exists(select 1 from public.ai_item_tags t where (t.user_id,t.item_ref,t.tag_id)=(u,'mail:'||mail,tag_removed) and t.source='owner' and t.removed)
+    or not exists(select 1 from public.ai_item_tags t where (t.user_id,t.item_ref,t.tag_id)=(u,'mail:'||mail,tag_ai) and t.source='ai' and t.confidence=0.95) then
     raise exception 'AI annotation overwrote owner tag or failed to apply its own tag';
   end if;
   if not exists(select 1 from public.ai_watches where (user_id,id)=(u,watch) and status='Found a talk'
