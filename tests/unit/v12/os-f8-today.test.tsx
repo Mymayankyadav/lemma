@@ -7,6 +7,8 @@ import {setSurfaceBeta} from '../../../src/app/surfaceBetaPreference';
 import V7Today from '../../../src/features/home/v7/V7Today';
 import {reviewRoundTitle,v12BlockLine,v12Minutes,v12StepLine,v12TodayDate,wrapUpLine} from '../../../src/features/home/v7/v12Today';
 import {SnackbarProvider,UniversalBarProvider} from '../../../src/ui/v8';
+import {DemoAdapter} from '../../../src/data/demo/adapter';
+import {createDemoStudyApi} from '../../../src/data/study/demo';
 
 // OS-F8 VP10 (Q20): Today's body follows the frame today-after under v12 (Beta on), and stays as it was without v12.
 let previousUrl:string,previousDemo:string|null,previousBeta:string|null,host:HTMLDivElement,root:Root,client:QueryClient;
@@ -73,13 +75,34 @@ describe('the words of the v12 Today body',()=>{
   const zone=vi.spyOn(Intl.DateTimeFormat.prototype,'resolvedOptions').mockImplementation(function(this:Intl.DateTimeFormat){
    return {...resolved.call(this),timeZone:'Asia/Kolkata'};
   });
+  // OS-F10 Now card priority: cards due (4) come before the evening wrap-up (7), so wrap up with nothing due.
+  const home=DemoAdapter.prototype.getHome;
+  vi.spyOn(DemoAdapter.prototype,'getHome').mockImplementation(async function(this:DemoAdapter){return {...await home.call(this),due:0};});
   try {
+   // "Evening with study done": 50 minutes logged tonight (21:00-21:50 in Asia/Kolkata).
+   window.history.replaceState(null,'','?demo=1');
+   await createDemoStudyApi().createManualStudyEntry({intent:'Evening proofs',intervals:[{kind:'focus',start:'2026-11-09T15:30:00.000Z',end:'2026-11-09T16:20:00.000Z'}]});
    await renderToday(flags+',life,reader,-money');
    await settle(()=>{
     const hero=host.querySelector('[aria-label="Your next step"]')!;
     expect(hero.querySelector('h2')?.textContent).toBe('Wrap up today');
     expect(hero.textContent).toContain('studied · look back, set up tomorrow');
     expect([...hero.querySelectorAll('a')].find(a=>a.textContent==='Close the day')?.getAttribute('href')).toBe('/today/close');
+   });
+  } finally { zone.mockRestore(); }
+ });
+ it('puts due cards before the evening wrap-up (OS-F10 Now priority 4 before 7)',async()=>{
+  vi.setSystemTime(new Date('2026-11-09T22:00:00+05:30'));
+  const resolved=Intl.DateTimeFormat.prototype.resolvedOptions;
+  const zone=vi.spyOn(Intl.DateTimeFormat.prototype,'resolvedOptions').mockImplementation(function(this:Intl.DateTimeFormat){
+   return {...resolved.call(this),timeZone:'Asia/Kolkata'};
+  });
+  try {
+   await renderToday('v8Look,v12Look,life,reader,-money');
+   await settle(()=>{
+    const hero=host.querySelector('[aria-label="Your next step"]')!;
+    expect(hero.querySelector('h2')?.textContent).toMatch(/^Review \d+ (of \d+ )?cards?$/);
+    expect(hero.textContent).not.toContain('Wrap up today');
    });
   } finally { zone.mockRestore(); }
  });

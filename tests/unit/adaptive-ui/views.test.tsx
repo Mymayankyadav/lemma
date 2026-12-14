@@ -117,7 +117,7 @@ describe('N171 gated scheduler views over the demo fixture',()=>{
  });
  it('Stats merges path fits with schedule facts and explains remaining capacity',()=>{
   const data=mock.adaptive.data,p=data.state.projects[id];
-  data.state.today='2026-12-13';p.time.deadlineDate='2026-11-20';p.time.lastStudyOn='2026-12-13';
+  data.state.today='2026-12-13';p.time.deadlineDate='2026-11-20';p.time.lastStudyOn='2026-11-22';
   p.feasibility={slack:-123};p.atRisk=true;
   data.state.capacityToday={configured:true,minutes:65};data.state.usedToday=65;
   data.state.queue.minutes={review:0,learning:0,available:0};
@@ -126,7 +126,7 @@ describe('N171 gated scheduler views over the demo fixture',()=>{
   expect(host.textContent).not.toContain('short by 123 min');expect(host.textContent).not.toContain('Duplicate path');
   expect(host.textContent).not.toContain('Plan fits 87% · core 97%');
   expect(host.textContent).not.toContain('21 h 5 min');expect(host.textContent).toContain('1 h 5 min');
-  expect(host.textContent).toContain('Last study day 13 Dec is after the deadline 20 Nov');
+  expect(host.textContent).toContain('Last study day 22 Nov is after the deadline 20 Nov');
   expect(host.textContent).toContain('Set new deadline');expect(host.textContent).toContain('Archive path');
   expect(host.textContent).toContain('0 min available');expect(host.textContent).toContain('after recorded study');
  });

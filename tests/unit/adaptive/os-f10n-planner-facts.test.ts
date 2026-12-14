@@ -7,13 +7,20 @@ import {renderFeasibility,flagLines} from '../../../supabase/functions/mcp/adapt
 import {rowsFor} from './rows';
 
 const now=new Date('2026-11-21T06:00:00Z');
+// The Owner lets a last study day extend past the deadline (facts.test, up to the 22nd).
+const after=new Date('2026-11-23T06:00:00Z');
 const fixture=()=>rowsFor([
  {slug:'expired',cps:2,done:0,target:'2026-11-20',lastStudy:'2026-11-22',tiers:'allcore'},
  {slug:'open',cps:2,done:0,target:'2026-11-30',lastStudy:'2026-11-30',tiers:'allcore'},
 ],{capacity:{weekday_minutes:65}});
 describe('OS-F10N planner facts from synthetic rows',()=>{
- it('a passed deadline has no shortfall, no pruning, and no deadline work even with a later recorded last study day',()=>{
-  const rows=fixture(),s=assemble(rows,now),p=s.projects['proj-expired'];
+ it('a later last study day keeps the path planned until that day',()=>{
+  const p=assemble(fixture(),now).projects['proj-expired'];
+  expect(p.mode).not.toBe('post_deadline');
+  expect(p.block).toContain('last_study=2026-11-22 study_days_left=2');
+ });
+ it('a passed deadline has no shortfall, no pruning, and no deadline work once the later last study day has passed',()=>{
+  const rows=fixture(),s=assemble(rows,after),p=s.projects['proj-expired'];
   expect(p.mode).toBe('post_deadline');
   expect(p.feasibility).toBeNull();
   expect(s.prune.slack[p.id]).toBeUndefined();
@@ -24,15 +31,15 @@ describe('OS-F10N planner facts from synthetic rows',()=>{
   expect(p.block).toContain('last_study=2026-11-22 study_days_left=0');
   expect(s.queue.items.some(a=>a.ref.includes('expired/'))).toBe(false);
   expect(s.queue.items.some(a=>a.type==='step'||a.type==='cp')).toBe(true);
-  const atlas=assembleAtlas(rows,now);
+  const atlas=assembleAtlas(rows,after);
   expect(atlas.fits[p.id]).toBeUndefined();expect(atlas.pathTimes?.[p.id].time.deadlineDate).toBe('2026-11-20');
   expect(atlas.fits['proj-open']).toBeDefined();
   expect(atlas.queue.items.some(a=>a.project_id===p.id)).toBe(false);
   expect(atlas.allocation.some(a=>a.id===p.id)).toBe(false);
-  rows.projects[0].status='archived';const archived=assembleAtlas(rows,now);expect(archived.pathTimes?.[p.id]).toBeUndefined();
+  rows.projects[0].status='archived';const archived=assembleAtlas(rows,after);expect(archived.pathTimes?.[p.id]).toBeUndefined();
  });
  it('explains positive capacity with zero queue availability, including when today is fully used',()=>{
-  const rows=fixture();rows.projects[1].target_date='2026-11-20';rows.projects[1].last_study_on='2026-11-20';
+  const rows=fixture();rows.projects[0].last_study_on='2026-11-20';rows.projects[1].target_date='2026-11-20';rows.projects[1].last_study_on='2026-11-20';
   const s=assemble(rows,now);
   expect(s.capacityToday.minutes).toBe(65);expect(s.usedToday).toBe(0);
   expect(s.queue.minutes.available).toBe(0);

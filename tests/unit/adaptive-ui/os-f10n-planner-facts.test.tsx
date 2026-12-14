@@ -22,9 +22,11 @@ vi.mock('../../../src/features/adaptive/PracticeQuestion',()=>({PracticeQuestion
 vi.mock('../../../src/features/adaptive/WeekdayCapacity',()=>({WeekdayCapacity:()=>null}));
 let host:HTMLDivElement,root:Root,client:QueryClient;
 const now=new Date('2026-11-21T06:00:00Z');
+// The Owner lets a last study day extend past the deadline, so the path ends after the 22nd.
+const after=new Date('2026-11-23T06:00:00Z');
 const id='proj-fixture';
 const fixture=(target='2026-11-20')=>rowsFor([{slug:'fixture',cps:2,done:0,target,lastStudy:'2026-11-22'}],{flags:{time_block:true},capacity:{weekday_minutes:65}});
-function view(target?:string){const rows=fixture(target);return {rows,state:assemble(rows,now),rechecks:[]};}
+function view(target?:string,at=now){const rows=fixture(target);return {rows,state:assemble(rows,at),rechecks:[]};}
 function mount(node:ReactNode){act(()=>root.render(<QueryClientProvider client={client}><MemoryRouter>{node}</MemoryRouter></QueryClientProvider>));}
 function button(label:string){const b=[...host.querySelectorAll('button')].find(b=>b.textContent===label);expect(b).toBeTruthy();return b!;}
 beforeEach(()=>{
@@ -35,7 +37,7 @@ beforeEach(()=>{
 afterEach(()=>{act(()=>root.unmount());client.clear();host.remove();vi.useRealTimers();});
 describe('OS-F10N planner diagnostics',()=>{
  for(const look of [false,true])it('shows real dates and no past shortfall, explains zero available, look '+look,()=>{
-  mock.look=look;const data=view();
+  mock.look=look;vi.setSystemTime(after);const data=view(undefined,after);
   const staleFit={pAll:.1,pCore:.2,required:1600,supply:0};
   Object.assign(data.state.projects[id],{feasibility:{slack:-1600},atRisk:true});
   mount(<><TodaySchedulerView data={data as any} pathFits={{[id]:{title:'fixture',fit:staleFit}}}/><Feasibility data={data as any} projectId={id}/></>);

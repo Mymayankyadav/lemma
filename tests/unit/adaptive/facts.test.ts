@@ -29,7 +29,7 @@ describe('acceptance 1: TIME block from production-shaped facts',()=>{
   });
   it('last_study_on may extend the deadline day (Owner: up to the 22nd) and unconfirmed times are marked',()=>{
     const e=assemble(rowsFor(PRODUCTION.map(p=>({...p,lastStudy:'2026-11-22'}))),NOW);
-    expect(e.projects['proj-topology-1'].block).toContain('deadline=2026-11-20 last_study=2026-11-22 study_days_left=4');
+    expect(e.projects['proj-topology-1'].block).toContain('deadline=2026-11-20 last_study=2026-11-22 study_days_left=6');
     expect(e.projects['proj-topology-1'].unconfirmed).toBe(true);
   });
   it('overdue is measured against the latest approved baseline, not the original plan',()=>{

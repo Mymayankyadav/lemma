@@ -246,3 +246,10 @@ Stats details waits for its enabled scheduler and Atlas reads before rendering a
 
 ### Verification / blockers
 No executable checkout or dependencies in this chat: `git ls-remote` failed resolving github.com. GitHub connector read source and wrote commits only on the assigned branch. `npx tsc -b` and affected unit tests were **not run**; no results claimed and the new assertions have not been verified to fail on the base. No live database was connected. Control must run the compiler, the affected adaptive/adaptive-ui suites and MCP tests, fast gate and relevant device checks before declaring Ready; inspect any test failures without retries or loosening. In particular confirm exact Owner estimate provenance separately if needed, date edit behavior on the phone and R5 skeleton sizing. No PR, labels or comments created.
+
+## Control integration (14 Dec)
+
+- Removed the root `node_modules` link that a Control merge commit had tracked by mistake (bug #1215's test caught it).
+- Part N, last study day after the deadline: the Owner's rule stands that a last study day may extend past the deadline ("up to the 22nd", `tests/unit/adaptive/facts.test.ts`). Planning, `modeOf` and study days left run to the last study day; the conflict is shown plainly ("Last study day 22 Nov is after the deadline 20 Nov") with Set new deadline and Fix last study day. Once that day has passed, the path has no shortfall, pruning or deadline work. `studyHorizon` returns the last study day. The edited `facts.test.ts` assertion is restored; Part N's new tests now use dates after the 22nd and add a case that the path stays planned on the 21st.
+- Part K capability registry: inventories for `ai_tags`, `ai_runs`, `ai_item_tags`, `ai_item_state`, `ai_watches`, `approval_policies` and `ai_processing_settings`, and the new provenance columns on `proposals`, `life_proposals`, `money_proposals` and `quick_captures.proposal_ids`.
+- Today wrap-up test: the Now card ranks due cards (4) before the evening wrap-up (7), so `os-f8-today.test.tsx` wraps up with nothing due and 50 minutes logged, and a new case checks that due cards come first at 22:00.

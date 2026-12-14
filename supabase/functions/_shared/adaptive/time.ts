@@ -50,9 +50,10 @@ export function projectTime(p:{deadline_at?:string|null;last_study_on?:string|nu
   const last=p.last_study_on?String(p.last_study_on).slice(0,10):null;
   return {deadlineDate,lastStudyOn:last&&isDay(last)?last:deadlineDate,confirmed:p.time_confirmed===true};
 }
-/** The recorded dates remain visible, but planning may never run past the earlier cutoff. */
+/** Planning runs to the last study day, which may extend past the deadline (Owner: up to the 22nd);
+ * a later last study day is shown as a conflict, never silently cut short. */
 export function studyHorizon(t:ProjectTime):DateStr|null{
-  return t.deadlineDate&&t.lastStudyOn&&t.deadlineDate<t.lastStudyOn?t.deadlineDate:t.lastStudyOn??t.deadlineDate;
+  return t.lastStudyOn??t.deadlineDate;
 }
 export const deadlinePassed=(today:DateStr,t:ProjectTime)=>!!t.deadlineDate&&t.deadlineDate<today;
 export const studyDateConflict=(t:ProjectTime)=>!!t.deadlineDate&&!!t.lastStudyOn&&t.lastStudyOn>t.deadlineDate;
