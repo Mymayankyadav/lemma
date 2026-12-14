@@ -184,6 +184,15 @@ language plpgsql security definer set search_path = '' as $$
 declare t lemma_life.drive_tasks; i lemma_life.drive_task_invitations; p lemma_life.drive_task_participants;
 begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
+ -- Retire outstanding expired invitations before allocating either live index.
+ -- The task lock also serializes confirmation and other membership changes.
+ with expired as (
+  update lemma_life.drive_task_invitations set retired=clock_timestamp()
+  where task_id=t.id and retired is null and consumed is null and expires<=clock_timestamp()
+  returning reserved_by
+ )
+ update lemma_life.drive_task_participants m set state='expired',ended=clock_timestamp(),epoch=epoch+1
+ where m.task_id=t.id and m.state='requested' and m.id in (select reserved_by from expired);
  if not exists(select 1 from public.life_clients c where c.user_id=p_owner and c.oauth_client_id=p_client and c.status='active') then raise exception 'Verified client required' using errcode='42501'; end if;
  if p_token is null or p_token !~ '^[A-Za-z0-9_-]{8,96}$' or p_capabilities is null or cardinality(p_capabilities)>32 or exists(select 1 from unnest(p_capabilities) c where c is null or char_length(c) not between 1 and 80) then raise exception 'Invalid invitation'; end if;
  select * into i from lemma_life.drive_task_invitations where task_id=t.id and reference_hash=sha256(convert_to(p_token,'UTF8')) for update;
