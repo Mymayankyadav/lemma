@@ -174,6 +174,8 @@ try{
  await refused(propose('task',{title:'Another title'},0.95,'t1','mail:'+mail),/different input/);
  assert.equal((await propose('task',{title:'Maybe'},0.89,'t2','mail:'+mail)).value.status,'pending','0.89 waits for the owner');
  assert.equal((await propose('task',{title:'No score'},null,'t2b','mail:'+mail)).value.status,'pending','no confidence, no rule');
+ // The seeded category rule cannot bypass a separate Money grant.
+ await refused(propose('categorise',{items:[{entryNo:1,categoryKey:'food'}]},0.99,'category-denied'),/Money review\/propose grant/);
  const spending={amount_minor:45000,value_on:'2026-12-01',merchant:'Campus Cafe',account_id:account,evidence:ev};
  assert.equal((await propose('spending',spending,0.95,'s1','mail:'+mail)).value.status,'approved');
  assert.equal((await propose('spending',{...spending,merchant:'Kiosk',evidence:{kind:'receipt',fields:['amount','date']}},0.99,'s2','mail:'+mail)).value.status,'pending',

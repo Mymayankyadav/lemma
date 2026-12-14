@@ -45,7 +45,7 @@ export const aiIntakeInstructions =
   'next(limit,kinds) leases items for 15 minutes; read the full mail with your own Gmail connector. ' +
   'annotate(lease_id,item_ref,tags[{tag_id,confidence,rationale?}],summary,state) never removes owner tags. ' +
   'watch(watch_id,status,linked_item_refs,next_check_hint?). tag(name,description?,color?,reason,confidence,idempotency_key) suggests a tag. ' +
-  'propose(kind,payload,reason,confidence,idempotency_key,origin_item_ref?) kinds: task, tag, watch, spending, clarify. ' +
+  'propose(kind,payload,reason,confidence,idempotency_key,origin_item_ref?) kinds: task, tag, watch, spending, clarify, categorise (Money review/propose grant; payload items [{entryNo,categoryKey}]). ' +
   'Spending is bookkeeping only: send amount_minor,value_on,merchant,account_id and evidence {kind receipt|bank_message,fields}. ' +
   'Never propose sending, replying, paying, moving money, deleting, sharing or access: they are refused. ' +
   'A request the rules apply is approved with a rule and can be undone for 7 days; the rest wait for the owner. ' +
