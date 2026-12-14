@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap;
 set local search_path = public, extensions, pg_temp;
-select plan(22);
+select plan(31);
 
 select is((select relpersistence::text from pg_class where oid='lemma_life.private_companion_items'::regclass),'u','private table is unlogged');
 select ok((select relrowsecurity from pg_class where oid='lemma_life.private_companion_items'::regclass),'RLS enabled');
@@ -131,6 +131,78 @@ update lemma_life.private_companion_items i set created_at=statement_timestamp()
 select lemma_life.sweep_private_companion();
 select is((select count(*)::integer from lemma_life.private_companion_items i join os_l66_test f on (i.owner_id,i.session_id)=(f.owner_id,f.session_id)),0,'sweep removes expired rows');
 delete from lemma_life.private_companion_closures c using os_l66_test f where (c.owner_id,c.session_id)=(f.owner_id,f.session_id);
+-- Mixed hand-off: three durable Personal slots and two live Private slots,
+-- with the page break falling immediately before the second Private capture.
+create temp table os_l66_mixed as select f.*,gen_random_uuid() as mixed_turn,
+  gen_random_uuid() as personal_a,gen_random_uuid() as personal_b,gen_random_uuid() as personal_c,
+  gen_random_uuid() as private_a,gen_random_uuid() as private_b,
+  null::jsonb as first_page,null::jsonb as second_page,null::jsonb as expired_page
+  from os_l66_test f;
+grant select,update on os_l66_mixed to service_role;
+set local role service_role;
+update os_l66_mixed f set allowed=(
+  public.life_cobrowse_record_capture(f.owner_id,f.owner_session,f.session_id,f.device_id,f.generation,null,f.key_id,
+    (f.capture->'content')||jsonb_build_object('capture_id',f.personal_a,'private',false),decode(repeat('11',32),'hex'))
+  and public.life_cobrowse_record_capture(f.owner_id,f.owner_session,f.session_id,f.device_id,f.generation,null,f.key_id,
+    (f.capture->'content')||jsonb_build_object('capture_id',f.personal_b,'private',false),decode(repeat('12',32),'hex'))
+  and public.life_cobrowse_record_capture(f.owner_id,f.owner_session,f.session_id,f.device_id,f.generation,null,f.key_id,
+    (f.capture->'content')||jsonb_build_object('capture_id',f.personal_c,'private',false),decode(repeat('13',32),'hex')));
+reset role;
+select ok((select allowed from os_l66_mixed),'three Personal captures admitted by ordinary signed RPC');
+set local role service_role;
+update os_l66_mixed f set allowed=(
+  public.private_companion_put(f.owner_id,f.owner_session,f.session_id,f.device_id,f.generation,null,f.key_id,
+    decode(repeat('14',32),'hex'),'tab1',f.private_a,'capture',jsonb_set(f.capture,'{content,capture_id}',to_jsonb(f.private_a)),null)
+  and public.private_companion_put(f.owner_id,f.owner_session,f.session_id,f.device_id,f.generation,null,f.key_id,
+    decode(repeat('15',32),'hex'),'tab2',f.private_b,'capture',
+    jsonb_set(jsonb_set(f.capture,'{content,capture_id}',to_jsonb(f.private_b)),'{content,tab_ref}','"tab2"'),null));
+reset role;
+select ok((select allowed from os_l66_mixed),'two Private captures admitted to live store only');
+set local role service_role;
+update os_l66_mixed f set allowed=public.private_companion_put(f.owner_id,f.owner_session,f.session_id,f.device_id,f.generation,null,f.key_id,
+  decode(repeat('16',32),'hex'),'tab1',f.mixed_turn,'handoff_turn',
+  jsonb_set(jsonb_set(jsonb_set(f.turn_payload,'{content,turn_id}',to_jsonb(f.mixed_turn)),
+    '{content,capture_ids}',jsonb_build_array(f.personal_a,f.private_a,f.personal_b,f.personal_c,f.private_b)),'{code}','"OAA-AAA"'),null);
+reset role;
+select ok((select allowed from os_l66_mixed),'mixed turn is admitted with signed order');
+set local role service_role;
+update os_l66_mixed f set result=public.private_companion_read(f.owner_id,f.oauth_id,f.oauth_session,
+  extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,gen_random_uuid(),'turn','{"code":"OAA-AAA"}');
+reset role;
+select ok((select result#>'{value,turn,capture_ids}'=jsonb_build_array(personal_a,private_a,personal_b,personal_c,private_b)
+  from os_l66_mixed),'claim preserves signed mixed capture order');
+set local role service_role;
+update os_l66_mixed f set first_page=public.private_companion_read(f.owner_id,f.oauth_id,f.oauth_session,
+  extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,gen_random_uuid(),'captures','{}');
+update os_l66_mixed f set second_page=public.private_companion_read(f.owner_id,f.oauth_id,f.oauth_session,
+  extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,gen_random_uuid(),'captures',
+  jsonb_build_object('since',f.first_page#>>'{value,since}'));
+reset role;
+select ok((select (select jsonb_agg(x->'capture_id') from jsonb_array_elements(first_page#>'{value,captures}') x)
+  =jsonb_build_array(personal_a,private_a,personal_b,personal_c)
+  and first_page#>>'{value,captures,0,private}'='false'
+  and first_page#>>'{value,captures,1,live_only}'='true'
+  and first_page#>>'{value,has_more}'='true' from os_l66_mixed),'one ordered mixed page ending with Personal');
+select ok((select second_page#>>'{value,captures,0,capture_id}'=private_b::text
+  and second_page#>>'{value,captures,0,live_only}'='true' and second_page#>>'{value,has_more}'='false'
+  from os_l66_mixed),'next page begins with Private and ends without repeats');
+update lemma_life.private_companion_items i set created_at=statement_timestamp()-interval '31 minutes',
+  expires_at=statement_timestamp()-interval '1 minute' from os_l66_mixed f where (i.owner_id,i.id)=(f.owner_id,f.private_b);
+select lemma_life.sweep_private_companion();
+set local role service_role;
+update os_l66_mixed f set expired_page=public.private_companion_read(f.owner_id,f.oauth_id,f.oauth_session,
+  extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,gen_random_uuid(),'captures',
+  jsonb_build_object('since',f.first_page#>>'{value,since}'));
+update os_l66_mixed f set result=public.private_companion_read(f.owner_id,f.oauth_id,f.oauth_session,
+  extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,gen_random_uuid(),'capture',jsonb_build_object('capture_id',f.private_b));
+reset role;
+select ok((select expired_page#>'{value,captures}'=jsonb_build_array(jsonb_build_object(
+  'capture_id',private_b,'private',true,'live_only',true,'gone',true))
+  and expired_page#>>'{value,since}'=second_page#>>'{value,since}'
+  and expired_page#>>'{value,has_more}'='false' from os_l66_mixed),'expired item keeps its slot and cursor without alternate-store lookup');
+select is((select result->>'code' from os_l66_mixed),'refused','expired Private ID does not route to legacy reader');
+select ok(not exists(select 1 from public.life_owner_captures c join os_l66_mixed f
+  on c.id in (f.private_a,f.private_b)),'no Private capture in durable capture table');
 set local role service_role;
 update os_l66_test f set allowed=public.private_companion_put(f.owner_id,f.owner_session,f.session_id,f.device_id,f.generation,null,
   f.key_id,decode(repeat('01',32),'hex'),'tab1',f.capture_id,'capture',f.capture,null);
