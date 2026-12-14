@@ -198,7 +198,7 @@ begin
         or content-array['turn_id','sent_at','question','capture_ids','url','title']<>'{}'::jsonb)) then
       perform lemma_life.private_companion_log(p_owner,p_kind,'put','refused',null); return false;
     end if;
-    if jsonb_array_length(content->'capture_ids') > case when p_kind='owner_message' then 4 else 12 end
+    if jsonb_array_length(content->'capture_ids') > (case when p_kind='owner_message' then 4 else 12 end)
       or exists(select 1 from jsonb_array_elements_text(content->'capture_ids') x(id)
         where pg_input_is_valid(x.id,'uuid') is not true)
       or (select count(distinct x.id) from jsonb_array_elements_text(content->'capture_ids') x(id))
