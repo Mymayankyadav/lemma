@@ -348,6 +348,7 @@ declare
   cursor_at timestamptz;
   entry jsonb;
   is_personal boolean := false;
+  gone boolean := false;
 begin
   if current_setting('role',true) is distinct from 'service_role' then return '{"code":"denied"}'; end if;
   audit_kind := case when p_op='turn' then 'handoff_turn' else p_op end;
@@ -403,6 +404,8 @@ begin
       if grant_id is not null then
         projected := jsonb_build_object('capture',lemma_life.private_companion_wire(i,true));
         outcome := 'done';
+      elsif i.expires_at<=clock_timestamp() then
+        gone:=true;
       end if;
     else
       -- A known Private reference remains gone after deletion; never route
@@ -411,9 +414,8 @@ begin
         cross join lateral jsonb_array_elements_text(t.payload#>'{content,capture_ids}') with ordinality x(id,n)
         where t.owner_id=p_owner and t.kind='handoff_turn' and x.id=lower(p_args->>'capture_id')
           and t.capture_kinds->>((x.n-1)::integer)='private') then
-        perform lemma_life.private_companion_log(p_owner,'capture','read','refused',null);
-        return '{"code":"refused"}';
-      end if;
+        gone:=true;
+      else
       select t.* into handoff from lemma_life.private_companion_items t
         cross join lateral jsonb_array_elements_text(t.payload#>'{content,capture_ids}') with ordinality x(id,n)
         where t.owner_id=p_owner and t.kind='handoff_turn' and x.id=lower(p_args->>'capture_id')
@@ -434,6 +436,11 @@ begin
         end if;
       elsif exists(select 1 from public.life_owner_captures c where (c.owner_id,c.id)=(p_owner,(p_args->>'capture_id')::uuid)) then
         return '{"miss":true}'; -- positively identified Personal capture only
+      else
+        -- Unknown and deleted IDs have the same response; never probe the
+        -- durable reader for a missing item.
+        gone:=true;
+      end if;
       end if;
     end if;
   else
@@ -452,7 +459,7 @@ begin
           and lemma_life.grant_allows(p_owner,actor.id,t.claimed_grant_id,'life.browser',actor.oauth_client_id,p_auth_session);
       if not found then
         perform lemma_life.private_companion_log(p_owner,'captures','read','refused',null);
-        return '{"code":"refused"}';
+        return '{"code":"refused","details":{"gone":true}}';
       end if;
       pos:=round(extract(epoch from since_at-handoff.page_base)*1000000)::integer;
     elsif since_at is null then
@@ -528,7 +535,7 @@ begin
         values(p_owner,p_request_key,personal.id,p_auth_session);
     end if;
   end if;
-  if outcome <> 'done' then return jsonb_build_object('code',outcome); end if;
+  if outcome <> 'done' then return jsonb_build_object('code',outcome)||case when gone then '{"details":{"gone":true}}'::jsonb else '{}'::jsonb end; end if;
   if is_personal then return jsonb_build_object('personal',projected); end if;
   result := jsonb_build_object('value',projected||flags);
   if p_op='capture' and i.image is not null then result:=result||jsonb_build_object('image_base64',replace(encode(i.image,'base64'),chr(10),'')); end if;
