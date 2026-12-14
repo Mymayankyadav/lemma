@@ -17,18 +17,20 @@ import {authGeneration,authSignedOut} from '../../../data/authBoundary';
 import {projectQuery,useSettings} from '../../../data/hooks';
 import {getMode} from '../../../data/mode';
 import {useStudyUi} from '../../../data/StudyUiRelease';
-import type {CalendarBlockRecord,StudyLinks} from '../../../data/study/contract';
+import type {CalendarBlockRecord,StudyLinks,StudyEntryRecord} from '../../../data/study/contract';
 import type {TaskRecord} from '../../../data/tasks/contract';
 import type {ProjectSummary} from '../../../data/types';
 import {formatClock,formatDuration} from '../../../lib/format';
 import {kitSubject} from '../../atlas/v7/model';
-import {courseAction,fallbackTutor,freeMinutes,nextStep} from './nextStepModel';
+import type {ExamHomeSitting} from '../../../data/exam/contract';
+import {tutorHref} from '../../tutor/tutorHref';
+import {courseAction,fallbackTutor,freeMinutes,nextStep,type NextStep as Step,type SettledNowKind} from './nextStepModel';
 import type {LifeTodayWorkspace} from './readLifeTodayDay';
 import {readScheduledCheckpoint, snapshotCheckpoint} from './scheduledCheckpoint';
 import {startsIn} from './todayModel';
 import {compactLiveReviewRound,useTodayReviewRound} from './useTodayReviewRound';
 import {V12Icon} from '../../../ui/v12/icons';
-import {reviewRoundTitle,v12BlockLine,v12StepLine,wrapUpLine} from './v12Today';
+import {reviewRoundTitle,v12StepLine,wrapUpLine} from './v12Today';
 
 const parts = ['Checks','Learn','Practice','Close'] as const;
 type Part = typeof parts[number];
@@ -45,8 +47,16 @@ type Props = {
   onStartFocus: (title: string, links?: StudyLinks) => void;
   /** OS-F8 VP10: the v12 Today cards (frame today-after), with Needs you after the next step and the day's own cards after Next in your day. */
   v12?: boolean;
+  nowKind?: SettledNowKind;
+  activeEntry?: StudyEntryRecord;
+  activeClock?: string;
+  currentBlock?: CalendarBlockRecord;
+  approachingExam?: ExamHomeSitting;
+  onStartBlock?: (block:CalendarBlockRecord)=>void;
+  onToggleFocus?: (entry:StudyEntryRecord)=>void;
   needsSlot?: ReactNode;
   daySlot?: ReactNode;
+  reviewPreview?: ReturnType<typeof useTodayReviewRound>;
 };
 
 function LoopRibbon({part,closed,due,reviewed}:{part:Part;closed:boolean;due:number;reviewed:number}) {
@@ -123,10 +133,24 @@ export function NextStep(props: Props) {
     return ()=>window.clearTimeout(timer);
   },[waitingForAgenda]);
   const known = props.workspace && course && target ? snapshotCheckpoint(course,props.workspace.checkpointSources) : checkpoint.data;
-  const recommendation = nextStep(read,{...props,active:props.pending,scopedReview,checkpoint:known,
+  const legacyRecommendation = nextStep(read,{...props,active:props.pending,scopedReview,checkpoint:known,
     loadingCheckpoint:checkpoint.isFetching&&!checkpoint.data,waitingForAgenda});
+  const current=props.projects.find(p=>p.current);
+  let recommendation:Step=legacyRecommendation;
+  if(props.v12&&props.nowKind){
+    switch(props.nowKind){
+      case 'session': recommendation={part:'Learn',title:props.activeEntry?.intent||'Focus in progress',action:'Return to focus',href:'/focus',why:'Finish or resume your current session first.'};break;
+      case 'block': if(props.currentBlock)recommendation={part:'Learn',title:props.currentBlock.title,action:'Start focus',minutes:Math.max(1,Math.round((Date.parse(props.currentBlock.endsAt)-props.now)/60000)),why:'This study block is happening now.'};break;
+      case 'exam': if(props.approachingExam){const exam=props.approachingExam;recommendation={part:'Practice',title:exam.nextStudy?.label||'Prepare for your exam',action:'Prep now',href:tutorHref(exam.slug)+'?'+new URLSearchParams({exam:exam.id,question:'Use the exam planner and help me with its next task.'}),why:'Your exam is approaching.'};}break;
+      case 'review': recommendation={part:'Checks',title:'Review '+props.due+' cards',action:'Start review',href:'/review?start=1',minutes:props.reviewMinutes,why:'Reviews first help you keep what you learned.'};break;
+      case 'checkpoint': if(current?.current)recommendation={part:'Learn',title:current.current.title,action:'Continue',href:tutorHref(current.slug,current.current.code),why:'Continue your next checkpoint.'};break;
+      case 'wrap': recommendation={part:'Close',title:'Wrap up today',action:'Close the day',href:'/today/close',why:'Close today and make room for tomorrow.'};break;
+      case 'plan': recommendation={part:'Close',title:props.closed?'Plan tomorrow':'Nothing planned',action:props.closed?'Plan tomorrow':'Plan my day',href:props.closed?'/calendar?view=day&plan=tomorrow':'/calendar?view=day&plan=1',why:'Set aside time for study.'};break;
+    }
+  }
   const automaticReview = recommendation.href==='/review?start=1';
-  const review = useTodayReviewRound(automaticReview&&!props.workspace,props.afterExam);
+  const ownReview = useTodayReviewRound(automaticReview&&!props.workspace&&!props.reviewPreview,props.afterExam);
+  const review=props.reviewPreview??ownReview;
   const compact = automaticReview&&props.workspace&&settings.data
     ?compactLiveReviewRound(props.workspace.reviewProjects,props.afterExam,settings.data.reviewBudget):undefined;
   const slugs = compact?.projects ?? review.cards?.map(card=>card.projectSlug);
@@ -172,6 +196,7 @@ export function NextStep(props: Props) {
   }
 
   function start() {
+    if(props.v12&&props.nowKind==='block'&&props.currentBlock){props.onStartBlock?.(props.currentBlock);return;}
     if (step.action==='Find a step') void plan(minutes);
     else if (step.action==='Start focus') props.onStartFocus(step.title,step.focus);
     else props.onFocus();
@@ -216,9 +241,9 @@ export function NextStep(props: Props) {
     </>;
     return <>
       <section className="v12-today-card v12-today-focus" aria-label="Your next step" data-v7-signature={props.signature}>
-        <span className="v12-today-eyebrow">Your next small step</span>
+        <span className="v12-today-eyebrow">Now</span>
         <h2>{step.title}</h2>
-        {line&&<p>{line}</p>}
+        {props.nowKind==='session'&&props.activeClock?<p className="v7-today-figure">{props.activeClock}</p>:line&&<p>{line}</p>}
         <div className="v12-today-focus-actions">
           {step.href?<Link className="v12-today-primary" to={step.href} viewTransition={sharedNavigation&&step.href==='/focus'}>
             {action}<V12Icon name="arrow-right" size={18}/>
@@ -226,6 +251,7 @@ export function NextStep(props: Props) {
             aria-busy={saving||step.action==='Start focus'&&props.startingFocus||undefined} onClick={start}>
             {action}<V12Icon name="arrow-right" size={18}/>
           </button>}
+          {props.nowKind==='session'&&props.activeEntry&&<button type="button" disabled={props.startingFocus} onClick={()=>props.onToggleFocus?.(props.activeEntry!)}>{props.activeEntry.status==='paused'?'Resume':'Pause'}</button>}
           {step.action!=='Quick focus'&&!props.pending&&<button type="button" className="v12-today-quiet-icon" aria-label="Quick focus"
             aria-haspopup="dialog" onClick={props.onFocus}><V12Icon name="timer"/>Quick focus</button>}
           <button type="button" className="v12-today-why" aria-haspopup="dialog" onClick={()=>setWhy(true)}>Why this</button>
@@ -233,21 +259,7 @@ export function NextStep(props: Props) {
         {whySheet}
       </section>
       {props.needsSlot}
-      {commitment?<section className="v12-today-card v12-today-day" aria-label="Next in your day">
-        <div className="v12-today-day-time"><V12Icon name="calendar"/><strong>{clock(commitment.startsAt)}</strong></div>
-        <div className="v12-today-day-copy">
-          <span className="v12-today-eyebrow">Next in your day</span>
-          <h2><button type="button" aria-haspopup="dialog" onClick={event=>props.onCommitmentDetails(commitment,event.currentTarget)}>
-            {commitment.title}</button></h2>
-          <p>{v12BlockLine(commitment)}<span className="v7-sr-only"> · {startsIn(commitment.startsAt,props.now)}</span></p>
-        </div>
-        <Link className="v12-today-icon-link" to="/calendar?view=day" aria-label="Open schedule"><V12Icon name="chevron-right"/></Link>
-      </section>:hasTutor&&thenTutor&&tutorPath?.current&&<section className="v12-today-card v12-today-day v12-today-then" aria-label="Next in your day">
-        <span className="v12-today-eyebrow">Next in your day</span>
-        <ul className="v7-today-then"><NextTutorRow project={{...tutorPath,current:tutorPath.current}} href={thenTutor.href} workspace={props.workspace}/></ul>
-      </section>}
       {props.daySlot}
-      {timeCard}
     </>;
   }
   return <>

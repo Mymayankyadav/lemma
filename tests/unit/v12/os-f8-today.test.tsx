@@ -114,7 +114,7 @@ describe('v12 Today (frame today-after)',()=>{
   const cards=[...grid.children].filter(card=>card.tagName!=='DIALOG');
   const focus=cards[0];
   expect(focus.getAttribute('aria-label')).toBe('Your next step');
-  expect(focus.querySelector('.v12-today-eyebrow')?.textContent).toBe('Your next small step');
+  expect(focus.querySelector('.v12-today-eyebrow')?.textContent).toBe('Now');
   expect(focus.querySelector('h2')?.textContent).not.toBe('');
   expect(focus.querySelector('.v12-today-primary')).not.toBeNull();
   // Needs you comes straight after the next step, with View all beside its heading.
@@ -122,20 +122,14 @@ describe('v12 Today (frame today-after)',()=>{
   const needs=grid.querySelector('.v12-today-needs')!;
   expect([...grid.children].indexOf(needs)).toBeGreaterThan([...grid.children].indexOf(focus));
   expect(needs.querySelector('.v12-today-card-top h2')?.textContent).toBe('Needs you');
-  expect(needs.querySelector('.v12-today-card-top button')?.textContent).toBe('View all');
+  expect(needs.querySelector('.v12-today-card-top button')?.textContent).toBe('See all');
   expect(needs.querySelector('.v8-list-leading')).not.toBeNull();
   expect(needs.querySelector('.v8-today-needs-status')).toBeNull();
 
-  const goals=grid.querySelector<HTMLAnchorElement>('.v12-today-goals a')!;
-  expect(goals.getAttribute('href')).toBe('/goals');
-  expect(goals.textContent).toBe('Your goals & habitsComing soon');
-  const spaces=grid.querySelector('[aria-label="Your spaces"]')!;
-  expect(spaces.querySelector('h2')?.textContent).toBe('Your spaces');
-  expect(spaces.querySelector('.v12-today-card-top button')?.textContent).toBe('Morning brief');
-  expect([...spaces.querySelectorAll('.v12-today-shortcuts a')].map(link=>[link.textContent,link.getAttribute('href')])).toEqual([
-   ['Study','/review'],['Reader','/read'],['Mindful','/mindful'],['Life','/life'],
-  ]);
-  expect([...grid.children].indexOf(spaces)).toBeGreaterThan([...grid.children].indexOf(goals.parentElement!));
+  expect(grid.querySelector('.v12-today-goals')).toBeNull();
+  expect(grid.querySelector('[aria-label="Your spaces"]')).toBeNull();
+  expect(grid.querySelector('[aria-label="Your day"]')).not.toBeNull();
+  expect(grid.querySelector('[aria-label="Your paths"]')).not.toBeNull();
 
   // The strip, the targets, Continue, the Life card and the desktop day grid are not in the frame.
   expect(host.querySelector('.v7-ruler-card, .v7-today-strip-card')).toBeNull();
@@ -145,12 +139,11 @@ describe('v12 Today (frame today-after)',()=>{
   expect(host.querySelector('.v7-today-desktop-grid')).toBeNull();
  });
 
- it('offers All spaces instead of the Morning brief when the brief is off',async()=>{
+ it('does not offer Morning brief when the brief is off',async()=>{
   await renderToday('v8Look,v12Look,life,reader,-lifeBriefing,-money');
-  await settle(()=>expect(host.querySelector('[aria-label="Your spaces"]')).not.toBeNull());
-  const link=host.querySelector('[aria-label="Your spaces"] .v12-today-card-top a');
-  expect(link?.textContent).toBe('All spaces');
-  expect(link?.getAttribute('href')).toBe('/more');
+  await settle(()=>expect(host.querySelector('[aria-label="Your day"]')).not.toBeNull());
+  expect([...host.querySelectorAll('button')].some(button=>button.textContent?.includes('Morning brief'))).toBe(false);
+  expect(host.querySelector('[aria-label="Your spaces"]')).toBeNull();
  });
 
  it('leaves the v8 body as it was without v12',async()=>{

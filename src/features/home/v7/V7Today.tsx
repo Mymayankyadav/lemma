@@ -9,7 +9,7 @@ import {retryLazy,retryNamed} from '../../../app/lazyModule';
 import {Suspense,useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties,type ReactNode} from 'react';
 import {haptic} from '../../../ui/v7/haptics';
 import {Link,useNavigate,useSearchParams} from 'react-router';
-import {BookOpen,Check,ChevronRight,CircleAlert,Clock3,GraduationCap,Inbox,LayoutGrid,Leaf,ListChecks,Moon,NotebookPen,Pause,Play,Settings,SquareCheck} from 'lucide-react';
+import {BookOpen,Check,ChevronRight,CircleAlert,Clock3,GraduationCap,Inbox,LayoutGrid,ListChecks,Moon,NotebookPen,Pause,Play,Settings} from 'lucide-react';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {readWeekdayMinutes,weekdayOwner} from '../../../data/study-weekdays';
 import {notifyManager,useQuery,useQueryClient} from '@tanstack/react-query';
@@ -49,13 +49,20 @@ import {estimatedReviewMinutes} from '../../../lib/insights';
 import {QUICK_NO_TIMER,needsRows,offerClose,practiceToday,presetLine,targetDone,targetRows,tasksDueToday} from './needsModel';
 import {isFlagOn} from '../../../flags';
 import {Ruler} from './Ruler';
-import {clockTime,heroState,localDay,localMinute,minutesLabel,nextStudyBlock,startsIn,stripSegment,stripTicks,stripWindow,todayBriefing,todayGreeting,type HeroState} from './todayModel';
+import {clockTime,heroState,localDay,localMinute,minutesLabel,nextStudyBlock,startsIn,stripSegment,stripTicks,stripWindow,todayBriefing,todayGreeting,todayLayoutStatus,type HeroState} from './todayModel';
 import {useTodayDay} from './useTodayDay';
 import TodayNeedsYou from './TodayNeedsYou';
 import './today.css';
 import {SCENE_FOR, V12Art} from '../../../ui/v12/Artwork';
 import {V12Icon} from '../../../ui/v12/icons';
 import {v12TodayDate} from './v12Today';
+import {settledNowKind} from './nextStepModel';
+import {SettledDay,SettledPaths,missedStudyPlan,minutesWithinDay} from './SettledToday';
+import {dueDay} from '../../tasks/v7/tasksModel';
+import {clearOldTaskDates,dismissOldTasks,oldTodayTasks,readDismissedOldTasks} from './oldTasks';
+import {recentSession,recentStorageKey,subscribeRecentSession} from '../../../ui/v7/recentScope';
+import {todayActionScope} from './todayNeedsYouActions';
+import {useTodayReviewRound} from './useTodayReviewRound';
 
 const MorningBrief=retryNamed(()=>import('../../life/brief/View'),module=>module.MorningBrief);
 const BlockSheet=retryLazy(()=>import('../../calendar/block-sheet/BlockSheet'));
@@ -154,10 +161,11 @@ export default function V7Today(){
  const home=cachedHome?.data?{...workspaceHome,data:cachedHome.data,dataUpdatedAt:cachedHome.dataUpdatedAt}:workspaceHome;
  const workspace=home.data?.todayWorkspace;
  const money=isFlagOn('money')?home.data?.money:undefined;
- const {entry,remember}=useActiveFocus(compactToday);
+ const {entry:observedEntry,loading:focusLoading,remember}=useActiveFocus(compactToday);
+ const entry=focusLoading&&compactToday?workspace?.active??null:observedEntry;
  const signature=useSignatureElement('focus'),sharedNavigation=useSignatureNavigation();
  const openFocus=()=>navigate('/focus',{viewTransition:sharedNavigation});
- const now=useNow(30_000),date=new Date(now);
+ const now=useNow(entry&&v12On()?1000:30_000),date=new Date(now);
  const zone=workspace?.zone??settings.data?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
  const day=workspace?.day??localDay(zone,date);
  const blockOpener=useRef<HTMLElement|null>(null);
@@ -173,7 +181,7 @@ export default function V7Today(){
  const data=compactToday?workspace:dayQuery.data;
  const error=compactToday?home.isError:dayQuery.isError;
  const reload=async()=>{if(compactToday)await home.refetch();else await dayQuery.refetch();};
- const retryToday=()=>{void home.refetch();if(!compactToday)void reload();};
+ const retryToday=()=>{void home.refetch();if(!settings.data&&settings.isError)void settings.refetch();if(!compactToday)void reload();};
  const projects=useMemo(()=>(home.data?.projects??[]).filter(project=>!project.system&&project.status!=='archived'),[home.data]);
  const projectOf=(id:string|null|undefined)=>projects.find(project=>project.id===id);
  const subjectOf=(id:string|null|undefined)=>{const project=projectOf(id);return {subject:kitSubject(project?.subject.name??''),name:project?.subject.name??''};};
@@ -181,8 +189,9 @@ export default function V7Today(){
  const next=nextStudyBlock(blocks,now);
  const left=blocks.filter(block=>block.kind==='study'&&block.status==='planned'&&Date.parse(block.endsAt)>now).length;
  const due=home.data?.due??0,pending=home.data?.pendingProposals??0;
- const ready=!!home.data&&!!data;
- const todayUnavailable=!canLoad||error||home.isError;
+ const todayUnavailable=!canLoad||error||home.isError||(!settings.data&&settings.isError);
+ const baseStatus=todayLayoutStatus({hasHome:!!home.data,hasDay:!!data,settingsPending:canLoad&&!settings.data&&!!settings.isPending,focusPending:canLoad&&!compactToday&&focusLoading,unavailable:todayUnavailable});
+ const ready=baseStatus==='ready';
  const partial=!!home.data&&(v8?todayUnavailable:!canLoad||error);
  // N151 · AN3: "as of HH:MM" beside the briefing when any of its numbers come from the saved copy, not the server.
  const asOf=useSavedCopyAt(compactToday?[home,settings]:[home,settings,dayQuery]);
@@ -290,58 +299,87 @@ export default function V7Today(){
  }).join(' · ');
  // OS-F8 VP10 (Q20): under v12 the body is the frame's grid of cards (today-after): the next small step, Needs you,
  // Next in your day, Goals and habits and Your spaces. The strip, targets, Continue tiles and Life card stay on v8.
- const v12Home=v8&&v12On()&&beta&&ready,v12Grid=v12Home&&!firstRun,v12First=v12Home&&firstRun;
+ const settledLook=v8&&v12On()&&beta;
  const showBrief=isFlagOn('lifeBriefing')&&!hideLife;
+ const currentBlock=next&&Date.parse(next.startsAt)<=now?next:undefined;
+ const approachingExam=examHome?.exam?.sittings.filter(s=>s.status==='active'&&s.starts_at&&Date.parse(s.starts_at)>now&&Date.parse(s.starts_at)-now<=7*86400000).sort((a,b)=>Date.parse(a.starts_at!)-Date.parse(b.starts_at!))[0];
+ const nowKind=settledNowKind({active:!!entry,block:!!currentBlock,exam:!!approachingExam,due,checkpoint:projects.some(p=>!!p.current),localMinute:localMinute(date,zone),logged,closed:!!data?.closed});
+ const afterExam=!!examHome?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,now));
+ const reviewPreview=useTodayReviewRound(settledLook&&ready&&canLoad&&!workspace&&nowKind==='review',afterExam);
+ const layoutStatus=todayLayoutStatus({hasHome:!!home.data,hasDay:!!data,settingsPending:canLoad&&!settings.data&&!!settings.isPending,focusPending:canLoad&&!compactToday&&focusLoading,unavailable:todayUnavailable,reviewPending:reviewPreview.pending,reviewFailed:reviewPreview.failed});
+ const layoutReady=layoutStatus==='ready',layoutUnavailable=todayUnavailable||layoutStatus==='error';
+ const v12Home=settledLook&&layoutReady,v12Grid=v12Home&&!firstRun,v12First=v12Home&&firstRun;
+ const oldTaskScope=useSyncExternalStore(subscribeRecentSession,recentSession,recentSession);
+ const [,setDismissRevision]=useState(0);
+ const oldTaskKey=recentStorageKey('lemma.today.dismissed-old-tasks',oldTaskScope);
+ const oldTasks=oldTodayTasks(data?.tasks??[],day,zone,readDismissedOldTasks(localStorage,oldTaskKey));
+ const oldIds=new Set(oldTasks.map(task=>task.id));
+ async function moveOldTasks(){
+  if(busy||!oldTasks.length||oldTaskScope!==recentSession())return;
+  const current=todayActionScope();
+  setBusy(true);
+  try{
+   const result=await clearOldTaskDates(getTaskApi(),oldTasks,current);
+   if(!current())return;
+   void reload();
+   if(result.cleared.length)notify(`${result.cleared.length} tasks moved to No date${result.failed?'; some tasks could not be moved':''}.`,{tone:result.failed?'danger':'success',action:{label:'Undo',onClick:()=>{void result.undo().then(restored=>{if(!current())return;void reload();if(restored!==result.cleared.length)notify('Some dates could not be restored because the tasks changed.',{tone:'danger'});});}}});
+   else notify('Could not move those tasks. Refresh Today.',{tone:'danger'});
+  }finally{setBusy(false);}
+ }
+ function dismissOldTaskRow(){
+  if(!oldTaskKey||oldTaskScope!==recentSession())return;
+  try{dismissOldTasks(localStorage,oldTaskKey,oldTasks);setDismissRevision(value=>value+1);}
+  catch{notify('Could not save that dismissal on this device.',{tone:'danger'});}
+ }
+ const extraNeeds = [
+  ...(!data?.closed&&missedStudyPlan(blocks,now)?[{key:'behind-plan',title:'Plan is behind',detail:'Re-plan',to:'/calendar?view=day&plan=1'}]:[]),
+  ...(workspace?.checkpointSources.checkpoints??[]).filter(cp=>cp.needs_revisit&&!cp.proposed&&(!cp.plan_state||cp.plan_state==='active')).flatMap(cp=>{const path=projectOf(cp.project_id);return path&&!(nowKind==='checkpoint'&&path.current?.code===cp.code)?[{key:'recheck:'+cp.id,title:cp.title,detail:'Recheck due',to:'/p/'+encodeURIComponent(path.slug)+'/cp/'+encodeURIComponent(cp.code)}]:[];}),
+  ...(oldTasks.length?[{key:'old-tasks',title:`${oldTasks.length} old ${oldTasks.length===1?'task':'tasks'} · Move to No date?`,detail:'Overdue by more than 7 days',open:()=>{void moveOldTasks();},dismiss:dismissOldTaskRow}]:[]),
+  ...(pending>0?[{key:'proposals',title:`${pending} ${pending===1?'proposal':'proposals'}`,detail:'Decide in the Inbox',to:'/proposals'}]:[]),
+  ...(showBrief&&hourNow<12?[{key:'brief',title:'Morning brief',detail:'See what matters today',open:()=>setBriefOpen(true)}]:[]),
+  ...(data?.tasks??[]).filter(task=>{const dueDate=dueDay(task,zone);return (task.status==='backlog'||task.status==='in_progress')&&!!dueDate&&dueDate<=day&&!oldIds.has(task.id);}).map(task=>({key:task.id,title:task.title,detail:dueDay(task,zone)===day?'Due today':'Overdue',to:'/tasks'})),
+  ...(data?.topics??[]).filter(topic=>topic.archivedAt===null&&topic.nextDueDate!==null&&topic.nextDueDate<=day).map(topic=>({key:topic.id,title:topic.title,detail:'Practice due',to:'/practice#topic-'+topic.id})),
+ ];
  const needsYou=home.data?<TodayNeedsYou home={home.data} day={day} zone={zone} now={now} hideLife={hideLife||!lifeEnabled}
+  extra={extraNeeds} reviewInNow={v12Grid&&nowKind==='review'}
   onRefresh={()=>home.refetch()} onStartReview={()=>navigate('/review?start=1')}/>:null;
- const v12Day=v12Home?<>
-  {/* Goals & habits are a preview (Q5): the entry says so rather than showing a sample goal. */}
-  <div className="v12-today-card v12-today-goals"><TodayRow to="/goals" icon={<V12Icon name="progress"/>} title="Your goals & habits" line="Coming soon"/></div>
-  <section className="v12-today-card v12-today-spaces" aria-label="Your spaces">
-   <div className="v12-today-card-top"><h2>Your spaces</h2>
-    {showBrief&&!firstRun?<button type="button" className="v12-today-text-link" aria-haspopup="dialog" onClick={()=>setBriefOpen(true)}>Morning brief</button>
-     :<Link className="v12-today-text-link" to="/more">All spaces</Link>}
-   </div>
-   <div className="v12-today-shortcuts">
-    <Link to="/review"><BookOpen aria-hidden="true"/>Study</Link>
-    {isFlagOn('reader')&&<Link to="/read"><BookOpen aria-hidden="true"/>Reader</Link>}
-    <Link to="/mindful"><Leaf aria-hidden="true"/>Mindful</Link>
-    {lifeEnabled&&<Link to="/life"><SquareCheck aria-hidden="true"/>Life</Link>}
-   </div>
-  </section>
+ const v12Day=v12Home&&home.data?<>
+  <SettledDay home={home.data} day={day} zone={zone} now={now} blocks={blocks} logged={logged} planned={blocks.filter(block=>block.kind==='study'&&block.status!=='cancelled').reduce((sum,block)=>sum+minutesWithinDay(block.startsAt,block.endsAt,day,zone),0)} hideLife={hideLife||!lifeEnabled}
+    subjectClassOf={id=>subjectClass(subjectOf(id).subject)} onBlock={(block,opener)=>{blockOpener.current=opener;setEditingBlock(block);}}/>
+  <SettledPaths projects={projects} blocks={blocks} entries={data?.entries??[]} day={day} zone={zone}/>
  </>:undefined;
  const nextStepCard=<NextStep key={day} now={now} day={day} zone={zone} clock24h={settings.data?.clock24h??true} localMinute={localMinute(date,zone)} logged={logged} focusMinutes={settings.data?.focusDefaults?.focus_minutes??25}
   due={due} reviewed={data?.answered??0} reviewMinutes={reviewMinutes??10} pending={!!entry} closed={!!data?.closed}
-  afterExam={!!examHome?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,now))}
+  afterExam={afterExam} reviewPreview={settledLook&&!workspace?reviewPreview:undefined}
   workspace={workspace??undefined} projects={projects} tasks={data?.tasks??[]} commitment={nextCommitment} onCommitmentDetails={(block,opener)=>{blockOpener.current=opener;setEditingBlock(block);}}
-  signature={signature} startingFocus={busy} v12={v12Grid} needsSlot={v12Grid?needsYou:undefined} daySlot={v12Day}
+  signature={signature} startingFocus={busy} v12={v12Grid} nowKind={nowKind} activeEntry={entry??undefined} activeClock={clock?.label} currentBlock={currentBlock} approachingExam={approachingExam} onStartBlock={block=>{void startBlock(block);}} onToggleFocus={active=>{void toggle(active);}} needsSlot={v12Grid?needsYou:undefined} daySlot={v12Day}
   onFocus={()=>setQuick(true)} onStartFocus={(title,links)=>{void act(async()=>{
     const study=getStudyApi();
     if(await study.activeStudyEntry())throw Error('A focus session is already running.');
     remember((await study.startStudyEntry({source:'timer',intent:title,...links})).record);
   },openFocus);}}/>;
- return <main id="main-content" className="v7-page v7-today" aria-label="Today" data-recommended-step={beta||undefined} data-v12-today={v12Home||(v8&&v12On()&&beta&&!ready&&!todayUnavailable)||undefined}>
+ return <main id="main-content" className="v7-page v7-today" aria-label="Today" data-recommended-step={beta||undefined} data-v12-today={v12Home||(settledLook&&!layoutReady&&!layoutUnavailable)||undefined} data-today-status={layoutStatus}>
   {v8?<div className="v8-today-top">
    <TodayAppBar date={shortDate+' · '+clockLabel} pending={pending} firstRun={firstRun} longDate={v12TodayDate(date,zone)}
     art={firstRun&&!todayUnavailable?<V12Art scene={SCENE_FOR.firstUse} size="hero"/>:undefined}/>
-   {!ready&&!todayUnavailable?(v12On()?<V12TodayLoading/>:<>
+   {!layoutReady&&!layoutUnavailable?(v12On()?<V12TodayLoading/>:<>
     <div aria-hidden="true"><Skeleton rows={1}/></div>
     <Skeleton label="Loading Today"/>
    </>):<>
     <div data-today-lemma-bar="">{v12On()?<UniversalBarSlot placeholder="Search Lemma and the web"/>:<UniversalBarSlot/>}</div>
     {/* V12: a Today that could not load shows the error scene (spec section 10); first use's scene sits under the bar. */}
-    {v12On()&&todayUnavailable&&!home.data&&<V12Art scene={SCENE_FOR.error} size="empty"/>}
-    {todayUnavailable&&<Banner kind={canLoad?'error':'offline'} title={canLoad?'Couldn’t refresh Today':'You’re offline'}
+    {v12On()&&layoutUnavailable&&!home.data&&<V12Art scene={SCENE_FOR.error} size="empty"/>}
+    {layoutUnavailable&&<Banner kind={canLoad?'error':'offline'} title={canLoad?'Couldn’t refresh Today':'You’re offline'}
      detail={asOf!==null?'Last updated '+formatClock(new Date(asOf),{zone,clock24h:settings.data?.clock24h}):!canLoad?'Connect to load Today.':undefined}
-     onRetry={canLoad?retryToday:undefined}/>}
-    {home.data&&!v12Grid&&needsYou}
+     onRetry={canLoad?()=>{retryToday();if(reviewPreview.failed)reviewPreview.retry();}:undefined}/>}
+    {home.data&&layoutReady&&!v12Grid&&needsYou}
    </>}
   </div>:<HubHeader title={firstRun?'Welcome to Lemma':beta&&localMinute(date,zone)<240?'Still up?':todayGreeting(date,zone)} date={todayLabel} inbox={!firstRun||pending>0} settings display>
    {firstRun&&<p className="v7-today-briefing">Three steps to your first study session.</p>}
    {!beta&&<p className="v7-today-briefing">{ready?briefing:' '}{ready&&asOf!==null&&<> <AsOf at={asOf} zone={zone}/></>}</p>}
   </HubHeader>}
   {!beta&&examHome&&<TodayExams home={examHome} now={now}/>}
-  {!ready?<>
+  {!layoutReady?<>
    {partial&&home.data&&<>
     <p className="v7-today-briefing">{home.data.due} {home.data.due===1?'card':'cards'} due{home.dataUpdatedAt>0&&<> <AsOf at={home.dataUpdatedAt} zone={zone}/></>}</p>
     {examRows&&<TodayUpNext>{examRows}</TodayUpNext>}
@@ -440,7 +478,7 @@ export default function V7Today(){
     {pending>0&&<Link className="v7-today-need" to="/proposals"><span className="v7-today-fan" aria-hidden="true"><i/><i/><i/></span><span><strong>{pending} {pending===1?'proposal':'proposals'} from your tutor</strong><small>Decide in the Inbox.</small></span><ChevronRight aria-hidden="true"/></Link>}
    </section>}
    {!v12Grid&&continuePaths}
-   {examRows&&<TodayUpNext>{examRows}</TodayUpNext>}
+   {examRows&&!(v12Grid&&nowKind==='exam')&&<TodayUpNext>{examRows}</TodayUpNext>}
    {beta&&!v12Grid&&dailyTargets}
    {!lifeEnabled&&beta&&!v12Grid&&money&&<MoneyTodayCard card={money}/>}
    {!beta&&offerClose(hourNow,!!data?.closed)&&<section className="v7-card v7-today-close" aria-label="Close the day">
@@ -450,7 +488,7 @@ export default function V7Today(){
    {lifeEnabled&&!hideLife&&!v12Grid&&<LifeTodayCard life={home.data?.life} money={money} zone={zone}/>}
    {showBrief&&!v12Grid&&<div><Button variant="secondary" onClick={()=>setBriefOpen(true)}>Morning brief</Button></div>}
   </>}
-  {desktop&&data&&!firstRun&&!v12Grid&&<aside className="v7-today-desktop-grid" aria-label="Today's calendar">
+  {desktop&&layoutReady&&data&&!firstRun&&!v12Grid&&<aside className="v7-today-desktop-grid" aria-label="Today's calendar">
    <div className="v7-card-heading"><h2 className="v7-headline">Today</h2><Link to="/calendar?view=day">Open calendar</Link></div>
    <Suspense fallback={<p role="status">Loading today's grid…</p>}><DesktopDayGrid date={day} zone={zone} clock={instant=>clockTime(instant,zone)} entries={data.entries} blocks={data.blocks} now={now} busy={busy}
     lookOf={block=>({subjectClass:subjectClass(subjectOf(block.projectId).subject),path:projectOf(block.projectId)?.title??''})}

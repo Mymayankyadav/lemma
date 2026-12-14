@@ -115,3 +115,16 @@ export function freeMinutes(now: number, nextStart: string | undefined, focusMin
   const gap = nextStart ? (Date.parse(nextStart)-now)/60_000 : 90;
   return Math.min(90,Math.max(10,Math.floor(Math.min(gap,focusMinutes)/5)*5));
 }
+
+/** Settled Today precedence, independent of the asynchronous agenda response. */
+export function settledNowKind(input:{active:boolean;block:boolean;exam:boolean;due:number;checkpoint:boolean;localMinute:number;logged:number;closed:boolean}) {
+  if(input.active)return 'session';
+  if(input.block)return 'block';
+  if(input.exam)return 'exam';
+  if(input.due>0)return 'review';
+  if(input.closed)return 'plan';
+  if(input.localMinute>=1260&&input.logged>0)return 'wrap';
+  if(input.checkpoint)return 'checkpoint';
+  return 'plan';
+}
+export type SettledNowKind=ReturnType<typeof settledNowKind>;
