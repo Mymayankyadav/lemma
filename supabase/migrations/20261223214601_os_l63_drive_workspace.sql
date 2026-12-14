@@ -122,8 +122,8 @@ begin
  select * into v from lemma_life.drive_task_file_versions where task_id=t.id and ref=p_version and generation=t.generation and deleted is null and cleanup_claim is null and expires>clock_timestamp();
  if not found or not exists(select 1 from lemma_life.drive_task_participants p where p.id=v.offered_by and p.state='active') then return null; end if;
  return jsonb_build_object('staging_path',v.staging_path,'object_path',v.object_path,'sha256',v.sha256,'size',v.size,'mime',v.mime,'already_admitted',v.admitted is not null);
-end
-$;
+end;
+$$;
 revoke all on function public.drive_file_admission_candidate(uuid,text,uuid,text) from public, anon, authenticated, service_role;
 grant execute on function public.drive_file_admission_candidate(uuid,text,uuid,text) to service_role;
 
