@@ -244,7 +244,7 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
     if (!isObject(begin.command)) {
       const outcome = lifeOutcome(begin);
       if (op === 'next') return releasedOwnerResult(outcome,requestedSession);
-      return tool === 'browser_act' ? browserCode(outcome) : outcome;
+      return tool === 'browser_act' || v3 ? browserCode(outcome) : outcome;
     }
     const command = begin.command;
     const queuedSteps = isObject(command.args) ? command.args.steps : undefined;
