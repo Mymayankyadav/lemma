@@ -1,4 +1,4 @@
-import {validCobrowseTimestamp,validHandoffTurn,validOwnerMessage,validPrivateCompanionUploadShape,validPrivateCapture,validPrivateHandoffUpload,
+import {validCobrowseTimestamp,validHandoffTurn,validOwnerMessage,validPrivateCompanionUploadShape,validPrivateCapture,validPrivateHandoffUpload,validOwnerCapture,
   type PrivateCapture} from './browser-cobrowse-wire.ts';
 import {completeCaptureJpeg} from './browser-capture-jpeg.ts';
 import {postgresBytes} from './life-device-signature.ts';
@@ -148,22 +148,43 @@ function readMessage(value: unknown) {
   return typeof id === 'string' && uuid.test(id) && validCobrowseTimestamp(created_at) && validOwnerMessage(content);
 }
 
-/** The SQL transaction must authorize and audit before returning private bytes.
- * Only an explicit miss (or the pre-migration missing function) can use the
- * existing Personal read path. No private data is passed to that path. */
+function readListCapture(value: unknown): boolean {
+  if (!isObject(value)) return false;
+  if (value.gone === true) {
+    return typeof value.capture_id === 'string' && uuid.test(value.capture_id) &&
+      (value.private === true
+        ? value.live_only === true && closed(value,['capture_id','private','live_only','gone'])
+        : value.private === false && closed(value,['capture_id','private','gone']));
+  }
+  if (value.private === true) {
+    const capture = readCapture(value);
+    return capture !== null && capture.image === undefined;
+  }
+  return validOwnerCapture(value) && value.image === undefined;
+}
+
+export type PrivateReadResult = LifeCallResult | {personal:JsonObject} | null;
+
+/** The SQL transaction classifies the capture before returning anything.
+ * Only an explicit Personal routing receipt can use the durable read path.
+ * An absent RPC is a refusal, never a fallback. */
 export async function readPrivateCobrowse(db: LifeDatabase,caller: OAuthCaller,key: string,
-  op: 'capture'|'captures'|'turn',args: JsonObject,signal: AbortSignal): Promise<LifeCallResult | null> {
+  op: 'capture'|'captures'|'turn',args: JsonObject,signal: AbortSignal): Promise<PrivateReadResult> {
   const request = db.rpc('private_companion_read',{
     ...lifeCallerArgs(caller),p_request_key:key,p_op:op,p_args:args,
   });
   const {data,error} = await (request.abortSignal?.(signal) ?? request);
   signal.throwIfAborted();
   if (error) {
-    if (isObject(error) && (error.code === 'PGRST202' || error.code === '42883')) return null;
+    if (isObject(error) && (error.code === 'PGRST202' || error.code === '42883')) return {code:'refused'};
     throw new Error('Private Companion transaction failed');
   }
   if (!isObject(data)) throw new Error('Invalid Private Companion receipt');
   if (data.miss === true && closed(data,['miss'])) return null;
+  if (op === 'capture' && isObject(data.personal) && closed(data,['personal']) &&
+      closed(data.personal,['capture','untrusted']) && data.personal.untrusted === true &&
+      validOwnerCapture(data.personal.capture) && typeof args.capture_id === 'string' &&
+      data.personal.capture.capture_id === args.capture_id.toLowerCase()) return {personal:data.personal};
   if (typeof data.code === 'string' && Object.hasOwn(lifeErrors,data.code) && closed(data,['code'])) {
     return {code:data.code as LifeErrorCode};
   }
@@ -182,7 +203,7 @@ export async function readPrivateCobrowse(db: LifeDatabase,caller: OAuthCaller,k
     const {captures,messages,since,has_more} = value;
     if (!closed(value,['private','live_only','captures','messages','since','has_more']) || image_base64 !== undefined ||
         !Array.isArray(captures) || !Array.isArray(messages) || captures.length+messages.length > 50 ||
-        !captures.every(item=>{const capture=readCapture(item);return capture !== null && capture.image === undefined;}) ||
+        !captures.every(readListCapture) ||
         !messages.every(readMessage) || (since !== undefined && !validCobrowseTimestamp(since)) || typeof has_more !== 'boolean') {
       throw new Error('Invalid Private list receipt');
     }
