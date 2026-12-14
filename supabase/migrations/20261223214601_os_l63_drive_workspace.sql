@@ -21,6 +21,9 @@ create table lemma_life.drive_task_file_versions (
  staged timestamptz not null, admitted timestamptz, admitted_by uuid,
  expires timestamptz not null check(isfinite(expires)), deleted timestamptz,
  staging_deleted timestamptz, delete_attempts integer not null default 0 check(delete_attempts>=0),
+ cleanup_claim uuid, cleanup_claim_path text, cleanup_claimed_at timestamptz,
+ check((cleanup_claim is null and cleanup_claim_path is null and cleanup_claimed_at is null) or
+       (cleanup_claim is not null and cleanup_claim_path in (staging_path,object_path) and cleanup_claimed_at is not null)),
  unique(file_id,version),
  foreign key(task_id,file_id) references lemma_life.drive_task_files(task_id,id),
  foreign key(task_id,offered_by) references lemma_life.drive_task_participants(task_id,id),
@@ -88,7 +91,7 @@ begin
  if not found then return null; end if;
  t:=lemma_life.drive_task_lock(t.user_id,t.ref);
  select * into v from lemma_life.drive_task_file_versions where task_id=t.id and ref=p_version and generation=t.generation
-  and admitted is null and deleted is null and expires>clock_timestamp();
+  and admitted is null and deleted is null and cleanup_claim is null and expires>clock_timestamp();
  if not found then return null; end if;
  select * into m from lemma_life.drive_task_participants where id=v.offered_by and task_id=t.id and state='active';
  if not found then return null; end if;
@@ -116,7 +119,7 @@ begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  m:=lemma_life.drive_task_actor(t.id,p_client);
  if m.role<>'workspace' then raise exception 'Workspace manager required' using errcode='42501'; end if;
- select * into v from lemma_life.drive_task_file_versions where task_id=t.id and ref=p_version and generation=t.generation and deleted is null and expires>clock_timestamp();
+ select * into v from lemma_life.drive_task_file_versions where task_id=t.id and ref=p_version and generation=t.generation and deleted is null and cleanup_claim is null and expires>clock_timestamp();
  if not found or not exists(select 1 from lemma_life.drive_task_participants p where p.id=v.offered_by and p.state='active') then return null; end if;
  return jsonb_build_object('staging_path',v.staging_path,'object_path',v.object_path,'sha256',v.sha256,'size',v.size,'mime',v.mime,'already_admitted',v.admitted is not null);
 end
@@ -131,8 +134,9 @@ begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  m:=lemma_life.drive_task_actor(t.id,p_client);
  if m.role<>'workspace' then raise exception 'Workspace manager required' using errcode='42501'; end if;
- select * into v from lemma_life.drive_task_file_versions where task_id=t.id and ref=p_version and generation=t.generation and deleted is null and expires>clock_timestamp() for update;
- if not found or v.sha256 is distinct from p_hash or v.size is distinct from p_size or not exists(select 1 from lemma_life.drive_task_participants p where p.id=v.offered_by and p.state='active') then return false; end if;
+ select * into v from lemma_life.drive_task_file_versions where task_id=t.id and ref=p_version and generation=t.generation for update;
+ -- Recheck the clock and claim after acquiring the same row lock as cleanup.
+ if not found or v.deleted is not null or v.cleanup_claim is not null or v.expires<=clock_timestamp() or v.sha256 is distinct from p_hash or v.size is distinct from p_size or not exists(select 1 from lemma_life.drive_task_participants p where p.id=v.offered_by and p.state='active') then return false; end if;
  -- The service verifies actual bytes (including an existing immutable object on retry).
  if not exists(select 1 from storage.objects s where s.bucket_id='drive-workspace' and s.name=v.object_path and s.metadata->>'size'=v.size::text and s.metadata->>'mimetype'=v.mime) then return false; end if;
  -- A lost successful response is retryable without extending retention or changing the admitting manager.
@@ -187,12 +191,14 @@ begin
  select coalesce(jsonb_agg(jsonb_build_object('version',c.ref,'path',c.path,'kind',c.kind)),'[]'::jsonb) into result from (
  select v.ref,v.staging_path as path,'staging' as kind,v.staged
  from lemma_life.drive_task_file_versions v
- where (v.admitted is not null or v.expires<=clock_timestamp()) and
+ where (v.cleanup_claim is null or v.cleanup_claimed_at<=clock_timestamp()-interval '10 minutes') and
+ (v.admitted is not null or v.expires<=clock_timestamp()) and
  (v.staging_deleted is null or exists(select 1 from storage.objects s where s.bucket_id='drive-workspace' and s.name=v.staging_path))
  union all
  select v.ref,v.object_path,'object',v.staged
  from lemma_life.drive_task_file_versions v
- where v.expires<=clock_timestamp() and
+ where (v.cleanup_claim is null or v.cleanup_claimed_at<=clock_timestamp()-interval '10 minutes') and
+ v.expires<=clock_timestamp() and
  (v.deleted is null or exists(select 1 from storage.objects s where s.bucket_id='drive-workspace' and s.name=v.object_path))
  order by staged,ref,kind limit 100
  ) c;
@@ -202,19 +208,46 @@ $$;
 revoke all on function public.drive_workspace_cleanup_candidates() from public, anon, authenticated, service_role;
 grant execute on function public.drive_workspace_cleanup_candidates() to service_role;
 
-create function public.drive_workspace_cleanup_result(p_version text,p_path text,p_removed boolean) returns boolean
+-- A candidate list is advisory: only a database claim authorizes Storage deletion.
+-- Claim under the same version row lock as admission and recheck current expiry.
+-- A ten-minute lease recovers abandoned work; immutable paths cannot be reused.
+create function public.drive_workspace_cleanup_claim(p_version text,p_path text) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare v lemma_life.drive_task_file_versions; token uuid; ts timestamptz;
+begin
+ select * into v from lemma_life.drive_task_file_versions where ref=p_version for update skip locked;
+ if not found then return null; end if;
+ ts:=clock_timestamp();
+ if v.cleanup_claim is not null and v.cleanup_claimed_at>ts-interval '10 minutes' then return null; end if;
+ if p_path=v.staging_path and (v.admitted is not null or v.expires<=ts) and
+    (v.staging_deleted is null or exists(select 1 from storage.objects s where s.bucket_id='drive-workspace' and s.name=v.staging_path)) then
+  null;
+ elsif p_path=v.object_path and v.expires<=ts and
+    (v.deleted is null or exists(select 1 from storage.objects s where s.bucket_id='drive-workspace' and s.name=v.object_path)) then
+  null;
+ else return null;
+ end if;
+ token:=gen_random_uuid();
+ update lemma_life.drive_task_file_versions set cleanup_claim=token,cleanup_claim_path=p_path,cleanup_claimed_at=ts where id=v.id;
+ return token;
+end
+$$;
+revoke all on function public.drive_workspace_cleanup_claim(text,text) from public, anon, authenticated, service_role;
+grant execute on function public.drive_workspace_cleanup_claim(text,text) to service_role;
+
+create function public.drive_workspace_cleanup_result(p_version text,p_path text,p_removed boolean,p_claim uuid) returns boolean
 language plpgsql security definer set search_path = '' as $$
 declare v lemma_life.drive_task_file_versions;
 begin
  select * into v from lemma_life.drive_task_file_versions where ref=p_version for update;
- if not found then return false; end if;
- if p_path=v.staging_path and (v.admitted is not null or v.expires<=clock_timestamp()) then
+ if not found or p_claim is null or v.cleanup_claim is distinct from p_claim or v.cleanup_claim_path is distinct from p_path then return false; end if;
+ if p_path=v.staging_path then
   if p_removed then
    update lemma_life.drive_task_file_versions set staging_deleted=clock_timestamp() where id=v.id;
   else
    update lemma_life.drive_task_file_versions set delete_attempts=delete_attempts+1 where id=v.id;
   end if;
- elsif p_path=v.object_path and v.expires<=clock_timestamp() then
+ elsif p_path=v.object_path then
   if p_removed then
    update lemma_life.drive_task_file_versions set deleted=clock_timestamp() where id=v.id;
    update lemma_life.drive_task_files set state='expired' where id=v.file_id and not exists(select 1 from lemma_life.drive_task_file_versions other where other.file_id=v.file_id and other.deleted is null);
@@ -223,11 +256,12 @@ begin
   end if;
  else return false;
  end if;
+ update lemma_life.drive_task_file_versions set cleanup_claim=null,cleanup_claim_path=null,cleanup_claimed_at=null where id=v.id;
  return true;
 end
 $$;
-revoke all on function public.drive_workspace_cleanup_result(text,text,boolean) from public, anon, authenticated, service_role;
-grant execute on function public.drive_workspace_cleanup_result(text,text,boolean) to service_role;
+revoke all on function public.drive_workspace_cleanup_result(text,text,boolean,uuid) from public, anon, authenticated, service_role;
+grant execute on function public.drive_workspace_cleanup_result(text,text,boolean,uuid) to service_role;
 
 do $schedule$
 begin

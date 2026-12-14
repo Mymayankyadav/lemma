@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(54);
+select plan(65);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -55,7 +55,16 @@ select public.drive_file_admission_candidate(:'owner',:'task',:'manager_client',
 insert into storage.objects(bucket_id,name,metadata) values('drive-workspace',:'candidate'::jsonb->>'object_path',jsonb_build_object('size',5,'mimetype','text/plain'));
 select ok(not public.drive_file_admit(:'owner',:'task',:'manager_client',:'live_version',repeat('c',64),5),'Wrong hash is refused');
 select ok(not public.drive_file_admit(:'owner',:'task',:'manager_client',:'live_version',repeat('b',64),6),'Wrong size is refused');
+-- Model a stale list from the old staged expiry while an earlier admission
+-- transaction has not yet committed its new retention deadline.
+select staged::text as before_stage,expires::text as before_expiry from lemma_life.drive_task_file_versions where ref=:'live_version' \gset
+update lemma_life.drive_task_file_versions set staged=clock_timestamp()-interval '16 minutes',expires=clock_timestamp()-interval '1 minute' where ref=:'live_version';
+select coalesce((select c->>'path' from jsonb_array_elements(public.drive_workspace_cleanup_candidates()) c where c->>'version'=:'live_version' and c->>'kind'='object'),'missing') as stale_path \gset
+select isnt(:'stale_path','missing','Old staged expiry produced an object candidate');
+update lemma_life.drive_task_file_versions set staged=:'before_stage',expires=:'before_expiry' where ref=:'live_version';
 select ok(public.drive_file_admit(:'owner',:'task',:'manager_client',:'live_version',repeat('b',64),5),'Manager admits matching object');
+select ok(public.drive_workspace_cleanup_claim(:'live_version',:'stale_path') is null,'Stale object candidate cannot claim admitted version');
+select ok(exists(select 1 from storage.objects where bucket_id='drive-workspace' and name=:'stale_path'),'Admitted object stays after stale candidate is refused');
 select ok(exists(select 1 from lemma_life.drive_task_file_versions where ref=:'live_version' and expires-admitted=interval '24 hours'),'Admitted version expires 24 hours after admission');
 select (select admitted::text from lemma_life.drive_task_file_versions where ref=:'live_version') as original_admission \gset
 select ok(public.drive_file_admit(:'owner',:'task',:'manager_client',:'live_version',repeat('b',64),5),'Authorized admission retry succeeds');
@@ -96,6 +105,25 @@ update lemma_life.drive_task_file_versions set staged=clock_timestamp()-interval
  admitted=clock_timestamp()-interval '24 hours 1 minute',expires=clock_timestamp()-interval '1 minute' where ref=:'live_version';
 select ok(public.drive_file_read(:'owner',:'task',:'worker_client',:'live_version') is null,'Expired admitted version is unreadable despite live grant');
 select ok(exists(select 1 from jsonb_array_elements(public.drive_workspace_cleanup_candidates()) c where c->>'version'=:'live_version' and c->>'kind'='object'),'Admitted version is cleanup candidate after 24 hours');
+-- A claimed version cannot be admitted even if its former deadline were live.
+select public.drive_file_offer(:'owner',:'task',:'worker_client','cleanup.txt',repeat('e',64),5,'text/plain','derived') as cleanup_offer \gset
+select :'cleanup_offer'::jsonb->>'version' as cleanup_version \gset
+select object_path as cleanup_path,staged::text as cleanup_staged,expires::text as cleanup_expires from lemma_life.drive_task_file_versions where ref=:'cleanup_version' \gset
+insert into storage.objects(bucket_id,name,metadata) values('drive-workspace',:'cleanup_path',jsonb_build_object('size',5,'mimetype','text/plain'));
+update lemma_life.drive_task_file_versions set staged=clock_timestamp()-interval '16 minutes',expires=clock_timestamp()-interval '1 minute' where ref=:'cleanup_version';
+select coalesce(public.drive_workspace_cleanup_claim(:'cleanup_version',:'cleanup_path'),gen_random_uuid()) as cleanup_token \gset
+select ok(exists(select 1 from lemma_life.drive_task_file_versions where ref=:'cleanup_version' and cleanup_claim=:'cleanup_token'),'Cleanup claims expired version');
+select ok(public.drive_workspace_cleanup_claim(:'cleanup_version',:'cleanup_path') is null,'Second cleanup cannot claim a busy version');
+update lemma_life.drive_task_file_versions set staged=:'cleanup_staged',expires=:'cleanup_expires' where ref=:'cleanup_version';
+select ok(public.drive_file_admission_candidate(:'owner',:'task',:'manager_client',:'cleanup_version') is null,'Claimed version is not an admission candidate');
+select ok(not public.drive_file_admit(:'owner',:'task',:'manager_client',:'cleanup_version',repeat('e',64),5),'Admission refuses claimed version under row lock');
+update lemma_life.drive_task_file_versions set staged=clock_timestamp()-interval '16 minutes',expires=clock_timestamp()-interval '1 minute' where ref=:'cleanup_version';
+select ok(not public.drive_workspace_cleanup_result(:'cleanup_version',:'cleanup_path',true,gen_random_uuid()),'Unclaimed cleanup result is refused');
+select ok(public.drive_workspace_cleanup_result(:'cleanup_version',:'cleanup_path',false,:'cleanup_token'),'Failed delete releases claim');
+select ok(exists(select 1 from lemma_life.drive_task_file_versions where ref=:'cleanup_version' and cleanup_claim is null and delete_attempts=1),'Failure increments attempts and releases claim');
+select coalesce(public.drive_workspace_cleanup_claim(:'cleanup_version',:'cleanup_path'),gen_random_uuid()) as retry_token \gset
+delete from storage.objects where bucket_id='drive-workspace' and name=:'cleanup_path';
+select ok(public.drive_workspace_cleanup_result(:'cleanup_version',:'cleanup_path',true,:'retry_token'),'Successful retry completes claim');
 select ok(public.drive_task_stop(:'owner',:'task','Stopped'),'Stop closes workspace task');
 select throws_ok(format('select public.drive_file_upload_target(%L)',:'second_version'),'42501',null,'Upload signing refused after Stop');
 select throws_ok(format('select public.drive_file_offer(%L,%L,%L,''late.txt'',repeat(''b'',64),5,''text/plain'',''derived'',%L)',:'owner',:'task',:'worker_client',:'live_file'),'42501',null,'Append refused after Stop');

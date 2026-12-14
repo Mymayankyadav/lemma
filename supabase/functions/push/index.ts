@@ -142,12 +142,17 @@ Deno.serve(async request => {
           if (error || !Array.isArray(data)) throw new Error('Cleanup candidates unavailable');
           return data as WorkspaceCandidate[];
         },
+        claim: async candidate => {
+          const {data,error} = await admin.rpc('drive_workspace_cleanup_claim',{p_version:candidate.version,p_path:candidate.path});
+          if (error || (data!==null && typeof data!=='string')) throw new Error('Cleanup claim unavailable');
+          return data;
+        },
         remove: async path => {
           const {error} = await admin.storage.from('drive-workspace').remove([path]);
           if (error) throw new Error('Workspace deletion failed');
         },
-        record: async (candidate,removed) => {
-          const {data,error} = await admin.rpc('drive_workspace_cleanup_result',{p_version:candidate.version,p_path:candidate.path,p_removed:removed});
+        record: async (candidate,removed,claim) => {
+          const {data,error} = await admin.rpc('drive_workspace_cleanup_result',{p_version:candidate.version,p_path:candidate.path,p_removed:removed,p_claim:claim});
           if (error || data !== true) throw new Error('Cleanup result not recorded');
         },
       });
