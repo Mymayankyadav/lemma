@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(29);
+select plan(47);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -36,11 +36,15 @@ select throws_ok(format('select public.drive_file_admit(%L,%L,%L,%L,repeat(''a''
 select ok(public.drive_file_read(:'owner',:'task',:'main_client',:'version') is null,'Staging cannot be read');
 select ok(exists(select 1 from lemma_life.drive_task_file_versions where ref=:'version' and expires-staged=interval '15 minutes'),'Stage expires after exactly 15 minutes');
 select ok(not exists(select 1 from jsonb_array_elements(public.drive_workspace_cleanup_candidates()) c where c->>'version'=:'version'),'Live stage is not a cleanup candidate');
+select is((select version from lemma_life.drive_task_file_versions where ref=:'version'),1,'New file starts at version one');
+select ok(public.drive_file_upload_target(:'version') is not null,'New offer authorizes staging');
 select ok(public.drive_task_approve_output(:'owner',:'task',:'member',0,null),'Owner revokes output approval');
+select ok(public.drive_file_upload_target(:'version') is null,'Revoked output approval refuses upload signing');
 select throws_ok(format('select public.drive_file_offer(%L,%L,%L,''late.pdf'',repeat(''a'',64),100,''application/pdf'',''source'')',:'owner',:'task',:'main_client'),'42501',null,'Revoked output approval refuses new offers');
 update lemma_life.drive_task_file_versions set staged=clock_timestamp()-interval '16 minutes',expires=clock_timestamp()-interval '1 minute' where ref=:'version';
 select ok(exists(select 1 from jsonb_array_elements(public.drive_workspace_cleanup_candidates()) c where c->>'version'=:'version' and c->>'kind'='staging'),'Expired staging is a cleanup candidate');
 select ok(public.drive_file_read(:'owner',:'task',:'main_client',:'version') is null,'Expired stage cannot be read');
+select ok(public.drive_file_upload_target(:'version') is null,'Expired stage refuses upload signing');
 select public.drive_file_offer(:'owner',:'task',:'worker_client','worker.txt',repeat('b',64),5,'text/plain','derived') as live_offer \gset
 select (:'live_offer'::jsonb->>'version') as live_version, (:'live_offer'::jsonb->>'file') as live_file \gset
 select public.drive_file_admission_candidate(:'owner',:'task',:'manager_client',:'live_version') as candidate \gset
@@ -52,6 +56,26 @@ select ok(exists(select 1 from lemma_life.drive_task_file_versions where ref=:'l
 select ok(public.drive_file_read(:'owner',:'task',:'other_client',:'live_version') is null,'Worker cannot read another job file outside grant');
 select public.drive_task_grant(:'owner',:'task',:'worker',0,'file',:'live_file','read',clock_timestamp()+interval '1 hour') as live_grant \gset
 select ok(public.drive_file_read(:'owner',:'task',:'worker_client',:'live_version') is not null,'Live read grant permits this file');
+select throws_ok(format('select public.drive_file_offer(%L,%L,%L,''worker.txt'',repeat(''b'',64),5,''text/plain'',''derived'',%L)',:'owner',:'task',:'worker_client',:'live_file'),'42501',null,'Read grant cannot append a version');
+select throws_ok(format('select public.drive_file_offer(%L,%L,%L,''worker.txt'',repeat(''b'',64),5,''text/plain'',''derived'',%L)',:'owner',:'task',:'other_client',:'live_file'),'42501',null,'Other worker cannot append');
+select (clock_timestamp()+interval '30 seconds')::text as upload_expiry \gset
+select public.drive_task_grant(:'owner',:'task',:'worker',0,'file',:'live_file','upload',:'upload_expiry') as upload_grant \gset
+select public.drive_file_offer(:'owner',:'task',:'worker_client','worker.txt',repeat('c',64),5,'text/plain','derived',:'live_file') as second_offer \gset
+select (:'second_offer'::jsonb->>'version') as second_version \gset
+select is(:'second_offer'::jsonb->>'file',:'live_file','Append preserves file identity');
+select is((select version from lemma_life.drive_task_file_versions where ref=:'second_version'),2,'Append stages version two');
+select is((:'second_offer'::jsonb->>'authorization_expires')::timestamptz,:'upload_expiry'::timestamptz,'Offer authorization capped by upload grant');
+select is((public.drive_file_upload_target(:'second_version')->>'expires')::timestamptz,:'upload_expiry'::timestamptz,'Upload signing recheck returns grant deadline');
+select ok(public.drive_task_revoke_grant(:'owner',:'task',:'upload_grant'),'Upload grant revoked');
+select ok(public.drive_file_upload_target(:'second_version') is null,'Revoked upload grant refuses signing');
+select throws_ok(format('select public.drive_file_offer(%L,%L,%L,''worker.txt'',repeat(''b'',64),5,''text/plain'',''derived'',%L)',:'owner',:'task',:'worker_client',:'live_file'),'42501',null,'Revoked upload grant refuses append');
+select public.drive_task_grant(:'owner',:'task',:'other_member',0,'file',:'live_file','offer',clock_timestamp()+interval '1 hour') as offer_grant \gset
+select public.drive_file_offer(:'owner',:'task',:'other_client','worker.txt',repeat('d',64),5,'text/plain','derived',:'live_file') as third_offer \gset
+select (:'third_offer'::jsonb->>'version') as third_version \gset
+select is((select version from lemma_life.drive_task_file_versions where ref=:'third_version'),3,'Offer grant also stages the next version');
+update lemma_life.drive_task_grants set expires=clock_timestamp()-interval '1 second' where ref=:'offer_grant';
+select ok(public.drive_file_upload_target(:'third_version') is null,'Expired offer grant refuses signing');
+select throws_ok(format('select public.drive_file_offer(%L,%L,%L,''worker.txt'',repeat(''b'',64),5,''text/plain'',''derived'',%L)',:'owner',:'task',:'other_client',:'live_file'),'42501',null,'Expired offer grant refuses append');
 select ok(public.drive_task_revoke_grant(:'owner',:'task',:'live_grant'),'Grant revoked');
 select ok(public.drive_file_read(:'owner',:'task',:'worker_client',:'live_version') is null,'Revoked grant immediately refuses new reads');
 select public.drive_task_grant(:'owner',:'task',:'worker',0,'file',:'live_file','read',clock_timestamp()+interval '1 hour') as fresh_grant \gset
@@ -60,6 +84,8 @@ update lemma_life.drive_task_file_versions set staged=clock_timestamp()-interval
 select ok(public.drive_file_read(:'owner',:'task',:'worker_client',:'live_version') is null,'Expired admitted version is unreadable despite live grant');
 select ok(exists(select 1 from jsonb_array_elements(public.drive_workspace_cleanup_candidates()) c where c->>'version'=:'live_version' and c->>'kind'='object'),'Admitted version is cleanup candidate after 24 hours');
 select ok(public.drive_task_stop(:'owner',:'task','Stopped'),'Stop closes workspace task');
+select throws_ok(format('select public.drive_file_upload_target(%L)',:'second_version'),'42501',null,'Upload signing refused after Stop');
+select throws_ok(format('select public.drive_file_offer(%L,%L,%L,''late.txt'',repeat(''b'',64),5,''text/plain'',''derived'',%L)',:'owner',:'task',:'worker_client',:'live_file'),'42501',null,'Append refused after Stop');
 select throws_ok(format('select public.drive_file_offer(%L,%L,%L,''late.txt'',repeat(''b'',64),5,''text/plain'',''derived'')',:'owner',:'task',:'worker_client'),'42501',null,'Offer refused after Stop');
 select throws_ok(format('select public.drive_file_admit(%L,%L,%L,%L,repeat(''b'',64),5)',:'owner',:'task',:'manager_client',:'live_version'),'42501',null,'Admit refused after Stop');
 select throws_ok(format('select public.drive_file_read(%L,%L,%L,%L)',:'owner',:'task',:'worker_client',:'live_version'),'42501',null,'Read refused after Stop');

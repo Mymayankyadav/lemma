@@ -2,30 +2,36 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {driveWorkspace} from '../../../supabase/functions/mcp/drive/workspace.ts';
+import {acceptWorkspaceUpload} from '../../../supabase/functions/mcp/drive/workspace-upload.ts';
 
 const caller={owner:'90000000-0000-4000-8000-000000000001',client:'90000000-0000-4000-8000-000000000002',
   session:'90000000-0000-4000-8000-000000000003',expiresAt:Math.floor(Date.now()/1000)+60};
 const task='task_ref_123', version='version_ref_1', signal=new AbortController().signal;
+const uploadConfig={baseUrl:'https://example.invalid',secret:'fixture-only-secret-not-used-in-production'};
+const stage='staging/task_ref_123/file_ref_1/version_ref_1';
 const input={name:'fixture.txt',sha256:createHash('sha256').update('hello').digest('hex'),size:5,mime:'text/plain',purpose:'derived'};
 function fixture(role) {
   const calls=[], storageCalls=[];
+  const expiry=new Date(Date.now()+60_000).toISOString();
+  const target={path:stage,expires:expiry,size:5,mime:'text/plain'};
   const db={async rpc(name,args){
     calls.push([name,args]);
     if(name==='drive_task_member') return {data:role?{kind:'participant',ref:'member_ref_1',task,role,
       display_name:'Fixture',state:'active',epoch:1,host_capabilities:[],joined:new Date().toISOString()}:null,error:null};
     if(name==='drive_file_read') return {data:null,error:null};
-    if(name==='drive_file_offer') return {data:{file:'file_ref_1',version,expires:new Date(Date.now()+60_000).toISOString(),
-      path:'staging/task_ref_123/file_ref_1/version_ref_1'},error:null};
+    if(name==='drive_file_offer') return {data:{file:'file_ref_1',version,expires:expiry,authorization_expires:expiry,
+      path:stage},error:null};
+    if(name==='drive_file_upload_target') return {data:target,error:null};
     throw new Error('Unexpected privileged operation '+name);
   }};
   const storage={from(bucket){
     assert.equal(bucket,'drive-workspace');
-    return {async createSignedUploadUrl(path,options){storageCalls.push([path,options]);return {data:{signedUrl:'https://example.invalid/upload'},error:null};},
-      async upload(){assert.fail('Agent must never write an admitted version');},
+    return {async upload(){assert.fail('Agent must never write an admitted version');},
       async createSignedUrl(){assert.fail('No signed read outside the grant');},
       async download(){assert.fail('No storage download for this role');}};
   }};
-  return {workspace:driveWorkspace(db,storage,caller,signal),calls,storageCalls};
+  return {workspace:driveWorkspace(db,storage,caller,signal,uploadConfig),calls,storageCalls,
+    backend:{async target(){return target;},async upload(path,bytes,options){assert.equal(await bytes.text(),'hello');storageCalls.push([path,options]);}}};
 }
 
 test('every workspace operation refuses a non-member before storage',async()=>{
@@ -46,7 +52,10 @@ test('worker cannot read another job file or admit an object; offer signs stagin
   assert.equal(f.storageCalls.length,0);
   const offered=await f.workspace.offer(task,input);
   assert.equal(offered.version,version);
-  assert.deepEqual(f.storageCalls,[['staging/task_ref_123/file_ref_1/version_ref_1',{upsert:false}]]);
+  assert.equal(f.storageCalls.length,0);
+  const result=await acceptWorkspaceUpload(new Request(offered.upload_url,{method:'PUT',headers:{'content-type':'text/plain'},body:'hello'}),uploadConfig.secret,f.backend);
+  assert.equal(result.status,201);
+  assert.deepEqual(f.storageCalls,[[stage,{upsert:false,contentType:'text/plain'}]]);
   assert.equal(f.calls.some(([name])=>name==='drive_file_admit'),false);
   assert.equal(Object.hasOwn(offered,'path'),false);
 });
@@ -75,4 +84,74 @@ test('manager hashes actual bytes and cannot overwrite the admitted path',async(
   assert.deepEqual(await manager.admit(task,version),{version,admitted:true});
   assert.deepEqual(storageCalls,[stage,stage]);
   assert.deepEqual(uploaded,[[object,'hello',{upsert:false,contentType:'text/plain'}]]);
+});
+
+test('append passes opaque existing file and caps signed PUT to grant or version expiry',async()=>{
+  const calls=[];
+  const expiry=Date.now()+12_000, expires=new Date(expiry).toISOString();
+  const target={path:stage,expires,size:5,mime:'text/plain'};
+  let allowed=true;
+  const db={async rpc(name,args){
+    calls.push([name,args]);
+    if(name==='drive_task_member') return {data:{kind:'participant',ref:'member_ref_1',task,role:'worker',
+      display_name:'Worker',state:'active',epoch:1,host_capabilities:[],joined:new Date().toISOString()},error:null};
+    if(name==='drive_file_offer') return {data:allowed?{file:'file_ref_1',version,expires:new Date(Date.now()+900_000).toISOString(),authorization_expires:expires,path:stage}:null,error:null};
+    assert.equal(name,'drive_file_upload_target');return {data:allowed?target:null,error:null};
+  }};
+  const ws=driveWorkspace(db,{from(){assert.fail('No native upload token');}},caller,signal,uploadConfig);
+  const result=await ws.offer(task,{...input,file:'file_ref_1'});
+  assert.equal(calls.find(([name])=>name==='drive_file_offer')[1].p_file,'file_ref_1');
+  const token=new URL(result.upload_url).searchParams.get('driveWorkspaceUpload');
+  const deadline=Number(token.split('.')[1]);
+  assert.ok(deadline*1000<=expiry);
+  assert.ok(deadline-Math.floor(Date.now()/1000)<=60);
+  assert.ok(result.expires_in>0 && result.expires_in<=12);
+  const backend={async target(){return allowed?target:null;},async upload(){assert.fail('Revoked upload must not write');}};
+  allowed=false;
+  await assert.rejects(ws.offer(task,{...input,file:'file_ref_1'}));
+  const response=await acceptWorkspaceUpload(new Request(result.upload_url,{method:'PUT',headers:{'content-type':'text/plain'},body:'hello'}),uploadConfig.secret,backend);
+  assert.equal(response.status,403);
+  const tampered=new URL(result.upload_url);tampered.searchParams.set('driveWorkspaceUpload',token.replace(/^version_ref_1/,'version_ref_2'));
+  assert.equal((await acceptWorkspaceUpload(new Request(tampered,{method:'PUT',body:'hello'}),uploadConfig.secret,{async target(){assert.fail('Invalid signature must not reach SQL');}})).status,403);
+});
+
+test('read signing is bounded and never starts after revoke, expiry or Stop',async()=>{
+  const calls=[];
+  const path='admitted/task_ref_123/file_ref_1/version_ref_1';
+  let expiry=Date.now()+15_000, mode='live';
+  const db={async rpc(name){
+    if(name==='drive_task_member') return {data:mode==='stopped'?null:{kind:'participant',ref:'member_ref_1',task,role:'worker',
+      display_name:'Worker',state:'active',epoch:1,host_capabilities:[],joined:new Date().toISOString()},error:null};
+    assert.equal(name,'drive_file_read');
+    return {data:mode==='revoked'?null:{path,expires:new Date(expiry).toISOString()},error:null};
+  }};
+  const ws=driveWorkspace(db,{from(){return {async createSignedUrl(p,ttl){
+    calls.push([p,ttl,Date.now()]);if(mode==='revoke-during-sign')mode='revoked';
+    return {data:{signedUrl:'https://example.invalid/read'},error:null};
+  }};}},caller,signal,uploadConfig);
+  const receipt=await ws.read(task,version);
+  assert.equal(calls[0][0],path);
+  assert.equal(receipt.expires_in,calls[0][1]);
+  assert.ok(calls[0][1]<=60 && calls[0][2]+calls[0][1]*1000<=expiry);
+  mode='revoked';await assert.rejects(ws.read(task,version));
+  mode='live';expiry=Date.now()-1000;await assert.rejects(ws.read(task,version));
+  mode='stopped';await assert.rejects(ws.read(task,version));
+  assert.equal(calls.length,1);
+  mode='revoke-during-sign';expiry=Date.now()+15_000;await assert.rejects(ws.read(task,version));
+  assert.equal(calls.length,2);
+});
+
+test('upload URL is withheld if authorization disappears during signing',async()=>{
+  let checks=0;
+  const expires=new Date(Date.now()+60_000).toISOString();
+  const db={async rpc(name){
+    if(name==='drive_task_member') return {data:{kind:'participant',ref:'member_ref_1',task,role:'worker',
+      display_name:'Worker',state:'active',epoch:1,host_capabilities:[],joined:new Date().toISOString()},error:null};
+    if(name==='drive_file_offer')return {data:{file:'file_ref_1',version,expires,authorization_expires:expires,path:stage},error:null};
+    assert.equal(name,'drive_file_upload_target');checks++;
+    return {data:checks===1?{path:stage,expires,size:5,mime:'text/plain'}:null,error:null};
+  }};
+  const ws=driveWorkspace(db,{from(){assert.fail('No native upload token');}},caller,signal,uploadConfig);
+  await assert.rejects(ws.offer(task,input),/refused/);
+  assert.equal(checks,2);
 });
