@@ -76,7 +76,7 @@ create table lemma_life.browser_step_details (
 );
 alter table lemma_life.browser_step_details enable row level security;
 create policy browser_step_details_owner on lemma_life.browser_step_details for select to authenticated
-  using (user_id = (select auth.uid()));
+  using (user_id = (select lemma_life.first_party_owner()));
 grant select on table lemma_life.browser_step_details to authenticated;
 revoke insert,update,delete,truncate on table lemma_life.browser_step_details from anon,authenticated;
 
@@ -119,3 +119,69 @@ returns boolean language sql security definer set search_path = '' as $$
 $$;
 revoke all on function public.life_browser_record_step_details(uuid,uuid,integer,text,jsonb,text) from public,anon,authenticated,service_role;
 grant execute on function public.life_browser_record_step_details(uuid,uuid,integer,text,jsonb,text) to service_role;
+
+-- Keep the existing audit pagination and receipt IDs intact. Only the owner
+-- can enrich a page of those receipt IDs; no arbitrary storage path is accepted.
+create function public.life_security_browser_details(p_expected_owner uuid,p_ids uuid[])
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.require_owner(p_expected_owner);
+  rows jsonb;
+begin
+  if p_ids is null or pg_catalog.cardinality(p_ids) > 100 then
+    raise exception 'Invalid audit page' using errcode = '22023';
+  end if;
+  with receipts as (
+    select r.id,r.request_key,r.position from lemma_life.mcp_browser_step_receipts r
+      where r.user_id = owner_id and r.id = any(p_ids)
+    union all
+    select r.id,r.request_key,r.position from lemma_life.mcp_browser_safety_receipts r
+      where r.user_id = owner_id and r.id = any(p_ids) and r.event is null
+  ), details as (
+    select r.id,d.kind,d.detail,d.screenshot_path from receipts r
+      join lemma_life.browser_step_details d
+        on (d.user_id,d.request_key,d.position) = (owner_id,r.request_key,r.position)
+    union all
+    select b.request_key,'screenshot','{}'::jsonb,
+      'browser-screens/' || owner_id::text || '/' || b.session_id::text || '/' || b.command_id::text || '.jpg'
+      from lemma_life.browser_calls b
+      join public.life_device_results r on (r.user_id,r.command_id) = (b.user_id,b.command_id)
+      join public.life_grant_uses g on (g.user_id,g.request_key) = (b.user_id,b.request_key)
+      join lemma_life.mcp_call_details a on (a.user_id,a.request_key) = (b.user_id,b.request_key)
+      where b.user_id = owner_id and b.request_key = any(p_ids)
+        and b.operation = 'screenshot' and b.released_at is not null
+        and a.outcome = 'done' and r.outcome = 'done' and r.payload->>'kind' = 'screenshot'
+  )
+  select coalesce(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(d)),'[]'::jsonb) into rows from details d;
+  return rows;
+end
+$$;
+revoke all on function public.life_security_browser_details(uuid,uuid[]) from public,anon,authenticated,service_role;
+grant execute on function public.life_security_browser_details(uuid,uuid[]) to authenticated;
+
+-- Storage signs only a committed, audited screenshot owned by the first-party
+-- caller. OAuth clients with the same user ID are not owners for this purpose.
+create function lemma_life.browser_screenshot_owner_path(p_path text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from lemma_life.browser_calls b
+      join public.life_device_results r on (r.user_id,r.command_id) = (b.user_id,b.command_id)
+      join public.life_grant_uses g on (g.user_id,g.request_key) = (b.user_id,b.request_key)
+      join lemma_life.mcp_call_details a on (a.user_id,a.request_key) = (b.user_id,b.request_key)
+      where b.user_id = lemma_life.first_party_owner() and b.operation = 'screenshot'
+        and b.released_at is not null and a.outcome = 'done' and r.outcome = 'done'
+        and r.payload->>'kind' = 'screenshot'
+        and p_path = 'browser-screens/' || b.user_id::text || '/' || b.session_id::text || '/' || b.command_id::text || '.jpg'
+  )
+$$;
+revoke all on function lemma_life.browser_screenshot_owner_path(text) from public,anon,authenticated,service_role;
+grant execute on function lemma_life.browser_screenshot_owner_path(text) to authenticated;
+
+do $$
+begin
+  if pg_catalog.to_regclass('storage.objects') is not null then
+    execute 'create policy life_browser_screenshot_owner_read on storage.objects for select to authenticated
+      using (bucket_id = ''owner-captures'' and lemma_life.browser_screenshot_owner_path(name))';
+  end if;
+end
+$$;
