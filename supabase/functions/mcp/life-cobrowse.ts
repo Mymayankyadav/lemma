@@ -62,13 +62,21 @@ export async function readCobrowse(db: CobrowseDatabase, caller: OAuthCaller, ke
   const {op,...params} = args;
   if (!isStoredCobrowseRead(op)) throw new Error('Unknown co-browse read');
   const privateResult = await readPrivateCobrowse(db,caller,key,op,params,signal);
-  if (privateResult !== null) return privateResult;
-  // This transaction also verifies the live grant or hand-off and records the
-  // receipt. Do not touch object storage until the transaction has committed.
-  const read = async () => lifeOutcome(await lifeRpc(db,'life_cobrowse_read',{
-    ...lifeCallerArgs(caller),p_request_key:key,p_op:op,p_args:params,
-  },signal));
-  const outcome = await read();
+  if (privateResult !== null && !('personal' in privateResult)) return privateResult;
+  // Only positively identified Personal captures can open Storage. A Personal
+  // capture authorized by a live turn must recheck through that same turn.
+  const read = async (): Promise<LifeCallResult> => {
+    if (privateResult !== null) {
+      const confirmed = await readPrivateCobrowse(db,caller,key,op,params,signal);
+      if (confirmed !== null && 'personal' in confirmed) return {value:confirmed.personal};
+      if (confirmed !== null && 'code' in confirmed) return confirmed;
+      return {code:'refused'};
+    }
+    return lifeOutcome(await lifeRpc(db,'life_cobrowse_read',{
+      ...lifeCallerArgs(caller),p_request_key:key,p_op:op,p_args:params,
+    },signal));
+  };
+  const outcome: LifeCallResult = privateResult === null ? await read() : {value:privateResult.personal};
   if ('code' in outcome) return {code:outcome.code};
   signal.throwIfAborted();
   if (op === 'turn') {
