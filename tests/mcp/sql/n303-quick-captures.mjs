@@ -138,6 +138,8 @@ try{
  await as(null);
  await db.exec(await readFile(new URL('../../../supabase/tests/os_f10k_ai_intake.sql',import.meta.url),'utf8'));
  console.log('PASS OS-F10K private intake transactions');
+ await db.exec(await readFile(new URL('../../../supabase/tests/os_f10k_ai_requests.sql',import.meta.url),'utf8'));
+ console.log('PASS OS-F11 AI requests: propose, auto-approval and every write-time exclusion, decide, undo, bound runs');
 }finally{
  await db.close();
 }

@@ -84,11 +84,28 @@ union all
 select 'life:'||p.id,'life',p.kind,p.title,left(coalesce(p.payload->>'reason',p.payload->>'summary',''),300),p.origin_item_ref,
   case split_part(p.origin_item_ref,':',1) when 'mail' then 'Mail' when 'capture' then 'Quick capture'
     when 'activity' then 'Activity' else 'Life' end,
-  p.run_id,r.client,p.confidence,p.status,false,null,p.decided_by,null,p.created_at,
+  p.run_id,r.client,p.confidence,case when fx.undone_at is not null then 'rejected' else p.status end,false,null,p.decided_by,
+  case when fx.undone_at is null and fx.undo_until>statement_timestamp() then fx.undo_until end,p.created_at,
   jsonb_build_object('family','life','kind',p.kind,'id',p.id,'payload',p.payload)
 from public.life_proposals p
 join owner o on o.id=p.user_id
 left join public.ai_runs r on (r.user_id,r.run_id)=(p.user_id,p.run_id)
+left join public.ai_request_effects fx on (fx.user_id,fx.request_id)=(p.user_id,'life:'||p.id)
+union all
+-- The new kinds (spending, clarify, tag, watch) live in the additive sidecar, not in the closed kind CHECKs above.
+select 'ai:'||a.id,a.family,a.kind,a.title,a.reason,a.origin_item_ref,
+  case split_part(a.origin_item_ref,':',1) when 'mail' then 'Mail' when 'capture' then 'Quick capture'
+    when 'activity' then 'Activity' else initcap(a.family) end,
+  a.run_id,coalesce(r.client,a.created_by_client),a.confidence,
+  case when fx.undone_at is not null then 'rejected'
+    when a.status='pending' and a.expires_at<=statement_timestamp() then 'expired' else a.status end,
+  false,a.expires_at,a.decided_by,
+  case when fx.undone_at is null and fx.undo_until>statement_timestamp() then fx.undo_until end,a.created_at,
+  jsonb_build_object('family',a.family,'kind',a.kind,'id',a.id,'payload',a.payload,'answer',a.answer)
+from public.ai_requests a
+join owner o on o.id=a.user_id
+left join public.ai_runs r on (r.user_id,r.run_id)=(a.user_id,a.run_id)
+left join public.ai_request_effects fx on (fx.user_id,fx.request_id)=(a.user_id,'ai:'||a.id)
 union all
 select 'access:'||a.id,'access',a.scope,'Access request',a.scope,null,c.label,
   null,null,null,

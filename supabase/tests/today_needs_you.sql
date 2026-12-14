@@ -186,6 +186,40 @@ begin
   end;
 end
 $metadata$;
+-- OS-F11: decide() routes by family and keeps each target's own checks.
+do $decide_route$
+declare
+  fixture uuid:=(select site_request from today_owners where name='Owner');
+begin
+  if public.approval_decide('study:'||fixture,'reject')->>'status'<>'rejected' then raise exception 'OS-F11 study decide'; end if;
+  if (select p.status||p.decided_by from public.proposals p where p.id=fixture)<>'rejectedowner' then
+    raise exception 'OS-F11 decide did not reject a study request and record the owner';
+  end if;
+  if public.approval_decide('money:'||fixture,'reject')->>'status'<>'rejected' then raise exception 'OS-F11 money decide'; end if;
+  if (select p.status||p.decided_by from public.money_proposals p where p.id=fixture)<>'rejectedowner' then
+    raise exception 'OS-F11 decide did not reject a money request through the ledger command and record the owner';
+  end if;
+end
+$decide_route$;
+do $decide$
+begin
+  begin
+    perform public.approval_decide('life:'||(select site_request from today_owners where name='Owner'),'approve');
+    raise exception 'OS-F11 a life note was decided without its own flow';
+  exception when sqlstate '22023' then null;
+  end;
+  begin
+    perform public.approval_decide('browser:'||(select site_request from today_owners where name='Owner'),'approve');
+    raise exception 'OS-F11 a browser request was decided through decide';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.approval_decide('study:'||(select site_request from today_owners where name='Other'),'reject');
+    raise exception 'OS-F11 another owner request was decided';
+  exception when sqlstate 'P0002' then null;
+  end;
+end
+$decide$;
 select pg_temp.today_identity('Other');
 select pg_temp.today_assert(
   (select count(distinct family) from public.approval_inbox)=5

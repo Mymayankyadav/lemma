@@ -41,7 +41,7 @@ revoke all on function lemma_life.ai_intake_items(uuid,text[]) from public,anon,
 
 -- Serialize run work for an owner, sharing the pause lock used by start.
 -- Run finish locks the run row as well, so it cannot race a lease or annotation.
-create function lemma_life.ai_lock_intake_run(p_owner uuid,p_run_id uuid)
+create function lemma_life.ai_lock_intake_run(p_owner uuid,p_run_id uuid,p_oauth_client uuid default null)
 returns public.ai_runs language plpgsql set search_path = '' as $lock$
 declare
   r public.ai_runs;
@@ -50,15 +50,18 @@ begin
   select s.paused into paused from public.ai_processing_settings s where s.user_id=p_owner for update;
   select * into r from public.ai_runs where (user_id,run_id)=(p_owner,p_run_id) for update;
   if not found then raise exception 'Run not found' using errcode='P0002'; end if;
+  if r.oauth_client_id is distinct from p_oauth_client then
+    raise exception 'Run belongs to another connection' using errcode='42501';
+  end if;
   if paused is distinct from false or r.status<>'running' then
     raise exception 'Run is not active' using errcode='22023';
   end if;
   return r;
 end
 $lock$;
-revoke all on function lemma_life.ai_lock_intake_run(uuid,uuid) from public,anon,authenticated,service_role;
+revoke all on function lemma_life.ai_lock_intake_run(uuid,uuid,uuid) from public,anon,authenticated,service_role;
 
-create function public.ai_intake_next(p_owner uuid,p_run_id uuid,p_limit integer,p_kinds text[])
+create function public.ai_intake_next(p_owner uuid,p_run_id uuid,p_limit integer,p_kinds text[],p_oauth_client uuid default null)
 returns jsonb language plpgsql security definer set search_path = '' as $next$
 declare
   r public.ai_runs;
@@ -78,7 +81,7 @@ begin
     or not p_kinds <@ array['mail','capture','activity'] then
     raise exception 'Invalid intake selection' using errcode='22023';
   end if;
-  r:=lemma_life.ai_lock_intake_run(p_owner,p_run_id);
+  r:=lemma_life.ai_lock_intake_run(p_owner,p_run_id,p_oauth_client);
   perform set_config('lemma.source',r.client,true);
   perform set_config('lemma.tool','intake.next',true);
   perform set_config('lemma.summary','Lease AI intake items',true);
@@ -109,11 +112,11 @@ begin
   return items;
 end
 $next$;
-revoke all on function public.ai_intake_next(uuid,uuid,integer,text[]) from public,anon,authenticated,service_role;
-grant execute on function public.ai_intake_next(uuid,uuid,integer,text[]) to service_role;
+revoke all on function public.ai_intake_next(uuid,uuid,integer,text[],uuid) from public,anon,authenticated,service_role;
+grant execute on function public.ai_intake_next(uuid,uuid,integer,text[],uuid) to service_role;
 
 create function public.ai_intake_annotate(p_owner uuid,p_run_id uuid,p_lease_id uuid,p_item_ref text,
-  p_tags jsonb,p_summary text,p_state text)
+  p_tags jsonb,p_summary text,p_state text,p_oauth_client uuid default null)
 returns jsonb language plpgsql security definer set search_path = '' as $annotate$
 declare
   r public.ai_runs;
@@ -139,13 +142,14 @@ begin
   digest:=sha256(convert_to(jsonb_build_object('tags',p_tags,'summary',p_summary,'state',p_state)::text,'UTF8'));
   -- Terminal retries may return the same receipt even after finish; they do not write.
   select * into st from public.ai_item_state where (user_id,item_ref)=(p_owner,p_item_ref);
-  if st.run_id=p_run_id and st.annotated_lease_id=p_lease_id then
+  if st.run_id=p_run_id and st.annotated_lease_id=p_lease_id
+    and exists(select 1 from public.ai_runs rr where (rr.user_id,rr.run_id)=(p_owner,p_run_id) and rr.oauth_client_id is not distinct from p_oauth_client) then
     if st.annotation_digest is distinct from digest then
       raise exception 'Annotation already recorded with different input' using errcode='22023';
     end if;
     return jsonb_build_object('item_ref',st.item_ref,'state',st.state,'processed_at',st.processed_at);
   end if;
-  r:=lemma_life.ai_lock_intake_run(p_owner,p_run_id);
+  r:=lemma_life.ai_lock_intake_run(p_owner,p_run_id,p_oauth_client);
   select * into st from public.ai_item_state where (user_id,item_ref)=(p_owner,p_item_ref) for update;
   if st.run_id=p_run_id and st.annotated_lease_id=p_lease_id then
     if st.annotation_digest is distinct from digest then
@@ -183,8 +187,8 @@ begin
   return jsonb_build_object('item_ref',st.item_ref,'state',st.state,'processed_at',st.processed_at);
 end
 $annotate$;
-revoke all on function public.ai_intake_annotate(uuid,uuid,uuid,text,jsonb,text,text) from public,anon,authenticated,service_role;
-grant execute on function public.ai_intake_annotate(uuid,uuid,uuid,text,jsonb,text,text) to service_role;
+revoke all on function public.ai_intake_annotate(uuid,uuid,uuid,text,jsonb,text,text,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.ai_intake_annotate(uuid,uuid,uuid,text,jsonb,text,text,uuid) to service_role;
 
 -- An owner's remove is a durable tombstone. Neither rule materialization nor
 -- annotation can replace it; adding a tag again is an explicit owner action.
@@ -216,7 +220,7 @@ revoke all on function public.ai_set_item_tag(text,uuid,boolean) from public,ano
 grant execute on function public.ai_set_item_tag(text,uuid,boolean) to authenticated;
 
 create function public.ai_watches_update(p_owner uuid,p_run_id uuid,p_watch_id uuid,p_status text,
-  p_linked_item_refs text[],p_next_check_hint timestamptz)
+  p_linked_item_refs text[],p_next_check_hint timestamptz,p_oauth_client uuid default null)
 returns jsonb language plpgsql security definer set search_path = '' as $watch$
 declare r public.ai_runs; w public.ai_watches;
 begin
@@ -226,7 +230,7 @@ begin
     perform set_config('lemma.summary','Update AI watch status',true);
     raise exception 'Trusted dispatcher required' using errcode='42501';
   end if;
-  r:=lemma_life.ai_lock_intake_run(p_owner,p_run_id);
+  r:=lemma_life.ai_lock_intake_run(p_owner,p_run_id,p_oauth_client);
   if p_watch_id is null or p_status is null or char_length(p_status)>200
     or p_linked_item_refs is null or cardinality(p_linked_item_refs)>200
     or array_position(p_linked_item_refs,null) is not null
@@ -245,5 +249,5 @@ begin
   return to_jsonb(w)-'user_id';
 end
 $watch$;
-revoke all on function public.ai_watches_update(uuid,uuid,uuid,text,text[],timestamptz) from public,anon,authenticated,service_role;
-grant execute on function public.ai_watches_update(uuid,uuid,uuid,text,text[],timestamptz) to service_role;
+revoke all on function public.ai_watches_update(uuid,uuid,uuid,text,text[],timestamptz,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.ai_watches_update(uuid,uuid,uuid,text,text[],timestamptz,uuid) to service_role;

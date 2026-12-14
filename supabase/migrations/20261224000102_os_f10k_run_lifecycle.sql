@@ -1,7 +1,7 @@
 -- OS-F10K: private service transactions for the run lifecycle. The MCP
 -- transport must authorize the owner and required Life grants before calling
 -- either RPC. No connector access or automatic decisions are enabled here.
-create function public.ai_runs_start(p_owner uuid,p_client text,p_trigger text)
+create function public.ai_runs_start(p_owner uuid,p_client text,p_trigger text,p_oauth_client uuid default null)
 returns jsonb language plpgsql security definer set search_path = '' as $start$
 declare
   run public.ai_runs;
@@ -49,8 +49,8 @@ begin
   end if;
   select r.cursor into previous_cursor from public.ai_runs r where r.user_id=p_owner
     and r.status='completed' order by r.finished_at desc,r.run_id desc limit 1;
-  insert into public.ai_runs(user_id,client,trigger,cursor)
-    values(p_owner,p_client,p_trigger,previous_cursor) returning * into run;
+  insert into public.ai_runs(user_id,client,trigger,cursor,oauth_client_id)
+    values(p_owner,p_client,p_trigger,previous_cursor,p_oauth_client) returning * into run;
   return pg_catalog.jsonb_build_object(
     'status','running','run_id',run.run_id,'cursor',run.cursor,
     'tags',(select coalesce(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(t)-'user_id' order by t.name,t.id),'[]'::jsonb)
@@ -62,10 +62,11 @@ begin
   );
 end
 $start$;
-revoke all on function public.ai_runs_start(uuid,text,text) from public, anon, authenticated, service_role;
-grant execute on function public.ai_runs_start(uuid,text,text) to service_role;
+revoke all on function public.ai_runs_start(uuid,text,text,uuid) from public, anon, authenticated, service_role;
+grant execute on function public.ai_runs_start(uuid,text,text,uuid) to service_role;
 
-create function public.ai_runs_finish(p_owner uuid,p_run_id uuid,p_cursor text,p_counts jsonb,p_status text,p_error text default null)
+create function public.ai_runs_finish(p_owner uuid,p_run_id uuid,p_cursor text,p_counts jsonb,p_status text,p_error text default null,
+  p_oauth_client uuid default null)
 returns jsonb language plpgsql security definer set search_path = '' as $finish$
 declare
   run public.ai_runs;
@@ -96,6 +97,9 @@ begin
   if auto_count>proposed_count then raise exception 'Invalid run counts' using errcode='22023'; end if;
   select * into run from public.ai_runs where user_id=p_owner and run_id=p_run_id for update;
   if not found then raise exception 'Run not found' using errcode='P0002'; end if;
+  if run.oauth_client_id is distinct from p_oauth_client then
+    raise exception 'Run belongs to another connection' using errcode='42501';
+  end if;
   perform pg_catalog.set_config('lemma.source',run.client,true);
   perform pg_catalog.set_config('lemma.tool','runs.finish',true);
   perform pg_catalog.set_config('lemma.summary','Finish AI intake run',true);
@@ -112,5 +116,5 @@ begin
   return pg_catalog.to_jsonb(run)-'user_id';
 end
 $finish$;
-revoke all on function public.ai_runs_finish(uuid,uuid,text,jsonb,text,text) from public, anon, authenticated, service_role;
-grant execute on function public.ai_runs_finish(uuid,uuid,text,jsonb,text,text) to service_role;
+revoke all on function public.ai_runs_finish(uuid,uuid,text,jsonb,text,text,uuid) from public, anon, authenticated, service_role;
+grant execute on function public.ai_runs_finish(uuid,uuid,text,jsonb,text,text,uuid) to service_role;

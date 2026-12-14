@@ -21,6 +21,8 @@ create table public.ai_runs (
   user_id uuid not null references auth.users(id) on delete cascade,
   run_id uuid not null default gen_random_uuid(),
   client text not null check (client in ('claude','chatgpt','other')),
+  -- The verified OAuth connection which started the run; every later call must come from it.
+  oauth_client_id uuid,
   trigger text not null check (trigger in ('schedule','manual')),
   started_at timestamptz not null default statement_timestamp(),
   finished_at timestamptz,
