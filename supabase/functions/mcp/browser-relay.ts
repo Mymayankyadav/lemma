@@ -187,6 +187,40 @@ function releaseCobrowseResult(outcome: LifeCallResult, command: JsonObject, obs
   return 'value' in outcome ? {value:{status:'done',...details}} : {code:outcome.code,details};
 }
 
+// Record metadata only, after the existing release transaction. Never copy a
+// step object wholesale: text, selectors and credentials are not audit details.
+async function recordStepDetails(db: LifeDatabase, owner: string, key: string, steps: unknown[], signal: AbortSignal) {
+  const fields: Record<string, readonly string[]> = {
+    navigate:[],click:[],fill_text:[],select:[],scroll:['direction','viewport_steps'],secure_fill:[],
+    check:['checked'],go:['url'],back:[],forward:[],reload:[],tab_open:['url'],tab_switch:['tab'],
+    tab_close:['tab'],key:['key','repeat'],type_focused:[],wait:['ms'],
+    tap:['screenshot','x','y','count'],drag:['screenshot','from_x','from_y','to_x','to_y'],
+    scroll_at:['screenshot','x','y','dx','dy'],
+  };
+  for (const [index,step] of steps.entries()) {
+    if (!isObject(step) || typeof step.kind !== 'string' || !Object.hasOwn(fields,step.kind)) continue;
+    const detail: JsonObject = {};
+    for (const field of fields[step.kind]) {
+      const value = step[field];
+      if (field === 'url' && typeof value === 'string') {
+        try {
+          const parsed = new URL(value);
+          if (parsed.protocol === 'https:' || parsed.protocol === 'http:') detail.url = parsed.origin;
+        } catch { /* Never retain an unparsed URL. */ }
+      } else if (typeof value === 'boolean' || typeof value === 'number' && Number.isInteger(value) ||
+          typeof value === 'string' && ['key','screenshot','tab','direction'].includes(field)) detail[field] = value;
+    }
+    const request = db.rpc('life_browser_record_step_details',{
+      p_owner:owner,p_request_key:key,p_position:index+1,p_kind:step.kind,p_detail:detail,p_screenshot_path:null,
+    });
+    const {data,error} = await (request.abortSignal?.(signal) ?? request);
+    signal.throwIfAborted();
+    // A rolling deployment can still have the old database schema.
+    if (isObject(error) && (error.code === 'PGRST202' || error.code === '42883')) return;
+    if (error || data !== true) throw new Error('Browser detail transaction failed');
+  }
+}
+
 export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: string, tool: 'browser_read' | 'browser_act',
   args: JsonObject, signal: AbortSignal, clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
   const op = tool === 'browser_act' ? 'act' : String(args.op);
@@ -245,6 +279,11 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
       p_valid:result === undefined || result.state === 'closed' || verified,
     },signal);
     const outcome = lifeOutcome(final);
+    if (!cobrowse && op === 'act' && command.protocol_version === 3 && verified &&
+        Array.isArray(queuedSteps) && queuedSteps.length <= 5 && 'value' in outcome &&
+        outcome.value.status === 'done' && outcome.value.session === command.session_id) {
+      await recordStepDetails(db,caller.owner,key,queuedSteps,signal);
+    }
     if (cobrowse) return verified ? releaseCobrowseResult(outcome,command,observed) : browserCode(outcome);
     if (verified && (secure || isStoredBrowserSafetyResult(observed))) return releaseSafetyResult(outcome,command,observed);
     if (secure || (tool === 'browser_act' && !verified)) return browserCode(outcome);
