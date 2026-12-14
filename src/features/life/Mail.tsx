@@ -17,6 +17,8 @@ import {AddLifeCalendarItem} from './CalendarItem';
 import {LifeGate, LifePanel} from './Layout';
 import {LifeActionSheets} from './LifeActionSheets';
 import {useLifeActions, type LifeActions} from './LifeActions';
+import {useAiMail} from '../proposals/useAiInbox';
+import {emptyMailAiFilter,MailAiDetail,MailAiFilters,MailAiPreview,mailMatchesAi,mailUnprocessed} from './MailAi';
 import {LifeItemDetail, LifeItemRow} from './LifeItem';
 import {markLifeMailOpened, useLifeMailFeed, useLifeMailMessage, visibleLifeRows} from './LifeQueries';
 import {LifeReconnect, LifeSourceStatus} from './LifeSources';
@@ -77,11 +79,19 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
 }) {
   const compact = v12On();
   const [showFilters, setShowFilters] = useState(false);
-  const active = filter !== 'All' || (compact && tags.length > 0);
+  const aiEnabled=isFlagOn('aiInbox')&&!demo;
+  const [aiFilter,setAiFilter]=useState(emptyMailAiFilter);
+  const aiActive=aiEnabled&&(!!aiFilter.tag||aiFilter.state!=='all'||aiFilter.source!=='all');
+  const active = filter !== 'All' || (compact && tags.length > 0)||aiActive;
   const messages = useLifeMailFeed(demo, filter, search, compact ? tags : []);
-  const reset = () => {setFilter('All'); setTags([]);};
+  const reset = () => {setFilter('All'); setTags([]);setAiFilter(emptyMailAiFilter);};
   const sources = useQuery({queryKey: integrationQueryKey(demo), queryFn: () => readIntegrations(demo)});
-  const rows = visibleLifeRows(messages.data);
+  const loadedRows = visibleLifeRows(messages.data);
+  const ai=useAiMail(aiEnabled,loadedRows.map(row=>'mail:'+row.id));
+  const aiData=aiEnabled&&ai.isSuccess?ai.data:undefined;
+  const rows=aiActive?(aiData?loadedRows.filter(row=>mailMatchesAi(row,aiData,aiFilter)):[]):loadedRows;
+  const notProcessed=aiData?loadedRows.filter(row=>mailUnprocessed(row,aiData)).length:0;
+  const lastRun=aiData?.settings.runs.find(run=>run.finished_at);
   const gmail = sources.data?.find(source => source.provider === 'gmail');
   const reconnect = gmail && (gmail.status === 'needs_auth' || gmail.status === 'error');
   const imsc = rows.some(row => /^imsc\b/i.test(row.source?.label ?? ''));
@@ -114,6 +124,7 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
             <label><input type="checkbox" checked={filter === 'Unread'}
               onChange={event => setFilter(event.target.checked ? 'Unread' : 'All')}/>Unread</label>
           </fieldset>
+          {aiData&&<MailAiFilters data={aiData} filter={aiFilter} onChange={setAiFilter}/>}
           <button type="button" className="v8-control v8-action-button" onClick={reset}>Reset filters</button>
         </div>
       </Sheet>
@@ -139,11 +150,14 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
         to="/settings?section=integrations">Connect</Link>}
     </div>}
     {!compact && <V8Segmented label="Mail filter" options={filterOptions} value={filter} onChange={setFilter}/>}
+    {!compact&&aiData&&<details><summary>AI mail filters</summary><MailAiFilters data={aiData} filter={aiFilter} onChange={setAiFilter}/></details>}
+    {aiData&&<p className="life-v8-muted">{lastRun?'AI last ran '+new Date(lastRun.finished_at!).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',timeZone:zone}):'AI has not completed a run'} · {notProcessed} not processed yet{messages.hasNextPage?' (loaded messages)':''}</p>}
+    {aiEnabled&&ai.isError&&<p role="alert">AI mail details could not load. <button type="button" onClick={()=>void ai.refetch()}>Try again</button></p>}
     {filter === 'Unread' && <p className="life-v8-muted">Messages you haven’t opened in Life.</p>}
     <section className={compact ? 'life-v8-feed-group life-mail-messages' : 'life-v8-feed-group'} aria-labelledby="life-mail-messages">
       <h3 id="life-mail-messages" className={compact ? 'v7-sr-only' : undefined}>Messages</h3>
-      {messages.isPending && !offline && <Skeleton label="Loading mail" rows={3}/>}
-      {!offline && messages.isSuccess && !rows.length &&
+      {(messages.isPending||(aiActive&&ai.isPending)) && !offline && <Skeleton label="Loading mail" rows={3}/>}
+      {!offline && messages.isSuccess && (!aiActive||!!aiData) && !rows.length &&
         <LifeEmpty title={search.trim() ? 'No matching mail' : !active ? 'No indexed mail' : compact && tags.length ? 'No matching mail' :
           filter === 'Unread' ? 'No unread mail' : `No ${filter.toLowerCase()}`}
           detail={!search.trim() && !active ? 'Messages will appear here when connected sources have synced.' : undefined}
@@ -151,7 +165,7 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
             {label: 'Show all mail', onClick: reset}}/>}
       {rows.length > 0 && <ul className="life-v8-feed-list" role="list">
         {rows.map(row => <LifeItemRow key={row.id} item={{kind: 'mail', row}} zone={zone} offline={offline}
-          actions={actions} compact={compact} onOpen={() => onOpen(row.id)}/>)}
+          actions={actions} compact={compact} aiPreview={aiData?<MailAiPreview row={row} data={aiData}/>:undefined} onOpen={() => onOpen(row.id)}/>)}
       </ul>}
       {messages.isFetchingNextPage && <Skeleton label="Loading more mail" rows={2}/>}
       {messages.hasNextPage && <button type="button" className="v8-control v8-action-button"
@@ -211,6 +225,7 @@ function MailDetailV8({id, demo, zone, offline, actions, information, onBack}: V
     {item && <>
       <h2 className="life-v8-title" tabIndex={-1} ref={heading}>{item.row.subject}</h2>
       <LifeItemDetail item={item} zone={zone} offline={offline} actions={actions}/>
+      {isFlagOn('aiInbox')&&!demo&&<MailAiDetail key={item.row.id} row={item.row} offline={offline}/>}
       <Link className="v8-control v8-action-button" to="/life?calendar=1">View saved calendar details</Link>
     </>}
     <LifeActionSheets actions={actions} zone={zone} offline={offline}/>

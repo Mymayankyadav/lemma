@@ -14,3 +14,9 @@
 .ai-settings-form{display:grid;gap:8px;padding:12px;border-bottom:1px solid var(--hair)}
 .ai-settings-form label{display:grid;gap:4px}
 .ai-settings-form input:not([type=checkbox]),.ai-settings-form textarea,.ai-settings-form select{min-width:0;padding:8px;border:1px solid var(--hair);border-radius:6px;background:var(--paper);color:var(--ink)}
+
+.life-mail-ai-preview{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.life-mail-ai-preview .life-mail-summary{width:100%}
+.life-mail-tag[data-origin=ai]{color:var(--ink);background:var(--paper-2)}
+.life-mail-tag[data-origin=owner]{border:1px solid currentColor;background:transparent}
+.life-mail-ai-suggested:not([data-pinned=true]):not([aria-pressed=true]){border:1px dashed currentColor}

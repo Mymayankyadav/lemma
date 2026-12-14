@@ -34,7 +34,7 @@ export function AiSettingsPanel({rulesOnly=false}:{rulesOnly?:boolean}){
  const query=useAiSettings(true),command=useAiCommand(),settings=useSettings(),cache=useQueryClient(),[error,setError]=useState('');
  const enable=useSettingsOwnerMutation(async(value:boolean,scope)=>{if(!settings.data)throw new Error('Settings unavailable');await writeOwnerSettings({flags:{...settings.data.flags,aiIntake:value}},scope);},async()=>{await cache.invalidateQueries({queryKey:['settings']});});
  const busy=command.isPending||enable.isPending;
- const save:Save=operation=>{if(busy)return;setError('');command.mutate(operation,{onError:()=>setError('Could not confirm the change. Refresh before trying again.')});};
+ const save:Save=operation=>{if(busy)return;setError('');void command.mutateAsync(operation).catch(()=>setError('Could not confirm the change. Refresh before trying again.'));};
  if(getMode()==='demo')return <p>AI processing requires a signed-in workspace.</p>;
  if(query.isPending||(!rulesOnly&&settings.isPending))return <Skeleton/>;
  if(query.isError||(!rulesOnly&&settings.isError)||!query.data)return <p role="alert">AI settings could not load. <Button onClick={()=>{void query.refetch();void settings.refetch();}}>Try again</Button></p>;
