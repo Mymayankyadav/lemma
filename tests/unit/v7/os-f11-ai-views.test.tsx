@@ -7,8 +7,8 @@ import type {ApprovalInboxRow} from '../../../src/data/approval-inbox';
 import type {AiMailData,AiTag} from '../../../src/data/ai-inbox';
 import type {MailMessage} from '../../../src/data/life/feed';
 import {ApprovalRow} from '../../../src/features/proposals/AiInbox';
-import {ApprovalRules} from '../../../src/features/settings/v8/AiSettings';
-import {MailAiPreview,MailAiFilters,emptyMailAiFilter} from '../../../src/features/life/MailAi';
+import {ApprovalRules,aiSettingsSearchRows,demoAiSettings} from '../../../src/features/settings/v8/AiSettings';
+import {MailAiPreview,MailAiFilters,emptyMailAiFilter,readMailPins,writeMailPins,mailMatchesAi} from '../../../src/features/life/MailAi';
 import {CaptureOutcome} from '../../../src/features/proposals/CaptureOutcome';
 
 vi.mock('../../../src/ui/MathText',()=>({MathText:({source}:{source:string})=><span>{source}</span>}));
@@ -66,5 +66,53 @@ describe('OS-F11 views',()=>{
  });
  it('shows capture request and applied counts',()=>{
   render(<CaptureOutcome id={id}/>);expect(host.textContent).toContain('3 requests · 2 applied');
+ });
+});
+
+describe('OS-F11 continuation',()=>{
+ it('keeps pins across reads and isolates owners',()=>{
+  const a='os-f11-owner-a',b='os-f11-owner-b';
+  try{
+   writeMailPins(a,['ai']);writeMailPins(b,['other']);
+   expect(readMailPins(a)).toEqual(['ai']);expect(readMailPins(b)).toEqual(['other']);
+   expect(readMailPins(null)).toEqual([]);
+   writeMailPins(a,[]);expect(readMailPins(a)).toEqual([]);expect(readMailPins(b)).toEqual(['other']);
+  }finally{localStorage.removeItem('lemma:ai-mail:pinned:'+a);localStorage.removeItem('lemma:ai-mail:pinned:'+b);}
+ });
+ it('registers AI search only under its flag and provides demo data',()=>{
+  expect(aiSettingsSearchRows(false)).toEqual([]);
+  expect(aiSettingsSearchRows(true)[0]).toMatchObject({label:'AI',href:'/settings?section=ai'});
+  expect(aiSettingsSearchRows(true)[0].synonyms).toContain('approval rules');
+  expect(demoAiSettings.tags[0].name).toBe('Seminar');expect(demoAiSettings.watches[0].tag_ids).toContain(demoAiSettings.tags[0].id);
+ });
+ it('offers card faces and edits with the current card as fallback',()=>{
+  const row={...base,family:'study',kind:'card_edit',request_id:'study:'+id,preview:{family:'study',kind:'card_edit',id,project_id:id,payload:{front:'New question',note_no:1}},currentCard:{front:'Old question',back:'Answer',type:'basic'}} as ApprovalInboxRow;
+  render(<ApprovalRow row={row} now={now} hidden={false} busy={false} onDecision={vi.fn()} onUndo={vi.fn()}/>);
+  expect(host.textContent).toContain('Old question');expect(host.textContent).toContain('New question');expect(host.textContent).toContain('Answer');
+  flushSync(()=>buttons().find(button=>button.textContent==='Edit fields')!.click());
+  expect([...host.querySelectorAll('textarea')].map(node=>node.value)).toEqual(['New question','Answer']);
+  flushSync(()=>buttons().find(button=>button.textContent==='Cancel edits')!.click());
+  expect(host.querySelector('textarea')).toBeNull();
+ });
+ it('answers clarify options using the contract choice id',()=>{
+  const row={...base,family:'life',kind:'clarify',request_id:'ai:'+id,preview:{family:'life',kind:'clarify',id,payload:{question:'Choose',options:[{id:'yes',label:'Yes'}],allow_text:false},answer:null}} as ApprovalInboxRow;
+  const decide=vi.fn();
+  render(<ApprovalRow row={row} now={now} hidden={false} busy={false} onDecision={decide} onUndo={vi.fn()}/>);
+  expect(buttons().find(button=>button.textContent==='Approve')!.disabled).toBe(true);
+  flushSync(()=>host.querySelector<HTMLInputElement>('input[type=radio]')!.click());
+  flushSync(()=>buttons().find(button=>button.textContent==='Approve')!.click());
+  expect(decide).toHaveBeenCalledWith(row,'approve',{choice_id:'yes'});
+ });
+ it('renders receipt details only for a visible request',()=>{
+  const row={...moneyRow,preview:{family:'money',kind:'spending',id,payload:{merchant:'Market',amount_minor:12500,value_on:'2026-12-14',evidence:{kind:'receipt'}},answer:null}} as ApprovalInboxRow;
+  render(<ApprovalRow row={row} now={now} hidden={false} busy={false} onDecision={vi.fn()} onUndo={vi.fn()}/>);
+  const receipt=host.querySelector('[aria-label="Receipt preview"]');
+  expect(receipt?.textContent).toContain('Market');expect(receipt?.textContent).toContain('125.00');expect(receipt?.textContent).toContain('2026-12-14');
+ });
+ it('matches metadata for messages beyond the first page',()=>{
+  const late={...mail,id:'late'};
+  const corpus={...data,tags:[...data.tags,{item_ref:'mail:late',tag_id:'ai',source:'ai' as const,removed:false}],states:[{item_ref:'mail:late',state:'needs_owner' as const,summary:null}]};
+  const filter={tag:'ai',state:'needs_owner' as const,source:'ai' as const};
+  expect(mailMatchesAi(mail,corpus,filter)).toBe(false);expect(mailMatchesAi(late,corpus,filter)).toBe(true);
  });
 });
