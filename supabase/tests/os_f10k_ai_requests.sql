@@ -207,6 +207,178 @@ begin
   reset role;
   update public.approval_policies set daily_cap=null where id=pol;
 
+
+  -- OS-F11: category policy is bookkeeping only. Keep the exact classification
+  -- (including version and split metadata) for every path that must not apply.
+  declare
+    entry_no bigint;
+    class_id uuid;
+    original jsonb;
+    previous jsonb;
+    applied jsonb;
+    category_id uuid;
+    category_key text;
+    category_policy uuid;
+    grant_id uuid;
+    args jsonb;
+    result jsonb;
+    approved_id text;
+    expired_id text;
+    pending_id text;
+    proposals_before bigint;
+    history_before bigint;
+    split_patch jsonb;
+  begin
+    select e.entry_no,c.id,to_jsonb(c) into strict entry_no,class_id,original
+      from public.money_entries e join public.money_classifications c on (c.user_id,c.entry_id)=(e.user_id,e.id)
+      where e.user_id=u and e.kind='purchase' and e.merchant_text='Campus Cafe';
+    select k.id,k.key into strict category_id,category_key from public.money_categories k
+      where k.user_id=u and k.kind='expense' and not k.archived
+        and k.id::text is distinct from original#>>'{splits,0,categoryId}'
+      order by k.key limit 1;
+    select id into strict category_policy from public.approval_policies
+      where user_id=u and family='money' and kind='categorise' and origin='*';
+    args:=jsonb_build_object('run_id',run1,'kind','categorise','reason','Receipt classification',
+      'confidence',0.99,'payload',jsonb_build_object('items',jsonb_build_array(jsonb_build_object(
+        'entryNo',entry_no,'categoryKey',category_key))));
+    select count(*) into proposals_before from public.money_proposals where user_id=u;
+    select count(*) into history_before from public.money_action_history where user_id=u;
+    begin
+      perform lemma_life.ai_propose_category(u,oauth_a,args||'{"idempotency_key":"category-no-grant"}');
+      raise exception 'Category proposal without a Money grant accepted';
+    exception when insufficient_privilege then null;
+    end;
+    if (select to_jsonb(c) from public.money_classifications c where c.id=class_id) is distinct from original
+      or (select count(*) from public.money_proposals where user_id=u)<>proposals_before
+      or (select count(*) from public.money_action_history where user_id=u)<>history_before then
+      raise exception 'Grant refusal wrote category data';
+    end if;
+
+    insert into public.money_grants(user_id,label,oauth_client_id,scopes,purposes,expires_at)
+      values(u,'Category review',oauth_a::text,array['money.propose'],array['review'],now()+interval '1 day')
+      returning id into grant_id;
+    result:=lemma_life.ai_propose_category(u,oauth_a,args||'{"idempotency_key":"category-low","confidence":0.89}');
+    pending_id:=result->>'request_id';
+    if result->>'status' is distinct from 'pending'
+      or not exists(select 1 from public.money_proposals p where 'money:'||p.id=pending_id
+        and p.user_id=u and p.status='pending' and p.decided_by is null and p.ai_category_undo_until is null)
+      or (select to_jsonb(c) from public.money_classifications c where c.id=class_id) is distinct from original
+      or (select count(*) from public.money_action_history where user_id=u)<>history_before then
+      raise exception 'Low confidence wrote classification or did not wait: %',result;
+    end if;
+
+    result:=lemma_life.ai_propose_category(u,oauth_a,args||'{"idempotency_key":"category-undo"}');
+    approved_id:=result->>'request_id';
+    if result->>'status' is distinct from 'approved' or result->>'decided_by' is distinct from 'policy:'||category_policy
+      or (result->>'undo_until')::timestamptz not between clock_timestamp()+interval '6 days 23 hours'
+        and clock_timestamp()+interval '7 days' then
+      raise exception 'Category did not auto-approve with a seven-day deadline: %',result;
+    end if;
+    select to_jsonb(c) into strict applied from public.money_classifications c where c.id=class_id;
+    if applied->'splits' is distinct from jsonb_set(original->'splits','{0,categoryId}',to_jsonb(category_id))
+      or (applied->>'version')::int<>(original->>'version')::int+1 then
+      raise exception 'Category approval did not preserve the other split fields';
+    end if;
+    select count(*) into history_before from public.money_action_history where user_id=u;
+    update public.approval_policies set daily_cap=1 where user_id=u and id=category_policy;
+    result:=lemma_life.ai_propose_category(u,oauth_a,args||'{"idempotency_key":"category-cap"}');
+    if result->>'status' is distinct from 'pending'
+      or not exists(select 1 from public.money_proposals p where 'money:'||p.id=result->>'request_id'
+        and p.status='pending' and p.decided_by is null)
+      or (select to_jsonb(c) from public.money_classifications c where c.id=class_id) is distinct from applied
+      or (select count(*) from public.money_action_history where user_id=u)<>history_before then
+      raise exception 'Category cap did not hold: %',result;
+    end if;
+    update public.approval_policies set daily_cap=null where user_id=u and id=category_policy;
+
+    claims:=jsonb_build_object('iss','https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1','role','authenticated',
+      'aud','authenticated','is_anonymous',false,'sub',u,'session_id',sess);
+    perform set_config('request.jwt.claims',claims::text,true);
+    perform set_config('test.uid',u::text,true);
+    set local role authenticated;
+    result:=public.approval_undo(approved_id);
+    if result->'undone' is distinct from 'true'::jsonb
+      or not exists(select 1 from public.approval_inbox where request_id=approved_id
+        and status='rejected' and undo_until is null) then
+      raise exception 'Undone category is still shown as applied: %',result;
+    end if;
+    begin
+      perform public.approval_undo(approved_id);
+      raise exception 'Category undone twice';
+    exception when sqlstate '22023' then null;
+    end;
+    reset role;
+    select to_jsonb(c) into strict previous from public.money_classifications c where c.id=class_id;
+    if previous->'splits' is distinct from original->'splits'
+      or (previous->>'version')::int<>(applied->>'version')::int+1
+      or not exists(select 1 from public.money_proposals p where 'money:'||p.id=approved_id and p.ai_category_undone_at is not null) then
+      raise exception 'Undo did not restore the original category';
+    end if;
+
+    result:=lemma_life.ai_propose_category(u,oauth_a,args||'{"idempotency_key":"category-expired"}');
+    expired_id:=result->>'request_id';
+    if result->>'status' is distinct from 'approved' then raise exception 'Expiry fixture not applied: %',result; end if;
+    update public.money_proposals set ai_category_undo_until=clock_timestamp()-interval '1 second'
+      where user_id=u and 'money:'||id=expired_id;
+    select to_jsonb(c) into strict applied from public.money_classifications c where c.id=class_id;
+    select count(*) into history_before from public.money_action_history where user_id=u;
+    set local role authenticated;
+    begin
+      perform public.approval_undo(expired_id);
+      raise exception 'Category undone after seven days';
+    exception when sqlstate '22023' then null;
+    end;
+    if not exists(select 1 from public.approval_inbox where request_id=expired_id
+      and status='approved' and undo_until is null) then raise exception 'Expired undo changed the Inbox item'; end if;
+    reset role;
+    if (select to_jsonb(c) from public.money_classifications c where c.id=class_id) is distinct from applied
+      or (select count(*) from public.money_action_history where user_id=u)<>history_before then
+      raise exception 'Expired undo wrote category data';
+    end if;
+
+    -- A real split entry must remain waiting even for a category-only request.
+    split_patch:=jsonb_build_array(
+      jsonb_set(applied#>'{splits,0}','{amountBaseMinor}','20000'),
+      jsonb_set(jsonb_set(applied#>'{splits,0}','{amountBaseMinor}','25000'),
+        '{categoryId}',original#>'{splits,0,categoryId}'));
+    result:=lemma_money.command(u,jsonb_build_object('operationId',gen_random_uuid(),'schemaVersion',1,
+      'resource','money_classifications','operation','classify','target',jsonb_build_object('id',class_id),
+      'expectedVersion',(applied->>'version')::int,'patch',jsonb_build_object('splits',split_patch)),'app',null);
+    if result->>'status' is distinct from 'applied' then raise exception 'Split fixture failed: %',result; end if;
+    select to_jsonb(c) into strict previous from public.money_classifications c where c.id=class_id;
+    if jsonb_array_length(previous->'splits')<>2 then raise exception 'Expected a split transaction'; end if;
+    select count(*) into history_before from public.money_action_history where user_id=u;
+    result:=lemma_life.ai_propose_category(u,oauth_a,args||'{"idempotency_key":"category-split"}');
+    if result->>'status' is distinct from 'pending'
+      or not exists(select 1 from public.money_proposals p where 'money:'||p.id=result->>'request_id'
+        and p.status='pending' and p.decided_by is null)
+      or (select to_jsonb(c) from public.money_classifications c where c.id=class_id) is distinct from previous
+      or (select count(*) from public.money_action_history where user_id=u)<>history_before then
+      raise exception 'Split category request did not wait: %',result;
+    end if;
+    -- An intervening classification edit prevents undo from overwriting it.
+    set local role authenticated;
+    begin
+      perform public.approval_undo(expired_id);
+      raise exception 'An expired undo overwrote the split';
+    exception when sqlstate '22023' then null;
+    end;
+    reset role;
+    select count(*) into proposals_before from public.money_proposals where user_id=u;
+    update public.ai_processing_settings set paused=true where user_id=u;
+    begin
+      perform lemma_life.ai_propose_category(u,oauth_a,args||'{"idempotency_key":"category-paused"}');
+      raise exception 'Category proposal accepted while paused';
+    exception when sqlstate '22023' then null;
+    end;
+    update public.ai_processing_settings set paused=false where user_id=u;
+    if (select to_jsonb(c) from public.money_classifications c where c.id=class_id) is distinct from previous
+      or (select count(*) from public.money_proposals where user_id=u)<>proposals_before
+      or (select count(*) from public.money_action_history where user_id=u)<>history_before then
+      raise exception 'Paused category proposal wrote data';
+    end if;
+  end;
+
   -- 8. The view: all sources, the new kinds, the rule and the undo window.
   claims:=jsonb_build_object('iss','https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1','role','authenticated',
     'aud','authenticated','is_anonymous',false,'sub',u,'session_id',sess);
