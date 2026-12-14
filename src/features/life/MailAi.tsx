@@ -27,8 +27,7 @@ export function mailUnprocessed(row:MailMessage,data:AiMailData){
 }
 export function mailMatchesAi(row:MailMessage,data:AiMailData,filter:MailAiFilter){
  const chips=mailAiChips(row,data);
- return (!filter.tag||chips.some(item=>item.tag.id===filter.tag))
-  &&(filter.source==='all'||chips.some(item=>item.source===filter.source))
+ return ((!filter.tag&&filter.source==='all')||chips.some(item=>(!filter.tag||item.tag.id===filter.tag)&&(filter.source==='all'||item.source===filter.source)))
   &&(filter.state==='all'||(filter.state==='unprocessed'?mailUnprocessed(row,data):mailAiState(row,data)?.state==='needs_owner'));
 }
 const sourceName={ai:'AI',rule:'Rules',owner:'You'};
