@@ -15,7 +15,7 @@ import {queuedApprovalFrame,browserPerformedAt,type BrowserApproval,type StoredB
 import {isObject, matchesInput, type InputSchema, type JsonObject} from './life-schema.ts';
 import {browserContractSchemas} from './browser-contract-schema.ts';
 import {validMediaInfo} from './browser-cobrowse-wire.ts';
-import {browserV3ReadFields,browserV3Marks,isNewBrowserStep,translateBrowserV3Step,validBrowserV3Batch,
+import {browserV3ReadFields,browserV3Marks,browserV3TextInput,isNewBrowserStep,translateBrowserV3Step,validBrowserV3Batch,
   validBrowserV3Result,resultForBrowserV3Command} from './browser-v3.ts';
 
 type Contract = InputSchema & {$id: string};
@@ -388,6 +388,7 @@ export function phoneBrowserArgs(op: string, args: JsonObject): JsonObject | nul
         if ('navigate' in step && Object.keys(step).length === 1) translated = {kind:'navigate',target_ref:step.navigate};
         else if ('click' in step && Object.keys(step).length === 1) translated = {kind:'click',target_ref:step.click};
         else if ('type' in step && Object.keys(step).length === 2 && 'text' in step) {
+          if (!matchesInput(browserV3TextInput,step.text)) return null;
           translated = {kind:'fill_text',target_ref:step.type,text:step.text};
         } else if ('select' in step && Object.keys(step).length === 2 && 'value' in step) {
           translated = {kind:'select',target_ref:step.select,option_ref:step.value};
