@@ -217,6 +217,13 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
     if (!isObject(begin.command)) {
       const outcome = lifeOutcome(begin);
       if (op === 'next') return releasedOwnerResult(outcome,requestedSession);
+      // A registered question is pending, not a display acknowledgement or an answer.
+      const question = Array.isArray(requestedSteps) && requestedSteps.length === 1 ? requestedSteps[0] : null;
+      if (isObject(question) && question.kind === 'ask_owner' && 'value' in outcome &&
+          outcome.value.state === 'pending' && outcome.value.question_id === question.id &&
+          outcome.value.expires_in === question.expires_in) {
+        return {value:{question_id:question.id,state:'pending',expires_in:question.expires_in}};
+      }
       return tool === 'browser_act' ? browserCode(outcome) : outcome;
     }
     const command = begin.command;

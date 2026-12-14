@@ -141,3 +141,13 @@ test('the view relay forwards exact question and link steps; display success is 
     assert.deepEqual(calls,['life_cobrowse_begin','life_cobrowse_poll','life_cobrowse_release']);
   }
 });
+
+test('registered ask_owner is pending and never treated as a phone answer', async () => {
+  const value = {question_id:ask.id,state:'pending',expires_in:ask.expires_in};
+  const db = {async rpc(name,params) {
+    assert.equal(name,'life_cobrowse_begin');
+    assert.deepEqual(params.p_args,{steps:[ask]});
+    return {data:{value},error:null};
+  }};
+  assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps:[ask]},signal,clock),{value});
+});

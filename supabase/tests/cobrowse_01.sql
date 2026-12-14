@@ -635,9 +635,23 @@ begin
         and e.kind = 'owner_message' and e.payload->>'answer_to' = q2::text) = 0,
       'no answer is a receipt, never a fabricated owner message');
     set local role service_role;
-    perform life_test.ok(public.life_cobrowse_open_question(owner_id,(watch_chat->>'oauth')::uuid,(watch_chat->>'session')::uuid,
-      extract(epoch from clock_timestamp()+interval '5 minutes')::bigint,gen_random_uuid(),live_browser,q3,'Again?',
-      '[{"id":"ok","label":"OK"}]',false,30)#>>'{value,state}' = 'pending','the chat can ask again after no answer');
+    perform life_test.ok(pg_temp.cobrowse_begin(owner_id,watch_chat,gen_random_uuid(),'act',live_browser,
+      jsonb_build_object('steps',jsonb_build_array(jsonb_build_object('kind','ask_owner','id',q3,'question','Again?',
+        'choices','[{"id":"ok","label":"OK"}]'::jsonb,'allow_text',false,'expires_in',30))))#>>'{value,state}' = 'pending',
+      'the chat can deliver a question after no answer without changing step CHECKs');
+    reset role;
+    perform life_test.ok(exists (select 1 from public.life_browser_events e where (e.user_id,e.session_id,e.kind) =
+      (owner_id,live_browser,'waiting_for_owner') and e.payload->>'id' = q3::text and e.payload->>'kind' = 'ask_owner')
+      and exists (select 1 from lemma_life.cobrowse_question_delivery d where (d.user_id,d.session_id,d.step_ref) =
+      (owner_id,live_browser,q3) and d.answered_at is null),'the phone event and sidecar carry the exact question');
+    set local role service_role;
+    perform life_test.ok(public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+      gen_random_uuid(),jsonb_build_object('text','OK','capture_ids','[]'::jsonb,'answer_to',q3),valid_digest),
+      'signed answer settles the delivered question');
+    reset role;
+    perform life_test.ok(exists (select 1 from lemma_life.cobrowse_question_delivery d where (d.user_id,d.session_id,d.step_ref) =
+      (owner_id,live_browser,q3) and d.answered_at is not null),'delivery tracks the signed answer');
+    set local role service_role;
   end;
   for i in 1..50 loop
     perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,live_browser,phone,0,1,phone_key,
