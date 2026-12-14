@@ -95,13 +95,22 @@ describe('OS-F11 continuation',()=>{
   expect(host.querySelector('textarea')).toBeNull();
  });
  it('answers clarify options using the contract choice id',()=>{
-  const row={...base,family:'life',kind:'clarify',request_id:'ai:'+id,preview:{family:'life',kind:'clarify',id,payload:{question:'Choose',options:[{id:'yes',label:'Yes'}],allow_text:false},answer:null}} as ApprovalInboxRow;
+  const row={...base,family:'life',kind:'clarify',request_id:'ai:'+id,preview:{family:'life',kind:'clarify',id,payload:{question:'Choose',options:[{id:'yes',label:'Yes'},{id:'no',label:'No'}],allow_text:false},answer:null}} as ApprovalInboxRow;
   const decide=vi.fn();
   render(<ApprovalRow row={row} now={now} hidden={false} busy={false} onDecision={decide} onUndo={vi.fn()}/>);
   expect(buttons().find(button=>button.textContent==='Approve')!.disabled).toBe(true);
   flushSync(()=>host.querySelector<HTMLInputElement>('input[type=radio]')!.click());
   flushSync(()=>buttons().find(button=>button.textContent==='Approve')!.click());
   expect(decide).toHaveBeenCalledWith(row,'approve',{choice_id:'yes'});
+ });
+ it('renders the plan change operations separately from the generic fields',()=>{
+  const row={...base,family:'study',kind:'plan_change',request_id:'study:'+id,preview:{family:'study',kind:'plan_change',id,project_id:id,payload:{ops:[{op:'add',title:'Compactness',code:'CP2'}]}}} as ApprovalInboxRow;
+  render(<ApprovalRow row={row} now={now} hidden={false} busy={false} onDecision={vi.fn()} onUndo={vi.fn()}/>);
+  expect(host.querySelector('[aria-label="Plan changes"]')?.textContent).toContain('Compactness');
+ });
+ it('does not match an AI tag when the selected origin belongs to another tag',()=>{
+  expect(mailMatchesAi(mail,data,{tag:'ai',state:'all',source:'owner'})).toBe(false);
+  expect(mailMatchesAi(mail,data,{tag:'owner',state:'all',source:'owner'})).toBe(true);
  });
  it('renders receipt details only for a visible request',()=>{
   const row={...moneyRow,preview:{family:'money',kind:'spending',id,payload:{merchant:'Market',amount_minor:12500,value_on:'2026-12-14',evidence:{kind:'receipt'}},answer:null}} as ApprovalInboxRow;
