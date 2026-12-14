@@ -1,4 +1,4 @@
-import {validCobrowseTimestamp,validHandoffTurn,validOwnerMessage,validPrivateCapture,validPrivateHandoffUpload,
+import {validCobrowseTimestamp,validHandoffTurn,validOwnerMessage,validPrivateCompanionUploadShape,validPrivateCapture,validPrivateHandoffUpload,
   type PrivateCapture} from './browser-cobrowse-wire.ts';
 import {completeCaptureJpeg} from './browser-capture-jpeg.ts';
 import {postgresBytes} from './life-device-signature.ts';
@@ -33,8 +33,9 @@ function matchesDomain(url: string, site: string | null): boolean {
 
 /** Never normalize a Private upload into the durable Send envelope. */
 export function readPrivateUpload(wire: JsonObject): PrivateUpload | null {
+  if (!validPrivateCompanionUploadShape(wire)) return null;
   const {protocol_version,sent,private:privacy,session_id:sessionId,device_id:deviceId,
-    generation,attachment_version:attachmentVersion,tab_ref:tabRef,sent_at,site_domain,kind,...data} = wire;
+    generation,attachment_version:attachmentVersion = null,tab_ref:tabRef = null,sent_at,site_domain = null,kind,...data} = wire;
   if (protocol_version !== 2 || sent !== true || privacy !== true ||
       typeof sessionId !== 'string' || !uuid.test(sessionId) ||
       typeof deviceId !== 'string' || !uuid.test(deviceId) ||

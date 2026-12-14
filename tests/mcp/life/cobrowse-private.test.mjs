@@ -13,7 +13,7 @@ const id = '50000000-0000-4000-8000-000000000005';
 const sent_at = '2026-12-08T10:00:00Z';
 const tab_ref = textCapture.tab_ref;
 const base = {protocol_version:2,sent:true,private:true,session_id:session,device_id:device,generation:5,
-  attachment_version:2,tab_ref,sent_at,site_domain:null};
+  attachment_version:2,tab_ref,sent_at};
 const message = {...base,kind:'owner_message',id,message:{text:'Private example',capture_ids:[]}};
 const {privateKey,publicKey} = generateKeyPairSync('ec',{namedCurve:'prime256v1'});
 const spki = publicKey.export({type:'spki',format:'der'});
@@ -92,7 +92,8 @@ test('private envelopes are closed and exact-signature checked; close is isolate
   assert.deepEqual(calls.map(([name])=>name),['life_cobrowse_upload_authority']);
   calls.length = 0;
   for (const ref of [tab_ref,null]) {
-    const close = {...base,tab_ref:ref,kind:'private_close',id};
+    const {tab_ref:_tab,...context} = base;
+    const close = {...context,...(ref !== null && {tab_ref:ref}),kind:'private_close',id};
     assert.deepEqual(await send(db,close),{status:204});
     assert.equal(calls.at(-1)[0],'private_companion_close');
     assert.equal(calls.at(-1)[1].p_tab_ref,ref);
@@ -102,7 +103,7 @@ test('private envelopes are closed and exact-signature checked; close is isolate
 });
 
 test('ordinary owner message retains the original signed RPC and payload', async () => {
-  const {tab_ref:_tab,sent_at:_at,site_domain:_domain,...ordinary} = message;
+  const {tab_ref:_tab,sent_at:_at,...ordinary} = message;
   const calls = [];
   const db = {async rpc(name,args) {
     calls.push([name,args]);
@@ -117,7 +118,8 @@ test('ordinary owner message retains the original signed RPC and payload', async
 
 test('private hand-off stays in the private RPC and returns a disjoint code', async () => {
   const {db,calls} = fixture();
-  const wire = {...base,kind:'handoff_turn',attachment_version:null,turn:{
+  const {attachment_version:_attachment,...unattached} = base;
+  const wire = {...unattached,kind:'handoff_turn',turn:{
     turn_id:id,sent_at,question:'Private question',capture_ids:[],url:'',title:'',
   }};
   const result = await send(db,wire);

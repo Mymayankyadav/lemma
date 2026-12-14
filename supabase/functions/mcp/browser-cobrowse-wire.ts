@@ -1,3 +1,4 @@
+import privateContract from '../../../contracts/v2/private-companion.schema.json' with {type:'json'};
 import messageContract from '../../../contracts/v2/owner-message.schema.json' with {type:'json'};
 import captureContract from '../../../contracts/v2/owner-capture.schema.json' with {type:'json'};
 import mediaContract from '../../../contracts/v2/media-info.schema.json' with {type:'json'};
@@ -8,7 +9,9 @@ import type {HandoffTurnV2,MediaInfoV2,OwnerCaptureImageV2,OwnerCaptureV2,OwnerM
 import {browserContractSchemas} from './browser-contract-schema.ts';
 import {isObject,matchesInput,type InputSchema} from './life-schema.ts';
 
-const inline = browserContractSchemas([captureContract,mediaContract,turnContract,viewStepContract,messageContract]);
+const inline = browserContractSchemas([captureContract,mediaContract,turnContract,viewStepContract,messageContract,privateContract]);
+const privateSchema = inline(privateContract as InputSchema,privateContract.$id);
+export const validPrivateCompanionUploadShape = (wire: unknown) => matchesInput(privateSchema,wire);
 const captureSchema = inline(captureContract as InputSchema,captureContract.$id);
 const mediaSchema = inline(mediaContract as InputSchema,mediaContract.$id);
 const turnSchema = inline(turnContract as InputSchema,turnContract.$id);
