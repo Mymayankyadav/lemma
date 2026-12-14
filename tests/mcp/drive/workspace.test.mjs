@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {driveWorkspace} from '../../../supabase/functions/mcp/drive/workspace.ts';
-import {acceptWorkspaceUpload} from '../../../supabase/functions/mcp/drive/workspace-upload.ts';
+import {acceptWorkspaceUpload,mintWorkspaceUpload} from '../../../supabase/functions/mcp/drive/workspace-upload.ts';
 
 const caller={owner:'90000000-0000-4000-8000-000000000001',client:'90000000-0000-4000-8000-000000000002',
   session:'90000000-0000-4000-8000-000000000003',expiresAt:Math.floor(Date.now()/1000)+60};
@@ -154,4 +154,38 @@ test('upload URL is withheld if authorization disappears during signing',async()
   const ws=driveWorkspace(db,{from(){assert.fail('No native upload token');}},caller,signal,uploadConfig);
   await assert.rejects(ws.offer(task,input),/refused/);
   assert.equal(checks,2);
+});
+
+test('signed PUT has an absolute 60-second cap and cannot authorize after expiry',async()=>{
+  const now=Date.now();
+  const minted=await mintWorkspaceUpload(uploadConfig,version,now+900_000);
+  assert.ok(minted.deadline*1000<=now+60_000);
+  await assert.rejects(mintWorkspaceUpload(uploadConfig,version,now-1000),/expired/);
+  const request=new Request(minted.url,{method:'PUT',headers:{'content-type':'text/plain'},body:'hello'});
+  const before=Date.now;
+  try {
+    Date.now=()=>minted.deadline*1000;
+    assert.equal((await acceptWorkspaceUpload(request,uploadConfig.secret,{
+      async target(){assert.fail('Expired token must not reach SQL');},
+      async upload(){assert.fail('Expired token must not write');},
+    })).status,403);
+  } finally {Date.now=before;}
+});
+
+test('signed PUT rechecks grant after consuming bytes and rejects wrong size or MIME',async()=>{
+  const expires=new Date(Date.now()+30_000).toISOString();
+  const minted=await mintWorkspaceUpload(uploadConfig,version,Date.parse(expires));
+  const target={path:stage,expires,size:5,mime:'text/plain'};
+  let checks=0;
+  const backend={
+    async target(){checks++;return checks===1?target:null;},
+    async upload(){assert.fail('Revoked or invalid upload must not write');},
+  };
+  const put=(body,mime)=>new Request(minted.url,{method:'PUT',headers:{'content-type':mime},body});
+  assert.equal((await acceptWorkspaceUpload(put('hello','text/plain'),uploadConfig.secret,backend)).status,403);
+  assert.equal(checks,2);
+  checks=0;
+  assert.equal((await acceptWorkspaceUpload(put('longer','text/plain'),uploadConfig.secret,backend)).status,400);
+  checks=0;
+  assert.equal((await acceptWorkspaceUpload(put('hello','image/png'),uploadConfig.secret,backend)).status,415);
 });
