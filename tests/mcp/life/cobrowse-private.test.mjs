@@ -180,3 +180,50 @@ test('private read releases a JPEG as MCP image only after audited receipt; clos
   assert.equal(after.structuredContent.capture,undefined);
   assert.deepEqual(calls,['private_companion_read','life_cobrowse_upload_authority','private_companion_close','private_companion_read']);
 });
+
+test('mixed turn pages retain the signed capture order across a Personal/Private boundary and report expiry', async () => {
+  const oauth = {owner,client,session:authSession,expiresAt:2_000_000_000};
+  const privateCapture = {...textCapture,private:true,live_only:true};
+  const personalCapture = {...textCapture,capture_id:id};
+  const secondPersonal = {...textCapture,capture_id:'60000000-0000-4000-8000-000000000006'};
+  const secondPrivate = {...privateCapture,capture_id:'70000000-0000-4000-8000-000000000007'};
+  const lastPrivate = {...privateCapture,capture_id:'80000000-0000-4000-8000-000000000008'};
+  const cursor = '9026-12-08T10:00:00.000004Z';
+  const end = '9026-12-08T10:00:00.000005Z';
+  let expired = false;
+  const calls = [];
+  const db = {async rpc(name,args) {
+    assert.equal(name,'private_companion_read');
+    assert.equal(args.p_op,'captures');
+    calls.push(args.p_args);
+    const next = args.p_args.since === cursor;
+    return {data:{value:{private:true,live_only:true,captures:next
+      ? [expired ? {capture_id:lastPrivate.capture_id,private:true,live_only:true,gone:true} : lastPrivate]
+      : [personalCapture,privateCapture,secondPrivate,secondPersonal],
+      messages:[],since:next ? end : cursor,has_more:!next}},error:null};
+  },storage:{from(){assert.fail('Turn lists must never open Storage');}}};
+  const first = await readCobrowse(db,oauth,id,{op:'captures'},signal);
+  assert.deepEqual(first.value.captures,[personalCapture,privateCapture,secondPrivate,secondPersonal]);
+  assert.equal(first.value.since,cursor);
+  assert.equal(first.value.has_more,true);
+  const live = await readCobrowse(db,oauth,id,{op:'captures',since:cursor},signal);
+  assert.deepEqual(live.value.captures,[lastPrivate]);
+  assert.equal(live.value.since,end);
+  expired = true;
+  const gone = await readCobrowse(db,oauth,id,{op:'captures',since:cursor},signal);
+  assert.deepEqual(gone.value.captures,[{capture_id:lastPrivate.capture_id,private:true,live_only:true,gone:true}]);
+  assert.equal(gone.value.since,end);
+  assert.equal(gone.value.has_more,false);
+  assert.deepEqual(calls,[{},{since:cursor},{since:cursor}]);
+});
+
+test('missing Private RPC fails closed without legacy read or Storage', async () => {
+  const oauth = {owner,client,session:authSession,expiresAt:2_000_000_000};
+  for (const args of [{op:'capture',capture_id:captureId},{op:'captures'},{op:'turn',code:'IAA-AAA'}]) {
+    const db = {async rpc(name) {
+      assert.equal(name,'private_companion_read');
+      return {data:null,error:{code:'PGRST202'}};
+    },storage:{from(){assert.fail('Missing RPC must not open Storage');}}};
+    assert.deepEqual(await readCobrowse(db,oauth,id,args,signal),{code:'refused'});
+  }
+});
