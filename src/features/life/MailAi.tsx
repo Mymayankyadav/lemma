@@ -1,4 +1,5 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {authOwner,onAccountChange} from '../../data/authBoundary';
 import {Link} from 'react-router';
 import {mailRuleKind,type MailMessage} from '../../data/life/feed';
 import type {AiMailData,AiItemTag,AiTag} from '../../data/ai-inbox';
@@ -49,13 +50,32 @@ function SuggestedTag({tag,selected,pinned,onSelect,onPin}:{tag:AiTag;selected:b
   onClick={()=>{if(!held.current)onSelect();held.current=false;}}>✦ {tag.name}</button>
   <button type="button" className="v8-control" aria-label={(pinned?'Unpin ':'Pin ')+tag.name} onClick={onPin}>{pinned?'Unpin':'Pin'}</button></span>;
 }
+const pinKey=(owner:string)=>'lemma:ai-mail:pinned:'+owner;
+export function readMailPins(owner:string|null):string[]{
+ if(!owner)return [];
+ try{
+  const saved:unknown=JSON.parse(localStorage.getItem(pinKey(owner))??'[]');
+  return Array.isArray(saved)?saved.filter((id):id is string=>typeof id==='string'):[];
+ }catch{return [];}
+}
+export function writeMailPins(owner:string|null,ids:string[]){
+ if(!owner)return;
+ try{localStorage.setItem(pinKey(owner),JSON.stringify(ids));}catch{/* Storage unavailable: keep this view usable. */}
+}
 export function MailAiFilters({data,filter,onChange}:{data:AiMailData;filter:MailAiFilter;onChange:(filter:MailAiFilter)=>void}){
- const [pinned,setPinned]=useState<string[]>([]);
+ const owner=useSyncExternalStore(onAccountChange,authOwner,authOwner);
+ const [pins,setPins]=useState(()=>({owner,ids:readMailPins(owner)}));
+ const pinned=pins.owner===owner?pins.ids:readMailPins(owner);
+ function togglePin(id:string){
+  if(authOwner()!==owner)return;
+  const ids=pinned.includes(id)?pinned.filter(key=>key!==id):[...pinned,id];
+  writeMailPins(owner,ids);setPins({owner,ids});
+ }
  const suggested=data.settings.tags.filter(tag=>tag.created_by==='ai_suggested_and_approved').sort((a,b)=>Number(pinned.includes(b.id))-Number(pinned.includes(a.id)));
  return <>
   {suggested.length>0&&<fieldset><legend>Suggested by AI</legend>{suggested.map(tag=><SuggestedTag key={tag.id} tag={tag} pinned={pinned.includes(tag.id)} selected={filter.tag===tag.id}
    onSelect={()=>onChange({...filter,tag:filter.tag===tag.id?'':tag.id})}
-   onPin={()=>setPinned(old=>old.includes(tag.id)?old.filter(id=>id!==tag.id):[...old,tag.id])}/>)}</fieldset>}
+   onPin={()=>togglePin(tag.id)}/>)}</fieldset>}
   <fieldset><legend>Tags</legend><label>Tag<select value={filter.tag} onChange={event=>onChange({...filter,tag:event.target.value})}><option value="">All tags</option>
    {data.settings.tags.map(tag=><option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></label><Link to="/settings?section=ai">+ Edit tags</Link></fieldset>
   <fieldset><legend>State</legend><label>Processing state<select value={filter.state} onChange={event=>onChange({...filter,state:event.target.value as MailAiFilter['state']})}><option value="all">All</option><option value="unprocessed">Not processed yet</option><option value="needs_owner">Needs you</option></select></label></fieldset>
