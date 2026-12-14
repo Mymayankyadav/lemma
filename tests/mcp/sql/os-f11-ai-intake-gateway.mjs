@@ -204,6 +204,22 @@ try{
  assert.equal(decided.decided_by,'ai_on_request');assert.equal(decided.status,'approved');
  await refused(call('decide',{request_id:own.request_id},run),/already decided/);
 
+ // Prove that each new kind also passes the public MCP JSON/schema admission path,
+ // rather than only the lower-level database gateway used by the assertions above.
+ const publicPropose=async(kind,payload,key,extra={})=>{
+  const result=await viaTool({op:'propose',run_id:secondRun,data:{kind,payload,reason:'Connector proposal',confidence:0.5,idempotency_key:key,...extra}});
+  assert.equal(result.isError,undefined,JSON.stringify(result));
+  assert.equal(result.structuredContent.status,'pending');
+  assert.match(result.structuredContent.request_id,/^ai:/);
+  const [saved]=await q('select kind,family,run_id from public.ai_requests where user_id=$1 and id=$2',[owner,result.structuredContent.request_id.slice(3)]);
+  assert.equal(saved.kind,kind);assert.equal(saved.run_id,secondRun);
+  return saved;
+ };
+ assert.equal((await publicPropose('spending',spending,'public-spending')).family,'money');
+ assert.equal((await publicPropose('clarify',{question:'Pick a category',options:[{id:'a',label:'Food'}]},'public-clarify',{family:'money'})).family,'money');
+ assert.equal((await publicPropose('tag',{name:'Public tag'},'public-tag')).family,'life');
+ assert.equal((await publicPropose('watch',{title:'Public watch',criteria:'A public tool test'},'public-watch')).family,'life');
+
  // 9. finish: counts and a cursor; a changed retry is refused.
  const counts={seen:2,tagged:1,proposed:7,auto_applied:3};
  const finished=(await call('finish',{cursor:'c-2026-12-14',counts,status:'completed'},run)).value;
