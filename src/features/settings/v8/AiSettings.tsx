@@ -2,6 +2,7 @@ import {useState,type FormEvent} from 'react';
 import {Link} from 'react-router';
 import {useQueryClient} from '@tanstack/react-query';
 import {useSettings} from '../../../data/hooks';
+import {v12On} from '../../../ui/v12/flag';
 import {getMode} from '../../../data/mode';
 import type {AiTag,AiWatch,AiPolicy,AiCommand,AiMailData} from '../../../data/ai-inbox';
 import type {SearchSetting} from './settingsIndex';
@@ -46,10 +47,10 @@ export function AiSettingsPanel({rulesOnly=false}:{rulesOnly?:boolean}){
  const demo=getMode()==='demo';
  const busy=demo||command.isPending||enable.isPending;
  const save:Save=operation=>{if(busy)return;setError('');void command.mutateAsync(operation).catch(()=>setError('Could not confirm the change. Refresh before trying again.'));};
- if(!demo&&(query.isPending||(!rulesOnly&&settings.isPending)))return <Skeleton/>;
+ if(!demo&&(query.isPending||(!rulesOnly&&settings.isPending)))return <div className="v7-settings-body ai-settings-panel" data-v12={v12On()} role="status" aria-label="Loading AI settings">{(rulesOnly?['Approval rules']:['Approval rules','Tags','Watches','Run history']).map(title=><section key={title}><h2>{title}</h2><div className="ai-settings-form"><Skeleton/><Skeleton/></div></section>)}</div>;
  if(!demo&&(query.isError||(!rulesOnly&&settings.isError)||!query.data))return <p role="alert">AI settings could not load. <Button onClick={()=>{void query.refetch();void settings.refetch();}}>Try again</Button></p>;
  const data=demo?demoAiSettings:query.data!;
- return <div className="v7-settings-body">
+ return <div className="v7-settings-body ai-settings-panel" data-v12={v12On()}>
   {demo&&<p role="status">Demo example · AI processing and changes require a signed-in workspace.</p>}
   {(error||enable.isError)&&<p role="alert">{error||'Could not update AI processing access.'}</p>}
   {!rulesOnly&&<label><input type="checkbox" checked={settings.data?.flags?.aiIntake===true} disabled={busy} onChange={event=>enable.mutate(event.target.checked)}/> Enable AI intake connector</label>}
