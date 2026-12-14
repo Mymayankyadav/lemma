@@ -38,13 +38,28 @@ export async function readAiSettings(db:SupabaseClient,owner:string){
  if([tags,watches,policies,runs,pause].some(result=>result.error))throw new Error('Could not load AI settings.');
  return {tags:(tags.data??[]) as AiTag[],watches:(watches.data??[]) as AiWatch[],policies:(policies.data??[]) as AiPolicy[],runs:(runs.data??[]) as AiRun[],paused:pause.data?.paused===true};
 }
+/** Read metadata in bounded requests, including every row even when one batch has many tags. */
 export async function readAiMail(db:SupabaseClient,owner:string,refs:string[]){
- const [settings,tags,states]=await Promise.all([readAiSettings(db,owner),
-  refs.length?db.from('ai_item_tags').select('item_ref,tag_id,source,removed').eq('user_id',owner).in('item_ref',refs):Promise.resolve({data:[],error:null}),
-  refs.length?db.from('ai_item_state').select('item_ref,state,summary').eq('user_id',owner).in('item_ref',refs):Promise.resolve({data:[],error:null}),
- ]);
- if(tags.error||states.error)throw new Error('Could not load AI mail details.');
- return {settings,tags:(tags.data??[]) as AiItemTag[],states:(states.data??[]) as AiItemState[]};
+ const settingsPromise=readAiSettings(db,owner);
+ const tags:AiItemTag[]=[],states:AiItemState[]=[];
+ const unique=[...new Set(refs)];
+ const metadata=async()=>{
+  for(let start=0;start<unique.length;start+=30){
+   const batch=unique.slice(start,start+30);
+   for(let offset=0;;offset+=100){
+    const {data,error}=await db.from('ai_item_tags').select('item_ref,tag_id,source,removed').eq('user_id',owner)
+     .in('item_ref',batch).order('item_ref').order('tag_id').range(offset,offset+99);
+    if(error||!data)throw new Error('Could not load AI mail tags.');
+    tags.push(...data as AiItemTag[]);
+    if(data.length<100)break;
+   }
+   const {data,error}=await db.from('ai_item_state').select('item_ref,state,summary').eq('user_id',owner).in('item_ref',batch);
+   if(error||!data)throw new Error('Could not load AI mail states.');
+   states.push(...data as AiItemState[]);
+  }
+ };
+ const [settings]=await Promise.all([settingsPromise,metadata()]);
+ return {settings,tags,states};
 }
 
 export type AiMailData = Awaited<ReturnType<typeof readAiMail>>;
