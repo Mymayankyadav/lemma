@@ -26,7 +26,7 @@ function Preview({row}:{row:ApprovalInboxRow}){
  const preview=object(row.preview),payload=object(preview.payload??preview.patch);
  const card=row.family==='study'&&(row.kind==='card'||row.kind==='card_edit');
  const faces=card?['front','back']:['front','back'].filter(key=>typeof payload[key]==='string');
- const plan=row.family==='study'&&(row.kind==='plan'||row.kind==='plan_edit');
+ const plan=row.family==='study'&&(row.kind==='plan'||row.kind==='plan_change');
  const steps=Array.isArray(payload.ops)?payload.ops:Array.isArray(payload.checkpoints)?payload.checkpoints:[];
  const spending=row.family==='money'&&row.kind==='spending';
  const moneyAmount=typeof payload.amount_minor==='number'?new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(payload.amount_minor/100):null;
@@ -34,7 +34,7 @@ function Preview({row}:{row:ApprovalInboxRow}){
   <p>{row.summary}</p><p>Source: {row.origin_label}{row.origin_item_ref?.startsWith('mail:')&&<> · <Link to={'/life/mail?message='+encodeURIComponent(row.origin_item_ref.slice(5))}>Open message</Link></>}</p>
   {faces.map(key=>{const current=key==='front'?row.currentCard?.front:row.currentCard?.back;const proposed=field(payload[key])??current;return <div className="ai-preview-face" key={key}><strong>{key==='front'?'Front':'Back'}</strong>{current!=null&&current!==proposed&&<><small>Current</small><MathText source={current}/><small>Proposed</small></>}{proposed!=null?<MathText source={proposed}/>:<p>Not supplied</p>}</div>;})}
   {plan&&<section aria-label="Plan changes"><h4>Plan changes</h4>{steps.length?<ol>{steps.map((step,index)=>{const item=object(step);return <li key={index}><strong>{field(item.op)??field(item.title)??'Checkpoint'}</strong> {field(item.code)??''} {field(item.title)??''}<p>{JSON.stringify(item)}</p></li>;})}</ol>:<p>Review the proposed plan details below.</p>}</section>}
-  {spending&&<section aria-label="Receipt preview" className="ai-preview-face"><h4>Receipt</h4><dl><div><dt>Merchant</dt><dd>{field(payload.merchant)??'Not supplied'}</dd></div><div><dt>Amount</dt><dd>{moneyAmount??'Not supplied'}</dd></div><div><dt>Date</dt><dd>{field(payload.value_on)??'Not supplied'}</dd></div><div><dt>Evidence</dt><dd>{field(object(payload.evidence).kind)??field(payload.evidence)??'Not supplied'}</dd></div></dl></section>}
+  {spending&&<section aria-label="Receipt preview" className="ai-preview-face"><h4>Receipt</h4><dl><div><dt>Merchant</dt><dd>{field(payload.merchant)??'Not supplied'}</dd></div><div><dt>Amount</dt><dd>{moneyAmount??'Not supplied'}</dd></div><div><dt>Date</dt><dd>{field(payload.value_on)??'Not supplied'}</dd></div><div><dt>Category</dt><dd>{field(payload.category)??field(payload.category_id)??'Not supplied'}</dd></div><div><dt>Evidence</dt><dd>{field(object(payload.evidence).kind)??field(payload.evidence)??'Not supplied'}</dd></div></dl></section>}
   {row.family==='access'&&<p>{field(preview.client_label)} · {field(preview.scope)} · {field(preview.requested_seconds)} seconds</p>}
   {row.family==='browser'&&<p>{field(preview.origin)} · {field(preview.access_level)} · {field(preview.reason)}</p>}
   {row.family!=='access'&&row.family!=='browser'&&<dl>{Object.entries(payload).filter(([key])=>!faces.includes(key)).map(([key,value])=><div key={key}><dt>{key.replaceAll('_',' ')}</dt><dd>{field(value)??JSON.stringify(value)}</dd></div>)}</dl>}
@@ -51,7 +51,7 @@ export function ApprovalRow({row,now,busy,hidden,onDecision,onUndo,onBrowser}:{r
  const initial=(key:string)=>field(payload[key])??(key==='front'?row.currentCard?.front:key==='back'?row.currentCard?.back:undefined)??'';
  const changes:Record<string,Json>={};
  if(draft)for(const key of editable)if(draft[key]!==initial(key))changes[key]=key==='amount_minor'?Number(draft[key]):draft[key];
- const invalid=!!draft&&editable.some(key=>key==='amount_minor'? !/^[0-9]+$/.test(draft[key])||Number(draft[key])<=0||!Number.isSafeInteger(Number(draft[key])):!['back','body','description'].includes(key)&&!draft[key].trim());
+ const invalid=!!draft&&editable.some(key=>key==='amount_minor'? !/^[0-9]+$/.test(draft[key])||Number(draft[key])<=0||!Number.isSafeInteger(Number(draft[key]))||Number(draft[key])>999999999999:!['back','body','description'].includes(key)&&!draft[key].trim());
  const edits=clarify?(choice?{choice_id:choice}:text.trim()?{text:text.trim()}:undefined):Object.keys(changes).length?changes:undefined;
  return <li className="ai-inbox-row">
   <span className="ai-family" data-family={row.family}>{labels[row.family]}</span>
@@ -116,7 +116,7 @@ function AiInboxPage(){
    {query.isPending?<section role="status" aria-label="Loading Inbox"><h2><Skeleton/></h2><ul className="ai-inbox-list">{[0,1,2].map(i=><li className="ai-inbox-row" key={i}><Skeleton/><Skeleton/></li>)}</ul></section>:query.isError?<p role="alert">Inbox could not load. <Button onClick={()=>void query.refetch()}>Try again</Button></p>:<>
     {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {section('Live',groups.live)}
-    {[...groups.captures].map(([key,rows])=><section key={key}><h2>From your quick capture</h2><p>{rows[0].captureSource? <>{rows[0].captureSource.files.filter(file=>file.mime.startsWith('image/')).length||0} photos · {new Date(rows[0].captureSource.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</>: 'Capture details unavailable'}</p>{list(rows)}
+    {[...groups.captures].map(([key,rows])=><section key={key}><h2>From your quick capture</h2><p>{rows[0].captureSource? <>{rows[0].captureSource.files.filter(file=>file.mime.startsWith('image/')).length===1?'1 photo':rows[0].captureSource.files.filter(file=>file.mime.startsWith('image/')).length+' photos'} · {new Date(rows[0].captureSource.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</>: 'Capture details unavailable'}</p>{list(rows)}
       {rows.length>1&&rows.every(row=>canDecide(row,now)&&row.kind!=='clarify'&&(row.family!=='money'||!hidden))&&<Button disabled={working} onClick={()=>{if(window.confirm('Approve all requests from this capture?'))void decide(rows,'approve');}}>{rows.length===2?'Approve both':'Approve all'}</Button>}</section>)}
     {section('Waiting for you',groups.waiting)}{section('Applied by AI',groups.applied)}{section('History',groups.history)}
     {!query.data?.length&&<p>No requests yet.</p>}
