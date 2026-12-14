@@ -52,7 +52,7 @@ beforeEach(async()=>{
  Object.assign(cp,mock.checkpoint.view);
  const data=await adapter.getAdaptiveData(),now=new Date('2026-11-17T12:00:00Z');
  data.rows.settings={...data.rows.settings,flags:{...flags},capacity:{weekday_minutes:240}};
- data.rows.projects.find(p=>p.id===id)!.last_study_on='2026-11-22';
+ Object.assign(data.rows.projects.find(p=>p.id===id)!,{last_study_on:'2026-11-22',deadline_at:null,target_date:'2026-11-22'});
  const concept=data.rows.cpConcepts.find(c=>c.checkpoint_id===cp.id)?.concept_id??data.rows.concepts[0].id;
  data.rows.cpConcepts.push({checkpoint_id:cp.id,concept_id:concept});
  data.rechecks=[{class_id:concept,level:'understand',seq:1,state:'open',due:'2026-11-16',prompt:'Explain the key hypothesis from the demo proof.'},
@@ -122,10 +122,12 @@ describe('N171 gated scheduler views over the demo fixture',()=>{
   data.state.capacityToday={configured:true,minutes:65};data.state.usedToday=65;
   data.state.queue.minutes={review:0,learning:0,available:0};
   mount(<TodaySchedulerView data={data} pathFits={{[id]:{title:'Duplicate path',fit:{pAll:.87,pCore:.97,required:1265,supply:120}}}}/>);
-  expect(host.textContent).toContain('Sun 13 Dec');expect(host.textContent).toContain('Deadline passed (20 Nov)');
+  expect(host.textContent).toContain('Sun 13 Dec');expect(host.textContent).toContain('Deadline passed (was 20 Nov)');
   expect(host.textContent).not.toContain('short by 123 min');expect(host.textContent).not.toContain('Duplicate path');
-  expect(host.textContent).toContain('Plan fits 87% · core 97%');
-  expect(host.textContent).toContain('21 h 5 min');expect(host.textContent).toContain('1 h 5 min');
+  expect(host.textContent).not.toContain('Plan fits 87% · core 97%');
+  expect(host.textContent).not.toContain('21 h 5 min');expect(host.textContent).toContain('1 h 5 min');
+  expect(host.textContent).toContain('Last study day 13 Dec is after the deadline 20 Nov');
+  expect(host.textContent).toContain('Set new deadline');expect(host.textContent).toContain('Archive path');
   expect(host.textContent).toContain('0 min available');expect(host.textContent).toContain('after recorded study');
  });
  it('labels the review forecast axes and preserves the allowance',()=>{

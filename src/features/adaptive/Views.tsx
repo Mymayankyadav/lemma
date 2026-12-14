@@ -6,10 +6,11 @@ import type {CheckpointView,Settings} from '../../data/types';
 import type {AdaptiveView} from '../../data/adaptive/contract';
 import {useSettings} from '../../data/hooks';
 import {useAdaptive} from './useAdaptive';
-import {studyDaysLeft,localDate} from '../../../supabase/functions/_shared/adaptive/time';
+import {studyDaysLeft,localDate,studyHorizon,deadlinePassed} from '../../../supabase/functions/_shared/adaptive/time';
+import {queueUnavailableReason} from '../../../supabase/functions/_shared/adaptive/queue';
 import {dueRechecks,type Recheck} from '../../../supabase/functions/_shared/adaptive/recheck';
 import {formatDuration} from '../../lib/format';
-import {statsDate,StatsFitDetails,StatsPathDetails,type StatsPathFits} from './panels/StatsValues';
+import {statsDate,StatsFitDetails,StatsPathDetails,ScheduleWarnings,type StatsPathFits} from './panels/StatsValues';
 import './adaptive.css';
 
 type Flags=Settings['flags'];
@@ -41,7 +42,7 @@ export function DeferredStep({view,index}:{view:CheckpointView;index:number}){
 }
 export function Feasibility({data,projectId,stats=false}:{data:AdaptiveView;projectId:string;stats?:boolean}){
  const p=data.state.projects[projectId];
- if(!data.state.flags.time_block||!p||(!p.atRisk&&!(p.feasibility&&p.feasibility.slack<0)))return null;
+ if(!data.state.flags.time_block||!p||deadlinePassed(data.state.today,p.time)||p.mode==='post_deadline'||(!p.atRisk&&!(p.feasibility&&p.feasibility.slack<0)))return null;
  return <p className="adaptive-risk"><Link to={'/p/'+encodeURIComponent(p.slug)+'?tab=map'}>
   {p.feasibility&&p.feasibility.slack<0&&<>short by {stats?formatDuration(Math.abs(p.feasibility.slack)):Math.abs(p.feasibility.slack)+' min'}</>}{p.atRisk&&<>{p.feasibility&&p.feasibility.slack<0?' · ':''}core at risk</>} · Open plan
  </Link></p>;
@@ -66,24 +67,25 @@ export function TodaySchedulerView({data,pathFits}:{data:AdaptiveView;pathFits?:
  const stats=pathFits!==undefined;
  const duration=(minutes:number)=>stats?formatDuration(minutes):minutes+' min';
  const projects=data.rows.projects.filter(p=>state.projects[p.id]);
- const q=state.queue;
+ const q=state.queue,unavailable=queueUnavailableReason(q);
  return <section aria-label="Adaptive scheduler" className="adaptive-panel">
   {state.flags.time_block&&<><h2>Today's schedule</h2><p><time dateTime={state.today}>{stats?statsDate(state.today):state.today}</time> · {state.zone}</p>
    <dl className="adaptive-facts"><div><dt>Capacity today</dt><dd>{state.capacityToday.configured?duration(state.capacityToday.minutes):'Unset'}</dd></div>
     <div><dt>Used today</dt><dd>{duration(state.usedToday)}</dd></div></dl>
    {stats&&<p>Queue availability is the time left after recorded study and scheduler limits, not the total daily capacity.</p>}</>}
-  {projects.map(p=>{const view=state.projects[p.id],deadline=view.time.deadlineDate,passed=stats&&!!deadline&&deadline<state.today;return <section key={p.id} aria-label={p.title+' schedule'}>
+  {projects.map(p=>{const view=state.projects[p.id],deadline=view.time.deadlineDate,passed=deadlinePassed(state.today,view.time),horizon=studyHorizon(view.time),ended=!!horizon&&horizon<state.today;return <section key={p.id} aria-label={p.title+' schedule'}>
    <h3><Link to={'/p/'+encodeURIComponent(p.slug)}>{p.title}</Link></h3>
    {state.flags.time_block&&<dl className="adaptive-facts">
-    <div><dt>Deadline</dt><dd>{deadline?(passed?'Deadline passed ('+statsDate(deadline,false)+')':stats?statsDate(deadline):deadline):'None'}</dd></div>
+    <div><dt>Deadline</dt><dd>{deadline?(passed?'Deadline passed (was '+statsDate(deadline,false)+')':stats?statsDate(deadline):deadline):'None'}</dd></div>
     <div><dt>Last study day</dt><dd>{view.time.lastStudyOn?(stats?statsDate(view.time.lastStudyOn):view.time.lastStudyOn):'None'}</dd></div>
-    <div><dt>Study days left (incl. today)</dt><dd>{studyDaysLeft(state.today,view.time.lastStudyOn)}</dd></div>
+    <div><dt>Study days left (incl. today)</dt><dd>{studyDaysLeft(state.today,horizon)}</dd></div>
    </dl>}
-   {!passed&&<Feasibility data={data} projectId={p.id} stats={stats}/>}<Rechecks data={data} projectId={p.id} stats={stats}/>
-   {pathFits?.[p.id]&&<StatsFitDetails {...pathFits[p.id].fit}/>}
+   <ScheduleWarnings projectId={p.id} time={view.time} today={state.today} zone={state.zone} showDeadline={!state.flags.time_block}/>
+   {!ended&&<Feasibility data={data} projectId={p.id} stats={stats}/>}<Rechecks data={data} projectId={p.id} stats={stats}/>
+   {!ended&&pathFits?.[p.id]?.fit&&<StatsFitDetails {...pathFits[p.id].fit!}/>}
   </section>;})}
   {state.flags.time_block&&<section aria-label="Today's queue" className="adaptive-section"><h3>Today's queue</h3>
-   <p>{duration(q.minutes.review)} review · {duration(q.minutes.learning)} learning · {duration(q.minutes.available)} available</p>
+   <p>{duration(q.minutes.review)} review · {duration(q.minutes.learning)} learning · {duration(q.minutes.available)} available{unavailable&&': '+unavailable}</p>
    {q.items.length?<ol>{q.items.slice(0,8).map((item,index)=><li key={index}>{item.ref} · {duration(item.est_minutes)}</li>)}</ol>:<p>No queued work.</p>}
    {q.items.length>8&&<p>+{q.items.length-8} more</p>}
    {q.tail.length>0&&<p>If time permits: {q.tail.map(item=>item.ref).join(', ')}</p>}
@@ -100,7 +102,7 @@ function SchedulerData({projectId,pathFits}:{projectId?:string;pathFits?:StatsPa
  const query=useAdaptive();
  if(!query.flags.time_block&&!query.flags.recheck_v2)return pathFits?<StatsPathDetails fits={pathFits}/>:null;
  if(query.error)return <p role="alert">Scheduler unavailable. <button type="button" onClick={()=>{void query.refetch();}}>Try again</button></p>;
- return query.data?(projectId?<div className="adaptive-panel"><Feasibility data={query.data} projectId={projectId}/><Rechecks data={query.data} projectId={projectId}/></div>:<TodaySchedulerView data={query.data} pathFits={pathFits}/>):<p role="status">Loading schedule…</p>;
+ return query.data?(projectId?<div className="adaptive-panel">{query.data.state.projects[projectId]&&<ScheduleWarnings projectId={projectId} time={query.data.state.projects[projectId].time} today={query.data.state.today} zone={query.data.state.zone}/>}<Feasibility data={query.data} projectId={projectId}/><Rechecks data={query.data} projectId={projectId}/></div>:<TodaySchedulerView data={query.data} pathFits={pathFits}/>):<p role="status">Loading schedule…</p>;
 }
 export function ProjectScheduler({projectId}:{projectId:string}){
  const {data}=useSettings();
