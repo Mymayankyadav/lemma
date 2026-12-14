@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import {createHash,ECDH,generateKeyPairSync,sign} from 'node:crypto';
 import test from 'node:test';
+import {readCobrowse} from '../../../supabase/functions/mcp/life-cobrowse.ts';
+import {serveLife} from '../../../supabase/functions/mcp/life-profile.ts';
 import {storeSignedCobrowseUpload} from '../../../supabase/functions/mcp/life-device-cobrowse.ts';
 import {deviceStatementFrame} from '../../../supabase/functions/mcp/life-device-signature.ts';
-import {owner,device,authSession,session,captureId,textCapture,imageCapture,jpeg,jpegBase64} from './cobrowse-fixture.mjs';
+import {owner,client,device,authSession,session,captureId,textCapture,imageCapture,jpeg,jpegBase64} from './cobrowse-fixture.mjs';
 
 const caller = {p_owner:owner,p_auth_session:authSession};
 const signal = new AbortController().signal;
@@ -61,7 +63,7 @@ test('signed Private messages reach only the live-store RPC, and missing RPC ref
 test('private captures send checked JPEG bytes directly to the RPC, never a storage reference', async () => {
   const {blob: _blob,...image} = imageCapture.image;
   const capture = {...imageCapture,private:true,image};
-  const site_domain = new URL(capture.url).hostname;
+  const site_domain = 'example.invalid';
   const wire = {...base,site_domain,kind:'capture',capture,image_base64:jpegBase64};
   const {db,calls} = fixture();
   assert.deepEqual(await send(db,wire,captureId),{status:204});
@@ -111,4 +113,68 @@ test('ordinary owner message retains the original signed RPC and payload', async
   }};
   assert.deepEqual(await send(db,{...ordinary,private:false}),{status:204});
   assert.deepEqual(calls.map(([name])=>name),['life_cobrowse_upload_authority','life_cobrowse_record_owner_message']);
+});
+
+test('private hand-off stays in the private RPC and returns a disjoint code', async () => {
+  const {db,calls} = fixture();
+  const wire = {...base,kind:'handoff_turn',attachment_version:null,turn:{
+    turn_id:id,sent_at,question:'Private question',capture_ids:[],url:'',title:'',
+  }};
+  const result = await send(db,wire);
+  assert.equal(result.status,200);
+  assert.match(result.turn.code,/^[IO01][A-HJ-NP-Z2-9]{2}-[A-HJ-NP-Z2-9]{3}$/u);
+  assert.equal(result.turn.state,'open');
+  assert.deepEqual(calls.map(([name])=>name),['life_cobrowse_upload_authority','private_companion_put']);
+  assert.equal(calls[1][1].p_payload.code,result.turn.code);
+});
+
+test('private read releases a JPEG as MCP image only after audited receipt; close removes it', async () => {
+  const {blob: _blob,...image} = imageCapture.image;
+  const capture = {...imageCapture,private:true,live_only:true,image};
+  const oauth = {owner,client,session:authSession,expiresAt:2_000_000_000};
+  const {promise:entered,resolve:started} = Promise.withResolvers();
+  const {promise:commit,resolve:finish} = Promise.withResolvers();
+  let present = true;
+  const calls = [];
+  const db = {async rpc(name,args) {
+    calls.push(name);
+    if (name === 'life_cobrowse_upload_authority') return {data:authority,error:null};
+    if (name === 'private_companion_close') {present=false;return {data:1,error:null};}
+    assert.equal(name,'private_companion_read');
+    assert.equal(args.p_owner,owner);
+    assert.equal(args.p_auth_session,authSession);
+    assert.equal(args.p_oauth_client,client);
+    assert.equal(args.p_op,'capture');
+    assert.deepEqual(args.p_args,{capture_id:captureId});
+    if (!present) return {data:{code:'refused'},error:null};
+    started();
+    await commit;
+    return {data:{value:{private:true,live_only:true,capture},image_base64:jpegBase64},error:null};
+  },storage:{from(){assert.fail('Private read must not open Storage');}}};
+  const issuer = 'https://example.invalid/auth/v1';
+  const resource = 'https://example.invalid/functions/v1/mcp/life';
+  const read = () => serveLife(new Request(resource,{method:'POST',headers:{
+    Authorization:'Bearer fixture.access.token','MCP-Protocol-Version':'2025-11-25','Content-Type':'application/json',
+  },body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'browser_read',arguments:{op:'capture',capture_id:captureId}}})}),{
+    enabled:true,issuer,resource,verify:async()=>({iss:issuer,sub:owner,client_id:client,session_id:authSession,
+      exp:oauth.expiresAt,aud:'authenticated',role:'authenticated',is_anonymous:false}),
+    registered:async()=>true,admit:async()=> 'allowed',recordDenial:async()=>true,
+    call:(actor,key,_tool,args,abort)=>readCobrowse(db,actor,key,args,abort),
+  });
+  let resolved = false;
+  const response = read().then(value=>{resolved=true;return value;});
+  await entered;
+  assert.equal(resolved,false);
+  finish();
+  const {result} = await (await response).json();
+  assert.equal(result.structuredContent.private,true);
+  assert.equal(result.structuredContent.live_only,true);
+  assert.equal(result.structuredContent.notice,'Private tab: live only. Lemma keeps none of this.');
+  assert.deepEqual(result.content[1],{type:'image',mimeType:'image/jpeg',data:jpegBase64});
+  assert.equal(JSON.stringify(result.structuredContent).includes(jpegBase64),false);
+  assert.deepEqual(await send(db,{...base,kind:'private_close',id}),{status:204});
+  const {result:after} = await (await read()).json();
+  assert.equal(after.structuredContent.code,'refused');
+  assert.equal(after.structuredContent.capture,undefined);
+  assert.deepEqual(calls,['private_companion_read','life_cobrowse_upload_authority','private_companion_close','private_companion_read']);
 });

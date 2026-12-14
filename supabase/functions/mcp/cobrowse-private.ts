@@ -1,8 +1,10 @@
-import {validCobrowseTimestamp,validOwnerMessage,validPrivateCapture,validPrivateHandoffUpload,
+import {validCobrowseTimestamp,validHandoffTurn,validOwnerMessage,validPrivateCapture,validPrivateHandoffUpload,
   type PrivateCapture} from './browser-cobrowse-wire.ts';
 import {completeCaptureJpeg} from './browser-capture-jpeg.ts';
 import {postgresBytes} from './life-device-signature.ts';
-import type {LifeDatabase} from './life-gateway.ts';
+import {lifeCallerArgs,type LifeDatabase} from './life-gateway.ts';
+import {lifeErrors,type LifeCallResult,type LifeErrorCode,type OAuthCaller} from './life-profile.ts';
+import type {HandoffTurnV2} from '../../../src/contracts/index.ts';
 import {isObject,type JsonObject} from './life-schema.ts';
 
 const encoder = new TextEncoder();
@@ -72,7 +74,7 @@ export function readPrivateUpload(wire: JsonObject): PrivateUpload | null {
   return {...context,kind,id:capture.capture_id,payload:body,capture,encodedImage:data.image_base64};
 }
 
-function imageBytes(upload: PrivateUpload): Uint8Array<ArrayBuffer> | null {
+function imageBytes(upload: Pick<PrivateUpload,'capture'|'encodedImage'>): Uint8Array<ArrayBuffer> | null {
   const image = upload.capture?.image;
   const value = upload.encodedImage;
   if (!image || !value || !/^[A-Za-z0-9+/]+={0,2}$/u.test(value)) return null;
@@ -84,22 +86,119 @@ function imageBytes(upload: PrivateUpload): Uint8Array<ArrayBuffer> | null {
   } catch {return null;}
 }
 
+// The durable turn-code alphabet excludes I/O/0/1. Reserve those prefixes
+// for Private codes, keeping the existing six-character read input disjoint.
+function privateCode(digest: unknown): string | null {
+  if (typeof digest !== 'string' || !/^\\x[0-9a-f]{64}$/u.test(digest)) return null;
+  const bytes = Array.from({length:6},(_,i)=>Number.parseInt(digest.slice(2+i*2,4+i*2),16));
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const code = 'IO01'[bytes[0]&3] + bytes.slice(1).map(byte=>alphabet[byte&31]).join('');
+  return code.slice(0,3)+'-'+code.slice(3);
+}
+
+type PrivateUploadReply = {status:204 | 400 | 409} | {status:200;turn:HandoffTurnV2};
+
 /** Only called after the original exact-byte P256 authority check. No storage
  * client is available here; errors (including missing RPCs) never fall back. */
 export async function storePrivateUpload(db: LifeDatabase, signed: JsonObject, upload: PrivateUpload,
-  signal: AbortSignal): Promise<204 | 400 | 409> {
+  signal: AbortSignal): Promise<PrivateUploadReply> {
   const bytes = upload.capture?.image ? imageBytes(upload) : null;
-  if (upload.capture?.image && !bytes) return 400;
+  if (upload.capture?.image && !bytes) return {status:400};
   try {
     signal.throwIfAborted();
     const close = upload.kind === 'private_close';
+    let payload = upload.payload;
+    let turn: HandoffTurnV2 | undefined;
+    if (upload.kind === 'handoff_turn') {
+      const content = payload.content;
+      const code = privateCode(signed.p_result_sha256);
+      if (!code || !validPrivateHandoffUpload(content)) return {status:400};
+      const {question,url,title,capture_ids,sent_at} = content;
+      turn = {code,question,url,title,capture_ids,state:'open',expires_at:new Date(Date.parse(sent_at)+30*60_000).toISOString()};
+      if (!validHandoffTurn(turn)) return {status:400};
+      payload = {...payload,code};
+    }
     const request = close
       ? db.rpc('private_companion_close',{...signed,p_tab_ref:upload.tabRef})
       : db.rpc('private_companion_put',{...signed,p_tab_ref:upload.tabRef,p_id:upload.id,p_kind:upload.kind,
-        p_payload:upload.payload,p_image:bytes ? postgresBytes(bytes) : null});
+        p_payload:payload,p_image:bytes ? postgresBytes(bytes) : null});
     const {data,error} = await (request.abortSignal?.(signal) ?? request);
     signal.throwIfAborted();
-    if (error) return 409;
-    return (close ? typeof data === 'number' && Number.isSafeInteger(data) && data >= 0 : data === true) ? 204 : 409;
-  } catch {return 409;}
+    if (error || !(close ? typeof data === 'number' && Number.isSafeInteger(data) && data >= 0 : data === true)) return {status:409};
+    return turn ? {status:200,turn} : {status:204};
+  } catch {return {status:409};}
+}
+
+const privateNotice = 'Private tab: live only. Lemma keeps none of this.';
+function privateFields(value: unknown): value is JsonObject {
+  return isObject(value) && value.private === true && value.live_only === true;
+}
+function closed(value: JsonObject, allowed: string[]) {
+  return Object.keys(value).every(key=>allowed.includes(key));
+}
+function readCapture(value: unknown): PrivateCapture | null {
+  if (!privateFields(value)) return null;
+  const {live_only:_,...capture} = value;
+  return validPrivateCapture(capture) ? capture : null;
+}
+function readMessage(value: unknown) {
+  if (!privateFields(value)) return false;
+  const {private:_,live_only:__,id,created_at,...content} = value;
+  return typeof id === 'string' && uuid.test(id) && validCobrowseTimestamp(created_at) && validOwnerMessage(content);
+}
+
+/** The SQL transaction must authorize and audit before returning private bytes.
+ * Only an explicit miss (or the pre-migration missing function) can use the
+ * existing Personal read path. No private data is passed to that path. */
+export async function readPrivateCobrowse(db: LifeDatabase,caller: OAuthCaller,key: string,
+  op: 'capture'|'captures'|'turn',args: JsonObject,signal: AbortSignal): Promise<LifeCallResult | null> {
+  const request = db.rpc('private_companion_read',{
+    ...lifeCallerArgs(caller),p_request_key:key,p_op:op,p_args:args,
+  });
+  const {data,error} = await (request.abortSignal?.(signal) ?? request);
+  signal.throwIfAborted();
+  if (error) {
+    if (isObject(error) && (error.code === 'PGRST202' || error.code === '42883')) return null;
+    throw new Error('Private Companion transaction failed');
+  }
+  if (!isObject(data)) throw new Error('Invalid Private Companion receipt');
+  if (data.miss === true && closed(data,['miss'])) return null;
+  if (typeof data.code === 'string' && Object.hasOwn(lifeErrors,data.code) && closed(data,['code'])) {
+    return {code:data.code as LifeErrorCode};
+  }
+  const {value,image_base64} = data;
+  if (!privateFields(value) || !closed(data,['value','image_base64'])) throw new Error('Invalid Private Companion receipt');
+  const flags = {private:true,live_only:true,notice:privateNotice,untrusted:true};
+  if (op === 'turn') {
+    if (!closed(value,['private','live_only','turn']) || image_base64 !== undefined || !privateFields(value.turn)) {
+      throw new Error('Invalid Private turn receipt');
+    }
+    const {private:_,live_only:__,...turn} = value.turn;
+    if (!validHandoffTurn(turn) || turn.state !== 'claimed' || turn.code !== args.code) throw new Error('Invalid Private turn');
+    return {value:{...flags,turn:value.turn}};
+  }
+  if (op === 'captures') {
+    const {captures,messages,since,has_more} = value;
+    if (!closed(value,['private','live_only','captures','messages','since','has_more']) || image_base64 !== undefined ||
+        !Array.isArray(captures) || !Array.isArray(messages) || captures.length+messages.length > 50 ||
+        !captures.every(item=>{const capture=readCapture(item);return capture !== null && capture.image === undefined;}) ||
+        !messages.every(readMessage) || (since !== undefined && !validCobrowseTimestamp(since)) || typeof has_more !== 'boolean') {
+      throw new Error('Invalid Private list receipt');
+    }
+    return {value:{...flags,captures,messages,...(since !== undefined && {since}),has_more}};
+  }
+  const capture = readCapture(value.capture);
+  if (!closed(value,['private','live_only','capture']) || !capture || typeof args.capture_id !== 'string' ||
+      capture.capture_id !== args.capture_id.toLowerCase()) throw new Error('Invalid Private capture receipt');
+  const output = {...flags,capture:value.capture};
+  if (!capture.image) {
+    if (image_base64 !== undefined) throw new Error('Unexpected Private image');
+    return {value:output};
+  }
+  if (typeof image_base64 !== 'string' || image_base64.length !== 4*Math.ceil(capture.image.bytes/3)) {
+    throw new Error('Invalid Private image');
+  }
+  const bytes = imageBytes({capture,encodedImage:image_base64});
+  if (!bytes) throw new Error('Invalid Private image');
+  return {value:output,image:{mimeType:'image/jpeg',data:image_base64}};
 }

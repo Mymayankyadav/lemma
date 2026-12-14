@@ -1,4 +1,5 @@
 import type {OwnerCaptureImageV2} from '../../../src/contracts/index.ts';
+import {readPrivateCobrowse} from './cobrowse-private.ts';
 import {completeCaptureJpeg} from './browser-capture-jpeg.ts';
 import {validCobrowseTimestamp,validHandoffTurn,validOwnerCapture} from './browser-cobrowse-wire.ts';
 import {lifeCallerArgs,lifeOutcome,lifeRpc,type LifeDatabase} from './life-gateway.ts';
@@ -60,6 +61,8 @@ export async function readCobrowse(db: CobrowseDatabase, caller: OAuthCaller, ke
   signal: AbortSignal): Promise<LifeCallResult> {
   const {op,...params} = args;
   if (!isStoredCobrowseRead(op)) throw new Error('Unknown co-browse read');
+  const privateResult = await readPrivateCobrowse(db,caller,key,op,params,signal);
+  if (privateResult !== null) return privateResult;
   // This transaction also verifies the live grant or hand-off and records the
   // receipt. Do not touch object storage until the transaction has committed.
   const read = async () => lifeOutcome(await lifeRpc(db,'life_cobrowse_read',{

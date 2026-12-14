@@ -103,7 +103,7 @@ export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: Owne
     if (!await verifyEnrolledP256(authority.publicKey,authority.keyId,signature,frame)) return {status:400};
     const signed = {...args,p_key:authority.keyId,p_result_sha256:postgresBytes(digest)};
     signal.throwIfAborted();
-    if ('privateUpload' in upload) return {status:await storePrivateUpload(db,signed,upload,signal)};
+    if ('privateUpload' in upload) return await storePrivateUpload(db,signed,upload,signal);
     if (upload.kind === 'owner_message') {
       const saved = await rpc(db,'life_cobrowse_record_owner_message',{...signed,p_id:id,p_payload:upload.message},signal);
       return {status:saved === true ? 204 : 409};
