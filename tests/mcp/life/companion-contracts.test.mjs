@@ -3,8 +3,9 @@ import test from 'node:test';
 import commands from '../../../contracts/v1/device-command.fixtures.json' with {type:'json'};
 import views from '../../../contracts/v2/browser-view-step.fixtures.json' with {type:'json'};
 import messages from '../../../contracts/v2/owner-message.fixtures.json' with {type:'json'};
+import captures from '../../../contracts/v2/owner-capture.fixtures.json' with {type:'json'};
 import handoffs from '../../../contracts/v2/handoff-turn.fixtures.json' with {type:'json'};
-import {validOwnerMessage,validHandoffTurn,validHandoffUpload,validCompanionNoAnswer} from '../../../supabase/functions/mcp/browser-cobrowse-wire.ts';
+import {validOwnerCapture,validOwnerMessage,validHandoffTurn,validHandoffUpload,validCompanionNoAnswer} from '../../../supabase/functions/mcp/browser-cobrowse-wire.ts';
 import {validBrowserViewStep,validDeviceCommand,phoneBrowserArgs,isOwnerMessageProjection} from '../../../supabase/functions/mcp/browser-wire.ts';
 import {readBrowserWithSiteAccess,relayBrowser} from '../../../supabase/functions/mcp/browser-relay.ts';
 import {owner,client,authSession,session} from './cobrowse-fixture.mjs';
@@ -150,4 +151,11 @@ test('registered ask_owner is pending and never treated as a phone answer', asyn
     return {data:{value},error:null};
   }};
   assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps:[ask]},signal,clock),{value});
+});
+
+test('capture uploads carry the same ordered tab list as the handoff', () => {
+  const capture = captures.valid[0];
+  assert.equal(validOwnerCapture({...capture,tabs:handoff.tabs}),true);
+  assert.equal(validOwnerCapture({...capture,tabs:[handoff.tabs[0],handoff.tabs[0]]}),false);
+  assert.equal(validOwnerCapture({...capture,tabs:[{...handoff.tabs[0],origin:'https://example.test/private'}]}),false);
 });

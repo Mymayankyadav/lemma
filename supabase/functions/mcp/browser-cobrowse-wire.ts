@@ -66,10 +66,10 @@ function validOutline(outline: string): boolean {
   return open.length === 0;
 }
 
-export function validOwnerCapture(wire: unknown): wire is OwnerCaptureV2 {
+export function validOwnerCapture(wire: unknown): wire is OwnerCaptureV2 & Pick<HandoffTurnV2,'tabs'> {
   if (!matchesInput(captureSchema,wire) || !validateOwnerCaptureSemantics(wire)) return false;
-  const {outline} = wire as OwnerCaptureV2;
-  return outline === undefined || validOutline(outline);
+  const {outline,tabs} = wire as OwnerCaptureV2 & Pick<HandoffTurnV2,'tabs'>;
+  return companionTabsSemantics(tabs) && (outline === undefined || validOutline(outline));
 }
 
 export function validOwnerMessage(wire: unknown): wire is OwnerMessageV2 {

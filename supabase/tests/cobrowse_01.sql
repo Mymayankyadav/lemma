@@ -331,6 +331,8 @@ begin
   turn_wire := jsonb_build_object('turn_id',turn_id,'sent_at',lemma_life.cobrowse_wire_time(clock_timestamp()),
     'question','How does this work?','capture_ids',array[capture_id],'url','','title','');
 
+  capture_wire := capture_wire || '{"tabs":[{"tab_ref":"tab:one","title":"One","origin":"https://example.test","active":true}]}'::jsonb;
+  turn_wire := turn_wire || jsonb_build_object('tabs',capture_wire->'tabs');
   set local role service_role;
   perform life_test.ok(public.life_cobrowse_upload_authority(owner_id,owner_session,local_browser,phone,0,null)->>'keyId' = phone_key,
     'a current Android key can attest an offline handoff');
@@ -363,6 +365,10 @@ begin
   perform life_test.ok(reply->>'code' ~ '^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$' and reply->>'state' = 'open'
     and public.life_cobrowse_create_turn(owner_id,owner_session,local_browser,phone,0,null,phone_key,turn_wire,valid_digest) = reply,
     'the phone gets a single code and exact retry returns the original turn');
+  perform life_test.ok(reply->'tabs' = turn_wire->'tabs','handoff returns the signed tab list');
+  perform life_test.ok(public.life_cobrowse_create_turn(owner_id,owner_session,local_browser,phone,0,null,phone_key,
+    turn_wire || jsonb_build_object('turn_id',gen_random_uuid(),'tabs','null'::jsonb),valid_digest) is null,
+    'invalid handoff tabs are rejected');
   expired_turn := public.life_cobrowse_create_turn(owner_id,owner_session,local_browser,phone,0,null,phone_key,
     turn_wire || jsonb_build_object('turn_id',expired_turn_id,'capture_ids','[]'::jsonb),valid_digest);
   perform life_test.ok(expired_turn->>'state' = 'open', 'a handoff can contain its question alone');
@@ -371,6 +377,9 @@ begin
     'a turn cannot pull another signed session’s captures');
   reset role;
 
+  perform life_test.ok((select c.tabs from public.life_owner_captures c where c.id = capture_id) = capture_wire->'tabs'
+    and (select t.tabs from public.browser_handoff_turns t where t.id = turn_id) = turn_wire->'tabs',
+    'signed capture and handoff metadata retain the ordered list');
   perform life_test.ok(exists (select 1 from public.browser_handoff_turns t where t.id = turn_id
     and t.code_hash = sha256(convert_to(reply->>'code','UTF8')) and t.expires_at = t.created_at + interval '15 minutes'
     and not (to_jsonb(t)::text like '%"' || (reply->>'code') || '"%')),
