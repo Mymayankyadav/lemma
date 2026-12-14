@@ -369,6 +369,63 @@ begin
   perform life_test.ok(public.life_cobrowse_create_turn(owner_id,owner_session,local_browser,phone,0,null,phone_key,
     turn_wire || jsonb_build_object('turn_id',gen_random_uuid(),'tabs','null'::jsonb),valid_digest) is null,
     'invalid handoff tabs are rejected');
+  -- Boundary and omission on the signed upload RPCs, not just the owner-message path.
+  declare
+    max_tabs jsonb := (select jsonb_agg(jsonb_build_object('tab_ref','tab:'||n,'title','Tab '||n,
+      'origin','https://example.test','active',n=1) order by n) from generate_series(1,20) n);
+    too_many jsonb;
+    bad_tabs jsonb;
+    tab_capture uuid := gen_random_uuid();
+    plain_capture uuid := gen_random_uuid();
+    tab_turn uuid := gen_random_uuid();
+    plain_turn uuid := gen_random_uuid();
+    invalid_id uuid;
+    wire jsonb;
+    base_capture jsonb := capture_wire - array['image','tabs'];
+    base_turn jsonb := (turn_wire - 'tabs') || '{"capture_ids":[]}';
+  begin
+    too_many := max_tabs || '[{"tab_ref":"tab:21","title":"Twenty-one","origin":"https://example.test","active":false}]';
+    foreach bad_tabs in array array[too_many,'null'::jsonb,
+      '[{"tab_ref":"a","title":"A","origin":"https://example.test/page","active":true}]'::jsonb,
+      '[{"tab_ref":"a","title":"A","origin":"https://example.test","active":true},{"tab_ref":"a","title":"B","origin":"https://example.test","active":false}]'::jsonb,
+      '[{"tab_ref":"a","title":"A","origin":"https://example.test","active":true},{"tab_ref":"b","title":"B","origin":"https://example.test","active":true}]'::jsonb] loop
+      invalid_id := gen_random_uuid();
+      perform life_test.ok(not public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,0,null,phone_key,
+        base_capture || jsonb_build_object('capture_id',invalid_id,'tabs',bad_tabs),valid_digest),
+        'capture rejects invalid or unbounded tabs');
+      perform life_test.ok(public.life_cobrowse_create_turn(owner_id,owner_session,local_browser,phone,0,null,phone_key,
+        base_turn || jsonb_build_object('turn_id',invalid_id,'tabs',bad_tabs),valid_digest) is null,
+        'handoff rejects invalid or unbounded tabs');
+      reset role;
+      perform life_test.ok(not exists(select 1 from public.life_owner_captures where id=invalid_id)
+        and not exists(select 1 from public.browser_handoff_turns where id=invalid_id),
+        'rejected tab uploads create neither a capture nor a turn');
+      set local role service_role;
+    end loop;
+    perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,0,null,phone_key,
+      base_capture || jsonb_build_object('capture_id',tab_capture,'tabs',max_tabs),valid_digest),
+      'capture accepts exactly twenty tabs');
+    perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,0,null,phone_key,
+      base_capture || jsonb_build_object('capture_id',plain_capture),valid_digest),
+      'capture accepts an upload without tabs');
+    wire := public.life_cobrowse_create_turn(owner_id,owner_session,local_browser,phone,0,null,phone_key,
+      base_turn || jsonb_build_object('turn_id',tab_turn,'tabs',max_tabs),valid_digest);
+    perform life_test.ok(wire->'tabs' = max_tabs,'handoff accepts and returns exactly twenty ordered tabs');
+    wire := public.life_cobrowse_create_turn(owner_id,owner_session,local_browser,phone,0,null,phone_key,
+      base_turn || jsonb_build_object('turn_id',plain_turn),valid_digest);
+    perform life_test.ok(wire->>'state' = 'open' and not wire ? 'tabs','handoff omits tabs when none was uploaded');
+    reset role;
+    perform life_test.ok((select c.tabs = max_tabs and lemma_life.cobrowse_capture_wire(c,false)->'tabs'=max_tabs
+      from public.life_owner_captures c where c.id=tab_capture),'capture wire retains all twenty tabs in order');
+    perform life_test.ok((select c.tabs is null and not lemma_life.cobrowse_capture_wire(c,false) ? 'tabs'
+      from public.life_owner_captures c where c.id=plain_capture),'capture wire omits absent tabs');
+    perform life_test.ok((select t.tabs is null from public.browser_handoff_turns t where t.id=plain_turn),
+      'absent handoff tabs remain SQL null');
+    -- Keep the enclosing handoff fixture's capture/turn counts unchanged.
+    delete from public.browser_handoff_turns where id in (tab_turn,plain_turn);
+    delete from public.life_owner_captures where id in (tab_capture,plain_capture);
+    set local role service_role;
+  end;
   expired_turn := public.life_cobrowse_create_turn(owner_id,owner_session,local_browser,phone,0,null,phone_key,
     turn_wire || jsonb_build_object('turn_id',expired_turn_id,'capture_ids','[]'::jsonb),valid_digest);
   perform life_test.ok(expired_turn->>'state' = 'open', 'a handoff can contain its question alone');
@@ -525,6 +582,11 @@ begin
     q1 uuid := gen_random_uuid();
     q2 uuid := gen_random_uuid();
     q3 uuid := gen_random_uuid();
+    q4 uuid := gen_random_uuid();
+    question_request uuid := gen_random_uuid();
+    question_step jsonb;
+    answer_receipt uuid := gen_random_uuid();
+    answer_payload jsonb;
     opened jsonb;
     answered uuid := gen_random_uuid();
     tab_list jsonb := '[{"tab_ref":"tab:lecture","title":"Lecture seven","origin":"https://courses.example.test","active":true},{"tab_ref":"tab:notes","title":"Notes","origin":"https://notes.example.test:8443","active":false}]';
@@ -644,22 +706,59 @@ begin
         and e.kind = 'owner_message' and e.payload->>'answer_to' = q2::text) = 0,
       'no answer is a receipt, never a fabricated owner message');
     set local role service_role;
-    perform life_test.ok(pg_temp.cobrowse_begin(owner_id,watch_chat,gen_random_uuid(),'act',live_browser,
-      jsonb_build_object('steps',jsonb_build_array(jsonb_build_object('kind','ask_owner','id',q3,'question','Again?',
-        'choices','[{"id":"ok","label":"OK"}]'::jsonb,'allow_text',false,'expires_in',30))))#>>'{value,state}' = 'pending',
+    question_step := jsonb_build_object('steps',jsonb_build_array(jsonb_build_object('kind','ask_owner','id',q3,'question','Again?',
+        'choices','[{"id":"ok","label":"OK"}]'::jsonb,'allow_text',false,'expires_in',30)));
+    perform life_test.ok(pg_temp.cobrowse_begin(owner_id,watch_chat,question_request,'act',live_browser,
+      question_step)#>>'{value,state}' = 'pending',
       'the chat can deliver a question after no answer without changing step CHECKs');
+    perform life_test.ok(pg_temp.cobrowse_begin(owner_id,watch_chat,gen_random_uuid(),'act',live_browser,
+      question_step)->>'code' = 'refused','a repeated question step cannot deliver twice');
     reset role;
     perform life_test.ok(exists (select 1 from public.life_browser_events e where (e.user_id,e.session_id,e.kind) =
       (owner_id,live_browser,'waiting_for_owner') and e.payload->>'id' = q3::text and e.payload->>'kind' = 'ask_owner')
       and exists (select 1 from lemma_life.cobrowse_question_delivery d where (d.user_id,d.session_id,d.step_ref) =
       (owner_id,live_browser,q3) and d.answered_at is null),'the phone event and sidecar carry the exact question');
+    set local role authenticated;
+    perform life_test.claim('owner');
+    perform life_test.ok((select count(*) from public.life_browser_events e where (e.user_id,e.session_id,e.kind)=
+      (owner_id,live_browser,'waiting_for_owner') and e.payload->>'id'=q3::text)=1,
+      'the enrolled owner phone feed contains exactly one delivery of the question');
     set local role service_role;
+    answer_payload := jsonb_build_object('text','OK','capture_ids','[]'::jsonb,'answer_to',q3);
     perform life_test.ok(public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
-      gen_random_uuid(),jsonb_build_object('text','OK','capture_ids','[]'::jsonb,'answer_to',q3),valid_digest),
-      'signed answer settles the delivered question');
+      answer_receipt,answer_payload,valid_digest),'signed answer settles the delivered question');
+    perform life_test.ok(public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+      answer_receipt,answer_payload,valid_digest),'exact signed answer replay is idempotent');
+    perform life_test.ok(not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+      gen_random_uuid(),answer_payload,valid_digest),'a second answer to the delivered question is refused');
     reset role;
     perform life_test.ok(exists (select 1 from lemma_life.cobrowse_question_delivery d where (d.user_id,d.session_id,d.step_ref) =
       (owner_id,live_browser,q3) and d.answered_at is not null),'delivery tracks the signed answer');
+    perform life_test.ok((select count(*) from public.life_browser_events e where (e.user_id,e.session_id,e.kind)=
+      (owner_id,live_browser,'owner_message') and e.payload->>'answer_to'=q3::text)=1,
+      'one and only one answer event is recorded with answer_to');
+    set local role service_role;
+    delivered := pg_temp.owner_message_next(owner_id,watch_chat,live_browser);
+    perform life_test.ok((select count(*) from jsonb_array_elements(delivered#>'{value,payload,messages}') m
+      where m->>'answer_to'=q3::text and m->>'text'='OK')=1,'the attached chat receives the answer once');
+    perform life_test.ok(pg_temp.cobrowse_begin(owner_id,watch_chat,gen_random_uuid(),'act',live_browser,
+      jsonb_set(question_step,'{steps,0,id}',to_jsonb(q4)))#>>'{value,state}'='pending',
+      'a fresh delivered question can follow the first answer');
+    reset role;
+    update lemma_life.cobrowse_owner_questions q set created_at=clock_timestamp()-interval '2 minutes',
+      expires_at=clock_timestamp()-interval '1 second' where (q.user_id,q.session_id,q.id)=(owner_id,live_browser,q4);
+    set local role service_role;
+    perform life_test.ok(not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+      gen_random_uuid(),jsonb_set(answer_payload,'{answer_to}',to_jsonb(q4)),valid_digest),
+      'the signed path refuses a late answer to a delivered question');
+    delivered := pg_temp.owner_message_next(owner_id,watch_chat,live_browser);
+    perform life_test.ok(delivered#>>'{value,payload,answer_to}'=q4::text
+      and delivered#>>'{value,payload,answer}'='no answer','expired delivered question returns no answer');
+    reset role;
+    perform life_test.ok(not exists(select 1 from public.life_browser_events e where (e.user_id,e.session_id,e.kind)=
+      (owner_id,live_browser,'owner_message') and e.payload->>'answer_to'=q4::text)
+      and exists(select 1 from lemma_life.cobrowse_question_delivery d where (d.user_id,d.session_id,d.step_ref)=
+      (owner_id,live_browser,q4) and d.answered_at is null),'late answer leaves delivery unanswered and records no owner message');
     set local role service_role;
   end;
   for i in 1..50 loop
