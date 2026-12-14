@@ -329,7 +329,7 @@ function LegacySettingsV7(){
     <span><strong>{titleFor(item)}</strong><small>{item==='browser'&&browserPreference?browserLinkLabels[browserPreference]:settingsSummary(item,settings.data,subjects.data?.length??0,mode,systemNight,tutorReleased)}</small></span><ChevronRight aria-hidden="true"/></Link></li>;})}</ul>)}
  </>;
  const content=(section:Section)=>section==='advanced'
-  ?<div className="v7-settings-body"><BetaTesting/>{uiBeta&&osNavigation&&<BetaNavigation/>}<h2 className="v7-subhead">Diagnostics</h2><Diagnostics/></div>
+  ?<div className="v7-settings-body"><BetaTesting/>{uiBeta&&osNavigation&&<BetaNavigation/>}<h2 className="v7-subhead">Stats for nerds</h2><Diagnostics/></div>
   :section==='browser'?<BrowserSettings preference={browserPreference} showNativeSettings={nativeBrowserSettings}/>
   :!data?<Skeleton/>:<>
   {section==='appearance'&&<><Appearance settings={data}/>

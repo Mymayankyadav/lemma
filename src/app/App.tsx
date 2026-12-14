@@ -1,8 +1,16 @@
-import {useEffect} from 'react';
+import {useEffect,useState} from 'react';
+import {readDeviceSession} from '../data/deviceSession'
+import {forgetOfflineCursor} from '../lib/offline-cache'
+import {notebookSessionFence,prepareNotebookSnapshot,watchNotebookAccount} from './useNotebookSnapshot'
+import {NotebookQueryClient} from '../data/sync/queryClient'
+import {prefetchNotebookBoot} from '../data/sync/boot'
+import {bindNotebookCalls} from '../data/sync/notebookCalls'
+import {getApi} from '../data'
+import {isLifeWorkspaceLaunch} from '../features/home/v7/lifeWorkspaceBoot'
 import {surfaceBetaEnabled} from './surfaceBeta';
 import {subscribeSurfaceBeta} from './surfaceBetaPreference';
 import {StudyUiRelease} from '../data/StudyUiRelease';
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
 import { createHashRouter, RouterProvider,Navigate,Outlet,type RouteObject } from 'react-router'
 import { LemmaError } from '../data/api'
 import { getMode } from '../data/mode'
@@ -38,11 +46,23 @@ const ComingSoonMindfulScreen=createLazyModule(()=>import('../features/v12previe
 // TanStack's online listener can miss the event that preceded a cold offline launch.
 onlineManager.setOnline(navigator.onLine!==false)
 const networkMode=getMode()==='demo'?'always':'online'
-const queryClient = new QueryClient({defaultOptions: {queries: {
+const queryClient = new NotebookQueryClient({defaultOptions: {queries: {
  networkMode, staleTime: 30_000, refetchOnWindowFocus: true,
  retry: (count, error) => !(error instanceof LemmaError && ['auth', 'not_found', 'invalid', 'not_implemented'].includes(error.code)) && count < 2,
  retryDelay: attempt=>Math.min(2_000,250*2**attempt),
 }, mutations: {networkMode, retry: false}}})
+bindNotebookCalls(queryClient)
+// Resolve the returning owner's disk snapshot before the router can mount a
+// Study/Today observer. Login callbacks and explicit sign-in never hydrate.
+const returningSession=(()=>{
+ if(getMode()!=='live'||location.hash.slice(1).split('?',1)[0]==='/sign-in'||new URLSearchParams(location.search).has('code'))return null
+ try{if(sessionStorage.getItem('lemma:sign-in-return')||sessionStorage.getItem('lemma:oauth-return'))return null}catch{/* Storage unavailable */}
+ return readDeviceSession()
+})()
+const returningSessionCurrent=returningSession?notebookSessionFence(returningSession,queryClient):()=>false
+// Bind before starting IndexedDB, not in a component effect.
+if(getMode()==='live')watchNotebookAccount(queryClient,readDeviceSession())
+const notebookReady=returningSession?prepareNotebookSnapshot(returningSession,queryClient):Promise.resolve(null)
 const allowKit=import.meta.env.DEV||import.meta.env.MODE==='test'||import.meta.env.VITE_ALLOW_FLAG_OVERRIDES==='1';
 const v7=isFlagOn('v7Shell');
 const routes = [{element: <AuthGate><StudyUiRelease><AppShell /></StudyUiRelease></AuthGate>, errorElement: <RouteError />, HydrateFallback:()=>null,children: [
@@ -81,6 +101,25 @@ if (import.meta.env.DEV || import.meta.env.VITE_ALLOW_FLAG_OVERRIDES === '1') {
 }
 router.subscribe(({navigation,location})=>trackPendingInbox(navigation.location?.pathname,location.pathname));
 export default function App(){
+ const [ready,setReady]=useState(!returningSession)
+ useEffect(()=>{
+  if(!returningSession)return
+  let active=true
+  void notebookReady.then(()=>{
+   if(!active)return
+   if(!returningSessionCurrent()){
+    queryClient.clear()
+    forgetOfflineCursor(queryClient,returningSession.ownerId)
+   }else if(isFlagOn('v6Shell')&&navigator.onLine!==false&&!isLifeWorkspaceLaunch()){
+    // Study's independent reads start together, in parallel with Today's. A compact Life Today starts its own
+    // network-only boot and needs none of them: prefetching projects and decks there broke its request budget
+    // (life-today.spec.ts); Study reads them when it opens.
+    void prefetchNotebookBoot(queryClient,getApi(),returningSessionCurrent)
+   }
+   setReady(true)
+  })
+  return()=>{active=false}
+ },[])
  useEffect(()=>{
   let moneyEnabled=isFlagOn('money');
   return subscribeSurfaceBeta(()=>{
@@ -91,6 +130,6 @@ export default function App(){
   });
  },[]);
  return <ErrorBoundary><QueryClientProvider client={queryClient}><V7MotionConfig>
-  <RouterProvider router={router}/><ToastHost/><PwaStatus/>
+  {ready&&<RouterProvider router={router}/>}<ToastHost/><PwaStatus/>
  </V7MotionConfig></QueryClientProvider></ErrorBoundary>
 }

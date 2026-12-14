@@ -432,9 +432,9 @@ export default function AtlasV7(){
   onClick={openList} disabled={!model?.stars.length}><List aria-hidden="true"/></button>;
  // V12 (frame atlas-phone): a detail bar, Back to Study, with Search and the list or map switch; the map controls stay
  // in the page. While searching, the v8 search row takes the bar's place.
- const v12Bar=v12&&screens&&!searching;
+ const v12Bar=v12&&!searching;
  const bar=v12Bar?<V12Bar tier="detail" title="Atlas" sub="Study"
-  leading={<BarSlot icon="back" label={mapVisible||location.state?.atlasInspectorNeighbour?'Back to Study':'Back to map'} onClick={back}/>}
+  leading={<BarSlot icon="back" label={mapVisible||location.state?.atlasInspectorNeighbour?'Back to Study':'Back to map'} onClick={mapVisible&&!location.state?.atlasInspectorNeighbour?()=>navigate('/study'):back}/>}
   actions={[{label:'Search the Atlas',icon:<V12Icon name="search"/>,onClick:()=>setSearching(true),disabled:!model?.stars.length},
    view==='list'&&atlasView==='map'?{label:'Show map',icon:<V12Icon name="map"/>,onClick:back}
     :{label:'Show as a list',icon:<V12Icon name="list"/>,onClick:openList,disabled:!model?.stars.length}]}/>:null;

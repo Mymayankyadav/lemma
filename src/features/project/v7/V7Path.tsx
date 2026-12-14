@@ -27,6 +27,8 @@ import {useCheckpoint,useHome,useProject,useSearchCards,useSettings} from '../..
 import {MathText} from '../../../ui/MathText';
 import type {CheckpointView,ProjectSummary,SessionSummary,Settings,Source} from '../../../data/types';
 import {DetailHeader} from '../../../app/v7/PageHeaders';
+import {V12Bar} from '../../../ui/v12/AppBar';
+import {PathSectionRows} from './PathSectionRows';
 import {v12On} from '../../../ui/v12/flag';
 import {V12GoalEntry} from '../../goals/GoalEntry';
 import {Margin} from '../../../app/v7/Margin';
@@ -249,7 +251,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
  const waitingForExam=examEnabled&&online&&!!exam.owner&&(exam.loading||exam.evidencePending);
  // The active exam panel sits above the tabs. Commit them together so late exam data cannot move the Plan.
  const waitingForSections=waitingForExam&&(!beta||tab==='Exam'||exam.loading||sitting?.status==='active');
- const sideOverview=wide&&tab==='Plan';
+ const sideOverview=wide&&tab==='Plan'&&!v12On();
  const estimates=usePathEstimates(cps),stages=useMemo(()=>groupCheckpointStages(cps),[cps]);
  const currentIndex=cps.findIndex(cp=>cp.ui==='now'),current=currentIndex>=0?cps[currentIndex]:null;
  const needsDetail=!!current&&(hasExam||current.currentStepText===undefined);
@@ -331,7 +333,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
   setParams(next);
  }
  return <main id="main-content" ref={pathRoot} className={'v7-page v7-path '+klass} aria-label="Path" data-path-view={v8?pathView:undefined}>
-  <DetailHeader title={project.title} back="/projects" parent={v12On()&&hasExam&&tab==='Exam'&&sitting.status==='active'?'Exam':undefined} compact={<><Emblem subject={subject} seed={project.id} size={24} tier="glyph" animate={false}/><ProgressRing done={data.done} total={data.total}/></>}
+  {v12On()&&tab!=='Plan'?<V12Bar tier="detail" title={tab} sub={project.title} onBack={()=>setTab('Plan')}/>:<DetailHeader title={project.title} back="/projects" parent={v12On()&&hasExam&&tab==='Exam'&&sitting.status==='active'?'Exam':undefined} compact={<><Emblem subject={subject} seed={project.id} size={24} tier="glyph" animate={false}/><ProgressRing done={data.done} total={data.total}/></>}
    extraAction={<MoreActions label="More path actions" title={project.title} items={[
    {label:'Switch path',hint:'Open another path in the same place',icon:<MEANING_ICON.switchPath aria-hidden="true"/>,onClick:()=>setSwitcher(true)},
    ...(beta&&estimates.total>0&&!estimates.hasCapacity?[{label:'Set time',icon:<Clock3 aria-hidden="true"/>,onClick:()=>navigate(scheduleHref)}]:[]),
@@ -343,14 +345,14 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
     ?{label:'Resume path',hint:'Bring it back into Today and reviews',icon:<Play aria-hidden="true"/>,onClick:()=>{void setStatus('active','Path resumed');}}
     :{label:'Pause path',hint:'Hide it from Today until you resume',icon:<Pause aria-hidden="true"/>,onClick:()=>{void setStatus('paused','Path paused');}},
    {label:'Archive path',hint:'You can restore it from Paths',destructive:true,icon:<Archive aria-hidden="true"/>,onClick:()=>{void setStatus('archived','Path archived');}},
-  ]}/>}/>
+  ]}/>}/>}
   {/* N157 · U1 S11 (flag v7Margin): the path's sources and its last sessions, beside the page. */}
   {!wide&&isFlagOn('v7Margin')&&<Margin notes={[
    ...(data.sources.length?[{title:'Sources',body:<ul>{data.sources.slice(0,6).map(source=><li key={source.id}>{source.short||source.title}{source.pageCount?' · '+source.pageCount+' pages':''}</li>)}</ul>}]:[]),
    ...(data.sessions.length?[{title:'Last sessions',body:<ul>{[...data.sessions].sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)).slice(0,3).map(session=>
     <li key={session.id}><Link to={'/s/'+encodeURIComponent(slug)+'/'+session.number}>{'Session '+session.number}</Link> · {shortDate(session.startedAt)}</li>)}</ul>}]:[]),
   ]}/>}
-  <header className="v7-path-head" data-v7-signature={signature}>
+  {(!v12On()||tab==='Plan')&&<header className="v7-path-head" data-v7-signature={signature}>
    <span className="v7-path-emblem" aria-hidden="true">{beta?<SubjectMark subject={subject} size="glyph"/>:<Emblem subject={subject} seed={project.id} size={40} tier="tile" animate={false}/>}</span>
    {beta?<div className="v7-path-heading"><h1 className="v7-hub-title">{project.title}</h1>
     {project.goal?.trim()&&<GoalLine key={slug} goal={project.goal.trim()}/>}
@@ -362,7 +364,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
     {!!estimates.total&&<span title={'About '+hoursEstimate(estimates.total)+' left'}><Clock3 size={14} aria-hidden="true"/>~{hoursEstimate(estimates.total).replace(' ','')} left</span>}
     {!!estimates.total&&!estimates.hasCapacity&&<Link className="v7-path-chip-action v7-target" data-v7-state="chip" to={scheduleHref}>Set time<ChevronRight size={14} aria-hidden="true"/></Link>}{project.status==='paused'&&<StatusBadge tone="warning">Paused</StatusBadge>}</div>}
    {isFlagOn('v7Qed')&&(project.status==='done'||data.total>0&&data.done>=data.total)&&<p className="v7-subhead"><ProofEnd/> Q.E.D.</p>}
-  </header>
+  </header>}
   {waitingForSections?<div role="status" aria-label="Loading path sections"><Skeleton/><Skeleton/></div>:<>
   {params.get('new')==='1'&&cps.length>0&&<section className="v7-path-tell" aria-label="Tell your tutor">
    <p className="v7-eyebrow">Plan with your tutor</p>
@@ -384,7 +386,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
   {needsNextCourseDate&&<CourseContinuation project={project} zone={studyZone} online={online}
    onChanged={async()=>{await Promise.all([query.refetch(),exam.refresh(),queryClient.invalidateQueries({queryKey:['projects']})]);}}
    onArchive={()=>setStatus('archived','Path archived')}/>}
-  {sitting&&(!beta||tab==='Exam'||sitting.status==='active')&&<>
+  {sitting&&(!v12On()||tab==='Plan'||tab==='Exam')&&(!beta||tab==='Exam'||sitting.status==='active')&&<>
    {exam.sittings.length>1&&<label className="v7-exam-picker v7-field-group">Exam sitting
     <select className="v7-field" value={sitting.id} onChange={event=>setTab(tab,event.target.value)}>
      {exam.sittings.map(item=><option key={item.id} value={item.id}>{item.title} · {item.status}</option>)}
@@ -396,9 +398,9 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
     examNext={exam.plan&&actionTitle(exam.plan.next,exam.plan)} onChange={value=>{void changeMode(value);}}/>
    <PassedExamBanner key={sitting.id+':'+sitting.starts_at} sitting={sitting} owner={exam.owner??''} now={exam.now} disabled={!online||modeBusy} onChange={exam.change}/>
   </>}
-  <div className="v7-path-tabs"><Segmented label="Path sections" tabs panelId="v7-path-panel" options={visibleTabs.map(item=>counts[item])} value={label} onChange={setTab}/></div>
+  {!v12On()&&<div className="v7-path-tabs"><Segmented label="Path sections" tabs panelId="v7-path-panel" options={visibleTabs.map(item=>counts[item])} value={label} onChange={setTab}/></div>}
   <div className="v7-path-layout" data-plan-overview={sideOverview||undefined}>
-  <section key={tab} id="v7-path-panel" role="tabpanel" aria-label={tab} className="v7-path-panel"
+  <section key={tab} id="v7-path-panel" role={v12On()?undefined:"tabpanel"} aria-label={tab} className="v7-path-panel"
    data-v7-panel-motion={animatePanel?'':undefined} data-motion-opacity={animatePanel?'':undefined}>
    {tab==='Plan'&&(cps.length?<ol className="v7-path-map" aria-label="Checkpoints" data-line-end={end}>
     {stages.map(stage=>{
@@ -415,6 +417,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
      </li>;
     })}
    </ol>:<EmptyMoment title="No plan yet." action={{label:'Plan with your tutor',to:tutorHref(slug)}}/>)}
+   {v12On()&&tab==='Plan'&&<PathSectionRows sessions={data.sessions.length} sources={data.sources.length} cards={cards} exam={hasExam} onOpen={setTab}/>}
    {tab==='Plan'&&<PathEstimateDetails projectId={project.id} data={estimates.model}/>}
    {tab==='Plan'&&v12On()&&<V12GoalEntry label="Track this course"/>}
    {tab==='Plan'&&(flags?.recheck_v2||flags?.time_block)&&<Disclosure label={flags?.recheck_v2?'Rechecks':'Study schedule'} mountWhenOpen><ProjectScheduler projectId={project.id}/></Disclosure>}
@@ -446,7 +449,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
     finally{await exam.refresh();}
     if(draft)navigate(examTutorHref(data,id,'draft'));else setTab('Exam',id);
    }}/></Suspense>}
-  {!waitingForExam&&cps.length>0&&tab!=='Exam'&&<Dock className="v7-path-bar" role="group" aria-label="Path actions">
+  {!waitingForExam&&cps.length>0&&tab!=='Exam'&&(!v12On()||tab==='Plan')&&<Dock className="v7-path-bar" role="group" aria-label="Path actions">
    <Button variant="primary" {...readingIntent(slug,sitting?.status==='active'?undefined:current?.code,'tutor')} onClick={()=>navigate(sitting?.status==='active'?examTutorHref(data,sitting.id,'next'):tutorHref(slug,current?.code))}>
     {beta?<><MessageCircle aria-hidden="true"/><span>{sitting?.status==='active'?'Continue exam prep':'Continue with tutor'}</span></>:
      sitting?.status==='active'?'Continue exam prep':'Continue with tutor'}

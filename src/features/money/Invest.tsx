@@ -1,3 +1,5 @@
+import { v12On } from '../../ui/v12/flag';
+import { InvestmentTools } from './MoneyAreas';
 import { ArrowDown, ArrowUp, ChevronRight, IndianRupee, LockKeyhole, Mountain, Plus, Shield } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -109,7 +111,7 @@ export function Portfolio({ snapshot }: { snapshot: MoneySnapshot }) {
   const costKnown = Number.isSafeInteger(costMinor) && pricedCost.length > 0;
   const completeCost = costKnown && allocation.complete && pricedCost.length === rows.length;
   const gain = completeCost && snapshot.investmentValue.value != null ? snapshot.investmentValue.value - costMinor : null;
-  if (!rows.length) return <MoneyEmpty title="No holdings yet" action={<div className="money-actions"><MoneyLink primary to="/money/invest/add">Add holding</MoneyLink><MoneyLink to="/money/invest/import">Import investments</MoneyLink><MoneyLink to="/money/invest/kite">Sync Kite</MoneyLink></div>}>Bring your holdings into one view to see their allocation and value.</MoneyEmpty>;
+  if (!rows.length) return <><MoneyEmpty title="No holdings yet" action={<div className="money-actions"><MoneyLink primary to="/money/invest/add">Add holding</MoneyLink><MoneyLink to="/money/invest/import">Import investments</MoneyLink><MoneyLink to="/money/invest/kite">Sync Kite</MoneyLink></div>}>Bring your holdings into one view to see their allocation and value.</MoneyEmpty>{v12On() && <InvestmentTools/>}</>;
   return <div className="money-stack">
     <div className="money-portfolio-hero"><MoneyFigure hero label="Portfolio value" fact={snapshot.investmentValue} subtitle={<span className="money-portfolio-meta">
       <IndianRupee className="money-summary-mark" aria-hidden="true"/>
@@ -117,8 +119,8 @@ export function Portfolio({ snapshot }: { snapshot: MoneySnapshot }) {
         <strong className={gain >= 0 ? 'money-portfolio-gain' : 'money-portfolio-decline'}><Amount minor={gain} signed/></strong> on <Amount minor={costMinor}/> invested</>}</> : 'Cost history unavailable'}</span>
       <span>Prices as of {moneyDate(snapshot.investmentValue.asOf)}</span>
     </span>}/></div>
-    <div className="money-two-columns">
-      <Allocation snapshot={snapshot} input={allocation} includeLocked={scope ?? allocation.includeLocked} setIncludeLocked={setScope} canPreview/>
+    <div className={v12On() ? "money-stack" : "money-two-columns"}>
+      {!v12On() && <Allocation snapshot={snapshot} input={allocation} includeLocked={scope ?? allocation.includeLocked} setIncludeLocked={setScope} canPreview/>}
       <section className="money-section money-holdings">
         <div className="money-between money-holdings-header"><h2 className="v7-subhead v7-editorial-subhead money-section-title">Holdings</h2>
           <SelectField label="Sort" value={sort} onChange={event => setSort(event.target.value)}><option value="value">Value</option><option value="name">Name</option><option value="gain">Gain since cost</option></SelectField></div>
@@ -127,6 +129,7 @@ export function Portfolio({ snapshot }: { snapshot: MoneySnapshot }) {
           trailing={<><Amount minor={row.valueMinor}/><Grade grade={row.grade} asOf={row.asOf}/></>}/>)}</div>
       </section>
     </div>
+    {v12On() && <><InvestmentTools/><Allocation snapshot={snapshot} input={allocation} includeLocked={scope ?? allocation.includeLocked} setIncludeLocked={setScope} canPreview/></>}
     <PortfolioReturns snapshot={snapshot}/>
     <div className="money-actions"><MoneyLink to="/money/invest/add"><Plus aria-hidden="true"/> Add holding</MoneyLink><MoneyLink to="/money/invest/import">Import investments</MoneyLink><MoneyLink to="/money/invest/kite">Sync Kite</MoneyLink></div>
   </div>;

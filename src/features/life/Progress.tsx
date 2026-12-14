@@ -1,6 +1,6 @@
 import {useQuery} from '@tanstack/react-query';
 import {ChevronRight, Clock, Moon, NotebookText, Smartphone} from 'lucide-react';
-import {Link} from 'react-router';
+import {Link, useNavigate} from 'react-router';
 import {HubHeader} from '../../app/v7/PageHeaders';
 import NotFoundV7 from '../../app/v7/NotFoundV7';
 import {useOsNavigation} from '../../app/v7/osNavPreference';
@@ -169,12 +169,11 @@ function LifeMetrics() {
 
 export default function LifeProgress() {
   const navigation = useOsNavigation();
-  if (!navigation) return <NotFoundV7/>;
+  const navigate = useNavigate();
+  if (!navigation && !v12On()) return <NotFoundV7/>;
   if (v12On()) return <main id="main-content" className="v7-page life-v8-page life-v12-progress">
-    <AppBar className="life-v8-bar" title="Life"/>
-    <ProgressTabs current="life"/>
+    <AppBar className="life-v8-bar" title="Life stats" eyebrow="Progress" onBack={()=>{void navigate('/insights');}}/>
     <div className="v12-body v12-wide">
-      <header className="v12-page-head"><p className="v12-kicker">Progress</p><h2 className="v12-display">Life progress</h2></header>
       {isFlagOn('life') ? <LifeMetrics/> : <LifeEmpty title="Life is turned off on this device"
         action={{label: 'Open Beta settings', to: '/settings?section=advanced'}}/>}
     </div>

@@ -98,7 +98,7 @@ function Advanced({beta, diagnostics, betaPage = false}: {beta: boolean; diagnos
         onChange={next => undo({message: 'Saved', apply: () => setOsNavigation(next), revert: () => setOsNavigation(navigation)})} />
     </SettingsGroup>}
     <SettingsGroup title={betaPage ? 'Diagnostics' : 'Tools'}>
-      <SettingLink id="diagnostics" label={betaPage ? 'Decision details' : 'Diagnostics'} value={betaPage ? 'Inspect a planning example in Advanced' : 'Scheduling and model details'}
+      <SettingLink id="diagnostics" label="Stats for nerds" value={betaPage ? 'Inspect a planning example in Advanced' : 'Scheduling and model details'}
         onOpen={() => go('/settings?section=advanced&view=diagnostics')} />
     </SettingsGroup>
   </div>;
@@ -126,7 +126,7 @@ const v12IndexGroups: ReadonlyArray<{title: string; rows: readonly V12IndexRow[]
   ]},
   {title: 'Workspace options', rows: [
     {section: 'advanced', label: 'Beta', line: 'Navigation A and B', href: '/settings?section=advanced&view=beta'},
-    {section: 'advanced', line: 'Decision details and study diagnostics'},
+    {section: 'advanced', line: 'Stats for nerds and study diagnostics'},
   ]},
 ];
 /** V12 (Q10): the bar titles of the pages that differ from their index names. */
@@ -158,7 +158,7 @@ export default function SettingsV8({beta}: {beta: boolean}) {
   const diagnostics = section === 'advanced' && view === 'diagnostics';
   const betaPage = v12 && section === 'advanced' && view === 'beta';
   const sectionTitle = (item: SettingSection) => (v12 ? v12SectionTitles[item] : undefined) ?? settingSections[item];
-  const selectedTitle = selectedSubject?.name ?? securityView ?? providerTitle ?? (diagnostics ? 'Diagnostics' : betaPage ? 'Beta settings' : section ? sectionTitle(section) : 'Settings');
+  const selectedTitle = selectedSubject?.name ?? securityView ?? providerTitle ?? (diagnostics ? 'Stats for nerds' : betaPage ? 'Beta settings' : section ? sectionTitle(section) : 'Settings');
   const selectedGroup = settingsGroups.find(group => group.sections.some(item => item === section));
   // V12: the parent line names the page Back returns to (frames settings-*: "Settings", "Subjects", "Connections").
   const eyebrow = v12 ? selectedSubject ? 'Subjects' : securityView ? (securityView === securityTitles.connections ? 'Settings' : 'Security') : providerTitle ? 'Connections' : diagnostics ? 'Advanced settings' : section ? 'Settings' : undefined

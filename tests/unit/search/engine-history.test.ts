@@ -224,3 +224,33 @@ describe('device-local history', () => {
     expect(readSearchHistory()).toEqual({ recents: [], pins: [], openCounts: {} });
   });
 });
+
+import {settledIdleRows,settledSearchRows} from '../../../src/features/search/ranking';
+it('settles only after all providers complete, with final rows published before the status',async()=>{
+ vi.useFakeTimers();
+ mock.searchEverything.mockResolvedValue([]);
+ const rows:SearchRow[][]=[];
+ const complete=vi.fn();
+ const provider:SearchProvider={id:'slow',budgetMs:300,search:()=>new Promise(resolve=>setTimeout(()=>resolve([row('late','Browser')]),120))};
+ startSearch('orchid',options({providers:[provider]}),value=>rows.push(value),complete);
+ await vi.advanceTimersByTimeAsync(119);
+ expect(complete).not.toHaveBeenCalled();
+ await vi.advanceTimersByTimeAsync(1);
+ expect(complete).toHaveBeenCalledExactlyOnceWith(false);
+ expect(rows.at(-1)?.some(item=>item.id==='late')).toBe(true);
+});
+it('signals a rejected provider rather than treating the failed read as successful empty',async()=>{
+ vi.useFakeTimers();
+ mock.searchEverything.mockRejectedValue(Error('offline'));
+ const complete=vi.fn();
+ startSearch('orchid',options({scope:'study'}),()=>{},complete);
+ await vi.advanceTimersByTimeAsync(1);
+ expect(complete).toHaveBeenCalledExactlyOnceWith(true);
+});
+it('makes idle actions part of keyboard order and coalesces late groups for the settled view',()=>{
+ const idle=settledIdleRows('all',23);
+ expect(idle.map(item=>item.title)).toEqual(['Your paths','Review cards','Ask Claude','Start a focus','Search the web']);
+ expect(idle.find(item=>item.id==='idle-focus')?.action).toEqual({type:'navigate',to:'/?quick=1'});
+ expect(settledIdleRows('web',23).map(item=>item.title)).toEqual(['Search the web']);
+ expect(settledSearchRows([row('first'),row('web','Web'),row('late')]).map(item=>item.id)).toEqual(['first','late','web']);
+});

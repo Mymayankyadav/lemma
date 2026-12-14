@@ -12,7 +12,8 @@ type Tier = 'hub' | 'detail' | 'focus' | 'sheet' | 'any';
 type Screen = {path: string; tier: Tier; route?: string; demo?: string};
 const screens: Screen[] = [
   {route: '/', path: '/', tier: 'hub'},
-  {route: '/projects', path: '/projects', tier: 'hub'},
+  {route: '/study', path: '/study', tier: 'hub'},
+  {route: '/projects', path: '/projects', tier: 'detail'},
   {route: '/projects/new', path: '/projects/new', tier: 'sheet'},
   {route: '/p/:slug', path: '/p/real-analysis', tier: 'detail'},
   // OS-F8 VP01: frame checkpoint draws the checkpoint as a detail page under its path (Back to Real Analysis, nav).
@@ -22,16 +23,16 @@ const screens: Screen[] = [
   {route: '/p/:slug/cp/:code/tutor', path: '/p/real-analysis/cp/CP4/tutor', tier: 'focus'},
   {route: '/proposals', path: '/proposals', tier: 'detail'},
   {route: '/proposals/:id', path: '/proposals/proposal-6', tier: 'detail'},
-  {route: '/review', path: '/review', tier: 'hub'},
+  {route: '/review', path: '/review', tier: 'detail'},
   {route: '/review/run', path: '/review/run', tier: 'focus'},
   {route: '/review/done', path: '/review/done', tier: 'detail'},
-  {route: '/cards', path: '/cards', tier: 'hub'},
+  {route: '/cards', path: '/cards', tier: 'detail'},
   {route: '/cards/:no', path: '/cards/1', tier: 'detail'},
-  {route: '/practice', path: '/practice', tier: 'hub'},
+  {route: '/practice', path: '/practice', tier: 'detail'},
   {route: '/atlas', path: '/atlas', tier: 'detail'},
   {route: '/calendar', path: '/calendar', tier: 'hub'},
   {path: '/calendar?view=week', tier: 'hub'},
-  {route: '/tasks', path: '/tasks', tier: 'hub'},
+  {route: '/tasks', path: '/tasks', tier: 'detail'},
   {route: '/week', path: '/week', tier: 'detail'},
   {route: '/notes/new', path: '/notes/new', tier: 'sheet'},
   {route: '/today/close', path: '/today/close', tier: 'focus'},
@@ -39,15 +40,15 @@ const screens: Screen[] = [
   {route: '/welcome', path: '/welcome', tier: 'focus', demo: 'first-use'},
   {route: '/sign-in', path: '/sign-in', tier: 'detail'},
   {route: '/insights', path: '/insights', tier: 'hub'},
-  {route: '/insights/life', path: '/insights/life', tier: 'hub'},
-  {route: '/log', path: '/log', tier: 'hub'},
+  {route: '/insights/life', path: '/insights/life', tier: 'detail'},
+  {route: '/log', path: '/log', tier: 'detail'},
   {route: '/life', path: '/life', tier: 'hub'},
   {route: '/life/activity', path: '/life/activity', tier: 'hub'},
-  {route: '/life/mail', path: '/life/mail', tier: 'hub'},
-  {route: '/life/money', path: '/life/money', tier: 'hub'},
-  {route: '/life/browser', path: '/life/browser', tier: 'hub'},
-  {route: '/life/web', path: '/life/web', tier: 'hub'},
-  {route: '/life/memory', path: '/life/memory', tier: 'hub'},
+  {route: '/life/mail', path: '/life/mail', tier: 'detail'},
+  {route: '/life/money', path: '/life/money', tier: 'detail'},
+  {route: '/life/browser', path: '/life/browser', tier: 'detail'},
+  {route: '/life/web', path: '/life/web', tier: 'detail'},
+  {route: '/life/memory', path: '/life/memory', tier: 'detail'},
   {route: '/life/weekly', path: '/life/weekly', tier: 'detail'},
   {route: '/money/*', path: '/money', tier: 'detail'},
   {path: '/money/spend', tier: 'detail'},
@@ -65,7 +66,7 @@ const screens: Screen[] = [
   {path: '/mindful/player', tier: 'focus'},
   {route: '/more/availability/:feature', path: '/more/availability/reader', tier: 'any'},
   {route: '/browser', path: '/browser', tier: 'any'},
-  {route: '/read', path: '/read', tier: 'any'},
+  {route: '/read', path: '/read', tier: 'detail'},
   {route: '/read/:book/:section?', path: '/read/demo-book/1', tier: 'any'},
   {route: '/read/:book/:section/ask', path: '/read/demo-book/1/ask', tier: 'any'},
   {route: '/read/:book/:section/ask-reply', path: '/read/demo-book/1/ask-reply', tier: 'any'},
@@ -113,6 +114,45 @@ for (const viewport of sizes) for (const scheme of ['light', 'dark'] as const) f
       await open(page, screen);
       await page.waitForTimeout(600);
       for (const finding of await auditV12(page)) report.push({route: screen.path, ...finding});
+      // OS-F10B: test the actual frontmost element, not merely whether the nav exists.
+      const navigation = await page.evaluate(() => {
+        const nav=document.querySelector<HTMLElement>('.v12-nav,.v12-rail');
+        if(!nav?.checkVisibility({visibilityProperty:true}))return null;
+        const targets=[...nav.querySelectorAll<HTMLElement>('.v12-nav-label,.v12-fab')];
+        return {labels:nav.querySelectorAll('.v12-nav-label').length,covered:targets.flatMap(target=>{
+          const box=target.getBoundingClientRect();
+          const hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
+          return hit&&nav.contains(hit)?[]:[{label:target.textContent,hit:hit?.outerHTML.slice(0,200)}];
+        })};
+      });
+      if(screen.tier==='hub')expect(navigation,screen.path+' navigation').not.toBeNull();
+      if(navigation){
+        expect(navigation.labels,screen.path).toBe(5);
+        expect(navigation.covered,screen.path+' covered navigation').toEqual([]);
+      }
+      if(screen.tier==='hub'){
+        await page.evaluate(()=>{
+          document.documentElement.style.setProperty('--safe-area-inset-top','40px');
+          // Short/empty hubs also need enough scroll range to exercise their fixed header.
+          const root=document.scrollingElement!;
+          if(root.scrollHeight-root.clientHeight<240){
+            const tail=document.createElement('div');tail.style.height='100vh';tail.setAttribute('aria-hidden','true');document.body.append(tail);
+          }
+          window.scrollTo(0,240);
+        });
+        await expect.poll(()=>page.evaluate(()=>window.scrollY),{message:screen.path+' scrolled'}).toBeGreaterThan(0);
+        const bar=page.locator('header.v12-appbar[data-tier="hub"]').first();
+        const pinned=await bar.evaluate(el=>{
+          const rect=el.getBoundingClientRect(),style=getComputedStyle(el);
+          const hit=document.elementFromPoint(rect.x+rect.width/2,20);
+          return {top:rect.top,padding:parseFloat(style.paddingTop),background:style.backgroundColor,position:style.position,front:!!hit&&el.contains(hit)};
+        });
+        expect(pinned.position,screen.path).toBe('fixed');
+        expect(Math.abs(pinned.top),screen.path).toBeLessThan(1);
+        expect(pinned.padding,screen.path).toBeGreaterThanOrEqual(40);
+        expect(pinned.background,screen.path).not.toBe('rgba(0, 0, 0, 0)');
+        expect(pinned.front,screen.path+' status band').toBe(true);
+      }
     }
     mkdirSync('test-results/v12-audit', {recursive: true});
     const path = `test-results/v12-audit/${name}.json`;

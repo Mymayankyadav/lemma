@@ -51,3 +51,37 @@
  @media (min-width:900px) {:where(html[data-v7]) .v7-shell:not([data-immersive="true"]) > .v7-page.v7-tk:has(> .v7-tk-board) {max-width:1200px;}}
  :where(html[data-v7]) .v7-tk-column-title {margin:0;font:600 var(--v7-type-supporting)/var(--v7-leading-supporting) var(--v7-sans);color:var(--v7-role-text-secondary);}
 }
+
+/* OS-F10E: detail list, not a stack of cards. Leave the legacy board and list alone. */
+@layer v7-components {
+ [data-v12-task-detail].v7-tk {--v7-gap:8px;}
+ [data-v12-task-detail] .v12-e-task-search {display:flex;align-items:center;border:1px solid var(--v7-role-border-default);border-radius:var(--v7-radius-2);background:var(--v7-role-surface-raised);}
+ [data-v12-task-detail] .v12-e-task-search input {flex:1;min-width:0;border:0;background:transparent;}
+ [data-v12-task-detail] .v12-e-task-search button {position:relative;flex:none;display:grid;place-items:center;width:44px;height:44px;border:0;background:transparent;color:var(--v7-role-text-primary);}
+ [data-v12-task-detail] .v12-e-task-search button svg {width:20px;height:20px;}
+ [data-v12-task-detail] [data-filter-active] {position:absolute;top:8px;right:8px;width:7px;height:7px;border-radius:50%;background:var(--v7-role-action-bg);}
+ [data-v12-task-detail] .v12-e-task-summary {margin:0;font-size:12px;}
+ [data-v12-task-detail] .v12-e-task-section {padding:0;border:0;border-radius:0;background:transparent;gap:0;}
+ [data-v12-task-detail] .v12-e-task-section header {display:flex;align-items:center;justify-content:space-between;min-height:32px;}
+ [data-v12-task-detail] .v7-tk-row {height:60px;box-sizing:border-box;}
+ [data-v12-task-detail] .v7-tk-main {min-height:0;height:100%;align-items:center;padding:0;box-sizing:border-box;}
+ [data-v12-task-detail] .v7-tk-body {padding:0;gap:2px;grid-template-columns:minmax(0,1fr);}
+ [data-v12-task-detail] .v7-tk-title {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+ [data-v12-task-detail] .v12-e-task-title {border:0;background:transparent;padding:0;text-align:start;color:inherit;cursor:pointer;}
+ /* The title button is the row's actions target and keeps its 48 px; it spans the reason line too, which sits over its
+    lower half and takes no taps, so title and reason fit the 60 px row instead of overflowing it. */
+ [data-v12-task-detail] .v7-tk-body {align-content:center;}
+ [data-v12-task-detail] .v7-tk-body > .v12-e-task-title {grid-row:1 / span 2;grid-column:1;align-self:stretch;padding-block-end:22px;}
+ [data-v12-task-detail] .v7-tk-body > .v7-tk-chips {grid-row:2;grid-column:1;align-self:end;pointer-events:none;}
+ [data-v12-task-detail] .v7-tk-chips {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+ [data-v12-task-detail] [data-tone="overdue"] {color:var(--v7-role-status-warning);}
+ [data-v12-task-detail] .v7-tk-check[aria-checked="mixed"] > span {background:linear-gradient(to top,var(--v7-role-action-bg) 50%,transparent 50%);color:var(--v7-role-text-primary);}
+ [data-v12-task-detail] .v12-e-due-icon {width:44px;flex:none;display:grid;place-items:center;color:var(--v7-role-text-secondary);}
+ [data-v12-task-detail] .v12-e-due-icon svg {width:20px;height:20px;}
+ .v12-e-task-filters {display:grid;gap:16px;}
+ .v12-e-task-filters fieldset {display:flex;flex-wrap:wrap;gap:12px;border:0;margin:0;padding:0;}
+ .v12-e-task-filters legend {font-weight:600;margin-bottom:8px;}
+ .v12-e-task-filters label {display:flex;align-items:center;gap:6px;min-height:44px;}
+ .v12-e-task-filters > button {justify-self:end;}
+ .v12-e-task-filters select {max-width:100%;flex:1;}
+}

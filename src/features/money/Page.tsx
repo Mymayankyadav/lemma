@@ -12,7 +12,7 @@ import { Button, Field, IconButton, Sheet } from '../../ui/v7/components';
 import { AppBar, SnackbarProvider, type AppBarAction, type MenuAction } from '../../ui/v8';
 import { AccountDetail, AccountEditor, Accounts } from './Accounts';
 import { Bills, Budgets, Rules } from './Commitments';
-import { MoneyAsOf, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyPrivacyProvider, MoneyVisibility, MoneyRow, MoneyTabs, useMoneyPrivacy } from './components';
+import { MoneyAsOf, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyPrivacyProvider, MoneyVisibility, MoneyRow, MoneySection, MoneyTabs, useMoneyPrivacy } from './components';
 import { Connections, MoneyProposalDetail } from './Connections';
 import { AskMoney, DecisionDetail, Decisions } from './Decisions';
 import { DeviceIntakeCoverage } from './DeviceIntakeCoverage';
@@ -46,6 +46,7 @@ import { V12Icon } from '../../ui/v12/icons';
 import { PendingMoneyChanges } from './PendingMoneyChanges';
 import { v12MoneyHeading } from './v12Headings';
 import { SCENE_FOR, V12Art } from '../../ui/v12/Artwork';
+export { moneyAreas } from './MoneyAreas';
 
 const spendTabs = [
   { to: '/money/spend', label: 'Entries' }, { to: '/money/review', label: 'To check' },
@@ -135,7 +136,7 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
   // V12: every Money frame carries Search and the Money menu ("Money options"), task pages included. The frames name the button
   // "Search Money"; it keeps the name "Search" that the Money specs select it by (OS-L53).
   if (v8 && v12On()) return <V12MoneyFrame title={title} back={back} view={view} snapshot={snapshot} search={searchAction}
-    menu={moneyMenu}>{children}</V12MoneyFrame>;
+    menu={view === 'budgets' ? [{ label: 'Money rules', onClick: () => { void navigate('/money/rules'); } }] : moneyMenu.filter(item => !['Accounts', reviewLabel()].includes(item.label)).map(item => item.label === 'Handoff history' ? { ...item, label: 'Handoffs' } : item.label === 'Money settings' && view === 'overview' ? { ...item, label: 'Settings' } : item)}>{children}</V12MoneyFrame>;
   return <main id="main-content" className={`v7-page money-page${v8 ? ' v8-money-page' : ''}`} data-view={view}>
     {v8 ? <AppBar title={title} onBack={() => { void navigate(back); }} actions={[
       ...(snapshot || view === 'share' ? [{ label: hidden ? 'Show amounts' : 'Hide amounts', icon: hidden ? <Eye/> : <EyeOff/>, onClick: hidden ? reveal : conceal }] : []),
@@ -165,9 +166,7 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
   </main>;
 }
 
-/** V12 · Money's three kinds of screen (spec section 7): a section, or a view inside one, carries the detail bar "Money"
- *  with parent Life and the one Money tab row; a page below Money carries its own title with parent Money and no tab
- *  row. Hide sits beside the page heading, never in the bar. */
+/** OS-F10J: Money home belongs to Life; every area is a separate detail page. Legacy tab children are not rendered. */
 function V12MoneyFrame({ title, back, view, snapshot, search, menu, children }: {
   title: string; back: string; view: string; snapshot?: MoneySnapshot; children: ReactNode;
   search?: AppBarAction; menu?: MenuAction[];
@@ -175,29 +174,24 @@ function V12MoneyFrame({ title, back, view, snapshot, search, menu, children }: 
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { hidden, reveal, conceal } = useMoneyPrivacy();
-  const heading = v12MoneyHeading(pathname.replace(/\/$/, ''), view, snapshot);
-  const items = Children.toArray(children);
-  const isTabs = (item: ReactNode) => isValidElement<{ label?: string }>(item) && item.type === MoneyTabs;
-  const section = items.some(item => isTabs(item) && isValidElement<{ label?: string }>(item) && item.props.label === 'Money');
-  let lead = 0;
-  while (lead < items.length && isTabs(items[lead])) lead += 1;
-  // The section's tab row stays on its own; a view's chips share their row with Hide.
-  const tabRow = section ? items.slice(0, 1) : [], chips = items.slice(tabRow.length, lead);
-  const hide = snapshot || view === 'share' ? <button type="button" className="v12-hide-amounts" aria-pressed={hidden}
+  const home = view === 'overview';
+  const canonical = home ? '/money' : view === 'decisions' ? '/money/decisions' : view === 'supplies' ? '/money/supplies' : pathname.replace(/\/$/, '');
+  const heading = v12MoneyHeading(canonical, view, snapshot);
+  const items = Children.toArray(children).filter(item => !(isValidElement(item) && item.type === MoneyTabs));
+  const hide = !home && (snapshot || view === 'share') ? <button type="button" className="v12-hide-amounts" aria-pressed={hidden}
     aria-label={hidden ? 'Show amounts' : 'Hide amounts'} onClick={hidden ? reveal : conceal}>
     {!hidden && <V12Icon name="eye-off" size={16}/>}<span>{hidden ? 'Show' : 'Hide'}</span></button> : null;
-  return <main id="main-content" className="v7-page money-page v8-money-page v12-money-page" data-view={view} data-v12-money={section ? 'section' : 'page'}>
-    <AppBar tier="detail" title={section ? 'Money' : title} eyebrow={section ? 'Life' : 'Money'}
-      onBack={() => { void navigate(section ? '/life' : back); }} actions={search ? [search] : []} menu={menu} menuLabel="Money options"/>
-    {tabRow}
-    {(chips.length > 0 || ((!heading || heading.hidden) && hide)) && <div className="v12-money-head">{chips}{(!heading || heading.hidden) && hide}</div>}
+  return <main id="main-content" className="v7-page money-page v8-money-page v12-money-page" data-view={view} data-v12-money={home ? 'home' : 'page'}>
+    <AppBar tier="detail" title={title} eyebrow={home ? 'Life' : 'Money'}
+      onBack={() => { void navigate(home ? '/life' : back); }} actions={search ? [search] : []} menu={menu} menuLabel="Money options"/>
+    {(!heading || heading.hidden) && hide && <div className="v12-money-head">{hide}</div>}
     {heading && <header className="v12-money-heading">
       {heading.hidden ? <h2 className="v7-sr-only">{heading.title}</h2>
         : <div className="v12-money-title-row"><h2 className="v12-money-title">{heading.title}</h2>{hide}</div>}
       {heading.intro && <p>{heading.intro}</p>}
     </header>}
     {snapshot && <PendingMoneyChanges snapshot={snapshot}/>}
-    {items.slice(lead)}
+    {items}
   </main>;
 }
 
@@ -219,7 +213,7 @@ function MoneyRoute({ snapshot, path, entryState }: { snapshot: MoneySnapshot; p
     ...(supplies && v12On() ? [{ to: '/money/supplies', label: 'Stock' }] : [])];
   const hub = (current: string) => <MoneyTabs label="Money" links={tabs} current={current}/>;
 
-  if (v8 && path === '/money/to-review') return <MoneyFrame title={reviewLabel()} view="review" snapshot={snapshot}>{hub('/money/spend')}
+  if (v8 && path === '/money/to-review') return <MoneyFrame title={reviewLabel()} view="review" back={v12On() ? "/money/spend" : "/money"} snapshot={snapshot}>{hub('/money/spend')}
     <MoneyTabs label="Spend" links={v8SpendTabs()} current={path}/>
     <MoneyReviewQueue snapshot={snapshot} initialId={typeof state?.reviewId === 'string' ? state.reviewId : undefined}/>
   </MoneyFrame>;
@@ -239,7 +233,7 @@ function MoneyRoute({ snapshot, path, entryState }: { snapshot: MoneySnapshot; p
     </MoneyFrame>;
   }
   if (path === '/money/forecast') return <MoneyFrame title="Forecast" view="forecast" snapshot={snapshot}><Forecast snapshot={snapshot}/></MoneyFrame>;
-  if (path === '/money/spend') return <MoneyFrame title={v8 ? 'Entries' : 'Spend'} view="spend" snapshot={snapshot} onSearch={() => setEntrySearch(true)}>{hub('/money/spend')}
+  if (path === '/money/spend') return <MoneyFrame title={v8 && v12On() ? 'Spending' : v8 ? 'Entries' : 'Spend'} view="spend" snapshot={snapshot} onSearch={() => setEntrySearch(true)}>{hub('/money/spend')}
     <MoneyTabs label="Spend" links={v8 ? v8SpendTabs() : spendTabs} current={path}/>
     {v8 ? <V8Entries snapshot={snapshot} contextState={entryState} searchOpen={entrySearch} onCloseSearch={() => setEntrySearch(false)}/> :
       <Entries snapshot={snapshot} searchOpen={entrySearch} onCloseSearch={() => setEntrySearch(false)}/>}
@@ -272,8 +266,8 @@ function MoneyRoute({ snapshot, path, entryState }: { snapshot: MoneySnapshot; p
   if (supplies && (path === useFirstStock || supplyTabs.some(tab => tab.to === path))) {
     const manyUrgent = stockToUseFirst(snapshot.supplies, moneyViewDate(snapshot)).length > 1;
     const links = manyUrgent || v12On() ? [...supplyTabs, { to: useFirstStock, label: 'Use first' }] : supplyTabs;
-    return <MoneyFrame title="Stock" view="supplies" back="/money/decisions" snapshot={snapshot}>{hub(v12On() ? '/money/supplies' : '/money/decisions')}
-      <MoneyTabs label="Stock" links={links} current={path}/>{path === '/money/supplies/list' ? <ShoppingList snapshot={snapshot}/> : <Supplies key={path} snapshot={snapshot} useFirst={path === useFirstStock}/>}
+    return <MoneyFrame title="Stock" view="supplies" back={v12On() ? '/money' : '/money/decisions'} snapshot={snapshot}>{hub(v12On() ? '/money/supplies' : '/money/decisions')}
+      <MoneyTabs label="Stock" links={links} current={path}/>{v8 && v12On() ? <div className="money-stack"><MoneySection title="Use first"><Supplies snapshot={snapshot} useFirst combined/></MoneySection><MoneySection title="Shopping list"><ShoppingList snapshot={snapshot}/></MoneySection><MoneySection title="By area"><Supplies snapshot={snapshot} combined/></MoneySection></div> : path === '/money/supplies/list' ? <ShoppingList snapshot={snapshot}/> : <Supplies key={path} snapshot={snapshot} useFirst={path === useFirstStock}/>}
     </MoneyFrame>;
   }
   if (supplies && path.startsWith('/money/supplies/')) return <MoneyFrame title="Supply" view="supply" back="/money/supplies" snapshot={snapshot}>
@@ -281,7 +275,7 @@ function MoneyRoute({ snapshot, path, entryState }: { snapshot: MoneySnapshot; p
   </MoneyFrame>;
   const investViews = { '/money/invest': Portfolio, '/money/invest/look': LookThrough, '/money/invest/goals': Goals, '/money/invest/rebalance': Rebalance, '/money/invest/tax': Tax };
   const InvestView = investViews[path as keyof typeof investViews];
-  if (invest && InvestView) return <MoneyFrame title="Invest" view="invest" snapshot={snapshot}>{hub('/money/invest')}
+  if (invest && InvestView) return <MoneyFrame title={v8 && v12On() ? path === '/money/invest' ? 'Investments' : investTabs.find(tab => tab.to === path)!.label : 'Invest'} view="invest" back={v8 && v12On() && path !== '/money/invest' ? '/money/invest' : '/money'} snapshot={snapshot}>{hub('/money/invest')}
     <MoneyTabs label="Invest" links={investTabs} current={path}/><InvestView snapshot={snapshot}/>
   </MoneyFrame>;
   if (invest && path === '/money/invest/add') return <MoneyFrame title="Add holding" view="holding" back="/money/invest" snapshot={snapshot}><HoldingEditor snapshot={snapshot}/></MoneyFrame>;
@@ -332,12 +326,12 @@ function MoneyPageContent() {
   }), []);
   const query = useMoneySnapshot(enabled && !locked);
   const cleaned = pathname.replace(/\/$/, ''), path = aliases[cleaned] ?? cleaned;
-  const redirect = isFlagOn('v8Look') ? v8MoneyRedirect(cleaned) : null;
+  const redirect = isFlagOn('v8Look') ? v8MoneyRedirect(cleaned, v12On()) : null;
   if (path !== '/money/log' && !redirect) lastMoneyLocation.current = location;
   const logOpen = isFlagOn('v8Look') && path === '/money/log';
   const previous = state?.moneyBackgroundLocation ?? lastMoneyLocation.current;
   const background = moneySheetReturnPath(previous?.pathname, '/money');
-  const displayedPath = logOpen ? background.startsWith('/money') && !v8MoneyRedirect(background) ? background : '/money' : path;
+  const displayedPath = logOpen ? background.startsWith('/money') && !v8MoneyRedirect(background, v12On()) ? background : '/money' : path;
   const privacyLocation = logOpen && previous ? previous : location;
   // Direct hash navigations can reuse the same history key for distinct Money routes.
   const viewKey = JSON.stringify([ownerGeneration, privacyLocation.state?.moneyLogResumeKey ?? privacyLocation.key,
@@ -353,7 +347,8 @@ function MoneyPageContent() {
     finally { if (current()) setOpening(false); }
   }
   if (!enabled) return null;
-  if (redirect) return <Navigate to={redirect.to === '/money' && hash === '#forecast-confidence' ? '/money#forecast-confidence' : redirect.to}
+  if (isFlagOn('v8Look') && v12On() && cleaned === '/money' && hash === '#forecast-confidence') return <Navigate to="/money/forecast#forecast-confidence" replace state={state}/>;
+  if (redirect) return <Navigate to={hash === '#forecast-confidence' && (redirect.to === '/money' || redirect.to === '/money/forecast') ? `${redirect.to}${hash}` : redirect.to}
     replace state={redirect.state ?? state}/>;
   if (locked) return <MoneyFrame title="Money" view="locked" back="/">
     {isNative() ? <MoneyEmpty title="Money is locked" action={<Button variant="primary" loading={opening}

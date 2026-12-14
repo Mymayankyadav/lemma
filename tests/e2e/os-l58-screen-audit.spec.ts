@@ -120,6 +120,7 @@ async function expectBasketControls(page: Page) {
 
 const scenes: Scene[] = [
   {route: '/', name: 'today', path: '/', frozen: true},
+  {route: '/study', name: 'study', path: '/study'},
   {route: '/focus', name: 'focus', path: '/focus', frozen: true},
   {route: '/atlas', name: 'atlas', path: '/atlas', frozen: true},
   {name: 'atlas-list', path: '/atlas?view=list', ready: '.v7-atlas-list'},

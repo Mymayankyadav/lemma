@@ -1,7 +1,7 @@
 import type { MoneySnapshot } from '../../data/money/contract';
 import type { CommandPreview } from './commands/types';
 
-export type SearchScope = 'all' | 'web' | 'lemma' | 'money' | 'browser' | 'tabs' | 'ask';
+export type SearchScope = 'all' | 'web' | 'study' | 'life' | 'lemma' | 'money' | 'browser' | 'tabs' | 'ask';
 export type SearchIntentKind = 'empty' | 'url' | 'math' | 'money' | 'command' | 'text';
 export type SearchGroupName = 'Go to' | 'Commands' | 'Answers' | 'Money' | 'Lemma' | 'Saved links'
   | 'Browser' | 'Web' | 'Ask' | 'Recents' | 'Pinned';

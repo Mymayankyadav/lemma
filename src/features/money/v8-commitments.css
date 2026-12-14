@@ -87,9 +87,6 @@
   }
 
   .money-commitment-actions {
-    position: sticky;
-    z-index: var(--v7-z-sticky);
-    inset-block-end: var(--dock-safe-area);
     display: flex;
     justify-content: end;
     padding-block: 8px;

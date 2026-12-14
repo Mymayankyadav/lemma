@@ -10,7 +10,7 @@ export interface SearchIntent extends SearchProviderContext {
 }
 
 const scopes = new Map<string, SearchScope>([
-  ['all', 'all'], ['web', 'web'], ['lemma', 'lemma'], ['money', 'money'], ['browser', 'browser'], ['tabs', 'tabs'], ['ask', 'ask'],
+  ['all', 'all'], ['study','study'], ['life','life'], ['web', 'web'], ['lemma', 'lemma'], ['money', 'money'], ['browser', 'browser'], ['tabs', 'tabs'], ['ask', 'ask'],
 ]);
 // OS-L39: a bare host needs a dotted name with a letter in its suffix.
 const bareHostname = /^(?:[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?\.)+\p{L}(?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?\.?$/u;

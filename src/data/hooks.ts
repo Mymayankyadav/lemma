@@ -3,6 +3,7 @@ import {readDeviceSession} from './deviceSession'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { subscribeOwnerChanges, clearOwnerChangesCursor } from './sync'
+import {invalidateAfterWrite} from './sync/keys'
 import {LemmaError,type LemmaApi,type NoteStatusGuard,type NoteCommentGuard} from './api'
 import { getApi } from './index'
 import {getMode} from './mode'
@@ -186,9 +187,14 @@ function useWrite<TVariables, TResult>(write: (api: LemmaApi, variables: TVariab
  const client = useQueryClient()
  return useMutation({
   mutationFn: (variables: TVariables) => write(getApi(), variables),
-  onSuccess: async () => {
-   if (prefixes.includes('*')) {void client.cancelQueries();client.removeQueries({predicate:query=>query.queryKey[0]!=='auth'});client.setQueryData(['auth'],null);return }
-   await Promise.all(prefixes.map(prefix => client.invalidateQueries({queryKey: [prefix]})))
+  onMutate:()=>authGeneration(),
+  onSuccess: async (_data,_variables,generation) => {
+   const current=()=>getMode()!=='live'||generation===authGeneration()
+   if (prefixes.includes('*')) {
+    if(!current()&&!authSignedOut())return
+    void client.cancelQueries();client.removeQueries({predicate:query=>query.queryKey[0]!=='auth'});client.setQueryData(['auth'],null);return
+   }
+   await invalidateAfterWrite(client,prefixes,current)
   },
  })
 }
@@ -196,13 +202,17 @@ export function useSignIn() {
  return useWrite((api, _value: void) => api.signIn(), ['auth'])
 }
 export function useSignOut() {
- return useWrite(async (api, _value: void) => { await api.signOut(); clearOwnerChangesCursor() }, ['*'])
+ return useWrite(async (api, _value: void) => {
+  const generation=authGeneration()
+  await api.signOut()
+  if(authSignedOut()||generation===authGeneration())clearOwnerChangesCursor()
+ }, ['*'])
 }
 export function useBootstrap() {
  return useWrite((api, _value: void) => api.bootstrap(), ['settings', 'styles', 'auth'])
 }
 export function useUpdateSettings() {
- return useWrite((api, value: Parameters<LemmaApi['updateSettings']>[0]) => api.updateSettings(value), ['settings','notify-preview','agenda','atlas-model'])
+ return useWrite((api, value: Parameters<LemmaApi['updateSettings']>[0]) => api.updateSettings(value), ['settings','notify-preview','agenda','atlas-model','decks','home'])
 }
 export function useRotateConnectorSecret() {
  return useWrite((api, _value: void) => api.rotateConnectorSecret(), ['settings'])
@@ -229,7 +239,7 @@ export function useCreateProject() {
  return useWrite((api, value: Parameters<LemmaApi['createProject']>[0]) => api.createProject(value), ['projects', 'home'])
 }
 export function useUpdateProject() {
- return useWrite((api, value: { id: Parameters<LemmaApi['updateProject']>[0]; patch: Parameters<LemmaApi['updateProject']>[1] }) => api.updateProject(value.id, value.patch), ['projects', 'home', 'project'])
+ return useWrite((api, value: { id: Parameters<LemmaApi['updateProject']>[0]; patch: Parameters<LemmaApi['updateProject']>[1] }) => api.updateProject(value.id, value.patch), ['projects', 'home', 'project','cards','decks'])
 }
 export function useAddSource() {
  return useWrite((api, value: { projectId: Parameters<LemmaApi['addSource']>[0]; file: Parameters<LemmaApi['addSource']>[1]; onProgress: Parameters<LemmaApi['addSource']>[2] }) => api.addSource(value.projectId, value.file, value.onProgress), ['project', 'projects', 'home'])
