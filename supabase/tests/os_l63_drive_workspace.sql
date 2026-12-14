@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(51);
+select plan(54);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -57,6 +57,10 @@ select ok(not public.drive_file_admit(:'owner',:'task',:'manager_client',:'live_
 select ok(not public.drive_file_admit(:'owner',:'task',:'manager_client',:'live_version',repeat('b',64),6),'Wrong size is refused');
 select ok(public.drive_file_admit(:'owner',:'task',:'manager_client',:'live_version',repeat('b',64),5),'Manager admits matching object');
 select ok(exists(select 1 from lemma_life.drive_task_file_versions where ref=:'live_version' and expires-admitted=interval '24 hours'),'Admitted version expires 24 hours after admission');
+select (select admitted::text from lemma_life.drive_task_file_versions where ref=:'live_version') as original_admission \gset
+select ok(public.drive_file_admit(:'owner',:'task',:'manager_client',:'live_version',repeat('b',64),5),'Authorized admission retry succeeds');
+select is((select admitted::text from lemma_life.drive_task_file_versions where ref=:'live_version'),:'original_admission','Retry does not extend retention or change admission time');
+select ok(not public.drive_file_admit(:'owner',:'task',:'manager_client',:'live_version',repeat('c',64),5),'Already admitted version still refuses incorrect hash');
 select ok(public.drive_file_read(:'owner',:'task',:'other_client',:'live_version') is null,'Worker cannot read another job file outside grant');
 select public.drive_task_grant(:'owner',:'task',:'worker',0,'file',:'live_file','read',clock_timestamp()+interval '1 hour') as live_grant \gset
 select ok(public.drive_file_read(:'owner',:'task',:'worker_client',:'live_version') is not null,'Live read grant permits this file');

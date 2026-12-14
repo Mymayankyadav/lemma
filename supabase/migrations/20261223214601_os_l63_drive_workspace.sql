@@ -116,11 +116,11 @@ begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  m:=lemma_life.drive_task_actor(t.id,p_client);
  if m.role<>'workspace' then raise exception 'Workspace manager required' using errcode='42501'; end if;
- select * into v from lemma_life.drive_task_file_versions where task_id=t.id and ref=p_version and generation=t.generation and admitted is null and deleted is null and expires>clock_timestamp();
+ select * into v from lemma_life.drive_task_file_versions where task_id=t.id and ref=p_version and generation=t.generation and deleted is null and expires>clock_timestamp();
  if not found or not exists(select 1 from lemma_life.drive_task_participants p where p.id=v.offered_by and p.state='active') then return null; end if;
- return jsonb_build_object('staging_path',v.staging_path,'object_path',v.object_path,'sha256',v.sha256,'size',v.size,'mime',v.mime);
+ return jsonb_build_object('staging_path',v.staging_path,'object_path',v.object_path,'sha256',v.sha256,'size',v.size,'mime',v.mime,'already_admitted',v.admitted is not null);
 end
-$$;
+$;
 revoke all on function public.drive_file_admission_candidate(uuid,text,uuid,text) from public, anon, authenticated, service_role;
 grant execute on function public.drive_file_admission_candidate(uuid,text,uuid,text) to service_role;
 
@@ -131,10 +131,12 @@ begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  m:=lemma_life.drive_task_actor(t.id,p_client);
  if m.role<>'workspace' then raise exception 'Workspace manager required' using errcode='42501'; end if;
- select * into v from lemma_life.drive_task_file_versions where task_id=t.id and ref=p_version and generation=t.generation and admitted is null and deleted is null and expires>clock_timestamp() for update;
+ select * into v from lemma_life.drive_task_file_versions where task_id=t.id and ref=p_version and generation=t.generation and deleted is null and expires>clock_timestamp() for update;
  if not found or v.sha256 is distinct from p_hash or v.size is distinct from p_size or not exists(select 1 from lemma_life.drive_task_participants p where p.id=v.offered_by and p.state='active') then return false; end if;
- -- The service hashes the bytes before writing this separate, non-overwritable object.
+ -- The service verifies actual bytes (including an existing immutable object on retry).
  if not exists(select 1 from storage.objects s where s.bucket_id='drive-workspace' and s.name=v.object_path and s.metadata->>'size'=v.size::text and s.metadata->>'mimetype'=v.mime) then return false; end if;
+ -- A lost successful response is retryable without extending retention or changing the admitting manager.
+ if v.admitted is not null then return true; end if;
  ts:=clock_timestamp();
  update lemma_life.drive_task_file_versions set admitted=ts,admitted_by=m.id,expires=greatest(ts+interval '24 hours',t.retention_until) where id=v.id;
  update lemma_life.drive_task_files set state='admitted' where id=v.file_id;

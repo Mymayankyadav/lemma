@@ -189,3 +189,55 @@ test('signed PUT rechecks grant after consuming bytes and rejects wrong size or 
   checks=0;
   assert.equal((await acceptWorkspaceUpload(put('hello','image/png'),uploadConfig.secret,backend)).status,415);
 });
+
+test('admission recovers a successful immutable write after a database failure, but refuses different existing bytes',async()=>{
+  const object='admitted/task_ref_123/file_ref_1/version_ref_1';
+  for(const corrupt of [false,true]){
+    const candidate={staging_path:stage,object_path:object,sha256:input.sha256,size:5,mime:'text/plain'};
+    const objects=new Map([[stage,new Blob(['hello'],{type:'text/plain'})]]);
+    let finalized=false,finalizations=0,writes=0,existingReads=0,authorized=true;
+    const db={async rpc(name,args){
+      if(name==='drive_task_member')return {data:authorized?{kind:'participant',ref:'manager_ref_1',task,role:'workspace',display_name:'Manager',
+        state:'active',epoch:1,host_capabilities:[],joined:new Date().toISOString()}:null,error:null};
+      if(name==='drive_file_admission_candidate')return {data:{...candidate,already_admitted:finalized},error:null};
+      assert.equal(name,'drive_file_admit');assert.equal(args.p_hash,input.sha256);assert.equal(args.p_size,5);
+      finalizations++;
+      if(finalizations===1)return {data:null,error:{message:'transient database failure'}};
+      finalized=true;return {data:true,error:null};
+    }};
+    const storage={from(){return {
+      async download(path){if(path===object)existingReads++;return {data:objects.get(path)??null,error:objects.has(path)?null:new Error('missing')};},
+      async upload(path,bytes,options){
+        assert.deepEqual(options,{upsert:false,contentType:'text/plain'});
+        if(objects.has(path))return {data:null,error:new Error('already exists')};
+        objects.set(path,bytes);writes++;return {data:{},error:null};
+      },
+    };}};
+    const ws=driveWorkspace(db,storage,caller,signal);
+    await assert.rejects(ws.admit(task,version),/Drive action refused/);
+    assert.equal(await objects.get(object).text(),'hello');
+    assert.equal(finalized,false);
+    authorized=false;
+    await assert.rejects(ws.admit(task,version),/membership refused/);
+    assert.equal(finalizations,1);
+    assert.equal(existingReads,0);
+    authorized=true;
+    if(corrupt){
+      objects.set(object,new Blob(['wrong'],{type:'text/plain'}));
+      await assert.rejects(ws.admit(task,version),/does not match/);
+      assert.equal(finalizations,1);
+      assert.equal(finalized,false);
+      assert.equal(await objects.get(object).text(),'wrong');
+    }else{
+      assert.deepEqual(await ws.admit(task,version),{version,admitted:true});
+      assert.equal(finalized,true);
+      assert.equal(finalizations,2);
+      assert.equal(await objects.get(object).text(),'hello');
+      objects.delete(stage);
+      assert.deepEqual(await ws.admit(task,version),{version,admitted:true});
+      assert.equal(finalizations,3);
+    }
+    assert.equal(writes,1);
+    assert.ok(existingReads>=1);
+  }
+});

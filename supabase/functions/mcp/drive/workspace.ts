@@ -75,16 +75,44 @@ export function driveWorkspace(db: LifeDatabase, storage: DriveStorage, caller: 
       if (!isObject(candidate)) throw new Error('Workspace offer unavailable');
       const info = fileInfo(candidate);
       const staging = pathFor(candidate.staging_path,'staging'), admitted = pathFor(candidate.object_path,'admitted');
-      const bytes = await stored(bucket().download(staging));
-      if (bytes.size!==info.size || bytes.type!==info.mime) throw new Error('Workspace object does not match offer');
-      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',await bytes.arrayBuffer()));
-      const hash = Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
-      if (hash!==info.sha256) throw new Error('Workspace object does not match offer');
-      await requireDriveMember(db,caller,task,signal,['workspace']);
-      const current = await rpc('drive_file_admission_candidate',task,{p_version:version});
-      if (!isObject(current) || current.staging_path!==staging || current.object_path!==admitted ||
-          current.sha256!==hash || current.size!==info.size || current.mime!==info.mime) throw new Error('Workspace offer unavailable');
-      await stored(bucket().upload(admitted,bytes,{upsert:false,contentType:info.mime}));
+      const verify = async (bytes: Blob) => {
+        if (bytes.size!==info.size || bytes.type!==info.mime) throw new Error('Workspace object does not match offer');
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',await bytes.arrayBuffer()));
+        const hash = Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
+        if (hash!==info.sha256) throw new Error('Workspace object does not match offer');
+        return hash;
+      };
+      const recheck = async () => {
+        await requireDriveMember(db,caller,task,signal,['workspace']);
+        const current = await rpc('drive_file_admission_candidate',task,{p_version:version});
+        if (!isObject(current) || current.staging_path!==staging || current.object_path!==admitted ||
+            current.sha256!==info.sha256 || current.size!==info.size || current.mime!==info.mime) throw new Error('Workspace offer unavailable');
+        return current;
+      };
+      let bytes: Blob;
+      let existing = candidate.already_admitted===true;
+      if (existing) {
+        bytes = await stored(bucket().download(admitted));
+      } else {
+        // If staging is already gone, only a matching immutable object can recover the offer.
+        try { bytes = await stored(bucket().download(staging)); }
+        catch { bytes = await stored(bucket().download(admitted)); existing = true; }
+      }
+      let hash = await verify(bytes);
+      const current = await recheck();
+      if (!existing && current.already_admitted!==true) {
+        // A previous upload may have succeeded before its database step failed.
+        // Never upsert; an upload error is recoverable only after reading and hashing the actual object.
+        try { await stored(bucket().upload(admitted,bytes,{upsert:false,contentType:info.mime})); }
+        catch {
+          bytes = await stored(bucket().download(admitted));
+          hash = await verify(bytes);
+        }
+      } else if (!existing) {
+        bytes = await stored(bucket().download(admitted));
+        hash = await verify(bytes);
+      }
+      await recheck();
       if (await rpc('drive_file_admit',task,{p_version:version,p_hash:hash,p_size:bytes.size})!==true) throw new Error('Workspace admission refused');
       return {version,admitted:true as const};
     },
