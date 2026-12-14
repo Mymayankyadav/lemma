@@ -28,5 +28,7 @@ export type ApprovalInboxRow = {
     family: F;
     request_id: `${F | 'ai'}:${string}`;
     preview: Extract<ApprovalInboxPreview, {family: F}>;
+    captureSource?: {createdAt:string;files:{mime:string}[]};
+    currentCard?: {front:string;back:string;type:string};
   };
 }[Row['family']];
