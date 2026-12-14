@@ -206,6 +206,10 @@ try{
  const catPayload={items:[{entryNo:Number(entry.entry_no),categoryKey:category.key}]};
  const low=await propose('categorise',catPayload,0.89,'category-low');
  assert.equal(low.value.status,'pending');
+ const classification=async()=>(await q('select splits,version from public.money_classifications where id=$1',[entry.id]))[0];
+ const pendingCategory=async requestId=>(await q("select status,decided_by,ai_category_undo_until from public.money_proposals where user_id=$1 and id=$2",[owner,requestId.slice(6)]))[0];
+ assert.deepEqual(await classification(),{splits:entry.splits,version:entry.version});
+ assert.deepEqual(await pendingCategory(low.value.request_id),{status:'pending',decided_by:null,ai_category_undo_until:null});
  const approved=await propose('categorise',catPayload,0.99,'category-high');
  assert.equal(approved.value.status,'approved',JSON.stringify(approved));
  assert.match(approved.value.decided_by,/^policy:/);
@@ -213,8 +217,26 @@ try{
  assert.deepEqual(appliedCategory.splits,[{...entry.splits[0],categoryId:category.id}]);
  assert.equal(appliedCategory.version,entry.version+1);
  assert.equal((await propose('categorise',catPayload,0.99,'category-high')).value.request_id,approved.value.request_id);
+ const policyId=approved.value.decided_by.slice('policy:'.length);
+ await q("update public.approval_policies set daily_cap=1 where user_id=$1 and id=$2",[owner,policyId]);
+ const capped=await propose('categorise',catPayload,0.99,'category-capped');
+ assert.equal(capped.value.status,'pending',JSON.stringify(capped));
+ assert.deepEqual(await pendingCategory(capped.value.request_id),{status:'pending',decided_by:null,ai_category_undo_until:null});
+ assert.deepEqual(await classification(),appliedCategory);
+ await q("update public.approval_policies set daily_cap=null where user_id=$1 and id=$2",[owner,policyId]);
+ const proposalCount=async()=>(await q("select count(*)::int n from public.money_proposals where user_id=$1",[owner]))[0].n;
+ const beforeRefusal=await proposalCount();
+ await q("update public.ai_processing_settings set paused=true where user_id=$1",[owner]);
+ await refused(propose('categorise',catPayload,0.99,'category-paused'),/not active/);
+ assert.equal(await proposalCount(),beforeRefusal);
+ assert.deepEqual(await classification(),appliedCategory);
+ assert.deepEqual(await pendingCategory(low.value.request_id),{status:'pending',decided_by:null,ai_category_undo_until:null});
+ await q("update public.ai_processing_settings set paused=false where user_id=$1",[owner]);
  await q("update public.money_grants set revoked_at=now() where user_id=$1 and oauth_client_id=$2",[owner,oauth]);
  await refused(propose('categorise',catPayload,0.99,'category-revoked'),/Money review\/propose grant/);
+ assert.equal(await proposalCount(),beforeRefusal);
+ assert.deepEqual(await classification(),appliedCategory);
+ assert.deepEqual(await pendingCategory(low.value.request_id),{status:'pending',decided_by:null,ai_category_undo_until:null});
  // 8. decide: only the AI's own pending request in this run, recorded as ai_on_request.
  const own=(await propose('watch',{title:'Visa updates',criteria:'Visa mail'},0.4,'w1')).value;
  const foreign=(await call('propose',{kind:'watch',payload:{title:'Other run',criteria:'x'},reason:'x',confidence:0.4,idempotency_key:'w2'},secondRun)).value;
