@@ -159,3 +159,27 @@ test('capture uploads carry the same ordered tab list as the handoff', () => {
   assert.equal(validOwnerCapture({...capture,tabs:[handoff.tabs[0],handoff.tabs[0]]}),false);
   assert.equal(validOwnerCapture({...capture,tabs:[{...handoff.tabs[0],origin:'https://example.test/private'}]}),false);
 });
+
+test('handoff and capture tab lists accept the exact bound, reject overflow, and stay optional', () => {
+  const {question,capture_ids,url,title} = handoff;
+  const upload = {turn_id:key,sent_at:'2026-12-08T10:00:01Z',question,capture_ids,url,title};
+  const {tabs: _handoffTabs,...plainHandoff} = handoff;
+  const {tabs: _captureTabs,...capture} = captures.valid[0];
+  const tabs = Array.from({length:20},(_,i) => ({
+    tab_ref:'tab:'+i,title:'Tab '+i,origin:'https://example.test',active:i===0,
+  }));
+  for (const [base,validate] of [[plainHandoff,validHandoffTurn],[upload,validHandoffUpload],[capture,validOwnerCapture]]) {
+    assert.equal(validate(base),true,'older wire shape omits tabs');
+    assert.equal(validate({...base,tabs}),true,'twenty ordered tabs');
+    assert.equal(validate({...base,tabs:[]}),true,'explicit empty list');
+    for (const invalid of [
+      [...tabs,{...tabs[0],tab_ref:'tab:20',active:false}],
+      null,
+      [{...tabs[0],title:'x'.repeat(201)}],
+      [{...tabs[0],origin:'https://example.test/private'}],
+      [{...tabs[0],private:true}],
+      [tabs[0],{...tabs[1],active:true}],
+      [tabs[0],structuredClone(tabs[0])],
+    ]) assert.equal(validate({...base,tabs:invalid}),false,JSON.stringify(invalid));
+  }
+});
