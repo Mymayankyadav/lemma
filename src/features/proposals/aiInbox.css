@@ -20,3 +20,10 @@
 .life-mail-tag[data-origin=ai]{color:var(--ink);background:var(--paper-2)}
 .life-mail-tag[data-origin=owner]{border:1px solid currentColor;background:transparent}
 .life-mail-ai-suggested:not([data-pinned=true]):not([aria-pressed=true]){border:1px dashed currentColor}
+
+.ai-preview-face{display:grid;gap:6px;margin-block:8px;padding:12px;border:1px solid var(--hair);border-radius:8px}
+.ai-inbox-edit{display:grid;gap:8px;min-width:0}
+.ai-inbox-edit label{display:grid;gap:4px}
+.ai-inbox-edit textarea{width:100%;min-height:44px;resize:vertical;background:var(--paper);color:var(--ink);border:1px solid var(--hair);border-radius:6px;padding:8px}
+.ai-inbox[data-v12=true] .ai-inbox-row,.ai-settings-panel[data-v12=true] .ai-settings-form{border:1px solid var(--hair);border-radius:16px;margin-block:8px;background:var(--paper)}
+.ai-inbox[data-v12=true] .ai-preview-face{border-radius:12px;background:var(--paper-2)}
