@@ -17,7 +17,7 @@ const target = string(2,6,'^e[0-9]{1,5}(?![\\s\\S])');
 const url = string(1,2048,'^https?://[^\\s/]+(?:[^\\s]*)(?![\\s\\S])');
 const tab = string(2,2,'^t[1-5](?![\\s\\S])');
 const screenshotRef = string(2,11,'^s[1-9][0-9]{0,9}(?![\\s\\S])');
-const text = string(1,300,'^[^\\u0000-\\u001f\\u007f-\\u009f]+(?![\\s\\S])');
+export const browserV3TextInput = string(1,300,'^[^\\u0000-\\u001f\\u007f-\\u009f]+(?![\\s\\S])');
 const key: InputSchema = {type:'string',enum:['Enter','Escape','Tab','Shift+Tab','Backspace','Delete',
   'ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown','Space']};
 const coordinate = integer(0,4096);
@@ -31,7 +31,7 @@ export const browserV3StepInputs: InputSchema[] = [
   object({check:target,checked:{type:'boolean'}}),
   object({go:url}),object({back:{const:true}}),object({forward:{const:true}}),object({reload:{const:true}}),
   object({tab_open:url}),object({tab_switch:tab}),object({tab_close:tab}),
-  object({key,repeat:integer(1,10)},['key']),object({type_focused:text}),object({wait:integer(100,5000)}),
+  object({key,repeat:integer(1,10)},['key']),object({type_focused:browserV3TextInput}),object({wait:integer(100,5000)}),
   object({tap:object({screenshot:screenshotRef,x:coordinate,y:coordinate,count:integer(1,2)})}),
   object({drag:object({screenshot:screenshotRef,from:point,to:point})}),
   object({scroll_at:{...object({screenshot:screenshotRef,x:coordinate,y:coordinate,dx:delta,dy:delta}),
@@ -134,10 +134,14 @@ export function validBrowserV3Result(wire: unknown): wire is JsonObject {
   if (payload.kind !== 'steps') return wire.outcome === 'refused' && matchesInput(object({code}),payload);
   if (!matchesInput(stepPayload,payload) || !Array.isArray(payload.results) ||
       (payload.page !== undefined && (!isObject(payload.page) || !httpUrl(payload.page.url)))) return false;
-  return payload.results.every((step,index) => isObject(step) && step.step_index === index &&
+  const results = payload.results;
+  return results.every((step,index) => isObject(step) && step.step_index === index &&
     (step.outcome !== 'applied' || (step.code === undefined && step.reason === undefined && step.target_ref === undefined)) &&
-    (step.code !== 'human_check' || step.outcome === 'paused')) &&
-    (wire.outcome === 'done' || payload.results.at(-1)?.outcome === wire.outcome);
+    (step.code !== 'human_check' || step.outcome === 'paused') &&
+    (step.code !== 'unsupported_step' || step.outcome === 'refused') &&
+    (step.outcome !== 'paused' && step.outcome !== 'stale_ref' ||
+      (index === results.length - 1 && wire.outcome === step.outcome))) &&
+    (wire.outcome === 'done' || results.at(-1)?.outcome === wire.outcome);
 }
 
 export function resultForBrowserV3Command(command: JsonObject,wire: unknown): wire is JsonObject {
