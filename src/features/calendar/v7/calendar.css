@@ -578,5 +578,5 @@ html[data-v12] [role="menu"][aria-label="Calendar actions"] [aria-label="Tasks"]
 
 html[data-v12] .v12-e-cal-icon {position:relative;display:inline-flex;flex:none;}
 html[data-v12] .v12-e-cal-icon[data-today-icon]::after {content:"";position:absolute;width:5px;height:5px;left:calc(50% - 2.5px);top:calc(50% + 2px);background:currentColor;border-radius:50%;pointer-events:none;}
-html[data-v12] .v12-e-cal-tip {position:absolute;z-index:5;top:100%;right:0;white-space:nowrap;padding:6px 10px;background:var(--v7-role-surface-raised);border:1px solid var(--v7-role-border-default);border-radius:6px;font-size:12px;}
+html[data-v12] .v12-e-cal-tip {position:absolute;z-index:var(--v7-z-sticky);top:100%;right:0;white-space:nowrap;padding:6px 10px;background:var(--v7-role-surface-raised);border:1px solid var(--v7-role-border-default);border-radius:6px;font-size:12px;}
 html[data-v12] .v7-cal-content-slot {touch-action:pan-y;}

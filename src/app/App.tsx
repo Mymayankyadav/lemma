@@ -110,10 +110,11 @@ export default function App(){
    if(!returningSessionCurrent()){
     queryClient.clear()
     forgetOfflineCursor(queryClient,returningSession.ownerId)
-   }else if(isFlagOn('v6Shell')&&navigator.onLine!==false){
-    // A compact Life Today starts its own network-only boot; do not duplicate
-    // that request. Study's independent reads can already be in flight.
-    void prefetchNotebookBoot(queryClient,getApi(),returningSessionCurrent,!isLifeWorkspaceLaunch())
+   }else if(isFlagOn('v6Shell')&&navigator.onLine!==false&&!isLifeWorkspaceLaunch()){
+    // Study's independent reads start together, in parallel with Today's. A compact Life Today starts its own
+    // network-only boot and needs none of them: prefetching projects and decks there broke its request budget
+    // (life-today.spec.ts); Study reads them when it opens.
+    void prefetchNotebookBoot(queryClient,getApi(),returningSessionCurrent)
    }
    setReady(true)
   })
