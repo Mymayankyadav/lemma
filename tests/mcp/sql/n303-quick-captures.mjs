@@ -135,9 +135,6 @@ try{
  assert.deepEqual(await released([file]),{released:0,pending:0});
  await denied(released(Array.from({length:101},()=>randomUUID())),'22023');
  console.log('PASS N303 quick captures: owner-only save, read and discard; exclusive file claims; durable removal; retired keys never reused; connector-only outcome');
- await as(null);
- await db.exec(await readFile(new URL('../../../supabase/tests/os_f10k_ai_intake.sql',import.meta.url),'utf8'));
- console.log('PASS OS-F10K private intake transactions');
 }finally{
  await db.close();
 }

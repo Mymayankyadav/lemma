@@ -1353,28 +1353,6 @@ export type Database = {
       }
     }
     Views: {
-      approval_inbox: {
-        Row: {
-          request_id: string
-          family: "study" | "money" | "life" | "access" | "browser"
-          kind: string
-          title: string
-          summary: string
-          origin_item_ref: string | null
-          origin_label: string
-          run_id: string | null
-          created_by_client: string | null
-          confidence: number | null
-          status: "pending" | "approved" | "rejected" | "expired" | "applied_by_rule"
-          live: boolean
-          expires_at: string | null
-          decided_by: string | null
-          undo_until: string | null
-          created_at: string
-          preview: Json
-        }
-        Relationships: []
-      }
       v_due_cards: {
         Row: {
           card_id: string | null

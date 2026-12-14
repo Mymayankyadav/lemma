@@ -144,54 +144,6 @@ begin
 end
 $$;
 
--- OS-F10K: inspect the real five-family projection without changing the Today fixtures.
-savepoint os_f10k_projection;
-insert into public.proposals(user_id,id,project_id,kind,payload,origin,reason)
-select owner_id,site_request,project_id,'card',jsonb_build_object('front',name||' fixture question','back','Answer'),'other','Fixture study'
-from today_owners;
-insert into public.life_proposals(user_id,id,kind,title,payload)
-select owner_id,site_request,'note',name||' fixture note','{"body":"Fixture"}'::jsonb from today_owners;
-insert into public.money_proposals(user_id,id,kind,title,patch,reason,snapshot_hash,expires_at)
-select owner_id,site_request,'categorise',name||' fixture money','{}'::jsonb,'Fixture money',repeat('a',64),now()+interval '1 hour'
-from today_owners;
-
-set local role authenticated;
-select pg_temp.today_identity('Owner');
-select pg_temp.today_assert(
-  (select count(distinct family) from public.approval_inbox)=5
-  and (select count(*) from public.approval_inbox where request_id in
-    (select 'study:'||site_request from today_owners where name='Owner'
-      union all select 'life:'||site_request from today_owners where name='Owner'
-      union all select 'money:'||site_request from today_owners where name='Owner'))=3
-  and not exists(select 1 from public.approval_inbox where title like 'Other fixture%'),
-  'OS-F10K five families, owner isolation and family-qualified colliding UUIDs');
-select pg_temp.today_assert(
-  (select count(*) from public.approval_inbox where family='browser' and live
-    and title='https://owner.example.org' and preview->>'kind'='site_access'
-    and not (preview ?| array['fingerprint','signature','command','signed_request']))=1
-  and (select count(*) from public.approval_inbox where family='browser')=1,
-  'OS-F10K only the owner browser request and safe preview');
-do $metadata$
-begin
-  begin
-    update public.proposals set confidence=1,decided_by='owner' where id=
-      (select site_request from today_owners where name='Owner');
-    raise exception 'OS-F10K direct provenance write was not rejected';
-  exception when insufficient_privilege then null;
-  end;
-end
-$metadata$;
-select pg_temp.today_identity('Other');
-select pg_temp.today_assert(
-  (select count(distinct family) from public.approval_inbox)=5
-  and not exists(select 1 from public.approval_inbox where title like 'Owner fixture%' or title='https://owner.example.org'),
-  'OS-F10K second owner cannot see first owner requests');
-select pg_temp.today_identity('Owner',true);
-select pg_temp.today_assert(not exists(select 1 from public.approval_inbox),'OS-F10K OAuth cannot read first-party Inbox');
-reset role;
-rollback to savepoint os_f10k_projection;
-release savepoint os_f10k_projection;
-
 set local role authenticated;
 select pg_temp.today_identity('Owner');
 select pg_temp.today_assert(
