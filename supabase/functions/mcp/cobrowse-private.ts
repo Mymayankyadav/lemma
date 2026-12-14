@@ -189,6 +189,8 @@ export async function readPrivateCobrowse(db: LifeDatabase,caller: OAuthCaller,k
       closed(data.personal,['capture','untrusted']) && data.personal.untrusted === true &&
       validOwnerCapture(data.personal.capture) && typeof args.capture_id === 'string' &&
       data.personal.capture.capture_id === args.capture_id.toLowerCase()) return {personal:data.personal};
+  if (data.code === 'refused' && isObject(data.details) && data.details.gone === true &&
+      closed(data.details,['gone']) && closed(data,['code','details'])) return {code:'refused',details:{gone:true}};
   if (typeof data.code === 'string' && Object.hasOwn(lifeErrors,data.code) && closed(data,['code'])) {
     return {code:data.code as LifeErrorCode};
   }
