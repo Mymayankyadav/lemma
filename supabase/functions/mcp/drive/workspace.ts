@@ -23,7 +23,7 @@ type FileVersion = {kind:'file_version';ref:string;task:string;file:string;name:
 function pathFor(value: unknown, kind: 'staging' | 'admitted'): string {
   if (typeof value !== 'string' || !value.startsWith(kind+'/') ||
       !value.split('/').slice(1).every(part=>/^[A-Za-z0-9_-]{8,96}$/.test(part)) ||
-      value.split('/').length!==5) throw new Error('Invalid workspace path');
+      value.split('/').length!==4) throw new Error('Invalid workspace path');
   return value;
 }
 function date(value: unknown): string {

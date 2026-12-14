@@ -54,10 +54,10 @@ declare t lemma_life.drive_tasks; m lemma_life.drive_task_participants; f lemma_
 begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  m:=lemma_life.drive_task_actor(t.id,p_client);
- if m.role<>'workspace' and m.output_kind is distinct from p_purpose then raise exception 'Offer not approved' using errcode='42501'; end if;
+ if m.output_kind is distinct from p_purpose or m.output_generation is distinct from t.generation then raise exception 'Offer not approved' using errcode='42501'; end if;
  insert into lemma_life.drive_task_files(task_id,name) values(t.id,p_name) returning * into f;
  ts:=clock_timestamp();
- path:=p_owner::text||'/'||t.ref||'/'||f.ref||'/'||replace(gen_random_uuid()::text,'-','');
+ path:=t.ref||'/'||f.ref||'/'||replace(gen_random_uuid()::text,'-','');
  insert into lemma_life.drive_task_file_versions(task_id,file_id,version,sha256,size,mime,purpose,offered_by,generation,staging_path,object_path,staged,expires)
  values(t.id,f.id,1,p_hash,p_size,p_mime,p_purpose,m.id,t.generation,'staging/'||path,'admitted/'||path,ts,ts+interval '15 minutes') returning * into v;
  return jsonb_build_object('file',f.ref,'version',v.ref,'path',v.staging_path,'expires',v.expires);

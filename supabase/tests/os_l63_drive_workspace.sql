@@ -9,6 +9,8 @@ select public.drive_task_confirm_participant(life_test.id('owner'),:'task',:'mem
 select public.drive_file_offer(life_test.id('owner'),:'task',:'client','source.pdf',repeat('a',64),100,'application/pdf','source')->>'version' as version \gset
 select life_test.denies(format('select public.drive_file_admit(life_test.id(''owner''),%L,%L,%L,repeat(''a'',64),100)',:'task',:'client',:'version'));
 select life_test.ok(public.drive_file_read(life_test.id('owner'),:'task',:'client',:'version') is null,'Staging cannot be read');
+select life_test.ok(public.drive_task_approve_output(life_test.id('owner'),:'task',:'member',0,null),'Owner revokes output approval');
+select life_test.denies(format('select public.drive_file_offer(life_test.id(''owner''),%L,%L,''late.pdf'',repeat(''a'',64),100,''application/pdf'',''source'')',:'task',:'client'));
 reset role;
 update lemma_life.drive_task_file_versions set staged=clock_timestamp()-interval '16 minutes',expires=clock_timestamp()-interval '1 minute' where ref=:'version';
 set local role service_role;

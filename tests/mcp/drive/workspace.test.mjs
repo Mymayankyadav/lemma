@@ -15,7 +15,7 @@ function fixture(role) {
       display_name:'Fixture',state:'active',epoch:1,host_capabilities:[],joined:new Date().toISOString()}:null,error:null};
     if(name==='drive_file_read') return {data:null,error:null};
     if(name==='drive_file_offer') return {data:{file:'file_ref_1',version,expires:new Date(Date.now()+60_000).toISOString(),
-      path:'staging/owner_ref/task_ref_123/file_ref_1/version_ref_1'},error:null};
+      path:'staging/task_ref_123/file_ref_1/version_ref_1'},error:null};
     throw new Error('Unexpected privileged operation '+name);
   }};
   const storage={from(bucket){
@@ -46,7 +46,7 @@ test('worker cannot read another job file or admit an object; offer signs stagin
   assert.equal(f.storageCalls.length,0);
   const offered=await f.workspace.offer(task,input);
   assert.equal(offered.version,version);
-  assert.deepEqual(f.storageCalls,[['staging/owner_ref/task_ref_123/file_ref_1/version_ref_1',{upsert:false}]]);
+  assert.deepEqual(f.storageCalls,[['staging/task_ref_123/file_ref_1/version_ref_1',{upsert:false}]]);
   assert.equal(f.calls.some(([name])=>name==='drive_file_admit'),false);
   assert.equal(Object.hasOwn(offered,'path'),false);
 });

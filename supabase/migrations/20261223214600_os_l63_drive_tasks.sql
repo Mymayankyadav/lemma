@@ -31,6 +31,7 @@ create table lemma_life.drive_task_participants (
  reports_to uuid,
  host_capabilities text[] not null default '{}' check(cardinality(host_capabilities)<=32),
  output_kind text check(output_kind in ('source','derived','checkpoint','export')),
+ output_generation integer check(output_generation>=0),
  state text not null default 'requested' check(state in ('requested','active','revoked','closed','expired')),
  epoch integer not null default 1 check(epoch>0), joined timestamptz, ended timestamptz,
  unique(task_id,id), unique(task_id,display_name),
@@ -48,6 +49,7 @@ create table lemma_life.drive_task_grants (
  resource_ref text not null check(resource_ref ~ '^[A-Za-z0-9_-]{8,96}$'),
  access text not null check(access in ('read','upload','offer','read_page')),
  expires timestamptz not null check(isfinite(expires)), revoked timestamptz,
+ check((resource='file' and access in ('read','upload','offer')) or (resource='site' and access='read_page') or (resource='case' and access='read')),
  generation integer not null check(generation>=0),
  foreign key(task_id,participant_id) references lemma_life.drive_task_participants(task_id,id)
 );
@@ -55,8 +57,9 @@ create index drive_task_grant_lookup on lemma_life.drive_task_grants(task_id,par
 create table lemma_life.drive_task_invitations (
  id uuid primary key default gen_random_uuid(),
  task_id uuid not null references lemma_life.drive_tasks(id),
+ generation integer not null check(generation>=0),
  role text not null check(role in ('main','reviewer','workspace','security','worker')),
- input_file_refs text[] not null default '{}',
+ input_file_refs text[] not null default '{}' check(cardinality(input_file_refs)<=100),
  output_kind text check(output_kind in ('source','derived','checkpoint','export')),
  reports_to uuid, reference_hash bytea not null unique check(octet_length(reference_hash)=32),
  expires timestamptz not null default (clock_timestamp()+interval '5 minutes') check(isfinite(expires)),
@@ -130,10 +133,13 @@ declare t lemma_life.drive_tasks; p lemma_life.drive_task_participants;
 begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  if p_client is not null then p:=lemma_life.drive_task_actor(t.id,p_client); if p.role<>'main' then raise exception 'Main required' using errcode='42501'; end if; end if;
- if not exists(select 1 from public.life_browser_sessions s where s.user_id=p_owner and s.id::text=p_browser and s.state='active' and s.expires_at>clock_timestamp()) then raise exception 'Browser unavailable' using errcode='42501'; end if;
+ if not exists(select 1 from public.life_browser_sessions s where s.user_id=p_owner and s.id::text=p_browser and s.mode='drive' and s.state='active' and s.expires_at>clock_timestamp()
+ and (p_client is null or exists(select 1 from public.life_clients c where c.user_id=p_owner and c.id=s.client_id and c.oauth_client_id=p_client and c.status='active'))) then raise exception 'Browser unavailable' using errcode='42501'; end if;
  update lemma_life.drive_tasks set generation=generation+1,state='active' where id=t.id returning * into t;
  insert into lemma_life.drive_task_sessions(task_id,generation,browser_session_ref) values(t.id,t.generation,p_browser);
  update lemma_life.drive_task_grants set revoked=clock_timestamp() where task_id=t.id and revoked is null;
+ update lemma_life.drive_task_invitations set retired=clock_timestamp() where task_id=t.id and retired is null and consumed is null;
+ update lemma_life.drive_task_participants set state='expired',ended=clock_timestamp(),epoch=epoch+1 where task_id=t.id and state='requested';
  return t.generation;
 end
 $$;
@@ -150,6 +156,8 @@ begin
  if not found then return false; end if;
  update lemma_life.drive_tasks set state='paused',generation=generation+1 where id=t.id;
  update lemma_life.drive_task_grants set revoked=clock_timestamp() where task_id=t.id and revoked is null;
+ update lemma_life.drive_task_invitations set retired=clock_timestamp() where task_id=t.id and retired is null and consumed is null;
+ update lemma_life.drive_task_participants set state='expired',ended=clock_timestamp(),epoch=epoch+1 where task_id=t.id and state='requested';
  return true;
 end
 $$;
@@ -168,8 +176,8 @@ begin
  if not found then raise exception 'Main unavailable'; end if;
  end if;
  token:=replace(gen_random_uuid()::text,'-','')||replace(gen_random_uuid()::text,'-','');
- insert into lemma_life.drive_task_invitations(task_id,role,input_file_refs,output_kind,reports_to,reference_hash)
- values(t.id,p_role,p_inputs,p_output,manager,sha256(convert_to(token,'UTF8')));
+ insert into lemma_life.drive_task_invitations(task_id,generation,role,input_file_refs,output_kind,reports_to,reference_hash)
+ values(t.id,t.generation,p_role,p_inputs,p_output,manager,sha256(convert_to(token,'UTF8')));
  return token;
 end
 $$;
@@ -185,7 +193,7 @@ begin
  if p_token is null or p_token !~ '^[A-Za-z0-9_-]{8,96}$' or p_capabilities is null or cardinality(p_capabilities)>32 or exists(select 1 from unnest(p_capabilities) c where c is null or char_length(c) not between 1 and 80) then raise exception 'Invalid invitation'; end if;
  select * into i from lemma_life.drive_task_invitations where task_id=t.id and reference_hash=sha256(convert_to(p_token,'UTF8')) for update;
  if not found or i.retired is not null or i.consumed is not null or i.reserved_by is not null then return null; end if;
- if i.expires<=clock_timestamp() then update lemma_life.drive_task_invitations set retired=clock_timestamp() where id=i.id; return null; end if;
+ if i.generation<>t.generation or i.expires<=clock_timestamp() then update lemma_life.drive_task_invitations set retired=clock_timestamp() where id=i.id; return null; end if;
  insert into lemma_life.drive_task_participants(task_id,principal,role,display_name,reports_to,host_capabilities,output_kind)
  values(t.id,p_client::text,i.role,p_name,i.reports_to,p_capabilities,i.output_kind) returning * into p;
  update lemma_life.drive_task_invitations set reserved_by=p.id where id=i.id;
@@ -204,13 +212,13 @@ begin
  if not found then return false; end if;
  select * into i from lemma_life.drive_task_invitations where task_id=t.id and reserved_by=p.id and retired is null and consumed is null;
  if not found then return false; end if;
- if p_approve is distinct from true or i.expires<=clock_timestamp() or not exists(select 1 from public.life_clients c where c.user_id=p_owner and c.oauth_client_id::text=p.principal and c.status='active') or (p.reports_to is not null and not exists(select 1 from lemma_life.drive_task_participants m where m.id=p.reports_to and m.state='active' and m.role='main')) then
+ if p_approve is distinct from true or i.generation<>t.generation or i.expires<=clock_timestamp() or not exists(select 1 from public.life_clients c where c.user_id=p_owner and c.oauth_client_id::text=p.principal and c.status='active') or (p.reports_to is not null and not exists(select 1 from lemma_life.drive_task_participants m where m.id=p.reports_to and m.state='active' and m.role='main')) then
  update lemma_life.drive_task_invitations set retired=clock_timestamp() where id=i.id;
  update lemma_life.drive_task_participants set state=case when i.expires<=clock_timestamp() then 'expired' else 'revoked' end,ended=clock_timestamp(),epoch=epoch+1 where id=p.id;
  return false;
  end if;
  update lemma_life.drive_task_invitations set consumed=clock_timestamp() where id=i.id;
- update lemma_life.drive_task_participants set state='active',joined=clock_timestamp() where id=p.id;
+ update lemma_life.drive_task_participants set state='active',joined=clock_timestamp(),output_generation=case when output_kind is not null then t.generation end where id=p.id;
  insert into lemma_life.drive_task_grants(task_id,participant_id,resource,resource_ref,access,expires,generation)
  select t.id,p.id,'file',r,'read',t.retention_until,t.generation from unnest(i.input_file_refs) r;
  return true;
@@ -239,7 +247,8 @@ create function public.drive_task_stop(p_owner uuid,p_task text,p_reason text) r
 language plpgsql security definer set search_path = '' as $$
 declare t lemma_life.drive_tasks;
 begin
- t:=lemma_life.drive_task_lock(p_owner,p_task);
+ select * into t from lemma_life.drive_tasks where user_id=p_owner and ref=p_task and state<>'closed' for update;
+ if not found then raise exception 'Task unavailable' using errcode='42501'; end if;
  update lemma_life.drive_tasks set state='closed',generation=generation+1,closed_reason=p_reason where id=t.id;
  update lemma_life.drive_task_sessions set ended=clock_timestamp(),end_reason=p_reason where task_id=t.id and ended is null;
  update lemma_life.drive_task_grants set revoked=clock_timestamp() where task_id=t.id and revoked is null;
@@ -264,3 +273,51 @@ end
 $$;
 revoke all on function public.drive_task_member(uuid,text,uuid) from public, anon, authenticated, service_role;
 grant execute on function public.drive_task_member(uuid,text,uuid) to service_role;
+
+-- Device-channel-only grant decisions. The signed owner statement must carry
+-- the generation displayed on the phone; a later session never inherits it.
+create function public.drive_task_grant(p_owner uuid,p_task text,p_participant text,p_generation integer,
+ p_resource text,p_resource_ref text,p_access text,p_expires timestamptz) returns text
+language plpgsql security definer set search_path = '' as $$
+declare t lemma_life.drive_tasks; p lemma_life.drive_task_participants; result text;
+begin
+ t:=lemma_life.drive_task_lock(p_owner,p_task);
+ if p_generation is distinct from t.generation or p_expires is null or not isfinite(p_expires)
+ or p_expires<=clock_timestamp() or p_expires>t.retention_until then raise exception 'Grant unavailable' using errcode='42501'; end if;
+ select * into p from lemma_life.drive_task_participants m where m.task_id=t.id and m.ref=p_participant and m.state='active'
+ and exists(select 1 from public.life_clients c where c.user_id=p_owner and c.oauth_client_id::text=m.principal and c.status='active');
+ if not found then raise exception 'Participant unavailable' using errcode='42501'; end if;
+ insert into lemma_life.drive_task_grants(task_id,participant_id,resource,resource_ref,access,expires,generation)
+ values(t.id,p.id,p_resource,p_resource_ref,p_access,p_expires,t.generation) returning ref into result;
+ return result;
+end
+$$;
+revoke all on function public.drive_task_grant(uuid,text,text,integer,text,text,text,timestamptz) from public, anon, authenticated, service_role;
+grant execute on function public.drive_task_grant(uuid,text,text,integer,text,text,text,timestamptz) to service_role;
+
+create function public.drive_task_revoke_grant(p_owner uuid,p_task text,p_grant text) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare t lemma_life.drive_tasks;
+begin
+ t:=lemma_life.drive_task_lock(p_owner,p_task);
+ update lemma_life.drive_task_grants set revoked=clock_timestamp() where task_id=t.id and ref=p_grant and revoked is null;
+ return found;
+end
+$$;
+revoke all on function public.drive_task_revoke_grant(uuid,text,text) from public, anon, authenticated, service_role;
+grant execute on function public.drive_task_revoke_grant(uuid,text,text) to service_role;
+
+create function public.drive_task_approve_output(p_owner uuid,p_task text,p_participant text,p_generation integer,p_kind text) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare t lemma_life.drive_tasks;
+begin
+ t:=lemma_life.drive_task_lock(p_owner,p_task);
+ if p_generation is distinct from t.generation then raise exception 'Task generation changed' using errcode='42501'; end if;
+ update lemma_life.drive_task_participants m set output_kind=p_kind,output_generation=case when p_kind is not null then t.generation end
+ where m.task_id=t.id and m.ref=p_participant and m.state='active'
+ and exists(select 1 from public.life_clients c where c.user_id=p_owner and c.oauth_client_id::text=m.principal and c.status='active');
+ return found;
+end
+$$;
+revoke all on function public.drive_task_approve_output(uuid,text,text,integer,text) from public, anon, authenticated, service_role;
+grant execute on function public.drive_task_approve_output(uuid,text,text,integer,text) to service_role;

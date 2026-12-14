@@ -9,6 +9,14 @@ select life_test.ok(public.drive_task_join(life_test.id('owner'),:'task',:'clien
 select life_test.ok(public.drive_task_member(life_test.id('owner'),:'task',:'client') is null,'Reservation is not membership');
 select life_test.ok(public.drive_task_confirm_participant(life_test.id('owner'),:'task',:'member',true),'Owner confirmation activates');
 select life_test.ok(public.drive_task_member(life_test.id('owner'),:'task',:'client')->>'role'='main','Confirmed member');
+select public.drive_task_grant(life_test.id('owner'),:'task',:'member',0,'file','file_fixture_1','read',clock_timestamp()+interval '1 hour') as grant_ref \gset
+select life_test.ok(public.drive_task_revoke_grant(life_test.id('owner'),:'task',:'grant_ref'),'Owner revokes a specific grant');
+select life_test.denies(format('select public.drive_task_grant(life_test.id(''owner''),%L,%L,1,''file'',''file_fixture_1'',''read'',clock_timestamp()+interval ''1 hour'')',:'task',:'member'));
+select public.drive_task_invite(life_test.id('owner'),:'task',:'client','reviewer','{}',null,null) as expired_invite \gset
+reset role;
+update lemma_life.drive_task_invitations set expires=clock_timestamp()-interval '1 second' where reference_hash=sha256(convert_to(:'expired_invite','UTF8'));
+set local role service_role;
+select life_test.ok(public.drive_task_join(life_test.id('owner'),:'task',:'client',:'expired_invite','Expired','{}') is null,'Expired invitation is refused');
 select life_test.ok(public.drive_task_revoke(life_test.id('owner'),:'task',:'member'),'Revocation');
 select life_test.ok(public.drive_task_member(life_test.id('owner'),:'task',:'client') is null,'Revoked member reads nothing');
 select life_test.ok(public.drive_task_stop(life_test.id('owner'),:'task','Stopped'),'Stop closes task');

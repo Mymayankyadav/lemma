@@ -91,6 +91,14 @@ export function driveOwnerRecords(db: LifeDatabase, verifiedOwner: string, signa
     revoke: (task: string,participant: string) => result('drive_task_revoke',
       {p_task:driveRef(task),p_participant:driveRef(participant)}),
     stop: (task: string,reason: string) => result('drive_task_stop',{p_task:driveRef(task),p_reason:reason}),
+    async grant(task: string,participant: string,generation: number,input: {resource:'file'|'site'|'case';ref:string;
+      access:'read'|'upload'|'offer'|'read_page';expires:string}) {
+      return driveRef(await rpc('drive_task_grant',{p_task:driveRef(task),p_participant:driveRef(participant),p_generation:generation,
+        p_resource:input.resource,p_resource_ref:driveRef(input.ref),p_access:input.access,p_expires:input.expires}));
+    },
+    revokeGrant: (task: string,grant: string) => result('drive_task_revoke_grant',{p_task:driveRef(task),p_grant:driveRef(grant)}),
+    approveOutput: (task: string,participant: string,generation: number,purpose: DrivePurpose | null) => result('drive_task_approve_output',
+      {p_task:driveRef(task),p_participant:driveRef(participant),p_generation:generation,p_kind:purpose}),
     async invite(task: string, input: {role: DriveRole; inputs: readonly string[]; output: DrivePurpose | null; reportsTo: string | null}) {
       return driveRef(await rpc('drive_task_invite',{p_task:driveRef(task),p_client:null,p_role:input.role,
         p_inputs:input.inputs.map(driveRef),p_output:input.output,p_reports:input.reportsTo===null?null:driveRef(input.reportsTo)}));
