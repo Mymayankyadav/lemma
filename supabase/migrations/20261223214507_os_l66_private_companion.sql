@@ -51,7 +51,7 @@ create table lemma_life.private_companion_audit (
   outcome text not null check (outcome in ('done','refused','denied','miss','budget_exceeded')),
   at_time timestamptz not null default clock_timestamp(),
   site_domain text not null check (site_domain='omitted' or (length(site_domain) <= 253
-    and site_domain ~ '^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)+
+    and site_domain ~ '^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'))
 );
 alter table lemma_life.private_companion_audit enable row level security;
 
@@ -168,7 +168,12 @@ begin
   end if;
   if p_kind='capture' then
     -- The durable and live capture namespaces cannot overlap at admission.
-    if exists(select 1 from public.life_owner_captures c where c.id=p_id) then
+    if exists(select 1 from public.life_owner_captures c where c.id=p_id)
+      or (not exists(select 1 from lemma_life.private_companion_items c where (c.owner_id,c.id)=(p_owner,p_id))
+        and exists(select 1 from lemma_life.private_companion_items t
+          cross join lateral jsonb_array_elements_text(t.payload#>'{content,capture_ids}') with ordinality x(id,n)
+          where t.owner_id=p_owner and t.kind='handoff_turn' and x.id=p_id::text
+            and t.capture_kinds->>((x.n-1)::integer)='private')) then
       perform lemma_life.private_companion_log(p_owner,p_kind,'put','refused',null); return false;
     end if;
     if content->'private' is distinct from 'true'::jsonb or content->>'capture_id' is distinct from p_id::text
