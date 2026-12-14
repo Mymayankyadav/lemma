@@ -23,8 +23,6 @@ create unlogged table lemma_life.private_companion_items (
   primary key (owner_id,id)
 );
 alter table lemma_life.private_companion_items enable row level security;
-revoke insert, update, delete, truncate on lemma_life.private_companion_items from anon, authenticated;
-revoke all on lemma_life.private_companion_items from public, anon, authenticated, service_role;
 create index private_companion_items_session_idx on lemma_life.private_companion_items(owner_id,session_id,tab_ref);
 create index private_companion_items_expiry_idx on lemma_life.private_companion_items(expires_at);
 create unique index private_companion_turn_code_idx on lemma_life.private_companion_items(owner_id,(payload->>'code'))
@@ -39,8 +37,6 @@ create unlogged table lemma_life.private_companion_closures (
   primary key(owner_id,session_id,tab_ref)
 );
 alter table lemma_life.private_companion_closures enable row level security;
-revoke insert, update, delete, truncate on lemma_life.private_companion_closures from anon, authenticated;
-revoke all on lemma_life.private_companion_closures from public, anon, authenticated, service_role;
 
 -- Only categorical metadata. Do not copy request JSON, IDs, digests, URLs, or images.
 create table lemma_life.private_companion_audit (
@@ -53,8 +49,6 @@ create table lemma_life.private_companion_audit (
     and site_domain ~ '^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'))
 );
 alter table lemma_life.private_companion_audit enable row level security;
-revoke insert, update, delete, truncate on lemma_life.private_companion_audit from anon, authenticated;
-revoke all on lemma_life.private_companion_audit from public, anon, authenticated, service_role;
 
 -- There is no trusted public-suffix resolver in this migration. A signed
 -- asserted domain is NOT sufficient to persist arbitrary subdomain text.
