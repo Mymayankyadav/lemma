@@ -1,0 +1,897 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v3/browser-step.schema.json",
+  "title": "BrowserBatchV3",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 5,
+  "items": {
+    "$ref": "#/$defs/Step"
+  },
+  "allOf": [
+    {
+      "not": {
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 3,
+        "prefixItems": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {},
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 4,
+        "prefixItems": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {},
+          {},
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 5,
+        "prefixItems": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {},
+          {},
+          {},
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 3,
+        "prefixItems": [
+          {},
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 4,
+        "prefixItems": [
+          {},
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {},
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 5,
+        "prefixItems": [
+          {},
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {},
+          {},
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 4,
+        "prefixItems": [
+          {},
+          {},
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 5,
+        "prefixItems": [
+          {},
+          {},
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {},
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 5,
+        "prefixItems": [
+          {},
+          {},
+          {},
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "Step": {
+      "title": "BrowserStepV3",
+      "oneOf": [
+        {
+          "title": "BrowserClickV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "click"
+            },
+            "target_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            },
+            "rule_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            }
+          },
+          "required": [
+            "kind",
+            "target_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserNavigateV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "navigate"
+            },
+            "target_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            },
+            "rule_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            }
+          },
+          "required": [
+            "kind",
+            "target_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserFillTextV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "fill_text"
+            },
+            "target_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            },
+            "rule_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "kind",
+            "target_ref",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserSelectV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "select"
+            },
+            "target_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            },
+            "rule_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            },
+            "option_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            }
+          },
+          "required": [
+            "kind",
+            "target_ref",
+            "option_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserScrollV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "scroll"
+            },
+            "direction": {
+              "title": "BrowserScrollDirectionV3",
+              "type": "string",
+              "enum": [
+                "up",
+                "down"
+              ]
+            },
+            "viewport_steps": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "viewport_steps"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserSecureFillV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "secure_fill"
+            },
+            "target_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            },
+            "fill_kind": {
+              "title": "BrowserFillKindV3",
+              "type": "string",
+              "enum": [
+                "code",
+                "password"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "target_ref",
+            "fill_kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserCheckV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "check"
+            },
+            "target_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            },
+            "checked": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "target_ref",
+            "checked"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserGoV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "go"
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "pattern": "^https?://[^\\s/]+(?:[^\\s]*)$(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserBackV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "back"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserForwardV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "forward"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserReloadV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "reload"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserTabOpenV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "tab_open"
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "pattern": "^https?://[^\\s/]+(?:[^\\s]*)$(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserTabSwitchV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "tab_switch"
+            },
+            "tab": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 2,
+              "pattern": "^t[1-5]$(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "kind",
+            "tab"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserTabCloseV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "tab_close"
+            },
+            "tab": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 2,
+              "pattern": "^t[1-5]$(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "kind",
+            "tab"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserKeyV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "key"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^(?:Enter|Escape|Tab|Shift\\+Tab|Backspace|Delete|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown|Space)$(?![\\s\\S])"
+            },
+            "repeat": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            }
+          },
+          "required": [
+            "kind",
+            "key"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserTypeFocusedV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "type_focused"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserWaitV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "wait"
+            },
+            "ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 5000
+            }
+          },
+          "required": [
+            "kind",
+            "ms"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserTapV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "tap"
+            },
+            "screenshot": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 11,
+              "pattern": "^s[1-9][0-9]{0,9}$(?![\\s\\S])"
+            },
+            "x": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "y": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
+            }
+          },
+          "required": [
+            "kind",
+            "screenshot",
+            "x",
+            "y",
+            "count"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserDragV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "drag"
+            },
+            "screenshot": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 11,
+              "pattern": "^s[1-9][0-9]{0,9}$(?![\\s\\S])"
+            },
+            "from_x": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "from_y": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "to_x": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "to_y": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            }
+          },
+          "required": [
+            "kind",
+            "screenshot",
+            "from_x",
+            "from_y",
+            "to_x",
+            "to_y"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "BrowserScrollAtV3",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "scroll_at"
+            },
+            "screenshot": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 11,
+              "pattern": "^s[1-9][0-9]{0,9}$(?![\\s\\S])"
+            },
+            "x": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "y": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "dx": {
+              "type": "integer",
+              "minimum": -4096,
+              "maximum": 4096
+            },
+            "dy": {
+              "type": "integer",
+              "minimum": -4096,
+              "maximum": 4096
+            }
+          },
+          "required": [
+            "kind",
+            "screenshot",
+            "x",
+            "y",
+            "dx",
+            "dy"
+          ],
+          "additionalProperties": false,
+          "not": {
+            "properties": {
+              "dx": {
+                "const": 0
+              },
+              "dy": {
+                "const": 0
+              }
+            },
+            "required": [
+              "dx",
+              "dy"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
