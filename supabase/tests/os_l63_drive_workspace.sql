@@ -1,19 +1,68 @@
+-- Run on an isolated branch database. Every fixture and mutation rolls back.
 begin;
-select life_test.search_grant(life_test.id('owner')) as setup \gset
-select oauth_client_id as client from public.life_clients where user_id=life_test.id('owner') and status='active' limit 1 \gset
-set local role service_role;
-select public.drive_task_create(life_test.id('owner'),'Files','Review files',null,clock_timestamp()+interval '1 day') as task \gset
-select public.drive_task_invite(life_test.id('owner'),:'task',null,'main','{}','source',null) as invite \gset
-select public.drive_task_join(life_test.id('owner'),:'task',:'client',:'invite','Main','{}') as member \gset
-select public.drive_task_confirm_participant(life_test.id('owner'),:'task',:'member',true);
-select public.drive_file_offer(life_test.id('owner'),:'task',:'client','source.pdf',repeat('a',64),100,'application/pdf','source')->>'version' as version \gset
-select life_test.denies(format('select public.drive_file_admit(life_test.id(''owner''),%L,%L,%L,repeat(''a'',64),100)',:'task',:'client',:'version'));
-select life_test.ok(public.drive_file_read(life_test.id('owner'),:'task',:'client',:'version') is null,'Staging cannot be read');
-select life_test.ok(public.drive_task_approve_output(life_test.id('owner'),:'task',:'member',0,null),'Owner revokes output approval');
-select life_test.denies(format('select public.drive_file_offer(life_test.id(''owner''),%L,%L,''late.pdf'',repeat(''a'',64),100,''application/pdf'',''source'')',:'task',:'client'));
-reset role;
+create extension if not exists pgtap with schema extensions;
+set local search_path = public, extensions, pg_catalog;
+select plan(29);
+select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
+  gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
+insert into auth.users(id) values (:'owner');
+insert into public.life_clients(user_id,oauth_client_id,label,status) values
+ (:'owner',:'main_client','Main fixture','active'),
+ (:'owner',:'worker_client','Worker fixture','active'),
+ (:'owner',:'manager_client','Manager fixture','active'),
+ (:'owner',:'other_client','Other fixture','active');
+select id as main_registered from public.life_clients where user_id=:'owner' and oauth_client_id=:'main_client' \gset
+select public.drive_task_create(:'owner','Read','Plan without browser',null,clock_timestamp()+interval '1 day') as task \gset
+select public.drive_task_invite(:'owner',:'task',null,'main','{}','source',null) as invite \gset
+select public.drive_task_join(:'owner',:'task',:'main_client',:'invite','Main','{}') as member \gset
+select ok(public.drive_task_confirm_participant(:'owner',:'task',:'member',true),'Main confirmed');
+select public.drive_task_invite(:'owner',:'task',:'main_client','workspace','{}',null,null) as manager_invite \gset
+select public.drive_task_join(:'owner',:'task',:'manager_client',:'manager_invite','Workspace','{}') as manager \gset
+select ok(public.drive_task_confirm_participant(:'owner',:'task',:'manager',true),'Workspace manager confirmed');
+select public.drive_task_invite(:'owner',:'task',:'main_client','worker','{}','derived',:'member') as worker_invite \gset
+select public.drive_task_join(:'owner',:'task',:'worker_client',:'worker_invite','Worker','{}') as worker \gset
+select ok(public.drive_task_confirm_participant(:'owner',:'task',:'worker',true),'Worker confirmed');
+select public.drive_task_invite(:'owner',:'task',:'main_client','worker','{}',null,:'member') as other_invite \gset
+select public.drive_task_join(:'owner',:'task',:'other_client',:'other_invite','Other worker','{}') as other_member \gset
+select ok(public.drive_task_confirm_participant(:'owner',:'task',:'other_member',true),'Other worker confirmed');
+select ok(not exists(select 1 from unnest(array['anon','authenticated']) as roles(r)
+ cross join unnest(array['drive_task_files','drive_task_file_versions']) as tables(t)
+ cross join unnest(array['INSERT','UPDATE','DELETE','TRUNCATE']) as privileges(p)
+ where has_table_privilege(r,'lemma_life.'||t,p)),'No direct workspace writes');
+select ok(exists(select 1 from storage.buckets where id='drive-workspace' and public=false and file_size_limit=20971520),'Bucket is private and capped at 20 MiB');
+select public.drive_file_offer(:'owner',:'task',:'main_client','source.pdf',repeat('a',64),100,'application/pdf','source') as staged_offer \gset
+select (:'staged_offer'::jsonb->>'version') as version \gset
+select throws_ok(format('select public.drive_file_admit(%L,%L,%L,%L,repeat(''a'',64),100)',:'owner',:'task',:'main_client',:'version'),'42501',null,'Non-manager cannot admit');
+select ok(public.drive_file_read(:'owner',:'task',:'main_client',:'version') is null,'Staging cannot be read');
+select ok(exists(select 1 from lemma_life.drive_task_file_versions where ref=:'version' and expires-staged=interval '15 minutes'),'Stage expires after exactly 15 minutes');
+select ok(not exists(select 1 from jsonb_array_elements(public.drive_workspace_cleanup_candidates()) c where c->>'version'=:'version'),'Live stage is not a cleanup candidate');
+select ok(public.drive_task_approve_output(:'owner',:'task',:'member',0,null),'Owner revokes output approval');
+select throws_ok(format('select public.drive_file_offer(%L,%L,%L,''late.pdf'',repeat(''a'',64),100,''application/pdf'',''source'')',:'owner',:'task',:'main_client'),'42501',null,'Revoked output approval refuses new offers');
 update lemma_life.drive_task_file_versions set staged=clock_timestamp()-interval '16 minutes',expires=clock_timestamp()-interval '1 minute' where ref=:'version';
-set local role service_role;
-select life_test.ok(exists(select 1 from jsonb_array_elements(public.drive_workspace_cleanup_candidates()) c where c->>'version'=:'version' and c->>'kind'='staging'),'Expired staging is a cleanup candidate');
-select life_test.ok(public.drive_file_read(life_test.id('owner'),:'task',:'client',:'version') is null,'Expired file cannot be read');
+select ok(exists(select 1 from jsonb_array_elements(public.drive_workspace_cleanup_candidates()) c where c->>'version'=:'version' and c->>'kind'='staging'),'Expired staging is a cleanup candidate');
+select ok(public.drive_file_read(:'owner',:'task',:'main_client',:'version') is null,'Expired stage cannot be read');
+select public.drive_file_offer(:'owner',:'task',:'worker_client','worker.txt',repeat('b',64),5,'text/plain','derived') as live_offer \gset
+select (:'live_offer'::jsonb->>'version') as live_version, (:'live_offer'::jsonb->>'file') as live_file \gset
+select public.drive_file_admission_candidate(:'owner',:'task',:'manager_client',:'live_version') as candidate \gset
+insert into storage.objects(bucket_id,name,metadata) values('drive-workspace',:'candidate'::jsonb->>'object_path',jsonb_build_object('size',5,'mimetype','text/plain'));
+select ok(not public.drive_file_admit(:'owner',:'task',:'manager_client',:'live_version',repeat('c',64),5),'Wrong hash is refused');
+select ok(not public.drive_file_admit(:'owner',:'task',:'manager_client',:'live_version',repeat('b',64),6),'Wrong size is refused');
+select ok(public.drive_file_admit(:'owner',:'task',:'manager_client',:'live_version',repeat('b',64),5),'Manager admits matching object');
+select ok(exists(select 1 from lemma_life.drive_task_file_versions where ref=:'live_version' and expires-admitted=interval '24 hours'),'Admitted version expires 24 hours after admission');
+select ok(public.drive_file_read(:'owner',:'task',:'other_client',:'live_version') is null,'Worker cannot read another job file outside grant');
+select public.drive_task_grant(:'owner',:'task',:'worker',0,'file',:'live_file','read',clock_timestamp()+interval '1 hour') as live_grant \gset
+select ok(public.drive_file_read(:'owner',:'task',:'worker_client',:'live_version') is not null,'Live read grant permits this file');
+select ok(public.drive_task_revoke_grant(:'owner',:'task',:'live_grant'),'Grant revoked');
+select ok(public.drive_file_read(:'owner',:'task',:'worker_client',:'live_version') is null,'Revoked grant immediately refuses new reads');
+select public.drive_task_grant(:'owner',:'task',:'worker',0,'file',:'live_file','read',clock_timestamp()+interval '1 hour') as fresh_grant \gset
+update lemma_life.drive_task_file_versions set staged=clock_timestamp()-interval '24 hours 2 minutes',
+ admitted=clock_timestamp()-interval '24 hours 1 minute',expires=clock_timestamp()-interval '1 minute' where ref=:'live_version';
+select ok(public.drive_file_read(:'owner',:'task',:'worker_client',:'live_version') is null,'Expired admitted version is unreadable despite live grant');
+select ok(exists(select 1 from jsonb_array_elements(public.drive_workspace_cleanup_candidates()) c where c->>'version'=:'live_version' and c->>'kind'='object'),'Admitted version is cleanup candidate after 24 hours');
+select ok(public.drive_task_stop(:'owner',:'task','Stopped'),'Stop closes workspace task');
+select throws_ok(format('select public.drive_file_offer(%L,%L,%L,''late.txt'',repeat(''b'',64),5,''text/plain'',''derived'')',:'owner',:'task',:'worker_client'),'42501',null,'Offer refused after Stop');
+select throws_ok(format('select public.drive_file_admit(%L,%L,%L,%L,repeat(''b'',64),5)',:'owner',:'task',:'manager_client',:'live_version'),'42501',null,'Admit refused after Stop');
+select throws_ok(format('select public.drive_file_read(%L,%L,%L,%L)',:'owner',:'task',:'worker_client',:'live_version'),'42501',null,'Read refused after Stop');
+select throws_ok(format('select public.drive_file_list(%L,%L,%L)',:'owner',:'task',:'worker_client'),'42501',null,'List refused after Stop');
+select * from finish();
 rollback;

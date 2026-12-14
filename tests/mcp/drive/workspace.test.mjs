@@ -50,3 +50,29 @@ test('worker cannot read another job file or admit an object; offer signs stagin
   assert.equal(f.calls.some(([name])=>name==='drive_file_admit'),false);
   assert.equal(Object.hasOwn(offered,'path'),false);
 });
+
+test('manager hashes actual bytes and cannot overwrite the admitted path',async()=>{
+  const uploaded=[], storageCalls=[];
+  const stage='staging/task_ref_123/file_ref_1/version_ref_1';
+  const object='admitted/task_ref_123/file_ref_1/version_ref_1';
+  let actual='wrong';
+  const candidate={staging_path:stage,object_path:object,sha256:input.sha256,size:5,mime:'text/plain'};
+  const db={async rpc(name,args){
+    if(name==='drive_task_member') return {data:{kind:'participant',ref:'manager_ref_1',task,role:'workspace',display_name:'Manager',
+      state:'active',epoch:1,host_capabilities:[],joined:new Date().toISOString()},error:null};
+    if(name==='drive_file_admission_candidate') return {data:candidate,error:null};
+    assert.equal(name,'drive_file_admit');assert.equal(args.p_hash,input.sha256);assert.equal(args.p_size,5);
+    return {data:true,error:null};
+  }};
+  const storage={from(){return {
+    async download(path){storageCalls.push(path);return {data:new Blob([actual],{type:'text/plain'}),error:null};},
+    async upload(path,bytes,options){uploaded.push([path,await bytes.text(),options]);return {data:{},error:null};},
+  };}};
+  const manager=driveWorkspace(db,storage,caller,signal);
+  await assert.rejects(manager.admit(task,version),/does not match/);
+  assert.equal(uploaded.length,0);
+  actual='hello';
+  assert.deepEqual(await manager.admit(task,version),{version,admitted:true});
+  assert.deepEqual(storageCalls,[stage,stage]);
+  assert.deepEqual(uploaded,[[object,'hello',{upsert:false,contentType:'text/plain'}]]);
+});
