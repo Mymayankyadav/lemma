@@ -4,6 +4,19 @@
 begin;
 create table if not exists auth.sessions(id uuid primary key,user_id uuid references auth.users(id),
   oauth_client_id uuid,not_after timestamptz);
+-- Inject a stale snapshot at the seam between proposal creation and approval.
+-- Only this fixture's reason matches; the real Money command must refuse it.
+create function pg_temp.os_f11_stale_category_snapshot()
+returns trigger language plpgsql as $
+begin
+  if new.kind='categorise' and new.reason='Fixture stale category snapshot' then
+    new.snapshot_hash:='fixture-stale-snapshot';
+  end if;
+  return new;
+end
+$;
+create trigger os_f11_stale_category_snapshot before insert on public.money_proposals
+  for each row execute function pg_temp.os_f11_stale_category_snapshot();
 do $test$
 declare
   u uuid:=gen_random_uuid();
@@ -267,6 +280,17 @@ begin
       raise exception 'Low confidence wrote classification or did not wait: %',result;
     end if;
 
+    -- Snapshot is already stale when the actual approval command starts.
+    result:=lemma_life.ai_propose_category(u,oauth_a,args||
+      '{"idempotency_key":"category-stale-snapshot","reason":"Fixture stale category snapshot"}');
+    if result->>'status' is distinct from 'pending'
+      or not exists(select 1 from public.money_proposals p where 'money:'||p.id=result->>'request_id'
+        and p.status='pending' and p.decided_by is null and p.ai_category_undo_until is null)
+      or (select to_jsonb(c) from public.money_classifications c where c.id=class_id) is distinct from original
+      or (select count(*) from public.money_action_history where user_id=u)<>history_before then
+      raise exception 'Stale category snapshot did not wait: %',result;
+    end if;
+
     result:=lemma_life.ai_propose_category(u,oauth_a,args||'{"idempotency_key":"category-undo"}');
     approved_id:=result->>'request_id';
     if result->>'status' is distinct from 'approved' or result->>'decided_by' is distinct from 'policy:'||category_policy
@@ -336,9 +360,36 @@ begin
       raise exception 'Expired undo wrote category data';
     end if;
 
+    -- Distinguish stale version from expired undo: apply afresh, then edit the classification
+    -- using its current version before asking for undo inside the seven-day window.
+    result:=lemma_life.ai_propose_category(u,oauth_a,args||'{"idempotency_key":"category-stale-undo"}');
+    approved_id:=result->>'request_id';
+    if result->>'status' is distinct from 'approved' then raise exception 'Stale undo fixture not applied: %',result; end if;
+    select to_jsonb(c) into strict applied from public.money_classifications c where c.id=class_id;
+    result:=lemma_money.command(u,jsonb_build_object('operationId',gen_random_uuid(),'schemaVersion',1,
+      'resource','money_classifications','operation','classify','target',jsonb_build_object('id',class_id),
+      'expectedVersion',(applied->>'version')::int,'patch',jsonb_build_object('splits',original->'splits')),'app',null);
+    if result->>'status' is distinct from 'applied' then raise exception 'Intervening owner edit failed: %',result; end if;
+    select to_jsonb(c) into strict previous from public.money_classifications c where c.id=class_id;
+    select count(*) into history_before from public.money_action_history where user_id=u;
+    set local role authenticated;
+    begin
+      perform public.approval_undo(approved_id);
+      raise exception 'Stale undo overwrote a later edit';
+    exception when sqlstate '22023' then null;
+    end;
+    reset role;
+    if (select to_jsonb(c) from public.money_classifications c where c.id=class_id) is distinct from previous
+      or (select count(*) from public.money_action_history where user_id=u)<>history_before
+      or not exists(select 1 from public.money_proposals p where 'money:'||p.id=approved_id
+        and p.ai_category_undone_at is null and p.ai_category_undo_until>clock_timestamp()) then
+      raise exception 'Stale undo modified the category or proposal';
+    end if;
+    applied:=previous;
+
     -- A real split entry must remain waiting even for a category-only request.
     split_patch:=jsonb_build_array(
-      jsonb_set(applied#>'{splits,0}','{amountBaseMinor}','20000'),
+      jsonb_set(jsonb_set(applied#>'{splits,0}','{amountBaseMinor}','20000'),'{categoryId}',to_jsonb(category_id)),
       jsonb_set(jsonb_set(applied#>'{splits,0}','{amountBaseMinor}','25000'),
         '{categoryId}',original#>'{splits,0,categoryId}'));
     result:=lemma_money.command(u,jsonb_build_object('operationId',gen_random_uuid(),'schemaVersion',1,
@@ -356,7 +407,7 @@ begin
       or (select count(*) from public.money_action_history where user_id=u)<>history_before then
       raise exception 'Split category request did not wait: %',result;
     end if;
-    -- An intervening classification edit prevents undo from overwriting it.
+    -- Even after a split edit, expired undo must still be refused.
     set local role authenticated;
     begin
       perform public.approval_undo(expired_id);
