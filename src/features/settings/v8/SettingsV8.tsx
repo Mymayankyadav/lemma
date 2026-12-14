@@ -1,3 +1,4 @@
+import {AiSettingsPanel} from './AiSettings';
 import {Suspense, useCallback, useEffect, useRef, useState} from 'react';
 import {Bell, CalendarClock, ChevronRight, Clock, Database, FileText, FlaskConical, Globe, Link2, MessageCircle, MessageSquareText, Palette, Search, Shapes, ShieldCheck, Sun} from 'lucide-react';
 import {Link, Navigate, useLocation, useNavigate, useNavigationType, useSearchParams} from 'react-router';
@@ -148,6 +149,7 @@ export default function SettingsV8({beta}: {beta: boolean}) {
   const life = isFlagOn('life');
   const browser = useBrowserSettings();
   const availability = {life, universalSearch: isFlagOn('universalSearch'), browser};
+  const aiSection = requested === 'ai' && isFlagOn('aiInbox');
   const section = requested && Object.hasOwn(settingSections, requested) && settingsSectionAvailable(requested as SettingSection, availability)
     ? requested as SettingSection : null;
   const shown = section ?? (split ? 'appearance' : null);
@@ -205,6 +207,10 @@ export default function SettingsV8({beta}: {beta: boolean}) {
     return <Navigate to={`/settings?${next}`} replace state={location.state} />;
   }
 
+  if (aiSection) return <main id="main-content" className="v7-page v7-settings settings-v8" aria-label="AI">
+    <AppBar title="AI" eyebrow="Settings" onBack={()=>go('/settings')}/><AiSettingsPanel/>
+  </main>;
+
   function contents(current: SettingSection) {
     const data = settings.data;
     if (current === 'advanced') return <Advanced beta={beta} diagnostics={diagnostics} betaPage={betaPage} />;
@@ -255,6 +261,7 @@ export default function SettingsV8({beta}: {beta: boolean}) {
       {!query.trim() && <>
         <p className="settings-v12-intro">Manage your study workspace, preferences and connections.</p>
         <nav aria-label="Settings sections" className="settings-v12-groups">
+          {isFlagOn('aiInbox')&&<Link className="v12-row" to="/settings?section=ai"><span className="v12-row-copy"><span className="v12-row-title">AI</span><span className="v12-row-sub">Tags, watches and approval rules</span></span><ChevronRight/></Link>}
           {v12IndexGroups.map(group => {
             // Connections opens the integrations page where Life is on, else the chat connections page (frame connections).
             const rowsShown = group.rows.flatMap(row => settingsSectionAvailable(row.section, availability) ? [row]
@@ -284,6 +291,7 @@ export default function SettingsV8({beta}: {beta: boolean}) {
       {!query.trim() && <>
         <SafetyCheck />
         <nav aria-label="Settings sections" className="settings-index-groups">
+          {isFlagOn('aiInbox')&&<Link className="settings-index-link" to="/settings?section=ai">AI · Tags, watches and approval rules</Link>}
           {settingsGroups.map(group => <section key={group.title} className="settings-index-group">
             <h2 className="settings-title">{group.title}</h2>
             <ul className="settings-index-card">{group.sections.filter(item => settingsSectionAvailable(item, availability)).map(item => {

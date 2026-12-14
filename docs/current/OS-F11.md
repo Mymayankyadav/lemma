@@ -86,3 +86,9 @@ Sweep of all 162 files in `tests/mcp/sql/*.mjs` and `tests/mcp/*.mjs`: 145 pass.
 10. **Existing-kind decisions** the connector cannot make are listed under Part K "Not done"; say whether `money categorise` should be proposable by the AI (it needs a money grant on the Life client).
 11. **Discovery.** Review the choice to type the companion fields in the instructions rather than in `tools/list`; clients that validate arguments against the discovered schema will not know `question`, `choices` and the other companion fields until they read the instructions.
 12. The Part L builder gets: `approval_inbox`, `approval_decide`, `approval_undo`, `ai_set_policy`, `ai_upsert_tag`, `ai_upsert_watch`, `ai_set_paused`, `ai_set_item_tag`, with types in `src/data/**`. No UI was built here.
+
+## Part L — chat-111928#thq5
+
+Initial unified Inbox, typed RPC adapter, owner-bound query/mutation hooks, approval rules and AI Settings, default-off aiInbox flag (Beta only). The Inbox uses the approved/decided_by classification and seven-day server undo expiry, with capture grouping, previews and Money lock/Hide safeguards. Access and browser requests are read-only in this surface, preserving the existing device decision boundary. Settings has tag and watch forms, pause, run history, policy modes and the server intake flag. No production migration or data change.
+
+Not complete: live phone Deny/Allow once handoff, full specialized previews and editing, Mail AI UI, quick-capture outcomes, settings search, demo fixtures, view regressions and discovery test 3. No build/test/device available via connector. The existing K/M gaps documented above also remain. Do not mark Ready.

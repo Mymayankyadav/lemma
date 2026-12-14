@@ -1,0 +1,48 @@
+import type {SupabaseClient} from '@supabase/supabase-js';
+import type {ApprovalInboxRow} from './approval-inbox';
+import type {Database} from './live/database.types';
+
+type Functions = Database['public']['Functions'];
+export type AiCommand = {[K in 'approval_decide'|'approval_undo'|'ai_set_policy'|'ai_upsert_tag'|'ai_upsert_watch'|'ai_set_paused'|'ai_set_item_tag']: {name: K; args: Functions[K]['Args']}}['approval_decide'|'approval_undo'|'ai_set_policy'|'ai_upsert_tag'|'ai_upsert_watch'|'ai_set_paused'|'ai_set_item_tag'];
+export type AiTag = {id:string;name:string;description:string;color:string;ai_applies:boolean;watch:boolean;rule_kind:string|null};
+export type AiWatch = {id:string;title:string;criteria:string;tag_ids:string[];status:string;active:boolean;last_checked_at:string|null;next_check_hint:string|null};
+export type AiPolicy = {id:string;family:string;kind:string;origin:string;tag_id:string|null;mode:'ask'|'auto'|'auto_and_tell';daily_cap:number|null;expires_at:string|null};
+export type AiRun = {run_id:string;client:string;started_at:string;finished_at:string|null;status:string;seen:number;tagged:number;proposed:number;auto_applied:number};
+export type AiItemTag = {item_ref:string;tag_id:string;source:'rule'|'ai'|'owner';removed:boolean};
+export type AiItemState = {item_ref:string;state:'new'|'leased'|'processed'|'needs_owner'|'skipped';summary:string|null};
+
+export async function readApprovalInbox(db:SupabaseClient, includeMoney:boolean):Promise<ApprovalInboxRow[]> {
+ const rows:ApprovalInboxRow[]=[];
+ for(let offset=0;;offset+=100){
+  let query=db.from('approval_inbox').select('*').order('created_at',{ascending:false}).order('request_id').range(offset,offset+99);
+  if(!includeMoney)query=query.neq('family','money');
+  const {data,error}=await query;
+  if(error||!data)throw new Error('Could not load the approval Inbox.');
+  rows.push(...data as ApprovalInboxRow[]);
+  if(data.length<100)return rows;
+ }
+}
+export async function aiCommand(db:SupabaseClient,command:AiCommand){
+ const {data,error}=await db.rpc(command.name,command.args);
+ if(error||data===null)throw new Error('The change could not be confirmed. Refresh before trying again.');
+ return data;
+}
+export async function readAiSettings(db:SupabaseClient,owner:string){
+ const [tags,watches,policies,runs,pause]=await Promise.all([
+  db.from('ai_tags').select('id,name,description,color,ai_applies,watch,rule_kind').eq('user_id',owner).order('name'),
+  db.from('ai_watches').select('id,title,criteria,tag_ids,status,active,last_checked_at,next_check_hint').eq('user_id',owner).order('title'),
+  db.from('approval_policies').select('id,family,kind,origin,tag_id,mode,daily_cap,expires_at').eq('user_id',owner).order('family').order('kind'),
+  db.from('ai_runs').select('run_id,client,started_at,finished_at,status,seen,tagged,proposed,auto_applied').eq('user_id',owner).order('started_at',{ascending:false}).limit(30),
+  db.from('ai_processing_settings').select('paused').eq('user_id',owner).maybeSingle(),
+ ]);
+ if([tags,watches,policies,runs,pause].some(result=>result.error))throw new Error('Could not load AI settings.');
+ return {tags:(tags.data??[]) as AiTag[],watches:(watches.data??[]) as AiWatch[],policies:(policies.data??[]) as AiPolicy[],runs:(runs.data??[]) as AiRun[],paused:pause.data?.paused===true};
+}
+export async function readAiMail(db:SupabaseClient,owner:string,refs:string[]){
+ const [settings,tags,states]=await Promise.all([readAiSettings(db,owner),
+  refs.length?db.from('ai_item_tags').select('item_ref,tag_id,source,removed').eq('user_id',owner).in('item_ref',refs):Promise.resolve({data:[],error:null}),
+  refs.length?db.from('ai_item_state').select('item_ref,state,summary').eq('user_id',owner).in('item_ref',refs):Promise.resolve({data:[],error:null}),
+ ]);
+ if(tags.error||states.error)throw new Error('Could not load AI mail details.');
+ return {settings,tags:(tags.data??[]) as AiItemTag[],states:(states.data??[]) as AiItemState[]};
+}

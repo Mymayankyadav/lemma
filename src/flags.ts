@@ -120,11 +120,13 @@ export const FLAG_DEFAULTS = {
   atlasV3: true,
   /** N198: one account preference for future agenda and learning decisions. */
   atlasAgendaV1: true,
+  /** OS-F11: unified AI Inbox and processing controls. */
+  aiInbox: false,
   /** OS-L15: review a Life connection on Beta testing devices. */
   oauthConsent: false,
 } as const satisfies Record<string, boolean>;
 /** Beta testing devices get features in Build. */
-const betaDefaults = {...FLAG_DEFAULTS, v8Look:true, v12Look:true, reader:true, researchRuns:true, browserLinks:true, miniBrowser:true, phoneDataEntry:true, popOut:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
+const betaDefaults = {...FLAG_DEFAULTS, aiInbox:true, v8Look:true, v12Look:true, reader:true, researchRuns:true, browserLinks:true, miniBrowser:true, phoneDataEntry:true, popOut:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 Object.assign(betaDefaults, {universalSearch:true});
