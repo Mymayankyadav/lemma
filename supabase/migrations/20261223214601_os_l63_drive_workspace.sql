@@ -31,11 +31,9 @@ create table lemma_life.drive_task_file_versions (
 );
 create index drive_workspace_expiry on lemma_life.drive_task_file_versions(expires) where deleted is null;
 alter table lemma_life.drive_task_files enable row level security;
-revoke insert, update, delete, truncate on lemma_life.drive_task_files from anon, authenticated;
 grant select on lemma_life.drive_task_files to authenticated;
 create policy drive_task_files_owner on lemma_life.drive_task_files for select to authenticated using (exists(select 1 from lemma_life.drive_tasks t where t.id=task_id and t.user_id=(select lemma_life.first_party_owner())));
 alter table lemma_life.drive_task_file_versions enable row level security;
-revoke insert, update, delete, truncate on lemma_life.drive_task_file_versions from anon, authenticated;
 grant select on lemma_life.drive_task_file_versions to authenticated;
 create policy drive_task_file_versions_owner on lemma_life.drive_task_file_versions for select to authenticated using (exists(select 1 from lemma_life.drive_tasks t where t.id=task_id and t.user_id=(select lemma_life.first_party_owner())));
 

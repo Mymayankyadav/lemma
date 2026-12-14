@@ -70,23 +70,18 @@ create table lemma_life.drive_task_invitations (
 );
 create index drive_task_invitation_expiry on lemma_life.drive_task_invitations(task_id,expires) where retired is null;
 alter table lemma_life.drive_tasks enable row level security;
-revoke insert, update, delete, truncate on lemma_life.drive_tasks from anon, authenticated;
 grant select on lemma_life.drive_tasks to authenticated;
 create policy drive_tasks_owner on lemma_life.drive_tasks for select to authenticated using (user_id = (select lemma_life.first_party_owner()));
 alter table lemma_life.drive_task_sessions enable row level security;
-revoke insert, update, delete, truncate on lemma_life.drive_task_sessions from anon, authenticated;
 grant select on lemma_life.drive_task_sessions to authenticated;
 create policy drive_task_sessions_owner on lemma_life.drive_task_sessions for select to authenticated using (exists(select 1 from lemma_life.drive_tasks t where t.id=task_id and t.user_id=(select lemma_life.first_party_owner())));
 alter table lemma_life.drive_task_participants enable row level security;
-revoke insert, update, delete, truncate on lemma_life.drive_task_participants from anon, authenticated;
 grant select on lemma_life.drive_task_participants to authenticated;
 create policy drive_task_participants_owner on lemma_life.drive_task_participants for select to authenticated using (exists(select 1 from lemma_life.drive_tasks t where t.id=task_id and t.user_id=(select lemma_life.first_party_owner())));
 alter table lemma_life.drive_task_grants enable row level security;
-revoke insert, update, delete, truncate on lemma_life.drive_task_grants from anon, authenticated;
 grant select on lemma_life.drive_task_grants to authenticated;
 create policy drive_task_grants_owner on lemma_life.drive_task_grants for select to authenticated using (exists(select 1 from lemma_life.drive_tasks t where t.id=task_id and t.user_id=(select lemma_life.first_party_owner())));
 alter table lemma_life.drive_task_invitations enable row level security;
-revoke insert, update, delete, truncate on lemma_life.drive_task_invitations from anon, authenticated;
 grant select on lemma_life.drive_task_invitations to authenticated;
 create policy drive_task_invitations_owner on lemma_life.drive_task_invitations for select to authenticated using (exists(select 1 from lemma_life.drive_tasks t where t.id=task_id and t.user_id=(select lemma_life.first_party_owner())));
 
