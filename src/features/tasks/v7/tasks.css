@@ -68,6 +68,11 @@
  [data-v12-task-detail] .v7-tk-body {padding:0;gap:2px;grid-template-columns:minmax(0,1fr);}
  [data-v12-task-detail] .v7-tk-title {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
  [data-v12-task-detail] .v12-e-task-title {border:0;background:transparent;padding:0;text-align:start;color:inherit;cursor:pointer;}
+ /* The title button is the row's actions target and keeps its 48 px; it spans the reason line too, which sits over its
+    lower half and takes no taps, so title and reason fit the 60 px row instead of overflowing it. */
+ [data-v12-task-detail] .v7-tk-body {align-content:center;}
+ [data-v12-task-detail] .v7-tk-body > .v12-e-task-title {grid-row:1 / span 2;grid-column:1;align-self:stretch;padding-block-end:22px;}
+ [data-v12-task-detail] .v7-tk-body > .v7-tk-chips {grid-row:2;grid-column:1;align-self:end;pointer-events:none;}
  [data-v12-task-detail] .v7-tk-chips {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
  [data-v12-task-detail] [data-tone="overdue"] {color:var(--v7-role-status-warning);}
  [data-v12-task-detail] .v7-tk-check[aria-checked="mixed"] > span {background:linear-gradient(to top,var(--v7-role-action-bg) 50%,transparent 50%);color:var(--v7-role-text-primary);}

@@ -271,3 +271,5 @@ No executable checkout or dependencies in this chat: `git ls-remote` failed reso
     - Needs you rows have no ⋯ (Part F). The test now checks there is no row menu, and that tapping the row opens a sheet with the row's actions.
     - Cash forecast opens its own page under Money (Part J). The test now checks Needs you on Money home: the unpaid bill is listed and the paid one is not.
     - The screen audit lists the new `/study` route as a scene.
+  - **Tasks rows (Part E):** the row's title button kept its 48 px target, so the reason line under it overflowed the 60 px row and was clipped on the divider. The button now spans both lines and the reason line sits over its lower half, taking no taps.
+- v12 golden candidates regenerated once (`tests/e2e/v12-golden.spec.ts`, 40 of 40). The spec now expects Paths, Review, Cards and Tasks as detail screens, as `v12-audit.spec.ts` does, and waits for Today's day to load before capturing it.
