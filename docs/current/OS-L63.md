@@ -4,7 +4,7 @@ Added five owner-scoped tables, service-only lifecycle RPCs and the v2 closed un
 
 ## Part B · Task workspace
 
-Pending.
+Added private bucket metadata, staged and immutable admitted path records, service-only offer, candidate, admit, read, list and cleanup RPCs, and shared-secret cron cleanup. Added staging expiry, non-manager refusal and cleanup retry tests. Unverified: no runtime. Remaining: full admitted-version acceptance coverage, strict storage upload token expiry (native signed uploads have a longer lifetime), explicit grant reapproval.
 
 ## Part C · Service layer
 
