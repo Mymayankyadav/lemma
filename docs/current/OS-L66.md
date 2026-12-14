@@ -7,3 +7,6 @@ Signed private ingress added: closed envelope and payload checks, same exact-byt
 ### Part B · The store, the sweep and the contract
 
 Added the unlogged items and close-barrier tables, restricted service-role RPCs, owner/generation/device/attachment checks, audit metadata, minute sweep, and synchronous Stop/grant-revoke triggers. Added the v2 schema, manifest and Ajv fixtures. Optional wire fields use omission (converted to SQL null) because the existing generator cannot represent nullable integer bounds; no generated file was hand-edited. Audit domains are deliberately omitted when a safe projection cannot be verified; the full registrable-domain requirement is not met. Database and contract tests cannot be run from this connector.
+
+
+Added `supabase/tests/os_l66_private_companion.sql` pgTAP assertions using synthetic Life owner fixtures for the store ACLs, wrong owner/generation, hand-off claim and read, tab close, sweep, Stop and redacted audit. Neither this test nor the Node/Ajv tests have been executed. Control must arrange the disposable fixture environment and regenerate the contracts.
