@@ -11,7 +11,7 @@ export type AiRun = {run_id:string;client:string;started_at:string;finished_at:s
 export type AiItemTag = {item_ref:string;tag_id:string;source:'rule'|'ai'|'owner';removed:boolean};
 export type AiItemState = {item_ref:string;state:'new'|'leased'|'processed'|'needs_owner'|'skipped';summary:string|null};
 
-export async function readApprovalInbox(db:SupabaseClient, includeMoney:boolean):Promise<ApprovalInboxRow[]> {
+export async function readApprovalInbox(db:SupabaseClient, includeMoney:boolean,owner:string):Promise<ApprovalInboxRow[]> {
  const rows:ApprovalInboxRow[]=[];
  for(let offset=0;;offset+=100){
   let query=db.from('approval_inbox').select('*').order('created_at',{ascending:false}).order('request_id').range(offset,offset+99);
@@ -19,8 +19,33 @@ export async function readApprovalInbox(db:SupabaseClient, includeMoney:boolean)
   const {data,error}=await query;
   if(error||!data)throw new Error('Could not load the approval Inbox.');
   rows.push(...data as ApprovalInboxRow[]);
-  if(data.length<100)return rows;
+  if(data.length<100)break;
  }
+ // The view's origin timestamp is the proposal's, not the capture's.
+ // Fetch only attachment MIME metadata and capture time, never capture body.
+ const captureRefs=[...new Set(rows.flatMap(row=>row.origin_item_ref?.startsWith('capture:')?[row.origin_item_ref.slice(8)]:[]))];
+ const captures=new Map<string,NonNullable<ApprovalInboxRow['captureSource']>>();
+ for(let offset=0;offset<captureRefs.length;offset+=30){
+  const {data,error}=await db.from('quick_captures').select('id,created_at,attachments').eq('user_id',owner).in('id',captureRefs.slice(offset,offset+30));
+  if(error||!data)throw new Error('Could not load capture sources.');
+  for(const capture of data){
+   const files=Array.isArray(capture.attachments)?capture.attachments.flatMap((item:unknown)=>{
+    if(!item||typeof item!=='object'||!('mime' in item)||typeof item.mime!=='string')return [];
+    return [{mime:item.mime}];
+   }):[];
+   captures.set(capture.id,{createdAt:capture.created_at,files});
+  }
+ }
+ for(const row of rows){
+  if(row.origin_item_ref?.startsWith('capture:'))row.captureSource=captures.get(row.origin_item_ref.slice(8));
+  if(row.family!=='study'||row.kind!=='card_edit'||!('project_id' in row.preview))continue;
+  const payload=row.preview.payload;
+  if(!payload||typeof payload!=='object'||Array.isArray(payload)||typeof payload.note_no!=='number')continue;
+  const {data,error}=await db.from('notes').select('front,back,type').eq('user_id',owner).eq('project_id',row.preview.project_id).eq('no',payload.note_no).maybeSingle();
+  if(error)throw new Error('Could not load the current card.');
+  if(data)row.currentCard={front:data.front,back:data.back,type:data.type};
+ }
+ return rows;
 }
 export async function aiCommand(db:SupabaseClient,command:AiCommand){
  const {data,error}=await db.rpc(command.name,command.args);
