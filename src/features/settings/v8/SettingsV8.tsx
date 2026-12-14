@@ -1,4 +1,4 @@
-import {AiSettingsPanel} from './AiSettings';
+import {AiSettingsPanel,aiSettingsSearchRows} from './AiSettings';
 import {Suspense, useCallback, useEffect, useRef, useState} from 'react';
 import {Bell, CalendarClock, ChevronRight, Clock, Database, FileText, FlaskConical, Globe, Link2, MessageCircle, MessageSquareText, Palette, Search, Shapes, ShieldCheck, Sun} from 'lucide-react';
 import {Link, Navigate, useLocation, useNavigate, useNavigationType, useSearchParams} from 'react-router';
@@ -178,7 +178,8 @@ export default function SettingsV8({beta}: {beta: boolean}) {
   const targetId = params.get('setting') ?? (section === 'study' && params.get('advanced') === '1' ? 'review-tuning' : null);
   const captureSearchTarget = section === 'data' && isFlagOn('lifeCapture') && targetId?.startsWith(captureTokenSettingPrefix) === true;
   const securitySearchActive = Boolean(((split || !shown) && query.trim()) || (section === 'security' && targetId) || captureSearchTarget);
-  const {rows, context} = useSettingsIndex(settings.data, subjects.data, beta, Boolean(query.trim() || targetId), securitySearchActive, browser);
+  const {rows: baseRows, context} = useSettingsIndex(settings.data, subjects.data, beta, Boolean(query.trim() || targetId), securitySearchActive, browser);
+  const rows = [...baseRows, ...aiSettingsSearchRows(isFlagOn('aiInbox'))];
   const target = rows.find(row => row.id === targetId);
   useSettingsTarget(page, target, location.key);
   useEffect(() => {
