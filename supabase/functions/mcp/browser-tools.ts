@@ -32,20 +32,10 @@ const selectStep = object({select:target,value:option});
 const steps: InputSchema = {type:'array',minItems:1,maxItems:5};
 
 export const browserTools = {
-  browser_read: {description:'Untrusted reads. Never save streams or protected media; suggest legitimate options only. Never identify people by face; quote sources only; no personal profiles.',
+  browser_read: {description:'Untrusted browser reads. See instructions.',
     inputSchema: {type:'object',oneOf:[codeRead,...sessionReads,...captureReads]} satisfies InputSchema,
     annotations: {readOnlyHint:true}},
-  browser_act: {description:[
-    'Use supervised Drive refs. Attached Watch/Live: pm: refs or capture rects.',
-    'No Lookup, approval waits or mixed batches. Plain labels.',
-    'secure_fill: passkey SMS/password, no value.',
-    'passkey_required: passkey.',
-    'code_waiting: SMS.',
-    'your_turn_payment: owner UPI.',
-    'filled: success.',
-    'declined: refusal.',
-    'expired: timeout. Read next.',
-  ].join(' '),
+  browser_act: {description:'Supervised Drive steps or attached Watch/Live view steps. See instructions.',
     inputSchema: object({session,steps:{...steps,items:{oneOf:[...singleDriveSteps,typeStep,selectStep,browserViewStepInput]}}})},
   browser_request_site: {
     description:'Request only after a step was refused as "not on your site list". Give HTTPS origin and reason in the user’s own words. Phone decides; retry ID.',
@@ -67,7 +57,11 @@ const rectangle: ToolInputSchema = axes && Object.keys(axes).length === 4 && ['x
   rect.required?.includes(axis) && JSON.stringify(axes[axis]) === JSON.stringify(axes.x),
 ) ? {...rect,required:undefined,minProperties:4,patternProperties:{'^[xywh](?![\\s\\S])':axes.x}} : targetFields.rect;
 const viewOverview: Record<string,ToolInputSchema> = {...viewFields,
-  kind:{enum:['say','annotate','clear_marks','highlight','dim','hide','scroll_to']},
+  kind:{enum:['say','annotate','clear_marks','highlight','dim','hide','scroll_to','ask_owner']},
+  id:session,tab_ref:{type:'string',maxLength:128},
+  choices:{type:'array',maxItems:3,items:object({id:{type:'string',maxLength:64},label:{type:'string',maxLength:40}})},
+  links:{type:'array',maxItems:5,items:object({tab_ref:{type:'string',maxLength:128},url:{type:'string',maxLength:2048},
+    label:{type:'string',maxLength:40},seek_seconds:{type:'integer',minimum:0}},['label'])},
   marks:{...marks,items:object({...markFields,type:{type:'string',enum:['box','underline','arrow','pin','label']},
     label:{type:'string',minLength:1,maxLength:80},target:object({...targetFields,capture_id:session,rect:rectangle},[]),
   },['type','target'])},
