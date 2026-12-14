@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap;
 set local search_path = public, extensions, pg_temp;
-select plan(45);
+select plan(47);
 
 select is((select relpersistence::text from pg_class where oid='lemma_life.private_companion_items'::regclass),'u','private table is unlogged');
 select ok((select relrowsecurity from pg_class where oid='lemma_life.private_companion_items'::regclass),'RLS enabled');
@@ -171,9 +171,11 @@ update os_l66_mixed f set result=public.private_companion_read(f.owner_id,f.oaut
 reset role;
 select ok((select result#>'{value,turn,capture_ids}'=jsonb_build_array(personal_a,private_a,personal_b,personal_c,private_b)
   from os_l66_mixed),'claim preserves signed mixed capture order');
+select ok((select (result#>>'{value,since}')::timestamptz>=timestamptz '9000-01-01' from os_l66_mixed),'claim exposes the first turn-bound cursor');
 set local role service_role;
 update os_l66_mixed f set first_page=public.private_companion_read(f.owner_id,f.oauth_id,f.oauth_session,
-  extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,gen_random_uuid(),'captures','{}');
+  extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,gen_random_uuid(),'captures',
+  jsonb_build_object('since',f.result#>>'{value,since}'));
 update os_l66_mixed f set second_page=public.private_companion_read(f.owner_id,f.oauth_id,f.oauth_session,
   extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,gen_random_uuid(),'captures',
   jsonb_build_object('since',f.first_page#>>'{value,since}'));
@@ -201,6 +203,7 @@ select ok((select expired_page#>'{value,captures}'=jsonb_build_array(jsonb_build
   and expired_page#>>'{value,since}'=second_page#>>'{value,since}'
   and expired_page#>>'{value,has_more}'='false' from os_l66_mixed),'expired item keeps its slot and cursor without alternate-store lookup');
 select is((select result->>'code' from os_l66_mixed),'refused','expired Private ID does not route to legacy reader');
+select is((select result#>>'{details,gone}' from os_l66_mixed),'true','expired direct read reports gone');
 select ok(not exists(select 1 from public.life_owner_captures c join os_l66_mixed f
   on c.id in (f.private_a,f.private_b)),'no Private capture in durable capture table');
 set local role service_role;
