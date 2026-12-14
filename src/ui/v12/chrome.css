@@ -208,6 +208,10 @@ html[data-v8][data-v12] .v12-appbar :is(.v7-page-actions, [data-v12-lead]) > :is
 }
 html[data-v8][data-v12] .v12-appbar :is(.v7-page-actions, [data-v12-lead]) > :is(a, button) svg { inline-size: var(--v12-icon); block-size: var(--v12-icon); }
 html[data-v8][data-v12] .v12-appbar .v7-page-actions :is(.v7-shortcut-hint, kbd) { display: none; }
+/* OS-F10 Part I: no ⌘K hint on a phone; a touch screen has no shortcut to show. */
+@media (max-width: 599.98px) {
+  html[data-v8][data-v12] .v8-universal-command { display: none; }
+}
 html[data-v8][data-v12] .v12-appbar .v7-count-badge {
   position: absolute; inset-block-start: 3px; inset-inline-start: 24px; inline-size: auto; min-inline-size: 18px; block-size: 18px;
   padding: 0 5px; border-radius: var(--v12-r-pill); background: var(--v12-accent); color: var(--v12-on-accent);

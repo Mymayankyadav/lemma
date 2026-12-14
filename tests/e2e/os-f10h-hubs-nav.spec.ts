@@ -17,6 +17,11 @@ test('Life landing opens its sections as details and the active hub returns home
     await expect(header).toHaveAttribute('data-tier','detail');
     await expect(header.locator('.v12-sub')).toHaveText('Life');
     await expect(header.locator('.v12-title')).toHaveText(name);
+    // OS-F10 Part I: no ⌘K hint on a phone (the Browser page keeps its search bar).
+    if (name === 'Browser') {
+      await expect(page.locator('#main-content .v8-universal-bar')).toBeVisible();
+      await expect(page.locator('#main-content .v8-universal-command')).toBeHidden();
+    }
     const hub=page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Life',exact:true});
     await expect(hub).toHaveAttribute('aria-current','page');
     await hub.click();

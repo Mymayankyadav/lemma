@@ -172,6 +172,8 @@ Integrate with G (/study landing and Study tab removal), I/J (Mail and Money det
 
 ## Part K
 
+*Moved to OS-F10 phase 2; not in this PR (see Control integration).*
+
 **Partial implementation — do not merge or mark Ready.** Continuation agent: chat-302008#pv4v. Foundation agent: chat-684293#k7v2. Branch `task/OS-F10-k-ai-contracts`, based on `task/OS-F10-phase1` at `0ce60e6bf5a1de3d149378c235fe839205f66db8`.
 
 ### Implemented (static review only; runtime unverified)
@@ -198,6 +200,8 @@ Integrate with G (/study landing and Study tab removal), I/J (Mail and Money det
 No PR, comments, labels, main/base pushes or live database changes. The only file outside Part K's source/test list is this required hand-off. Nothing is Ready.
 
 ## Part M
+
+*Moved to OS-F10 phase 2; not in this PR (see Control integration).*
 
 Agent: chat-583104#k7v2. Branch: `task/OS-F10-m-companion-contracts`, from `task/OS-F10-phase1` at `0ce60e6bf5a1de3d149378c235fe839205f66db8`.
 
@@ -251,5 +255,11 @@ No executable checkout or dependencies in this chat: `git ls-remote` failed reso
 
 - Removed the root `node_modules` link that a Control merge commit had tracked by mistake (bug #1215's test caught it).
 - Part N, last study day after the deadline: the Owner's rule stands that a last study day may extend past the deadline ("up to the 22nd", `tests/unit/adaptive/facts.test.ts`). Planning, `modeOf` and study days left run to the last study day; the conflict is shown plainly ("Last study day 22 Nov is after the deadline 20 Nov") with Set new deadline and Fix last study day. Once that day has passed, the path has no shortfall, pruning or deadline work. `studyHorizon` returns the last study day. The edited `facts.test.ts` assertion is restored; Part N's new tests now use dates after the 22nd and add a case that the path stays planned on the 21st.
-- Part K capability registry: inventories for `ai_tags`, `ai_runs`, `ai_item_tags`, `ai_item_state`, `ai_watches`, `approval_policies` and `ai_processing_settings`, and the new provenance columns on `proposals`, `life_proposals`, `money_proposals` and `quick_captures.proposal_ids`.
+- Parts K and M are not in this PR. Both were reverted from `task/OS-F10-phase1`, with revert commits; their branches `task/OS-F10-k-ai-contracts` and `task/OS-F10-m-companion-contracts` keep the work. They move to OS-F10 phase 2, together with Part L.
+  - Part K is only partly built: the connector calls, one decide, the new kinds and auto-approval are missing. Its SQL also failed on PGlite in two places:
+    - `column reference "source" is ambiguous` in the intake test, through `n303-quick-captures.mjs`;
+    - `An action cannot modify multiple owners` in `today_needs_you.sql`.
+  - Part M needs an additive SQL carrier for the new question kinds and owner-turn fields.
+  - Their migrations would deploy to production on merge, so they wait until they are complete and tested. The capability-registry entries Control had added for Part K were removed with it.
+- No ⌘K hint on a phone: under v12, `.v8-universal-command` is hidden below 600 px wide (Part I's Done line; the Browser page keeps its search bar). Test: `tests/e2e/os-f10h-hubs-nav.spec.ts`.
 - Today wrap-up test: the Now card ranks due cards (4) before the evening wrap-up (7), so `os-f8-today.test.tsx` wraps up with nothing due and 50 minutes logged, and a new case checks that due cards come first at 22:00.
