@@ -24,3 +24,11 @@ export function secondsRemaining(expires:string|null,now:number){
  const seconds=Math.max(0,Math.ceil((Date.parse(expires??'')-now)/1000));
  return Number.isFinite(seconds)?Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):null;
 }
+
+/** A site request may be denied while queued, or handed to the enrolled phone. It is never approved here. */
+export function browserRequestId(row:ApprovalInboxRow,now:number){
+ if(row.family!=='browser'||row.kind!=='site_access'||!row.live||!row.expires_at||!pendingRequest(row,now))return null;
+ const preview=row.preview;
+ if(preview.family!=='browser'||preview.kind!=='site_access'||typeof preview.on_phone!=='boolean'||typeof preview.id!=='string')return null;
+ return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(preview.id)&&row.request_id==='browser:'+preview.id?preview.id:null;
+}

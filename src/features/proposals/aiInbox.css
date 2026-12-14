@@ -4,9 +4,9 @@
 .ai-inbox-row{display:grid;gap:8px;padding:12px;border-bottom:1px solid var(--hair);min-width:0;overflow-wrap:anywhere}
 .ai-inbox-row summary{cursor:pointer;padding-block:6px;font-weight:600}
 .ai-family{justify-self:start;padding:3px 8px;border-radius:8px;background:var(--paper-2);color:var(--ink)}
-.ai-family[data-family=study]{background:#f5d5e5;color:#651d43}
-.ai-family[data-family=money]{background:#d9efdf;color:#155c32}
-.ai-family[data-family=access],.ai-family[data-family=browser]{background:#f8e4bc;color:#65410b}
+.ai-inbox[data-v12=true] .ai-family[data-family=study]{background:#f5d5e5;color:#651d43}
+.ai-inbox[data-v12=true] .ai-family[data-family=money]{background:#d9efdf;color:#155c32}
+.ai-inbox[data-v12=true] .ai-family[data-family=access],.ai-inbox[data-v12=true] .ai-family[data-family=browser]{background:#f8e4bc;color:#65410b}
 .ai-inbox-actions{display:flex;gap:8px;flex-wrap:wrap}
 .ai-inbox-preview dl{display:grid;gap:6px}
 .ai-inbox-preview dt{font-weight:600}

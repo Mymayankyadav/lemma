@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Link} from 'react-router';
 import {mailRuleKind,type MailMessage} from '../../data/life/feed';
 import type {AiMailData,AiItemTag,AiTag} from '../../data/ai-inbox';
+import '../proposals/aiInbox.css';
 import {useAiCommand,useAiMail} from '../proposals/useAiInbox';
 
 export type MailAiFilter={tag:string;state:'all'|'unprocessed'|'needs_owner';source:'all'|AiItemTag['source']};

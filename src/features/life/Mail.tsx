@@ -151,7 +151,7 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
     </div>}
     {!compact && <V8Segmented label="Mail filter" options={filterOptions} value={filter} onChange={setFilter}/>}
     {!compact&&aiData&&<details><summary>AI mail filters</summary><MailAiFilters data={aiData} filter={aiFilter} onChange={setAiFilter}/></details>}
-    {aiData&&<p className="life-v8-muted">{lastRun?'AI last ran '+new Date(lastRun.finished_at!).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',timeZone:zone}):'AI has not completed a run'} · {notProcessed} not processed yet{messages.hasNextPage?' (loaded messages)':''}</p>}
+    {aiData&&<p className="life-v8-muted">{lastRun?'AI last ran at '+new Date(lastRun.finished_at!).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',timeZone:zone}):'AI has not completed a run'} · {notProcessed} not processed yet{(messages.hasNextPage||active||search.trim())?' (loaded messages)':''}</p>}
     {aiEnabled&&ai.isError&&<p role="alert">AI mail details could not load. <button type="button" onClick={()=>void ai.refetch()}>Try again</button></p>}
     {filter === 'Unread' && <p className="life-v8-muted">Messages you haven’t opened in Life.</p>}
     <section className={compact ? 'life-v8-feed-group life-mail-messages' : 'life-v8-feed-group'} aria-labelledby="life-mail-messages">
