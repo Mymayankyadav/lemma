@@ -16,7 +16,7 @@ function useAiScope(){
 export function useApprovalInbox(enabled:boolean,includeMoney:boolean){
  const scope=useAiScope(),ownerScope=captureSettingsOwner();
  return useQuery({queryKey:['ai-inbox',scope.generation,'requests',includeMoney],enabled:enabled&&!scope.demo&&!!scope.owner,retry:false,gcTime:0,
-  queryFn:async()=>{const {db,verify}=await settingsOwnerClient(ownerScope);const rows=await readApprovalInbox(db,includeMoney);verify();return rows;}});
+  queryFn:async()=>{const {db,owner,verify}=await settingsOwnerClient(ownerScope);const rows=await readApprovalInbox(db,includeMoney,owner);verify();return rows;}});
 }
 export function useAiSettings(enabled:boolean){
  const scope=useAiScope(),ownerScope=captureSettingsOwner();
