@@ -263,3 +263,11 @@ No executable checkout or dependencies in this chat: `git ls-remote` failed reso
   - Their migrations would deploy to production on merge, so they wait until they are complete and tested. The capability-registry entries Control had added for Part K were removed with it.
 - No ⌘K hint on a phone: under v12, `.v8-universal-command` is hidden below 600 px wide (Part I's Done line; the Browser page keeps its search bar). Test: `tests/e2e/os-f10h-hubs-nav.spec.ts`.
 - Today wrap-up test: the Now card ranks due cards (4) before the evening wrap-up (7), so `os-f8-today.test.tsx` wraps up with nothing due and 50 minutes logged, and a new case checks that due cards come first at 22:00.
+- Browser tests on the merged parts (the same six spec files pass 190 of 190 on main; 13 failed here at first):
+  - **Warm Today (Part D):** with the network held, Today waited for Settings and the running-timer read, neither of which is in the saved notebook, so it never drew. When Today's data came from the saved notebook (older than this page load), Today now draws at once and Settings and the timer refine it as they arrive; data fetched in this page load still waits for both. Test: `offline-startup.spec.ts` (both looks).
+  - **Calendar refresh (Parts D and E):** Calendar reads blocks and entries through the notebook cache, which is now long-lived, so its Reload, a planner commit and Undo re-read the cached copy and the placed block never appeared. A refresh now marks the `calendar` reads stale before re-reading the range (`src/data/study/calendarRange.ts`). Test: `v7-n195-task-live.spec.ts`.
+  - **Rail (Part H):** on a tablet the Life section list (with Money's areas) pushed Progress below the screen. The section list now scrolls on its own, so the five destinations stay on screen. Test: `v12-audit.spec.ts` (wide, day and night).
+  - Tests that encoded the old design, changed to the settled one with their intent kept:
+    - Needs you rows have no ⋯ (Part F). The test now checks there is no row menu, and that tapping the row opens a sheet with the row's actions.
+    - Cash forecast opens its own page under Money (Part J). The test now checks Needs you on Money home: the unpaid bill is listed and the paid one is not.
+    - The screen audit lists the new `/study` route as a scene.

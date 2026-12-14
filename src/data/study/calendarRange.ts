@@ -31,8 +31,14 @@ export function useCalendarRange(identity:string,range:StudyRange,retainPrevious
 export function useCalendarRangeCache(identity:string){
  const client=useQueryClient();
  const key=[rangeKey,identity];
+ // OS-F10 Part D reads blocks and entries through the notebook cache (['calendar', ...], long-lived). A refresh marks
+ // those stale first, or the range re-runs against the cached read and never shows a write made elsewhere (planner, Undo).
+ const reread=async()=>{
+  await client.invalidateQueries({queryKey:['calendar'],refetchType:'none'});
+  await client.invalidateQueries({queryKey:key});
+ };
  return {
-  refresh:()=>client.invalidateQueries({queryKey:key}),
+  refresh:reread,
   changeBlock:async(block:CalendarBlockRecord)=>{
    // A range fetched before this mutation must not overwrite the confirmed record.
    await client.cancelQueries({queryKey:key});
@@ -47,7 +53,7 @@ export function useCalendarRangeCache(identity:string){
     blocks.sort((a,b)=>a.startsAt.localeCompare(b.startsAt));
     client.setQueryData(query,{...data,blocks});
    }
-   void client.invalidateQueries({queryKey:key});
+   void reread();
   },
  };
 }

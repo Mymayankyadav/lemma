@@ -182,6 +182,8 @@ html[data-v8][data-v12] .v12-rail-sections a {
   color: var(--v12-muted); text-decoration: none;
 }
 html[data-v8][data-v12] .v12-rail-sections a[data-selected] { color: var(--v12-accent-ink); background: var(--v12-accent-soft); }
+/* A long section list (Life with Money's areas) scrolls on its own, so the five destinations below it stay on screen. */
+html[data-v8][data-v12] .v12-rail > .v12-rail-sections { flex: 0 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; }
 @media (min-width: 1200px) {
   html[data-v8][data-v12] .v12-rail-sections a { justify-content: flex-start; padding-inline-start: 40px; text-align: start; font-size: 14px; }
 }

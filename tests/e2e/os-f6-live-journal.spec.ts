@@ -159,6 +159,9 @@ test('Bills and Overview look past paid history and page through current commitm
   await expect(page.getByLabel('Next seven days', {exact: true})).toContainText('₹900');
   await expect(page.getByRole('button', {name: /^Paid mobile plan/})).toBeVisible();
   await page.getByRole('link', {name: 'Cash forecast', exact: true}).click();
+  // OS-F10 Part J: the forecast is its own page below Money, and Needs you sits on Money home.
+  await expect(page.getByRole('heading', {level: 1, name: 'Forecast', exact: true})).toBeVisible();
+  await page.getByRole('button', {name: 'Back to Money', exact: true}).click();
   const needs = page.getByRole('region', {name: 'Needs you', exact: true});
   await expect(needs.getByRole('button', {name: /Water bill/})).toBeVisible();
   await expect(needs.getByRole('button', {name: /Paid mobile plan/})).toHaveCount(0);

@@ -190,7 +190,10 @@ export default function V7Today(){
  const left=blocks.filter(block=>block.kind==='study'&&block.status==='planned'&&Date.parse(block.endsAt)>now).length;
  const due=home.data?.due??0,pending=home.data?.pendingProposals??0;
  const todayUnavailable=!canLoad||error||home.isError||(!settings.data&&settings.isError);
- const baseStatus=todayLayoutStatus({hasHome:!!home.data,hasDay:!!data,settingsPending:canLoad&&!settings.data&&!!settings.isPending,focusPending:canLoad&&!compactToday&&focusLoading,unavailable:todayUnavailable});
+ // OS-F10 Part D (R6): a warm start draws Today from the saved notebook at once; Settings and the running timer refine it
+ // when they arrive. Data fetched in this page load still waits for both, so a cold start's Now card never flips from a guess.
+ const warmStart=!!home.data&&!!data&&home.dataUpdatedAt>0&&home.dataUpdatedAt<performance.timeOrigin;
+ const baseStatus=todayLayoutStatus({hasHome:!!home.data,hasDay:!!data,settingsPending:canLoad&&!warmStart&&!settings.data&&!!settings.isPending,focusPending:canLoad&&!warmStart&&!compactToday&&focusLoading,unavailable:todayUnavailable});
  const ready=baseStatus==='ready';
  const partial=!!home.data&&(v8?todayUnavailable:!canLoad||error);
  // N151 · AN3: "as of HH:MM" beside the briefing when any of its numbers come from the saved copy, not the server.
@@ -306,7 +309,7 @@ export default function V7Today(){
  const nowKind=settledNowKind({active:!!entry,block:!!currentBlock,exam:!!approachingExam,due,checkpoint:projects.some(p=>!!p.current),localMinute:localMinute(date,zone),logged,closed:!!data?.closed});
  const afterExam=!!examHome?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,now));
  const reviewPreview=useTodayReviewRound(settledLook&&ready&&canLoad&&!workspace&&nowKind==='review',afterExam);
- const layoutStatus=todayLayoutStatus({hasHome:!!home.data,hasDay:!!data,settingsPending:canLoad&&!settings.data&&!!settings.isPending,focusPending:canLoad&&!compactToday&&focusLoading,unavailable:todayUnavailable,reviewPending:reviewPreview.pending,reviewFailed:reviewPreview.failed});
+ const layoutStatus=todayLayoutStatus({hasHome:!!home.data,hasDay:!!data,settingsPending:canLoad&&!warmStart&&!settings.data&&!!settings.isPending,focusPending:canLoad&&!warmStart&&!compactToday&&focusLoading,unavailable:todayUnavailable,reviewPending:reviewPreview.pending,reviewFailed:reviewPreview.failed});
  const layoutReady=layoutStatus==='ready',layoutUnavailable=todayUnavailable||layoutStatus==='error';
  const v12Home=settledLook&&layoutReady,v12Grid=v12Home&&!firstRun,v12First=v12Home&&firstRun;
  const oldTaskScope=useSyncExternalStore(subscribeRecentSession,recentSession,recentSession);
