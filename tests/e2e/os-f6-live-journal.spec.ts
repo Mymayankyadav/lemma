@@ -22,6 +22,9 @@ async function start(page: Page, conflict = false) {
   payload['rpc/money_snapshot'] = snapshot;
   payload['rpc/money_entries_page'] = {items: snapshot.entries, total: snapshot.entries.length, totals: {debitMinor: 0, creditMinor: 0}, nextCursor: null};
   payload['rpc/home_review_outlook'] = {decks: [], due: 0, forecast: []};
+  // A valid, empty change feed, as a server sends. The fixture's default ([]) is a malformed page; since OS-F10 Part D
+  // a malformed page cancels and refetches every live query, which raced the bill reads these tests count.
+  payload['rpc/changes_since'] = {changes: [], nextCursor: 0, reset: false};
   const writes: MoneyCommand[] = [];
   await page.route('**/rest/v1/**', route => {
     const path = new URL(route.request().url()).pathname.split('/rest/v1/')[1];
