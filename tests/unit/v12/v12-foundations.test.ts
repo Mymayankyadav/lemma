@@ -3,7 +3,7 @@ import {afterEach, describe, expect, it} from 'vitest';
 import {contrast} from '../../../scripts/brand/lemma-mark.mjs';
 import {TIER_LIMITS, trailingFor} from '../../../src/ui/v12/AppBar';
 import {SCENE_FOR, V12_SCENES, applyShowArtwork, chooseShowArtwork, readShowArtwork, sceneUrl} from '../../../src/ui/v12/Artwork';
-import {v12CurrentHub, v12NavigationFor, type V12Destination} from '../../../src/app/v12/Navigation';
+import {v12CurrentHub, v12NavigationFor, v12SectionSelected, type V12Destination} from '../../../src/app/v12/Navigation';
 import {v12HubName} from '../../../src/app/v7/PageHeaders';
 
 const tokens = JSON.parse(readFileSync('src/ui/v7/design-tokens.json', 'utf8')).v12;
@@ -55,11 +55,11 @@ describe('V12 navigation', () => {
   ];
 
   it('marks one current hub, including screens that open from a hub', () => {
-    // Frames: Inbox and The week sit under Study; More and its Notebook under Today; Life progress under Life.
+    // Frames: Inbox and The week sit under Study; More and its Notebook under Today; Life stats under Progress.
     expect(['/', '/calendar/week', '/money/spend', '/proposals', '/browser', '/more', '/settings']
       .map(path => v12CurrentHub(path, destinations))).toEqual([0, 2, 3, 1, 3, 0, -1]);
     expect(['/week', '/more/notebook', '/insights/life', '/insights', '/goals', '/mindful', '/nowhere/at/all']
-      .map(path => v12CurrentHub(path, destinations))).toEqual([1, 0, 3, 4, 4, 3, 0]);
+      .map(path => v12CurrentHub(path, destinations))).toEqual([1, 0, 4, 4, 4, 3, 0]);
   });
 
   it('treats Connections and the component kit as Settings pages', () => {
@@ -72,6 +72,9 @@ describe('V12 navigation', () => {
 
   it('marks Study current over the Reader library (frame reader-library)', () => {
     expect(v12CurrentHub('/read', destinations)).toBe(1);
+    expect(v12CurrentHub('/study', destinations)).toBe(1);
+    expect(v12CurrentHub('/more/availability/reader', destinations)).toBe(1);
+    expect(v12CurrentHub('/more/availability/money', destinations)).toBe(3);
   });
 
   it('shows the bar over the Reader library but not over a book', () => {
@@ -126,3 +129,9 @@ describe('V12 artwork', () => {
     applyShowArtwork(true);
   });
 });
+
+ it('rail selection survives section filters without selecting another section',()=>{
+  expect(v12SectionSelected('/insights?tab=learning','/insights','?range=30&tab=learning')).toBe(true);
+  expect(v12SectionSelected('/insights?tab=learning','/insights','?range=30')).toBe(false);
+  expect(v12SectionSelected('/life/mail','/life/mail','?filter=important')).toBe(true);
+ });

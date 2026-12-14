@@ -161,7 +161,7 @@ it.each([['A'],[null]] as const)('V12 · the bottom navigation is Today, Study, 
   if(choice)localStorage.setItem('lemma.os-navigation',choice);
   const page=(path:string,name:string)=>({path,element:<main id="main-content"><h1>{name}</h1></main>});
   const router=createMemoryRouter([{element:<AppShell/>,children:[
-    page('/money','Money'),page('/calendar','Calendar'),page('/settings','Settings'),
+    page('/money','Money'),page('/calendar','Calendar'),page('/settings','Settings'),page('/study','Study'),page('/review','Review'),
   ]}],{initialEntries:['/money']});
   try{
     await act(async()=>root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
@@ -169,13 +169,19 @@ it.each([['A'],[null]] as const)('V12 · the bottom navigation is Today, Study, 
     const nav=host.querySelector('nav.v12-nav[aria-label="Main navigation"]')!;
     const links=[...nav.querySelectorAll('a')];
     expect(links.map(link=>[link.getAttribute('aria-keyshortcuts'),link.getAttribute('href')]))
-      .toEqual([['1','/'],['2','/review'],['3','/calendar'],['4','/life'],['5','/insights']]);
+      .toEqual([['1','/'],['2','/study'],['3','/calendar'],['4','/life'],['5','/insights']]);
     // Money belongs to Life: exactly one item is current.
     expect(links.filter(link=>link.getAttribute('aria-current')==='page').map(link=>link.textContent)).toEqual(['Life']);
     const key=new KeyboardEvent('keydown',{key:'3',bubbles:true,cancelable:true});
     await act(async()=>window.dispatchEvent(key));
     expect(key.defaultPrevented).toBe(true);
     expect(router.state.location.pathname).toBe('/calendar');
+    // A second tap on Study from Review returns to the registered landing.
+    await act(async()=>{await router.navigate('/review');});
+    const study=host.querySelector<HTMLAnchorElement>('nav.v12-nav a[aria-keyshortcuts="2"]')!;
+    expect(study.getAttribute('aria-current')).toBe('page');
+    await act(async()=>study.click());
+    expect(router.state.location.pathname).toBe('/study');
     // The Settings stack hides the phone navigation.
     await act(async()=>{await router.navigate('/settings');});
     expect(host.querySelector('nav.v12-nav')).toBeNull();

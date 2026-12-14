@@ -172,3 +172,16 @@ html[data-v8][data-v12] .v7-shell:has(> .v12-controls > .v12-nav) .v7-pinned-doc
 html[data-v8][data-v12] .v7-dock-fade { display: none; }
 html[data-v8][data-v12] :is(.v12-nav, .v12-rail) { z-index: calc(var(--v7-z-modal) + 1); isolation: isolate; }
 html[data-v8][data-v12] body[data-v7-modal] .v12-rail { visibility: hidden; }
+
+/* OS-F10H: only the current hub expands; keep touch-sized section rows even in the tablet rail. */
+html[data-v8][data-v12] .v12-rail-sections { list-style: none; margin: 0; padding: 0; inline-size: 100%; }
+html[data-v8][data-v12] .v12-rail-sections a {
+  display: flex; align-items: center; justify-content: center; min-block-size: 44px;
+  padding: 4px; border-radius: var(--v12-r-md); text-align: center;
+  font: 500 12px/1.2 var(--v12-font-ui); overflow-wrap: anywhere;
+  color: var(--v12-muted); text-decoration: none;
+}
+html[data-v8][data-v12] .v12-rail-sections a[data-selected] { color: var(--v12-accent-ink); background: var(--v12-accent-soft); }
+@media (min-width: 1200px) {
+  html[data-v8][data-v12] .v12-rail-sections a { justify-content: flex-start; padding-inline-start: 40px; text-align: start; font-size: 14px; }
+}
