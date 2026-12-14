@@ -53,31 +53,6 @@
       "title": "",
       "state": "open",
       "expires_at": "2026-12-08T10:15:00Z"
-    },
-    {
-      "code": "QX7-K2P",
-      "question": "Which plan costs less over two years?",
-      "capture_ids": [
-        "72051b5e-5095-4ae3-a60d-21ebb68d0427"
-      ],
-      "url": "https://courses.example.invalid/lesson",
-      "title": "Plans and prices",
-      "state": "open",
-      "expires_at": "2026-12-08T10:15:00Z",
-      "tabs": [
-        {
-          "tab_ref": "tab:lecture-7",
-          "title": "Lecture seven",
-          "origin": "https://courses.example.invalid",
-          "active": true
-        },
-        {
-          "tab_ref": "tab:notes",
-          "title": "Notes",
-          "origin": "https://notes.example.invalid",
-          "active": false
-        }
-      ]
     }
   ],
   "invalid": [
@@ -180,25 +155,6 @@
       "state": "open",
       "expires_at": "2026-12-08T10:15:00Z",
       "code_hash": "fixture-digest"
-    },
-    {
-      "code": "QX7-K2P",
-      "question": "Which plan costs less over two years?",
-      "capture_ids": [
-        "72051b5e-5095-4ae3-a60d-21ebb68d0427"
-      ],
-      "url": "https://courses.example.invalid/lesson",
-      "title": "Plans and prices",
-      "state": "open",
-      "expires_at": "2026-12-08T10:15:00Z",
-      "tabs": [
-        {
-          "tab_ref": "tab:lecture-7",
-          "title": "Lecture seven",
-          "origin": "https://courses.example.invalid",
-          "active": "yes"
-        }
-      ]
     }
   ]
 }

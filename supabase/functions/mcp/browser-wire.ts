@@ -14,14 +14,11 @@ import type {BrowserPaymentHandoverV2,DeviceBrowserPaymentCompletionV2,SiteAcces
 import {queuedApprovalFrame,browserPerformedAt,type BrowserApproval,type StoredBrowserApproval} from './browser-approval.ts';
 import {isObject, matchesInput, type InputSchema, type JsonObject} from './life-schema.ts';
 import {browserContractSchemas} from './browser-contract-schema.ts';
-import {validMediaInfo,validOwnerMessage} from './browser-cobrowse-wire.ts';
-import ownerMessage from '../../../contracts/v2/owner-message.schema.json' with {type:'json'};
-import {companionStepSemantics,companionBatchSemantics} from '../../../contracts/v2/companion-turn.validate.ts';
-import type {OwnerMessageV2} from '../../../src/contracts/index.ts';
+import {validMediaInfo} from './browser-cobrowse-wire.ts';
 
 type Contract = InputSchema & {$id: string};
 const inline = browserContractSchemas([command,result,steps,common,lookup,secureFill,safetyStepResult,
-  siteAccessRequest,siteAccessRevoke,siteAccessList,viewSteps,ownerMessage]);
+  siteAccessRequest,siteAccessRevoke,siteAccessList,viewSteps]);
 
 const commandSchema = inline(command as unknown as Contract,command.$id);
 const resultSchema = inline(result as unknown as Contract,result.$id);
@@ -29,7 +26,7 @@ const stepSchema = inline(steps as unknown as Contract,steps.$id);
 export const browserSecureFillInput = inline(secureFill as unknown as Contract,secureFill.$id);
 const secureFillStepSchema = inline(secureFill.$defs.PhoneStep as unknown as InputSchema,secureFill.$id);
 export const browserViewStepInput = inline(viewSteps as unknown as Contract,viewSteps.$id);
-export const validBrowserViewStep = (wire: unknown) => matchesInput(browserViewStepInput,wire) && companionStepSemantics(wire);
+export const validBrowserViewStep = (wire: unknown) => matchesInput(browserViewStepInput,wire);
 
 const actSchema = commandSchema.oneOf?.find(arm => arm.properties?.kind?.const === 'act');
 const actArgs = actSchema?.properties?.args;
@@ -48,9 +45,7 @@ const mediaCommandSchema: InputSchema = {...actSchema,properties:{...actSchema.p
     type:'object',additionalProperties:false,properties:{tab_ref:{type:'string',minLength:1,maxLength:128}},
   },
 }};
-export const isBrowserViewCommand = (wire: unknown): boolean => matchesInput(viewActSchema,wire) &&
-  isObject(wire) && isObject(wire.args) && Array.isArray(wire.args.steps) &&
-  wire.args.steps.every(validBrowserViewStep) && companionBatchSemantics(wire.args.steps);
+export const isBrowserViewCommand = (wire: unknown): boolean => matchesInput(viewActSchema,wire);
 export const isBrowserMediaCommand = (wire: unknown): boolean => matchesInput(mediaCommandSchema,wire);
 
 const viewResultSchema: InputSchema = {type:'object',additionalProperties:false,
@@ -95,23 +90,20 @@ const safetySchemaId = safetyStepResult.$id;
 const paymentCompletionSchema = inline(safetyStepResult.$defs.PaymentCompletion as InputSchema,safetySchemaId);
 const wireUuid: InputSchema = {$ref:`${common.$id}#/$defs/WireUuid`};
 
-type OwnerMessage = OwnerMessageV2 & {id:string;seq:number;created_at:string};
+type OwnerMessage = {id:string;seq:number;text:string;capture_ids:string[];created_at:string};
 const ownerMessagesSchema = inline({type:'object',additionalProperties:false,required:['kind','messages'],properties:{
   kind:{const:'owner_messages'},messages:{type:'array',minItems:1,maxItems:20,items:{
     type:'object',additionalProperties:false,required:['id','seq','text','capture_ids','created_at'],properties:{
-      ...ownerMessage.properties as Record<string,InputSchema>,
-      id:wireUuid,seq:{type:'integer',minimum:1},created_at:{type:'string',format:'date-time'},
+      id:wireUuid,seq:{type:'integer',minimum:1},text:{type:'string',minLength:1,maxLength:2000},
+      capture_ids:{type:'array',maxItems:4,items:wireUuid},created_at:{type:'string',format:'date-time'},
     },
   }},
-}},ownerMessage.$id);
+}},common.$id);
 
 export function isOwnerMessageProjection(payload: unknown): payload is {kind:'owner_messages';messages:OwnerMessage[]} {
   if (!matchesInput(ownerMessagesSchema,payload) || !isObject(payload) || !Array.isArray(payload.messages)) return false;
   const messages = payload.messages;
-  return messages.every((message,index) => {
-    const {id: _id,seq: _seq,created_at: _created,...body} = message;
-    return validOwnerMessage(body) && (index === 0 || message.seq > messages[index-1].seq);
-  }) &&
+  return messages.every((message,index) => index === 0 || message.seq > messages[index-1].seq) &&
     new Set(messages.map(message => message.id)).size === messages.length;
 }
 
@@ -378,7 +370,6 @@ export function phoneBrowserArgs(op: string, args: JsonObject): JsonObject | nul
         translatedSteps.push(translated);
       }
       if (translatedSteps.some(validBrowserViewStep) && !translatedSteps.every(validBrowserViewStep)) return null;
-      if (!companionBatchSemantics(translatedSteps)) return null;
       return {steps:translatedSteps};
     }
     default: return null;

@@ -4,8 +4,7 @@ import mediaContract from '../../../contracts/v2/media-info.schema.json' with {t
 import turnContract from '../../../contracts/v2/handoff-turn.schema.json' with {type:'json'};
 import viewStepContract from '../../../contracts/v2/browser-view-step.schema.json' with {type:'json'};
 import {validateOwnerCaptureSemantics} from '../../../contracts/v2/owner-capture.validate.ts';
-import {companionTabsSemantics} from '../../../contracts/v2/companion-turn.validate.ts';
-import type {CompanionNoAnswerV2,HandoffTurnV2,MediaInfoV2,OwnerCaptureV2,OwnerMessageV2} from '../../../src/contracts/index.ts';
+import type {HandoffTurnV2,MediaInfoV2,OwnerCaptureV2,OwnerMessageV2} from '../../../src/contracts/index.ts';
 import {browserContractSchemas} from './browser-contract-schema.ts';
 import {matchesInput,type InputSchema} from './life-schema.ts';
 
@@ -14,19 +13,18 @@ const captureSchema = inline(captureContract as InputSchema,captureContract.$id)
 const mediaSchema = inline(mediaContract as InputSchema,mediaContract.$id);
 const turnSchema = inline(turnContract as InputSchema,turnContract.$id);
 const messageSchema = inline(messageContract as InputSchema,messageContract.$id);
-const noAnswerSchema = inline(messageContract.$defs.NoAnswer as InputSchema,messageContract.$id);
 const timestamp: InputSchema = {type:'string',format:'date-time'};
 const turnFields = ['question','capture_ids','url','title'] as const;
 const turnUploadSchema: InputSchema = {
   type:'object',additionalProperties:false,required:[...turnFields,'turn_id','sent_at'],
   properties:{
     ...Object.fromEntries(turnFields.map(field => [field,turnSchema.properties![field]])),
-    tabs:turnSchema.properties!.tabs,turn_id:{$ref:'#/$defs/id'},sent_at:timestamp,
+    turn_id:{$ref:'#/$defs/id'},sent_at:timestamp,
   },
   $defs:{id:inline({$ref:'../v1/common.schema.json#/$defs/WireUuid'},turnContract.$id)},
 };
 
-export type HandoffUpload = Pick<HandoffTurnV2,typeof turnFields[number] | 'tabs'> & {turn_id:string;sent_at:string};
+export type HandoffUpload = Pick<HandoffTurnV2,typeof turnFields[number]> & {turn_id:string;sent_at:string};
 export const validCobrowseTimestamp = (wire: unknown): wire is string => matchesInput(timestamp,wire);
 
 const outlineTags = new Set('h1 h2 h3 h4 h5 h6 p ul ol li table thead tbody tr th td a code pre figure figcaption img'.split(' '));
@@ -73,23 +71,19 @@ export function validOwnerCapture(wire: unknown): wire is OwnerCaptureV2 {
 }
 
 export function validOwnerMessage(wire: unknown): wire is OwnerMessageV2 {
-  return matchesInput(messageSchema,wire) && companionTabsSemantics((wire as OwnerMessageV2).tabs);
-}
-
-export function validCompanionNoAnswer(wire: unknown): wire is CompanionNoAnswerV2 {
-  return matchesInput(noAnswerSchema,wire) && companionTabsSemantics((wire as CompanionNoAnswerV2).tabs);
+  return matchesInput(messageSchema,wire);
 }
 
 export function validHandoffTurn(wire: unknown): wire is HandoffTurnV2 {
   if (!matchesInput(turnSchema,wire)) return false;
-  const {url,tabs} = wire as HandoffTurnV2;
-  return (url === '' || safeLink(url)) && companionTabsSemantics(tabs);
+  const {url} = wire as HandoffTurnV2;
+  return url === '' || safeLink(url);
 }
 
 export function validHandoffUpload(wire: unknown): wire is HandoffUpload {
   if (!matchesInput(turnUploadSchema,wire)) return false;
-  const {url,tabs} = wire as HandoffUpload;
-  return (url === '' || safeLink(url)) && companionTabsSemantics(tabs);
+  const {url} = wire as HandoffUpload;
+  return url === '' || safeLink(url);
 }
 
 const linkLikeText = /\/\/|\b(?:www\.|https?:|ftp:|blob:|data:|javascript:)/iu;

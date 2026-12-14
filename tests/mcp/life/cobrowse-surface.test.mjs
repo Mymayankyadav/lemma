@@ -4,7 +4,7 @@ import commands from '../../../contracts/v1/device-command.fixtures.json' with {
 import views from '../../../contracts/v2/browser-view-step.fixtures.json' with {type:'json'};
 import media from '../../../contracts/v2/media-info.fixtures.json' with {type:'json'};
 import siteAccess from '../../../contracts/v2/site-access-request.fixtures.json' with {type:'json'};
-import catalog from './companion-tools-list.fixture.mjs';
+import catalog from '../../fixtures/cobrowse/tools-list.json' with {type:'json'};
 import {serveLife,lifeInstructions} from '../../../supabase/functions/mcp/life-profile.ts';
 import {readBrowserWithSiteAccess,relayBrowser} from '../../../supabase/functions/mcp/browser-relay.ts';
 import {owner,client,authSession,session,jpegBase64} from './cobrowse-fixture.mjs';
@@ -47,18 +47,6 @@ test('S-11 tools/list matches its snapshot for both protocols and carries the co
     assert.match(result.instructions,/Never identify people by face; quote sources only; no personal profiles\./u);
     assert.match(result.instructions,/Never save streams or protected media; suggest legitimate options only\./u);
     assert.match(result.instructions,/Never advise ways around protection\./u);
-  }
-});
-
-test('Part M discovery fits the existing response budget with Research enabled', async () => {
-  for (const version of [modern,legacy]) {
-    const response = await serveLife(request('tools/list',{},version),profile({researchEnabled:async () => true}));
-    assert.equal(response.status,200);
-    const body = await response.text();
-    assert.ok(Buffer.byteLength(body) <= 8000);
-    const tools = JSON.parse(body).result.tools;
-    assert.equal(tools.some(tool => tool.name === 'research'),true);
-    assert.deepEqual(tools.filter(tool => tool.name !== 'research'),catalog);
   }
 });
 

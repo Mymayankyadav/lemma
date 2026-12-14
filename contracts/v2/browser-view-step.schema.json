@@ -10,8 +10,7 @@
       "properties": {
         "kind": { "const": "say" },
         "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
-        "refs": { "type": "array", "items": { "$ref": "#/$defs/Reference" } },
-        "links": { "type": "array", "maxItems": 5, "items": { "$ref": "#/$defs/Link" } }
+        "refs": { "type": "array", "items": { "$ref": "#/$defs/Reference" } }
       },
       "additionalProperties": false,
       "required": ["kind", "text"]
@@ -53,146 +52,9 @@
       },
       "additionalProperties": false,
       "required": ["kind", "element_id"]
-    },
-    {
-      "title": "BrowserViewAskOwnerV2",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "const": "ask_owner"
-        },
-        "id": {
-          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
-        },
-        "question": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200
-        },
-        "choices": {
-          "type": "array",
-          "maxItems": 3,
-          "items": {
-            "$ref": "#/$defs/Choice"
-          }
-        },
-        "allow_text": {
-          "type": "boolean"
-        },
-        "expires_in": {
-          "description": "Seconds until unanswered; at most thirty minutes.",
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 1800
-        },
-        "tab_ref": {
-          "$ref": "#/$defs/TabRef"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "kind",
-        "id",
-        "question",
-        "choices",
-        "allow_text",
-        "expires_in"
-      ]
     }
   ],
   "$defs": {
-    "TabRef": {
-      "title": "CompanionTabRefV2",
-      "description": "Opaque tab identity, stable for the lifetime of its tab group; never a positional index.",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 128,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}(?![\\s\\S])"
-    },
-    "PlainLabel": {
-      "title": "CompanionPlainLabelV2",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 40,
-      "pattern": "^[^<>`\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]+(?![\\s\\S])",
-      "not": {
-        "pattern": "[A-Za-z][A-Za-z0-9+.-]*://|(?:^|\\s)//(?=\\S)|(?:[Hh][Tt][Tt][Pp][Ss]?|[Ff][Tt][Pp]|[Ff][Ii][Ll][Ee]|[Ww][Ss][Ss]?|[Mm][Aa][Ii][Ll][Tt][Oo]|[Tt][Ee][Ll]|[Ss][Mm][Ss]|[Dd][Aa][Tt][Aa]|[Jj][Aa][Vv][Aa][Ss][Cc][Rr][Ii][Pp][Tt]|[Bb][Ll][Oo][Bb]|[Aa][Bb][Oo][Uu][Tt]):(?=\\S)|(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+(?:[A-Za-z]{2,63}|[Xx][Nn]--[A-Za-z0-9-]+)(?![A-Za-z0-9-])|(?:^|[^0-9])(?:[0-9]{1,3}\\.){3}[0-9]{1,3}(?![0-9])|\\[[^\\]]+\\]\\s*(?:\\(|\\[)|&(?:#[0-9]+|#[Xx][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);|\\*\\*[^*]+\\*\\*|__[^_]+__|~~[^~]+~~|(?:^|\\s)(?:\\*[^*]+\\*|_[^_]+_)(?=\\s|[.,!?]|$)|^(?:#{1,6}|[-*+])\\s"
-      }
-    },
-    "Choice": {
-      "title": "CompanionChoiceV2",
-      "type": "object",
-      "properties": {
-        "id": {
-          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
-        },
-        "label": {
-          "$ref": "#/$defs/PlainLabel"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "label"
-      ]
-    },
-    "LinkUrl": {
-      "title": "CompanionLinkUrlV2",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 2048,
-      "pattern": "^https?://[^/?#@\\u0000-\\u0020\\u007f-\\u009f\\\\]+(?:[/?#][^\\u0000-\\u0020\\u007f-\\u009f\\\\]*)?(?![\\s\\S])"
-    },
-    "Link": {
-      "title": "CompanionLinkV2",
-      "description": "Owner-tapped navigation or video seek, never an AI browser action. Exactly one target.",
-      "oneOf": [
-        {
-          "title": "CompanionTabLinkV2",
-          "type": "object",
-          "properties": {
-            "tab_ref": {
-              "$ref": "#/$defs/TabRef"
-            },
-            "label": {
-              "$ref": "#/$defs/PlainLabel"
-            },
-            "seek_seconds": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "tab_ref",
-            "label"
-          ]
-        },
-        {
-          "title": "CompanionUrlLinkV2",
-          "type": "object",
-          "properties": {
-            "url": {
-              "$ref": "#/$defs/LinkUrl"
-            },
-            "label": {
-              "$ref": "#/$defs/PlainLabel"
-            },
-            "seek_seconds": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "url",
-            "label"
-          ]
-        }
-      ]
-    },
     "ElementId": {
       "title": "BrowserViewElementIdV2",
       "description": "Opaque reference from the current page map.",

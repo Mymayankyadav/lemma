@@ -4,7 +4,7 @@ import test from 'node:test';
 import secureFill from '../../../contracts/v2/browser-step.fixtures.json' with {type:'json'};
 import views from '../../../contracts/v2/browser-view-step.fixtures.json' with {type:'json'};
 import sites from '../../../contracts/v2/site-access-request.fixtures.json' with {type:'json'};
-import catalog from './companion-tools-list.fixture.mjs';
+import catalog from '../../fixtures/cobrowse/tools-list.json' with {type:'json'};
 import {lifeTools} from '../../../supabase/functions/mcp/life-profile.ts';
 import {matchesInput} from '../../../supabase/functions/mcp/life-schema.ts';
 import {phoneBrowserArgs} from '../../../supabase/functions/mcp/browser-wire.ts';
