@@ -140,6 +140,15 @@
           "fixtures": "v2/owner-message.fixtures.json"
         }
       ]
+    },
+    {
+      "protocolVersion": 3,
+      "schemas": [
+        {
+          "schema": "v3/browser-screenshot.schema.json",
+          "fixtures": "v3/browser-screenshot.fixtures.json"
+        }
+      ]
     }
   ]
 }
