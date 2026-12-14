@@ -1408,6 +1408,25 @@ export type Database = {
       lemma_session_progress_command: { Args: { p: Json }; Returns: Json }
       calendar_occurrence_changes_command: { Args: { p: Json }; Returns: Json }
       approve_proposal: { Args: { p_edit?: Json; p_id: string }; Returns: Json }
+      // OS-F11 Part K: first-party Inbox and AI settings commands (the connector calls are service-only).
+      approval_decide: { Args: { p_request_id: string; p_decision: 'approve' | 'reject'; p_edits?: Json }; Returns: Json }
+      approval_undo: { Args: { p_request_id: string }; Returns: Json }
+      ai_set_paused: { Args: { p_paused: boolean }; Returns: boolean }
+      ai_set_item_tag: { Args: { p_item_ref: string; p_tag_id: string; p_present: boolean }; Returns: boolean }
+      ai_set_policy: {
+        Args: { p_family: string; p_kind: string; p_origin: string; p_mode: 'ask' | 'auto' | 'auto_and_tell';
+          p_daily_cap?: number | null; p_expires_at?: string | null; p_tag_id?: string | null }
+        Returns: string
+      }
+      ai_upsert_tag: {
+        Args: { p_id: string | null; p_name: string; p_description: string | null; p_color: string | null;
+          p_ai_applies: boolean | null; p_watch: boolean | null }
+        Returns: string
+      }
+      ai_upsert_watch: {
+        Args: { p_id: string | null; p_title: string; p_criteria: string; p_tag_ids: string[] | null; p_active: boolean | null }
+        Returns: string
+      }
       bootstrap: {
         Args: never
         Returns: {

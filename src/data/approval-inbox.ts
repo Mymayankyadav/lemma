@@ -6,7 +6,14 @@ type Preview<F extends Row['family'], K extends string = string> = {
   kind: K;
   id: string;
 };
+/** New kinds live in an additive sidecar (request ids start with ai:) so the old kind CHECKs stay closed. */
+export type AiRequestKind = 'spending' | 'clarify' | 'tag' | 'watch';
+export type ApprovalRequestId = `${'study' | 'money' | 'life' | 'ai' | 'access' | 'browser'}:${string}`;
+/** Where an applied request came from: the owner, a rule (policy:<id>) or the AI on the owner's word. */
+export type ApprovalDecidedBy = 'owner' | 'ai_on_request' | `policy:${string}`;
+type AiPreview<F extends 'study' | 'money' | 'life'> = F extends F ? Preview<F, AiRequestKind> & {payload: Json; answer: Json | null} : never;
 export type ApprovalInboxPreview =
+  | AiPreview<'study' | 'money' | 'life'>
   | (Preview<'study'> & {project_id: string; payload: Json})
   | (Preview<'money'> & {patch: Json; effects: string[]; citations: Json; version: number})
   | (Preview<'life'> & {payload: Json})
@@ -19,7 +26,7 @@ export type ApprovalInboxPreview =
 export type ApprovalInboxRow = {
   [F in Row['family']]: Omit<Row, 'family' | 'request_id' | 'preview'> & {
     family: F;
-    request_id: `${F}:${string}`;
+    request_id: `${F | 'ai'}:${string}`;
     preview: Extract<ApprovalInboxPreview, {family: F}>;
   };
 }[Row['family']];

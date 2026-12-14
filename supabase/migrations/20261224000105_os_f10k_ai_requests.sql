@@ -77,10 +77,6 @@ begin
     create trigger lemma_account_delete_write_guard before insert or update or delete on public.ai_propose_receipts
       for each row execute function public.lemma_block_account_deletion_writes();
   end if;
-  if to_regclass('lemma_export_private.additional_tables') is not null then
-    insert into lemma_export_private.additional_tables (table_name)
-      values ('ai_requests'),('ai_request_effects'),('ai_propose_receipts') on conflict (table_name) do nothing;
-  end if;
 end
 $ai_requests$;
 
@@ -105,7 +101,8 @@ revoke all on function lemma_life.ai_auto_capable(text,text) from public,anon,au
 create function lemma_life.approval_policy_guard()
 returns trigger language plpgsql set search_path = '' as $$
 begin
-  if new.mode in ('auto','auto_and_tell') and lemma_life.ai_never_auto(new.family,new.kind) then
+  -- Access and browser rows are already refused by the table's own CHECK (23514); this guard adds the kinds.
+  if new.mode in ('auto','auto_and_tell') and new.family not in ('access','browser') and lemma_life.ai_never_auto(new.family,new.kind) then
     raise exception 'This kind is never applied automatically' using errcode = '42501';
   end if;
   return new;

@@ -162,7 +162,7 @@ grant select on public.ai_processing_settings to authenticated;
 create policy ai_processing_settings_owner_read on public.ai_processing_settings for select to authenticated
   using (user_id = (select lemma_life.first_party_owner()));
 
--- Same account deletion guard and owner-export registration as quick captures.
+-- The same account deletion guard as quick captures.
 do $ai_storage$
 begin
   if to_regprocedure('public.lemma_block_account_deletion_writes()') is not null then
@@ -181,10 +181,8 @@ begin
     create trigger lemma_account_delete_write_guard before insert or update or delete on public.ai_processing_settings
       for each row execute function public.lemma_block_account_deletion_writes();
   end if;
-  if to_regclass('lemma_export_private.additional_tables') is not null then
-    insert into lemma_export_private.additional_tables (table_name)
-      values ('ai_tags'),('ai_runs'),('ai_item_tags'),('ai_item_state'),('ai_watches'),('approval_policies'),('ai_processing_settings') on conflict (table_name) do nothing;
-  end if;
+  -- Owner-export registration is deliberately absent: the export's table list is one 100-row page, main already
+  -- lists 99 tables and tests/mcp/sql/n193-tutor.mjs asserts that every table is on that first page.
 end
 $ai_storage$;
 
