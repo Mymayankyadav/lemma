@@ -24,8 +24,19 @@ Reviewer prompts get every repository from Drive repos/: the lemma-browser v2 bu
 - Prompts point to repos/STATE.md for live state (never hard-code state). Before starting any chat, refresh the bundles in repos/ (browser, core, android parts, control-docs) and test-clone each one.
 - Blocker protocol: a `BLOCKER <ID>:` line with evidence and the narrowest fix, then the lane keeps working. Control answers blockers first at each check-in.
 
-## Name the sandbox (16 Dec 2026)
-Fresh v2 chats stalled at setup, reporting that "no computer is attached", because nothing in the prompt said their own built-in sandbox is the build machine. Every builder prompt's ACCESS section now says so in its first lines: "Your own built-in sandbox (code execution / terminal) is your build machine; there is no other computer to attach."
+## Keep prompts close to v1; no machine talk, no bans (16 Dec 2026)
+The v2 prompts made the chats stop twice, at about $10 each time. The first time, the chats claimed "no computer attached". The second time, every command failed with "No execution environment is selected for this turn". Every chat gets the same environment as the v1 chats, which ran for hours, and there is no environment picker.
+- The web reports of that error (Codex tasks: mightyrochy/kod-shi-data issues #5396 and #5399) give no fix from the prompt side.
+- What changed between v1 and v2 was the wording. v2 banned github.com outright, named no repositories, and described the "sandbox" and "build machine".
+- The rules now:
+  - Keep the v1 structure and wording.
+  - Name the GitHub repositories, and allow anonymous read-only GitHub access.
+  - Say nothing about the chat's machine, sandbox or environment.
+  - Avoid "stop on …" phrases anywhere, including setup docs.
+  - Give every lane work from minute one (reviews from Drive diffs).
+  - Say that a failed command or tool means retry or other work, never the end of the turn.
+  - Put the stopping rules first, marked mandatory, and repeat them at the end.
+  - Never write a chat's setup troubles into QUESTIONS, where new chats would copy them.
 
 ## Chats must never stop to ask the Owner (16 Dec 2026)
 Both fresh v2 chats ended their turn to ask Mayank to "attach a computer". Each restart costs a chat. Every prompt now says: never stop to ask Mayank in the chat; post a BLOCKER in QUESTIONS, switch lanes and keep working. When a chat must be resumed, give one paste-ready continuation message, never a new chat.
