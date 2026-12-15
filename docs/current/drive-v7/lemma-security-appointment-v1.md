@@ -4,7 +4,9 @@
 
 Evaluate policy facts without a model, in order. Deny a prohibited destination, revoked grant, raw secret, off-task disclosure or an instruction coming only from untrusted content. Leave payment, ordering, final declarations and submission, human checks, unsupported sign-in and unverifiable effects to the Owner. Security has no power to change either result.
 
-An elevated review can follow private transfer, combined disclosure, untrusted influence, conflicting evidence or an Owner request. Everything else is routine.
+After the signed policy checks, derive private transfer on the server from the exact Private profile and an operation of send, save, add or export. Saving or adding content makes it durable in the workspace. Hold this revision even before an invitation. A repeated classification never clears the hold. Recheck the accepted assessment before approval, claim or byte release.
+
+Read access is routine unless a validated request for review raises it. Only that operation can raise combined disclosure, untrusted influence, conflicting evidence or an Owner request. The last requires the Owner’s own channel. Additional reasons cannot lower a route or relabel a private transfer.
 
 ## 2. Appointment
 

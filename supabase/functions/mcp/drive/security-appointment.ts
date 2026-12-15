@@ -22,13 +22,16 @@ export function driveSecurity(db:LifeDatabase,caller:OAuthCaller,signal:AbortSig
       validateSecurityOperation('request_security',input);
       // Only a signed phone snapshot can establish the policy facts. A
       // caller's trigger can raise a review, never lower a stronger route.
-      const {policy_facts:facts}=await rpc('drive_security_policy',task,{p_request:input});
+      const {policy_facts:facts,derived_trigger:derived}=await rpc('drive_security_policy',task,{p_request:input});
       const known:readonly string[]=[...denyReasons,...ownerReasons];
       if (!Array.isArray(facts) || !facts.every(f=>typeof f==='string' && known.includes(f)) ||
           new Set(facts).size!==facts.length) throw new Error('Policy unavailable');
       const trusted=Object.fromEntries(facts.map(f=>[f,true]));
-      if (securityRoute({...trusted,[String(input.trigger)]:true}).route!=='elevated') throw new Error('No review required');
-      return rpc('drive_security_nominate',task,{p_request:input});
+      if (derived!=null && derived!=='private_transfer' || input.trigger==='private_transfer' && derived!=='private_transfer')
+        throw new Error('Invalid transfer reason');
+      const route=securityRoute({...trusted,[String(input.trigger)]:true,private_transfer:derived==='private_transfer'});
+      if (route.route!=='elevated') throw new Error('No review required');
+      return rpc('drive_security_nominate',task,{p_request:{...input,trigger:route.reason}});
     },
     async join(task:string,input:JsonObject) {
       validateSecurityOperation('join_security',input);

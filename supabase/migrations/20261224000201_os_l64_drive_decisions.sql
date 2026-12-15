@@ -346,6 +346,28 @@ $$;
 revoke all on function lemma_life.drive_request_live(lemma_life.drive_tasks,lemma_life.drive_requests_all)
  from public,anon,authenticated,service_role;
 
+-- The phone attests the target and the twelve adverse facts. The service
+-- derives the transfer from that exact profile and operation. Saving or
+-- adding Private content to a durable workspace is itself a transfer.
+create function lemma_life.drive_private_transfer(r lemma_life.drive_requests_all)
+returns boolean language sql immutable set search_path='' as $$
+ select r.binding->>'profile'='private' and r.effect in ('send','save','add','export')
+$$;
+revoke all on function lemma_life.drive_private_transfer(lemma_life.drive_requests_all) from public,anon,authenticated,service_role;
+
+-- One gate for decisions, execution, byte release and Inbox projection.
+-- A signed retry never removes a hold or supplies the accepted assessment.
+create function lemma_life.drive_review_allows(t lemma_life.drive_tasks,r lemma_life.drive_requests_all)
+returns boolean language plpgsql security definer set search_path='' as $$
+begin
+ if r.review='unneeded' then return lemma_life.drive_private_transfer(r) is false; end if;
+ if r.review is distinct from 'satisfied' then return false; end if;
+ return lemma_life.drive_security_satisfied(t,r);
+end
+$$;
+revoke all on function lemma_life.drive_review_allows(lemma_life.drive_tasks,lemma_life.drive_requests_all)
+ from public,anon,authenticated,service_role;
+
 create function lemma_life.drive_classify(t lemma_life.drive_tasks,p_tab text,x jsonb)
 returns void language plpgsql security definer set search_path='' as $$
 declare r lemma_life.drive_requests_all; proof jsonb:=x->'policy_request';
@@ -360,7 +382,13 @@ begin
   or lemma_life.drive_proposal_live(t,r.actor,r.binding) is not true
  then raise exception 'Classification target changed' using errcode='42501'; end if;
  if r.state='classifying' then
-  perform lemma_life.drive_request_state(r,case when x->'policy_facts'='[]'::jsonb then 'waiting' else 'stale' end);
+  if x->'policy_facts'<>'[]'::jsonb then
+   perform lemma_life.drive_request_state(r,'stale');
+  elsif lemma_life.drive_private_transfer(r) then
+   perform lemma_life.drive_request_state(r,'waiting','held');
+  else
+   perform lemma_life.drive_request_state(r,'waiting');
+  end if;
  end if;
 end
 $$;
@@ -526,7 +554,7 @@ create function lemma_life.drive_execution_live(t lemma_life.drive_tasks,r lemma
 returns boolean language plpgsql security definer set search_path='' as $$
 declare verified uuid; approval text;
 begin
- if r.expires<=clock_timestamp() or r.review not in ('unneeded','satisfied')
+ if r.expires<=clock_timestamp() or lemma_life.drive_review_allows(t,r) is not true
   or lemma_life.drive_request_live(t,r) is not true
   or r.artifact is distinct from lemma_life.drive_artifact(t,r.binding) then return false; end if;
  if r.binding->>'profile'='private' then
@@ -577,7 +605,7 @@ begin
     or r.artifact is distinct from lemma_life.drive_artifact(t,r.binding) then
    raise exception 'Target changed' using errcode='42501'; end if;
   if action<>'claim' and decision is not null then return decision; end if;
-  if action<>'deny' and r.review not in ('unneeded','satisfied') then raise exception 'Review required'; end if;
+  if action<>'deny' and lemma_life.drive_review_allows(t,r) is not true then raise exception 'Review required'; end if;
  end if;
  if action in ('approve','deny') and r.state='waiting' then
   next_state:=case when action='approve' then 'approved' else 'denied' end;
@@ -776,7 +804,7 @@ begin
   order by revision desc limit 1;
  if not found or p_statement->>'domain' is distinct from 'lemma.drive-device.v1'
   or p_statement->>'action' is distinct from 'read_by_claim' or p_release is null
-  or r.state<>'claimed' or r.effect<>'send' or r.review not in ('unneeded','satisfied')
+  or r.state<>'claimed' or r.effect<>'send' or lemma_life.drive_review_allows(t,r) is not true
   or t.generation is distinct from (p_statement->>'generation')::int
   or r.revision is distinct from (p_statement->>'revision')::int or r.digest is distinct from p_statement->>'digest'
   or r.expires<=clock_timestamp() or not lemma_life.drive_request_live(t,r)
@@ -948,7 +976,7 @@ begin
  then return; end if;
  return query select t.ref,r.ref,r.revision,r.digest,r.expires,r.created_at
  from lemma_life.drive_tasks t join lemma_life.drive_requests_all r on r.task_id=t.id
- where t.user_id=owner_id and r.state='waiting' and r.review in ('unneeded','satisfied')
+ where t.user_id=owner_id and r.state='waiting' and lemma_life.drive_review_allows(t,r)
  and r.expires>clock_timestamp() and lemma_life.drive_request_live(t,r);
 end
 $$;

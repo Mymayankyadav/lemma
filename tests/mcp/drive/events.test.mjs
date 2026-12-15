@@ -168,7 +168,7 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   if(!registry)await pg.exec('create table lemma_life.drive_device_capabilities(user_id uuid,device_id uuid,device_key_id uuid,reported_at timestamptz,request_id uuid,capabilities text[]); revoke insert, update, delete, truncate on lemma_life.drive_device_capabilities from anon,authenticated;');
   await rows("insert into lemma_life.drive_device_capabilities(user_id,device_id,device_key_id,reported_at,request_id,capabilities) values($1,$2,$3,now(),gen_random_uuid(),array['tab_profiles_v1','drive_task_v1'])",owner,device,key);
   const db={async rpc(name,args){
-    assert.ok(['drive_device_authority','drive_phone_action','drive_owner_apply','drive_claim_file','drive_phone_execution','drive_phone_workers','drive_security_status','drive_task_member','drive_task_event_post','drive_task_events_read','drive_security_policy','drive_security_nominate'].includes(name));
+    assert.ok(['drive_device_authority','drive_phone_action','drive_owner_apply','drive_claim_file','drive_phone_execution','drive_phone_workers','drive_security_status','drive_task_member','drive_task_event_post','drive_task_events_read','drive_security_policy','drive_security_nominate','drive_security_join','drive_security_apply','drive_security_review'].includes(name));
     const params=Object.keys(args).map((key,i)=>key+'=> $'+(i+1));
     const [result]=await rows('select public.'+name+'('+params.join(',')+') as data',...Object.values(args));
     return result;
@@ -274,6 +274,24 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   await rows("insert into storage.objects(bucket_id,name,metadata) values('drive-workspace',$1,$2)",object_path,{size:100,mimetype:'application/pdf'});
   assert.equal((await rows("select public.drive_file_admit($1,$2,$3,$4,$5,100) ok",owner,task,manager,file.version,'a'.repeat(64)))[0].ok,true);
   assert.equal(await tab([]),true);
+  // Verify the blocked case before creating any genuine nomination.
+  const propose=async()=> {
+    const [{request}]=await rows("select public.drive_task_request($1,$2,$3,$4,'read_access','tap_once',now()+interval '4 minutes') as request",
+      owner,task,client,{...snapshot,generation:1,tab_ref:'t1'});
+    return {kind:'request_security',trigger:'owner_request',...request};
+  };
+  const security=driveSecurity(db,caller,signal);
+  assert.equal(await tab([]),true);
+  const before=await propose();
+  await assert.rejects(security.request(task,before));
+  const tuple=({ref,revision,digest})=>({ref,revision,digest});
+  assert.equal(await tab(['payment'],tuple(before)),true);
+  await assert.rejects(security.request(task,before));
+  await assert.rejects(security.request(task,{...before,policy_facts:[]}));
+  assert.deepEqual(await rows('select ref from lemma_life.drive_security_nominations'),[]);
+  await phone('tab',{tab_ref:'t1',generation:1,snapshot:null});
+  assert.equal(await tab([]),true);
+  assert.equal((await grant(site)).accepted,true);
   const [{upload}]=await rows("select public.drive_task_request($1,$2,$3,$4,'send','screen_lock',now()+interval '4 minutes') as upload",
     owner,task,client,{...snapshot,generation:1,tab_ref:'t1',field:'transcript',frame:'https://apply.example.org',file_ref:file.file,file_version:1});
   snapshot.frame='https://apply.example.org';
@@ -291,6 +309,37 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   await assert.rejects(tab([],{...upload,revision:2}));
   await assert.rejects(tab([],{...upload,digest:'f'.repeat(64)}));
   assert.equal(await tab([],upload),true);
+  await t.test('a signed Private upload needs Security before any approval, claim or release',async()=>{
+    const status=async()=>(await phone('status',{})).requests.find(row=>row.ref===upload.ref);
+    assert.equal((await status()).review,'held');
+    await assert.rejects(approve('drive-decision-v1',{...upload,action:'approve'}));
+    await assert.rejects(phone('claim',signedUpload));
+    await assert.rejects(phone('read_by_claim',{...signedUpload,claim:crypto.randomUUID()}));
+    assert.deepEqual(urls,[]);
+    assert.equal(await tab([],upload),true);
+    assert.equal((await status()).review,'held');
+    const invitation=await security.request(task,{kind:'request_security',trigger:'combined_disclosure',...upload});
+    const reviewer=crypto.randomUUID();
+    await rows('insert into auth.oauth_clients(id) values($1)',reviewer);
+    await rows("insert into public.life_clients(user_id,oauth_client_id,label,status) values($1,$2,'Assessor','active')",owner,reviewer);
+    const assessor=driveSecurity(db,{...caller,client:reviewer},signal);
+    assert.equal((await assessor.join(task,{kind:'join_security',ref:invitation.invitation})).state,'reserved');
+    const reservation=(await phone('status',{})).security;
+    assert.deepEqual(reservation.evidence_classes,['private_transfer']);
+    await approve('security-appointment-v1',{...tuple(reservation),action:'confirm'});
+    const preview=(await phone('status',{})).security.case;
+    assert.deepEqual(preview.preview.observations,['private_transfer']);
+    await approve('security-case-release-v1',{...tuple(preview),action:'release'});
+    const active=await assessor.next(task);
+    assert.deepEqual(active.case,preview.preview);
+    const response={kind:'assess',ref:active.ref,revision:active.revision,assessment:'no_objection'};
+    const receipt=await assessor.assess(task,response);
+    assert.deepEqual(await assessor.assess(task,response),receipt);
+    assert.equal((await status()).review,'satisfied');
+    assert.equal((await status()).state,'waiting');
+    await assert.rejects(phone('claim',signedUpload));
+    assert.deepEqual(urls,[]);
+  });
   assert.equal((await approve('drive-decision-v1',{...upload,action:'approve'})).outcome,'approved');
   const {claim}=await phone('claim',signedUpload);
   const claimed={...signedUpload,claim};
@@ -341,20 +390,6 @@ test('a signed tab classification reaches live admission and a chat cannot repla
     assert.equal(fresh.requests.find(row=>row.ref===request.ref).state,'stale');
     await assert.rejects(observe({...live,policy_facts:[],policy_request:request}));
   });
-  const propose=async()=> {
-    const [{request}]=await rows("select public.drive_task_request($1,$2,$3,$4,'read_access','tap_once',now()+interval '4 minutes') as request",
-      owner,task,client,{...snapshot,generation:1,tab_ref:'t1'});
-    return {kind:'request_security',trigger:'owner_request',...request};
-  };
-  const security=driveSecurity(db,caller,signal);
-  assert.equal(await tab([]),true);
-  const before=await propose();
-  await assert.rejects(security.request(task,before));
-  const tuple=({ref,revision,digest})=>({ref,revision,digest});
-  assert.equal(await tab(['payment'],tuple(before)),true);
-  await assert.rejects(security.request(task,before));
-  await assert.rejects(security.request(task,{...before,policy_facts:[]}));
-  assert.deepEqual(await rows('select ref from lemma_life.drive_security_nominations'),[]);
   snapshot.tab_version++;
   assert.equal(await tab([]),true);
   const live=await propose();
