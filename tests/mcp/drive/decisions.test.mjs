@@ -146,3 +146,35 @@ test('a clarification is forwarded by the enrolled device only with the signed a
     assert.equal(await applyDriveStatement({...input,json},false),null);
   }
 });
+
+test('a scope is a closed, single-participant approval signed over the exact version or HTTPS origin',async()=>{
+  const domain='drive-participant-v1';
+  const file={resource:'file',access:'upload',resource_ref:'file_fixture_1',file_version:1};
+  const site={resource:'site',access:'read_page',resource_ref:uuid(),site:'https://apply.example.org:8443'};
+  for(const scope of [file,{...file,access:'read'},site]){
+    const body={...ownerBody(domain,'grant_scope'),scope};
+    const input=signed(body);
+    assert.deepEqual(await verifyOwnerStatement(domain,input),body);
+    assert.equal(await verifyOwnerStatement(domain,{...input,signature:''}),null);
+    const tamper={...scope,...(scope===site?{site:'https://fees.example.org:8443'}:{file_version:2})};
+    assert.equal(await verifyOwnerStatement(domain,{...input,json:JSON.stringify({...body,scope:tamper})}),null);
+    assert.equal(await verifyOwnerStatement(domain,signed({...body,action:'confirm'})),null);
+    assert.equal(await verifyOwnerStatement('drive-decision-v1',signed({...body,domain:'drive-decision-v1'})),null);
+  }
+  for(const scope of [undefined,null,{...file,file_version:0},{...file,access:'offer'},{...file,expires:'tomorrow'},
+    {...site,resource_ref:'tab_1234'},{...site,access:'read'},{...site,site:'https://example.org:443'},
+    {...site,site:'https://example.org/path'},{...site,site:'http://example.org'},{...site,site:'https://a@fake.org'}]){
+    assert.equal(await verifyOwnerStatement(domain,signed({...ownerBody(domain,'grant_scope'),scope})),null);
+  }
+});
+
+test('session lifecycle rejects caller fields, wrong generations and non-session refs',async()=>{
+  const packet={device_id:device,statement_id:uuid(),task:'task_fixture_1',expires_at:new Date(Date.now()+60000).toISOString()};
+  for(const op of ['session_start','session_end']){
+    const valid={generation:1,browser_session_ref:uuid()};
+    for(const args of [{...valid,owner:true},{...valid,generation:-1},{...valid,browser_session_ref:'t1'},
+      {...valid,scope:{}},{generation:1},{browser_session_ref:uuid()}]){
+      assert.equal(await applyDriveStatement(signed({...packet,op,args},'lemma.drive-device.v1'),false),null);
+    }
+  }
+});

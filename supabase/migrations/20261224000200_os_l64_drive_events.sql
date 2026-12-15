@@ -19,14 +19,16 @@ alter table lemma_life.drive_task_events enable row level security;
 create unlogged table lemma_life.drive_task_transient (
  task_id uuid not null references lemma_life.drive_tasks(id) on delete cascade,
  generation integer not null, tab_ref text not null check(tab_ref ~ '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$'),
- category text not null check(category in ('tab','event','request','decision','claim','receipt','case')),
+ category text not null check(category in ('tab','event','request','decision','claim','receipt','case','scope')),
  ref text not null, revision integer not null default 1,
+ current_tab boolean not null default false check(not current_tab or category='tab'),
  payload jsonb not null check(jsonb_typeof(payload)='object'),
  created_at timestamptz not null default clock_timestamp(),
  expires timestamptz not null, primary key(task_id,category,ref,revision)
 );
 revoke insert, update, delete, truncate on lemma_life.drive_task_transient from anon, authenticated;
 alter table lemma_life.drive_task_transient enable row level security;
+create unique index drive_current_observation on lemma_life.drive_task_transient(task_id) where current_tab;
 create index drive_task_transient_expiry on lemma_life.drive_task_transient(expires);
 create index drive_task_transient_tab on lemma_life.drive_task_transient(task_id,tab_ref);
 
@@ -58,9 +60,13 @@ begin
   or (p_snapshot->>'tab_version' ~ '^[1-9][0-9]{0,8}$') is not true
   or (previous->>'tab_version')::int>(p_snapshot->>'tab_version')::int
  then raise exception 'Invalid tab'; end if;
- insert into lemma_life.drive_task_transient(task_id,generation,tab_ref,category,ref,payload,expires)
- values(t.id,t.generation,p_tab,'tab',p_tab,p_snapshot,least(t.retention_until,clock_timestamp()+interval '30 minutes'))
- on conflict(task_id,category,ref,revision) do update set payload=excluded.payload,expires=excluded.expires;
+ -- Non-null observations come only from the phone's guarded current tab.
+ -- Closing a tab never promotes a background tab without a new observation.
+ update lemma_life.drive_task_transient set current_tab=false
+  where task_id=t.id and current_tab and ref<>p_tab;
+ insert into lemma_life.drive_task_transient(task_id,generation,tab_ref,category,ref,current_tab,payload,expires)
+ values(t.id,t.generation,p_tab,'tab',p_tab,true,p_snapshot,least(t.retention_until,clock_timestamp()+interval '30 minutes'))
+ on conflict(task_id,category,ref,revision) do update set current_tab=true,payload=excluded.payload,expires=excluded.expires;
  return true;
 end
 $$;

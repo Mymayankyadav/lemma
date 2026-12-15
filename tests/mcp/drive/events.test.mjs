@@ -122,31 +122,67 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   await rows('insert into auth.oauth_clients(id) values($1)',client);
   const [{id:registered}]=await rows("insert into public.life_clients(user_id,oauth_client_id,label,status) values($1,$2,'Main','active') returning id",owner,client);
   const [{id}]=await rows("insert into lemma_life.drive_tasks(user_id,ref,title,goal,retention_until) values($1,$2,'Task','Plan',now()+interval '1 hour') returning id",owner,task);
-  await rows("insert into lemma_life.drive_task_participants(task_id,principal,role,display_name,state,joined) values($1,$2,'main','Main','active',now())",id,client);
+  const [{token}]=await rows("select public.drive_task_invite($1,$2,null,'main','{}','source',null) as token",owner,task);
+  const [{actor}]=await rows("select public.drive_task_join($1,$2,$3,$4,'Main','{}') as actor",owner,task,client,token);
+  await rows('select public.drive_task_confirm_participant($1,$2,$3,true)',owner,task,actor);
   await rows('insert into public.settings(user_id,flags) values($1,$2)',owner,{driveTasks:true});
   const [{id:device}]=await rows("insert into public.app_devices(user_id,device_key,label,platform) values($1,$2,'Fixture','android') returning id",owner,crypto.randomUUID());
   const [{id:key}]=await rows("insert into public.life_device_keys(user_id,app_device_id,label,purpose,public_key,key_id) values($1,$2,'Fixture','device',decode($3,'hex'),$4) returning id",owner,device,point,keyId);
   await rows('insert into public.life_policy(user_id,enabled,generation) values($1,true,0)',owner);
   const [{id:browser}]=await rows("insert into public.life_browser_sessions(user_id,device_id,device_key_id,generation,mode,client_id,task,state,expires_at) values($1,$2,$3,0,'drive',$4,'Fixture','active',now()+interval '10 minutes') returning id",owner,device,key,registered);
-  await rows('select public.drive_task_session_start($1,$2,$3,$4)',owner,task,client,browser);
+  const approval=generateKeyPairSync('ec',{namedCurve:'P-256'});
+  const pub=approval.publicKey.export({format:'jwk'});
+  const compressed=Buffer.concat([Buffer.of(2+(Buffer.from(pub.y,'base64url').at(-1)&1)),Buffer.from(pub.x,'base64url')]);
+  const [{id:enrollment}]=await rows('insert into public.app_device_approval_keys(user_id,device_id,approval_key,revision) values($1,$2,$3,1) returning id',owner,device,'p256v1:'+compressed.toString('base64url'));
   const [{registry}]=await rows("select to_regclass('lemma_life.drive_device_capabilities') as registry");
   if(!registry)await pg.exec('create table lemma_life.drive_device_capabilities(user_id uuid,device_id uuid,device_key_id uuid,reported_at timestamptz,request_id uuid,capabilities text[]); revoke insert, update, delete, truncate on lemma_life.drive_device_capabilities from anon,authenticated;');
   await rows("insert into lemma_life.drive_device_capabilities(user_id,device_id,device_key_id,reported_at,request_id,capabilities) values($1,$2,$3,now(),gen_random_uuid(),array['tab_profiles_v1','drive_task_v1'])",owner,device,key);
   const db={async rpc(name,args){
-    assert.ok(['drive_device_authority','drive_phone_action','drive_task_member','drive_security_policy','drive_security_nominate'].includes(name));
+    assert.ok(['drive_device_authority','drive_phone_action','drive_owner_apply','drive_phone_workers','drive_security_status','drive_task_member','drive_security_policy','drive_security_nominate'].includes(name));
     const params=Object.keys(args).map((key,i)=>key+'=> $'+(i+1));
     const [result]=await rows('select public.'+name+'('+params.join(',')+') as data',...Object.values(args));
     return result;
   }};
   const snapshot={profile:'private',tab_version:1,site:'https://example.org',frame:'top',field:'file',recipient:'admissions'};
-  const tab=async policy_facts=>{
+  const phone=async(op,args)=>{
     const statement_id=crypto.randomUUID();
-    const json=JSON.stringify({device_id:device,statement_id,task,expires_at:new Date(Date.now()+60000).toISOString(),
-      op:'tab',args:{tab_ref:'t1',generation:1,snapshot:{...snapshot,policy_facts}}});
+    const json=JSON.stringify({device_id:device,statement_id,task,expires_at:new Date(Date.now()+60000).toISOString(),op,args});
     const frame=deviceStatementFrame('lemma.drive-device.v1\0',owner,device,statement_id,null,createHash('sha256').update(json).digest());
     const signature=sign('sha256',frame,privateKey).toString('base64');
     return applyDriveStatement({db,caller:{p_owner:owner,p_auth_session:session},json,signature,signal},false);
   };
+  const tab=policy_facts=>phone('tab',{tab_ref:'t1',generation:1,snapshot:{...snapshot,policy_facts}});
+  const sessionArgs={browser_session_ref:browser,generation:0};
+  await assert.rejects(phone('session_start',{...sessionArgs,generation:2}));
+  assert.deepEqual(await phone('session_start',sessionArgs),{generation:1,state:'active'});
+  const status=await phone('status',{});
+  assert.equal(status.browser_session_ref,browser);
+  const {ref,revision,digest}=status.participants[0];
+  const grant=async scope=>{
+    const domain='drive-participant-v1',statement_id=crypto.randomUUID();
+    const key_id=createHash('sha256').update(approval.publicKey.export({type:'spki',format:'der'})).digest('hex');
+    const json=JSON.stringify({device_id:device,statement_id,task,expires_at:new Date(Date.now()+60000).toISOString(),
+      key_id,enrollment_id:enrollment,domain,ref,revision,digest,generation:1,action:'grant_scope',scope});
+    const frame=deviceStatementFrame(domain+'\0',owner,device,statement_id,null,createHash('sha256').update(json).digest());
+    const signature=sign('sha256',frame,approval.privateKey).toString('base64');
+    return applyDriveStatement({db,caller:{p_owner:owner,p_auth_session:session},json,signature,signal},true);
+  };
+  const site={resource:'site',resource_ref:browser,access:'read_page',site:snapshot.site};
+  assert.equal(await phone('grant_scope',site),null);
+  await assert.rejects(grant(site));
+  assert.equal(await tab([]),true);
+  await assert.rejects(grant({...site,site:'https://other.example.org'}));
+  assert.equal((await grant(site)).accepted,true);
+  const allowed=async origin=>(await rows('select lemma_life.drive_site_scope_live(t,m.id,$1,$2) ok from lemma_life.drive_tasks t join lemma_life.drive_task_participants m on m.task_id=t.id where m.ref=$3',browser,origin,actor))[0].ok;
+  assert.equal(await allowed(snapshot.site),true);
+  assert.equal(await allowed('https://other.example.org'),false);
+  await phone('tab',{tab_ref:'t2',generation:1,snapshot:{...snapshot,site:'https://other.example.org'}});
+  assert.equal(await allowed(snapshot.site),false);
+  assert.equal(await allowed('https://other.example.org'),false);
+  const [{file}]=await rows("select lemma_life.drive_owner_offer(t,$2) as file from lemma_life.drive_tasks t where t.id=$1",id,
+    {name:'application.pdf',size:100,sha256:'a'.repeat(64),mime:'application/pdf'});
+  assert.equal((await grant({resource:'file',resource_ref:file.file,file_version:1,access:'upload'})).accepted,true);
+  assert.deepEqual(await rows('select public.drive_file_read($1,$2,$3,$4) as result',owner,task,client,file.version),[{result:null}]);
   const propose=async()=> {
     const [{request}]=await rows("select public.drive_task_request($1,$2,$3,$4,'read_access','tap_once',now()+interval '4 minutes') as request",
       owner,task,client,{...snapshot,generation:1,tab_ref:'t1'});
@@ -163,4 +199,8 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   assert.equal(await tab([]),true);
   const live=await propose();
   assert.equal((await security.request(task,live)).state,'invited');
+  assert.deepEqual((await phone('status',{})).security_request,{ref:live.ref,revision:live.revision,digest:live.digest});
+  assert.deepEqual(await phone('session_end',{...sessionArgs,generation:1}),{generation:2,state:'paused'});
+  assert.equal(await allowed(snapshot.site),false);
+  await assert.rejects(grant(site));
 });

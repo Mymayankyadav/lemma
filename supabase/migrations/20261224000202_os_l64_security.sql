@@ -237,7 +237,7 @@ revoke all on function lemma_life.drive_appointment_digest(lemma_life.drive_secu
 create function public.drive_security_status(p_owner uuid,p_task text,p_phone uuid)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare t lemma_life.drive_tasks; n lemma_life.drive_security_nominations; c lemma_life.drive_security_cases;
- a lemma_life.drive_security_appointments; preview jsonb; question text;
+ a lemma_life.drive_security_appointments; preview jsonb; question text; r lemma_life.drive_requests_all;
 begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  select * into n from lemma_life.drive_security_nominations where task_id=t.id and state in ('invited','reserved','confirmed');
@@ -252,7 +252,9 @@ begin
   select payload->'preview',payload->>'answer_to' into preview,question from lemma_life.drive_task_transient
    where task_id=t.id and category='case' and ref=n.ref;
  end if;
+ r:=lemma_life.drive_security_request(n);
  return jsonb_strip_nulls(jsonb_build_object('kind','appointment_status','ref',n.ref,'epoch',n.epoch,'state',n.state,
+  'request',jsonb_build_object('ref',r.ref,'revision',r.revision,'digest',r.digest),
   'revision',n.epoch,'digest',lemma_life.drive_appointment_digest(n),'candidate',n.candidate,'provider',n.provider,
   'purpose',n.purpose,'evidence_classes',n.evidence_classes,'expires_at',coalesce(a.expires,n.expires),
   'case',case when c.ref is not null then jsonb_build_object('ref',c.ref,'revision',c.revision,

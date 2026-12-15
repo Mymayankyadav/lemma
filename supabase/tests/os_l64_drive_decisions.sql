@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(32);
+select plan(62);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -69,6 +69,100 @@ do $$begin
 end$$;
 insert into lemma_life.drive_device_capabilities(user_id,device_id,device_key_id,reported_at,request_id,capabilities)
  values(:'owner',:'phone',:'device_key',clock_timestamp(),gen_random_uuid(),array['tab_profiles_v1','drive_task_v1']);
+-- The new native path cannot silently take over an L63 agent-originated
+-- session. Signing happens upstream and is exercised against migrated SQL
+-- in events.test.mjs with independent P-256 device and approval keys.
+savepoint native_scopes;
+select jsonb_build_object('task',:'task','domain','lemma.drive-device.v1','action','session_end',
+ 'statement_id',gen_random_uuid(),'device_id',:'phone','key_id',:'transport_key','expires_at',now()+interval '2 minutes',
+ 'args',jsonb_build_object('generation',1,'browser_session_ref',:'browser')) as finish_drive \gset
+select throws_ok(format('select public.drive_phone_action(%L,%L,%L)',:'owner',:'sid',:'finish_drive'),
+ '42501',null,'Cannot unlink a session lacking a signed Owner start');
+select public.drive_task_session_end(:'owner',:'task',null,'Close legacy session');
+select :'finish_drive'::jsonb||jsonb_build_object('action','session_start','args',
+ jsonb_build_object('generation',2,'browser_session_ref',:'browser')) as start_drive \gset
+select throws_ok(format('select public.drive_phone_action(%L,%L,%L)',:'owner',:'sid',jsonb_set(:'start_drive','{args,generation}','0')),
+ '42501',null,'Stale task generation refused before starting');
+select throws_ok(format('select public.drive_phone_action(%L,%L,%L)',:'owner',:'sid',jsonb_set(:'start_drive','{device_id}',to_jsonb(gen_random_uuid()))),
+ '42501',null,'Another device cannot start this Drive');
+savepoint unrelated;
+update public.life_browser_sessions set mode='watch' where id=:'browser';
+select throws_ok(format('select public.drive_phone_action(%L,%L,%L)',:'owner',:'sid',:'start_drive'),
+ '42501',null,'A Watch cannot stand in for the Owner Drive');
+rollback to unrelated;
+savepoint old_policy;
+update public.life_policy set generation=generation+1 where user_id=:'owner';
+select throws_ok(format('select public.drive_phone_action(%L,%L,%L)',:'owner',:'sid',:'start_drive'),
+ '42501',null,'A stale browser generation also fails closed');
+rollback to old_policy;
+select is(public.drive_phone_action(:'owner',:'sid',:'start_drive'),'{"generation":3,"state":"active"}'::jsonb,
+ 'Only the current enrolled phone links its active Drive');
+select jsonb_build_object('resource','file','resource_ref',:'file_ref','file_version',1,'access','upload') as scope \gset
+select :'auth'::jsonb||jsonb_build_object('domain','drive-participant-v1','action','grant_scope','generation',3,
+ 'ref',p.ref,'revision',p.epoch,'digest',lemma_life.drive_participant_digest(t,p),'scope',:'scope'::jsonb) as approve_scope
+ from lemma_life.drive_tasks t join lemma_life.drive_task_participants p on p.task_id=t.id where t.id=:'tid' and p.id=:'mid' \gset
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'approve_scope'::jsonb||'{"ref":"not_a_member"}'),
+ 'P0001',null,'A non-participant never receives a grant');
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'approve_scope'::jsonb||'{"generation":1}'),
+ 'P0001',null,'An earlier generation cannot issue grants');
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',jsonb_set(:'approve_scope','{scope,file_version}','2')),
+ '42501',null,'An absent version is refused');
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',jsonb_set(:'approve_scope','{scope,access}','"offer"')),
+ '42501',null,'A file scope never grants append permission');
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'approve_scope'::jsonb||jsonb_build_object('expires_at',now()-interval '1 minute')),
+ '42501',null,'Expired authorization cannot issue a grant');
+select public.drive_owner_apply(:'owner',:'sid',:'approve_scope')->>'grant' as upload_grant \gset
+select ref as v_one,id as v_one_id from lemma_life.drive_task_file_versions where file_id=:'fid' and version=1 \gset
+select ok((select lemma_life.drive_file_scope_live(t,:'mid',:'v_one_id','upload') from lemma_life.drive_tasks t where id=:'tid'),
+ 'An exact upload is authorized for the approved version');
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'approve_scope'),
+ '23505',null,'Grant signatures are single-use');
+select ok(public.drive_file_read(:'owner',:'task',:'main_client',:'v_one') is null,
+ 'Upload permission discloses no file content');
+select throws_ok(format('select public.drive_file_offer(%L,%L,%L,%L,%L,%s,%L,%L,%L)',:'owner',:'task',:'main_client',
+ 'other.pdf',repeat('b',64),100,'application/pdf','source',:'file_ref'),
+ '42501',null,'A grant for sending cannot append a version');
+select public.drive_owner_apply(:'owner',:'sid',jsonb_set(:'approve_scope','{scope,access}','"read"')||
+ jsonb_build_object('statement_id',gen_random_uuid()))->>'grant' as read_grant \gset
+select is(public.drive_file_read(:'owner',:'task',:'main_client',:'v_one')->>'path','admitted/one','Read opens that exact version');
+select is((select expires from lemma_life.drive_task_grants where ref=:'read_grant'),
+ (select expires_at from public.life_browser_sessions where id=:'browser'),'Expiry cannot outlive the signed browser session');
+savepoint expired_scope;
+update lemma_life.drive_task_grants set expires=now()-interval '1 minute' where ref=:'read_grant';
+select ok(public.drive_file_read(:'owner',:'task',:'main_client',:'v_one') is null,'Expired grants cannot mint a fresh URL');
+rollback to expired_scope;
+savepoint browser_ended;
+update public.life_browser_sessions set ended_at=now(),end_reason='owner' where id=:'browser';
+select ok(public.drive_file_read(:'owner',:'task',:'main_client',:'v_one') is null,'Early browser end closes read before grant expiration');
+rollback to browser_ended;
+insert into lemma_life.drive_task_file_versions(task_id,file_id,version,sha256,size,mime,purpose,offered_by,generation,staging_path,object_path,staged,admitted,admitted_by,expires)
+ values(:'tid',:'fid',2,repeat('b',64),101,'application/pdf','source',:'mid',3,'staging/two','admitted/two',now(),now(),:'mid',now()+interval '1 hour') returning ref as v_two \gset
+select ok(public.drive_file_read(:'owner',:'task',:'main_client',:'v_two') is null,'A signed grant for v1 cannot read v2');
+select is(jsonb_array_length(public.drive_file_list(:'owner',:'task',:'main_client')),1,'Version list discloses only the signed version');
+select public.drive_task_tab(:'owner',:'task',3,'t1',:'snapshot'::jsonb||'{"site":"https://apply.example.org","policy_facts":[],"profile":"private"}');
+select :'approve_scope'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),'scope',jsonb_build_object(
+ 'resource','site','resource_ref',:'browser','site','https://apply.example.org','access','read_page')) as approve_site \gset
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',jsonb_set(:'approve_site','{scope,resource_ref}','"t1"')),
+ '42501',null,'Tab refs are never site resources');
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',jsonb_set(:'approve_site','{scope,site}','"https://fees.example.org"')),
+ '42501',null,'Same registrable domain on a different origin cannot be granted');
+select public.drive_owner_apply(:'owner',:'sid',:'approve_site')->>'grant' as site_grant \gset
+select ok((select lemma_life.drive_site_scope_live(t,:'mid',:'browser','https://apply.example.org')
+ from lemma_life.drive_tasks t where id=:'tid'),'Only this live signed origin is granted');
+select ok(not (select lemma_life.drive_site_scope_live(t,:'mid',:'browser','https://fees.example.org')
+ from lemma_life.drive_tasks t where id=:'tid'),'Sibling origins cannot reuse a grant');
+select ok(not exists(select 1 from lemma_life.drive_task_grants g where to_jsonb(g)::text like '%example.org%'),
+ 'Private origin never enters the durable grant');
+select public.drive_task_tab(:'owner',:'task',3,'t1',null);
+select ok(not exists(select 1 from lemma_life.drive_task_transient where task_id=:'tid' and ref=:'site_grant'),
+ 'Closing the guarded tab erases its scope');
+select throws_ok(format('select public.drive_phone_action(%L,%L,%L)',:'owner',:'sid',:'finish_drive'::jsonb||jsonb_build_object('statement_id',gen_random_uuid())),
+ '42501',null,'Stale end cannot unlink the current session');
+select is(public.drive_phone_action(:'owner',:'sid',jsonb_set(:'finish_drive','{args,generation}','3')||
+ jsonb_build_object('statement_id',gen_random_uuid())),'{"generation":4,"state":"paused"}'::jsonb,'End advances the task generation');
+select ok(not exists(select 1 from lemma_life.drive_task_grants where task_id=:'tid' and revoked is null),'All previous grants revoked at session end');
+rollback to native_scopes;
+
 savepoint missing_task;
 update lemma_life.drive_device_capabilities set capabilities=array['tab_profiles_v1'] where device_id=:'phone';
 select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'statement'),

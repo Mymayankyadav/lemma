@@ -13,7 +13,7 @@ import {mintWorkspaceUpload,type WorkspaceUploadConfig} from './workspace-upload
 
 const operations:Record<string,string[]>={
   'drive-decision-v1':['approve','deny'],
-  'drive-participant-v1':['confirm','decline','revoke'],
+  'drive-participant-v1':['confirm','decline','revoke','grant_scope'],
   'security-appointment-v1':['confirm','decline','revoke','replace'],
   'security-case-release-v1':['release','handle_myself'],
 };
@@ -54,10 +54,23 @@ async function authenticate(domain:string,input:SignedInput,body:JsonObject,appr
   return await verifyEnrolledP256(authority.publicKey,authority.keyId,signature,bytes) ? authority.keyId : null;
 }
 
+function validScope(scope:unknown) {
+  if (!isObject(scope)) return false;
+  const required=['resource','resource_ref','access'];
+  if (scope.resource==='file') return keys(scope,[...required,'file_version']) &&
+    isDriveRef(scope.resource_ref) && integer(scope.file_version) && (scope.access==='read'||scope.access==='upload');
+  if (scope.resource!=='site' || !keys(scope,[...required,'site']) || scope.access!=='read_page' ||
+      !id(scope.resource_ref) || typeof scope.site!=='string' || scope.site.length>255 ||
+      !/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/.test(scope.site)) return false;
+  try {return new URL(scope.site).origin===scope.site;} catch {return false;}
+}
+
 export async function verifyOwnerStatement(domain:string,statement:SignedInput) {
   const body=parse(statement.json);
   if (!body || !Object.hasOwn(operations,domain) || body.domain!==domain ||
-    !keys(body,['domain','device_id','enrollment_id','key_id','statement_id','task','expires_at','action',...revisionFields]) ||
+    !keys(body,['domain','device_id','enrollment_id','key_id','statement_id','task','expires_at','action',...revisionFields,
+      ...(body.action==='grant_scope'?['scope']:[])]) ||
+    (body.action==='grant_scope' && !validScope(body.scope)) ||
     typeof body.action!=='string' || !operations[domain].includes(body.action) ||
     !id(body.enrollment_id) || !isDriveRef(body.task) || !validRevision(body)) return null;
   return await authenticate(domain,statement,body,true) ? body : null;
@@ -68,6 +81,9 @@ function deviceArgs(op:string,args:JsonObject):JsonObject|null {
     case 'create':
       return keys(args,['title','goal'],['brief']) && bounded(args.title,80) && bounded(args.goal,500) &&
         (!('brief' in args) || bounded(args.brief,500)) ? args : null;
+    case 'session_start': case 'session_end':
+      return keys(args,['browser_session_ref','generation']) && id(args.browser_session_ref) &&
+        integer(args.generation,op==='session_start'?0:1) ? args : null;
     case 'status': case 'stop': return keys(args,[]) ? args : null;
     case 'events': return keys(args,[],['after']) && (!('after' in args) || integer(args.after,0,Number.MAX_SAFE_INTEGER)) ? args : null;
     case 'tab': {
@@ -136,7 +152,13 @@ export async function applyDriveStatement(input:SignedInput,approval:boolean,con
     const security=await driveRpc(db,'drive_security_status',{p_owner:caller.p_owner,p_task:body.task,p_phone:body.device_id},signal);
     const pending=await driveRpc(db,'drive_phone_workers',request,signal);
     if (isObject(security)) {
-      appointmentStatus(security);
+      const {request,...appointment}=security;
+      // Separate RPCs can span a revision. Never pair a preview with an
+      // unrelated card, even when multiple tabs have the same origin.
+      if (!isObject(request) || !Array.isArray(result.requests) || !result.requests.some(row=>
+        isObject(row) && row.ref===request.ref && row.revision===request.revision && row.digest===request.digest &&
+        row.state==='waiting' && row.review==='held')) return {...result,security:null,pending_workers:pending};
+      appointmentStatus(appointment);
       if (isObject(security.case)) {
         const preview=checkedCase(security.case.preview);
         if (security.case.state==='clarification') {
@@ -145,6 +167,7 @@ export async function applyDriveStatement(input:SignedInput,approval:boolean,con
           security.case.choices=['Yes','No'];
         }
       }
+      return {...result,security:appointment,security_request:request,pending_workers:pending};
     }
     return {...result,security,pending_workers:pending};
   }
