@@ -44,6 +44,10 @@ The new Node regression reproduced the denial of a legitimate lost reply. All 19
 
 ## Part C · Phone capabilities, tab opening and Private receipts
 
+The fixture still matches the kit’s `tests/profiles/tab_open_examples.json` at pack/B49 `7ac06f3f21748c241a4c7721d31a72330650aadc` byte for byte. Both SHA-256 digests are `5a1b15bf2e74c62274ddd95d89dbbad1bd02f03ee28ef028a4d227b2c0366f86`. All 14 cases run through the translation tests. The mixed-batch test requires both OS-L62’s resolved target snapshot and OS-L65’s linked opening.
+
+A queued task read now binds the tab lifetime and the exact site approval returned by OS-L64. Refreshing the same observation preserves the read. Revoking the approval or closing the tab retires the pending read even when the same site, short reference and version immediately return with a new grant. The two new failure cases reproduced on the earlier branch. All 44 Private assertions, 513 assertions across the ten plans, both concurrency checks and 26 focused Node cases passed after the correction. Contract generation and the drift check produced no additional changes.
+
 The existing device-result endpoint verifies the enrolled device signature over the exact capabilities_json bytes, the request UUID, owner and device. It rejects duplicate members, unknown capabilities, a replaced key and older reports. A signed empty list withdraws support. The success reply returns the separate driveTasks owner flag, defaulting to false. A report never grants permission.
 
 An optional opening accompanies one tab_open in a v3 action batch. The phone resolves the profile. A task-bound open defaults to standalone with both opener fields null. The ten connector cases preserve the B49 fields unchanged. The four native choices cannot be requested by a chat, as confirmed in Control answers 7739547798 and 7739636568.

@@ -4,7 +4,7 @@
 create function lemma_life.drive_browser_access(p_owner uuid,p_client uuid,p_session uuid,p_args jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare t lemma_life.drive_tasks; actor lemma_life.drive_task_participants; capabilities text[];
- tab lemma_life.drive_task_transient; site text;
+ tab lemma_life.drive_task_transient; site text; scope_ref text;
  denied constant jsonb:='{"code":"denied"}';
 begin
  if not lemma_life.drive_chat_enabled(p_owner) then return denied; end if;
@@ -28,14 +28,15 @@ begin
   select * into tab from lemma_life.drive_task_transient x where x.task_id=t.id and x.generation=t.generation
    and x.category='tab' and x.current_tab and x.expires>clock_timestamp();
   site:=tab.payload->>'site';
-  if site is null or not lemma_life.drive_site_scope_live(t,actor.id,p_session,site)
+  scope_ref:=lemma_life.drive_site_scope_ref(t,actor.id,p_session,site);
+  if site is null or scope_ref is null
     or exists(select 1 from jsonb_array_elements(p_args->'steps') step where step->>'kind' in ('go','tab_open')
       and substring(step->>'url' from '^https://[^/?#]+') is distinct from site)
   then return denied; end if;
-  -- Bind this exact observation and participant epoch across the phone wait.
+  -- Bind this tab lifetime, grant and participant epoch across the phone wait.
   -- The unlogged binding is never part of the command or the MCP response.
   return jsonb_build_object('code','allowed','site',site,'binding',encode(sha256(convert_to(
-   jsonb_build_array(t.id,t.generation,actor.id,actor.epoch,p_session,tab.ref,tab.payload->'tab_version',
+   jsonb_build_array(t.id,t.generation,actor.id,actor.epoch,p_session,scope_ref,tab.instance_id,tab.ref,tab.payload->'tab_version',
       tab.payload->'profile',site)::text,'UTF8')),'hex'));
  elsif exists(select 1 from lemma_life.drive_task_sessions s join lemma_life.drive_tasks dt on dt.id=s.task_id
    where dt.user_id=p_owner and s.browser_session_ref=p_session::text and s.ended is null and s.generation=dt.generation)

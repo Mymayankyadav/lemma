@@ -54,3 +54,19 @@ test('an old device refuses opening and task commands before dispatch with the u
     assert.deepEqual(calls,['drive_chat_browser_begin']);
   }
 });
+
+test('a task-bound v3 batch preserves opening and still needs the resolved target snapshot',()=>{
+  for(const source_kind of ['link','popup']){
+    const opening={source_kind,opener_ref:'t1',opener_version:1};
+    const translated=phoneBrowserArgs('act',{...context,steps:[{check:'e1',checked:true},...steps],opening});
+    assert.deepEqual(translated,{protocol_version:3,...context,opening,steps:[
+      {kind:'check',target_ref:'e1',checked:true},{kind:'tab_open',url},
+    ]});
+    const {protocol_version,...args}=translated;
+    assert.equal(validDeviceCommand({...command,protocol_version,args}),false);
+    const resolved={...args,snapshot_ref:'live-map'};
+    assert.ok(validDeviceCommand({...command,protocol_version,args:resolved}));
+    for(const bad of [{opener_ref:null},{opener_version:null},{source_kind:'standalone'},{profile:'personal'}])
+      assert.equal(validDeviceCommand({...command,protocol_version,args:{...resolved,opening:{...opening,...bad}}}),false);
+  }
+});

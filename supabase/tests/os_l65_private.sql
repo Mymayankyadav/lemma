@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public,extensions,pg_catalog;
-select plan(38);
+select plan(44);
 -- Synthetic active Drive seat and first-party phone. Exercise real RPCs
 -- against the queue, including the legacy database carrier constraints.
 create temp table seat as select gen_random_uuid() owner_id,gen_random_uuid() client_id,
@@ -202,6 +202,32 @@ select is(pg_temp.guard_start(first_read,args)#>>'{command,args,task_ref}',:'tas
  'live grant queues the bound task') from guarded;
 select is(pg_temp.guard_finish(first_read,'https://apply.example.org')#>>'{value,status}','done',
  'live signed origin and generation reach the chat') from guarded;
+-- A refreshed observation remains the same tab. Replacing its signed
+-- authorization or the tab itself must not release a pending old read.
+savepoint original_tab;
+select gen_random_uuid() pending_read \gset
+select pg_temp.guard_start(:'pending_read',args) from guarded;
+select public.drive_task_tab(owner_id,:'task_ref',1,'t1',:'live') from seat;
+select is(pg_temp.guard_finish(:'pending_read','https://apply.example.org')#>>'{value,status}','done',
+ 'a fresh observation of the same tab preserves its pending read');
+rollback to original_tab;
+select pg_temp.guard_start(:'pending_read',args) from guarded;
+update lemma_life.drive_task_grants set revoked=clock_timestamp() where task_id=:'task_id' and resource='site';
+select is(public.drive_owner_apply(owner_id,auth_id,:'approval'::jsonb||jsonb_build_object('statement_id',gen_random_uuid()))->>'accepted',
+ 'true','a new approval independently authorizes the same site') from seat;
+select is(pg_temp.guard_finish(:'pending_read','https://apply.example.org')->>'code','refused',
+ 'a replacement grant does not release an earlier pending read');
+rollback to original_tab;
+select pg_temp.guard_start(:'pending_read',args) from guarded;
+select public.drive_task_tab(owner_id,:'task_ref',1,'t1',null) from seat;
+select public.drive_task_tab(owner_id,:'task_ref',1,'t1',:'live') from seat;
+select is(public.drive_owner_apply(owner_id,auth_id,:'approval'::jsonb||jsonb_build_object('statement_id',gen_random_uuid()))->>'accepted',
+ 'true','a reopened tab has a new independent approval') from seat;
+select is(pg_temp.guard_finish(:'pending_read','https://apply.example.org')->>'code','refused',
+ 'reusing the tab reference, version and site cannot release a closed tab’s read');
+select ok(not exists(select from lemma_life.drive_browser_handoff h join lemma_life.browser_v3_commands v using(user_id,command_id)
+ where v.request_key=:'pending_read'),'an invalidated read retains no pending page or image');
+rollback to original_tab;
 select is(pg_temp.guard_start(sibling,args)#>>'{command,args,generation}','1','bound read carries generation') from guarded;
 select is(pg_temp.guard_finish(sibling,'https://fees.example.org')->>'code','refused',
  'a different signed origin prevents release') from guarded;
