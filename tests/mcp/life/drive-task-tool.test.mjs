@@ -22,6 +22,7 @@ const fixture=(role='main',blocked=false)=>{
     if(name==='drive_task_event_post')return {data:{sequence:5,kind:args.p_body.kind,body:args.p_body,task:base.task_ref,
       from:member.ref,to:[],profile:args.p_profile,transient:args.p_profile==='private'}};
     if(name==='drive_chat_request_worker')return {data:true};
+    if(name==='drive_security_policy')return {data:{policy_facts:blocked==='owner-only'?['policy_unknown']:[]}};
     if(name==='drive_security_nominate')return {data:{ref:'security_001',state:'held'}};
     assert.fail('unexpected RPC '+name);
   }};
@@ -53,6 +54,7 @@ test('membership and generation precede each participant operation including hid
     assert.ok(db.calls.every(c=>['drive_task_member','drive_chat_context'].includes(c.name)));
   }
   assert.deepEqual(await run(fixture(),{op:'appointment_status',...base}),{code:'denied'});
+  assert.deepEqual(await run(fixture('main','owner-only'),{...base,...calls[6]}),{code:'denied'});
 });
 test('task ops follow their verified roles, questions are bounded and reports are marked untrusted',async()=>{
   for(const role of ['worker','main','reviewer','workspace','security'])for(const input of calls){

@@ -53,7 +53,9 @@
       "title": "SecurityScopeMatch",
       "type": "string",
       "enum": [
-        "unknown"
+        "unknown",
+        "matches_scope",
+        "purpose_confirmed"
       ]
     },
     "observations": {
@@ -69,7 +71,8 @@
           "untrusted_influence",
           "conflicting_evidence",
           "owner_request",
-          "scope_unclear"
+          "scope_unclear",
+          "matches_scope"
         ]
       }
     },

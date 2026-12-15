@@ -3,7 +3,7 @@ import type {OAuthCaller} from '../life-profile.ts';
 import {isObject,type JsonObject} from '../life-schema.ts';
 import {driveCaller,driveRpc,requireDriveMember} from './records.ts';
 import {driveRef} from './refs.ts';
-import {securityRoute} from './security-route.ts';
+import {denyReasons,ownerReasons,securityRoute} from './security-route.ts';
 import {assessSecurity,validateSecurityOperation} from './security-assess.ts';
 import {releasedCase} from './security-case.ts';
 
@@ -20,7 +20,14 @@ export function driveSecurity(db:LifeDatabase,caller:OAuthCaller,signal:AbortSig
     async request(task:string,input:JsonObject) {
       await requireDriveMember(db,caller,task,signal,['main','reviewer','workspace']);
       validateSecurityOperation('request_security',input);
-      if (securityRoute({[String(input.trigger)]:true}).route!=='elevated') throw new Error('No review required');
+      // Only a signed phone snapshot can establish the policy facts. A
+      // caller's trigger can raise a review, never lower a stronger route.
+      const {policy_facts:facts}=await rpc('drive_security_policy',task,{p_request:input});
+      const known:readonly string[]=[...denyReasons,...ownerReasons];
+      if (!Array.isArray(facts) || !facts.every(f=>typeof f==='string' && known.includes(f)) ||
+          new Set(facts).size!==facts.length) throw new Error('Policy unavailable');
+      const trusted=Object.fromEntries(facts.map(f=>[f,true]));
+      if (securityRoute({...trusted,[String(input.trigger)]:true}).route!=='elevated') throw new Error('No review required');
       return rpc('drive_security_nominate',task,{p_request:input});
     },
     async join(task:string,input:JsonObject) {

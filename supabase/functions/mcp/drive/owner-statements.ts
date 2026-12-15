@@ -1,7 +1,8 @@
+import snapshotSchema from '../../../../contracts/v2/drive-tab-snapshot.schema.json' with {type:'json'};
 import {verifyEnrolledP256} from '../../../../src/features/security/rules/signature.ts';
 import {deviceStatementFrame,hasUniqueJsonMembers} from '../life-device-signature.ts';
 import type {LifeDatabase} from '../life-gateway.ts';
-import {isObject,matchesInput,uuid,type JsonObject} from '../life-schema.ts';
+import {isObject,matchesInput,uuid,type InputSchema,type JsonObject} from '../life-schema.ts';
 import {appointmentStatus,checkedCase} from './security-case.ts';
 import {questionFor} from './security-assess.ts';
 import {validBinding} from './decisions.ts';
@@ -73,8 +74,11 @@ function deviceArgs(op:string,args:JsonObject):JsonObject|null {
       const {tab_ref,generation,snapshot}=args;
       if (!keys(args,['tab_ref','generation','snapshot']) || !integer(generation) ||
           typeof tab_ref!=='string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(tab_ref)) return null;
-      return snapshot===null || (isObject(snapshot) && keys(snapshot,['profile','tab_version','site','frame','field','recipient']) &&
-        validBinding({tab_ref,generation,...snapshot})) ? args : null;
+      if (snapshot===null) return args;
+      if (!isObject(snapshot) || !matchesInput(snapshotSchema as InputSchema,snapshot)) return null;
+      const {profile,tab_version,site,frame,field,recipient,policy_facts}=snapshot;
+      if (Array.isArray(policy_facts) && new Set(policy_facts).size!==policy_facts.length) return null;
+      return validBinding({tab_ref,generation,profile,tab_version,site,frame,field,recipient}) ? args : null;
     }
     case 'say': {
       const {text,to,answer_to,...context}=args;
@@ -135,7 +139,11 @@ export async function applyDriveStatement(input:SignedInput,approval:boolean,con
       appointmentStatus(security);
       if (isObject(security.case)) {
         const preview=checkedCase(security.case.preview);
-        if (security.case.state==='clarification') security.case.question=questionFor(preview.unknowns[0]);
+        if (security.case.state==='clarification') {
+          if (!id(security.case.answer_to)) throw new Error('Missing clarification');
+          security.case.question=questionFor(preview.unknowns[0]);
+          security.case.choices=['Yes','No'];
+        }
       }
     }
     return {...result,security,pending_workers:pending};

@@ -1008,6 +1008,8 @@ export type DriveParticipantRole = "main" | "reviewer" | "workspace" | "security
 
 export type DriveParticipantState = "requested" | "active" | "revoked" | "closed" | "expired"
 
+export type DrivePolicyFact = "prohibited_destination" | "revoked_grant" | "raw_secrets" | "off_task_disclosure" | "untrusted_only" | "payment" | "order" | "final_declaration" | "submission" | "human_check" | "unsupported_sign_in" | "unverifiable_effect"
+
 export interface DriveQuestionEvent {
   readonly kind: "question"
   readonly id: string
@@ -1060,7 +1062,19 @@ export interface DriveSignedDecision {
   readonly outcome: DriveDecisionOutcome
 }
 
+export type DriveSnapshotProfile = "private" | "personal"
+
 export type DriveTabProfile = "private" | "personal"
+
+export interface DriveTabSnapshot {
+  readonly profile: DriveSnapshotProfile
+  readonly tab_version: number
+  readonly site: string
+  readonly frame: string
+  readonly field: string
+  readonly recipient: string
+  readonly policy_facts?: ReadonlyArray<DrivePolicyFact>
+}
 
 export interface DriveTaskFileVersionRecord {
   readonly kind: "file_version"
@@ -1816,13 +1830,13 @@ export interface SecurityFactRequest {
 
 export type SecurityNominationState = "invited" | "reserved" | "confirmed" | "ended" | "expired" | "replaced" | "revoked"
 
-export type SecurityObservation = "private_transfer" | "combined_disclosure" | "untrusted_influence" | "conflicting_evidence" | "owner_request" | "scope_unclear"
+export type SecurityObservation = "private_transfer" | "combined_disclosure" | "untrusted_influence" | "conflicting_evidence" | "owner_request" | "scope_unclear" | "matches_scope"
 
 export type SecurityOutcome = "no_objection" | "concern" | "owner_only"
 
 export type SecurityRequestTrigger = "private_transfer" | "combined_disclosure" | "untrusted_influence" | "conflicting_evidence" | "owner_request"
 
-export type SecurityScopeMatch = "unknown"
+export type SecurityScopeMatch = "unknown" | "matches_scope" | "purpose_confirmed"
 
 export type SecurityTargetRelation = "unknown" | "expected_site"
 

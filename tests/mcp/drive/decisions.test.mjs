@@ -93,3 +93,56 @@ test('MCP exposes only proposal and returns no URL, owner operation or storage c
     {ref:'request_fixture',revision:1,digest:'c'.repeat(64)});
   await assert.rejects(service.proposeUse(task,{...fixtures.valid[0].binding,site:'https://fixture.invalid/path'}));
 });
+
+test('signed device tab classifications reach live policy while altered, unsigned and malformed snapshots fail',async()=>{
+  const {default:snapshots}=await import('../../../contracts/v2/drive-tab-snapshot.fixtures.json',{with:{type:'json'}});
+  const {default:definition}=await import('../../../contracts/v2/drive-tab-snapshot.schema.json',{with:{type:'json'}});
+  const validate=new Ajv2020({strict:true}).compile(definition);
+  const packet=snapshot=>({device_id:device,statement_id:uuid(),expires_at:new Date(Date.now()+60000).toISOString(),
+    op:'tab',task:'task_fixture',args:{generation:1,tab_ref:'tab_fixture',snapshot}});
+  let accepted=0;
+  for(const snapshot of snapshots.valid){
+    assert.ok(validate(snapshot),JSON.stringify(validate.errors));
+    const input=signed(packet(snapshot),'lemma.drive-device.v1');
+    const rpc=input.db.rpc;
+    input.db.rpc=async(name,args)=>{
+      if(name==='drive_device_authority') return rpc(name,args);
+      assert.equal(name,'drive_phone_action');
+      assert.equal(args.p_statement.action,'tab');
+      assert.equal(args.p_statement.key_id,authority.keyId);
+      assert.deepEqual(args.p_statement.args.snapshot,snapshot);
+      accepted++;
+      return {data:true};
+    };
+    assert.equal(await applyDriveStatement(input,false),true);
+    assert.equal(await applyDriveStatement({...input,signature:''},false),null);
+    const changed=JSON.parse(input.json);
+    changed.args.snapshot.policy_facts=snapshot.policy_facts?.length ? [] : ['payment'];
+    assert.equal(await applyDriveStatement({...input,json:JSON.stringify(changed)},false),null);
+  }
+  assert.equal(accepted,snapshots.valid.length);
+  for(const snapshot of snapshots.invalid){
+    assert.equal(validate(snapshot),false);
+    assert.equal(await applyDriveStatement(signed(packet(snapshot),'lemma.drive-device.v1'),false),null);
+  }
+  const duplicate={...snapshots.valid[0],policy_facts:['order','order']};
+  assert.equal(await applyDriveStatement(signed(packet(duplicate),'lemma.drive-device.v1'),false),null);
+});
+
+test('a clarification is forwarded by the enrolled device only with the signed answer and question UUID',async()=>{
+  const packet={device_id:device,statement_id:uuid(),expires_at:new Date(Date.now()+60000).toISOString(),
+    op:'say',task:'task_fixture',args:{text:'Yes',answer_to:uuid(),to:[]}};
+  const input=signed(packet,'lemma.drive-device.v1');
+  const rpc=input.db.rpc;
+  input.db.rpc=async(name,args)=>{
+    if(name==='drive_device_authority') return rpc(name,args);
+    assert.equal(name,'drive_phone_action');
+    assert.deepEqual(args.p_statement.args,{body:{kind:'answer',text:'Yes',answer_to:packet.args.answer_to},to:[]});
+    return {data:{state:'preview'}};
+  };
+  assert.deepEqual(await applyDriveStatement(input,false),{state:'preview'});
+  for(const change of [{text:'No'},{answer_to:uuid()}]){
+    const json=JSON.stringify({...packet,args:{...packet.args,...change}});
+    assert.equal(await applyDriveStatement({...input,json},false),null);
+  }
+});

@@ -16,7 +16,7 @@ import {useMoneyLocked} from '../money/appLock';
 import {useAmountsRevealed} from '../money/amountReveal';
 import {useMoneySnapshot} from '../../data/money/queries';
 import {AiSettingsPanel} from '../settings/v8/AiSettings';
-import {browserRequestId,canDecide,canUndo,pendingRequest,secondsRemaining,splitInbox} from './aiInboxModel';
+import {browserRequestId,canDecide,canUndo,driveRequestLink,pendingRequest,secondsRemaining,splitInbox} from './aiInboxModel';
 import {useAiCommand,useApprovalInbox,useBrowserInboxAction} from './useAiInbox';
 import './aiInbox.css';
 
@@ -63,6 +63,18 @@ export function ApprovalRow({row,now,busy,hidden,onDecision,onUndo,onBrowser}:{r
  const pending=pendingRequest(row,now),preview=object(row.preview),payload=object(preview.payload);
  const clarify=row.kind==='clarify',choices=Array.isArray(payload.options)?payload.options.map(object):[];
  const [draft,setDraft]=useState<Record<string,string>|null>(null);
+ if(row.family==='drive_request'){
+  const link=driveRequestLink(row,now);
+  if(hidden||!link)return null;
+  return <li className="ai-inbox-row">
+   <span className="ai-family" data-family="drive_request">Drive</span>
+   <p>Review this request in the browser on your enrolled phone.</p>
+   <p>Expires in {secondsRemaining(row.expires_at,now)}</p>
+   <a href={link} referrerPolicy="no-referrer" onClick={event=>{
+    if(busy||driveRequestLink(row,Date.now())!==link)event.preventDefault();
+   }}>Open Drive on phone</a>
+  </li>;
+ }
  const editable=row.family==='study'&&['card','card_edit'].includes(row.kind)?['front','back']:row.kind==='task'?['title','body']:row.kind==='tag'?['name','description']:row.kind==='watch'?['title','criteria']:row.kind==='spending'?['merchant','value_on','amount_minor']:[];
  const initial=(key:string)=>field(payload[key])??(key==='front'?row.currentCard?.front:key==='back'?row.currentCard?.back:undefined)??'';
  const changes:Record<string,Json>={};

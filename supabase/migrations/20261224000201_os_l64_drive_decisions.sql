@@ -40,6 +40,17 @@ create table lemma_life.drive_task_receipts (
 revoke insert, update, delete, truncate on lemma_life.drive_task_receipts from anon, authenticated;
 alter table lemma_life.drive_task_receipts enable row level security;
 
+-- A durable audit is metadata only. The v2 binding's site is a full
+-- origin. There is no signed Gecko registrable domain in the current host.
+create table lemma_life.drive_action_audit (
+ task_id uuid not null references lemma_life.drive_tasks(id) on delete cascade,
+ kind text not null check(kind in ('send','save','read_access','add','export')),
+ outcome text not null check(outcome in ('approved','denied','claimed','confirmed','failed','uncertain')),
+ created_at timestamptz not null default clock_timestamp(), registrable_domain text
+);
+revoke insert, update, delete, truncate on lemma_life.drive_action_audit from anon, authenticated;
+alter table lemma_life.drive_action_audit enable row level security;
+
 create view lemma_life.drive_requests_all with (security_invoker=true) as
  select task_id,ref,revision,digest,tier,effect,binding,consequence,actor,expires,created_at,state,review
  from lemma_life.drive_task_requests
@@ -62,14 +73,23 @@ end
 $$;
 revoke all on function lemma_life.drive_request_state(lemma_life.drive_requests_all,text,text) from public,anon,authenticated,service_role;
 
+-- Policy information travels only through the signed tab snapshot. A
+-- missing result is distinct from a positive classification with no blockers.
+create function lemma_life.drive_tab_policy(t lemma_life.drive_tasks,b jsonb)
+returns jsonb language sql security definer set search_path='' as $$
+ select x.payload->'policy_facts' from lemma_life.drive_task_transient x
+ where x.task_id=t.id and x.generation=t.generation and x.category='tab'
+  and x.ref=b->>'tab_ref' and x.expires>clock_timestamp()
+  and x.payload @> (b-array['tab_ref','generation','file_ref','file_version'])
+  and (b->>'generation')::int=t.generation and lemma_life.drive_live_session(t)
+$$;
+revoke all on function lemma_life.drive_tab_policy(lemma_life.drive_tasks,jsonb) from public,anon,authenticated,service_role;
+
 -- Check the live target before issue, approval AND dispatch. A later admitted
 -- artifact, a removed grant or a revoked caller invalidates the binding.
 create function lemma_life.drive_binding_live(t lemma_life.drive_tasks,p_actor text,b jsonb)
 returns boolean language sql security definer set search_path='' as $$
- select lemma_life.drive_live_session(t) and (b->>'generation')::int=t.generation
- and exists(select 1 from lemma_life.drive_task_transient x where x.task_id=t.id and x.generation=t.generation
-  and x.category='tab' and x.ref=b->>'tab_ref' and x.expires>clock_timestamp()
-  and x.payload @> (b-array['tab_ref','generation','file_ref','file_version']))
+ select lemma_life.drive_tab_policy(t,b) is not distinct from '[]'::jsonb
  and exists(select 1 from lemma_life.drive_task_participants p
   join public.life_clients c on c.user_id=t.user_id and c.oauth_client_id::text=p.principal and c.status='active'
   where p.task_id=t.id and p.ref=p_actor and p.state='active' and p.role in ('main','workspace')
@@ -278,6 +298,8 @@ begin
   insert into lemma_life.drive_task_transient(task_id,generation,tab_ref,category,ref,revision,payload,expires)
    values(t.id,t.generation,r.binding->>'tab_ref',category,r.ref,r.revision,item,clock_timestamp()+interval '30 minutes');
  end if;
+ insert into lemma_life.drive_action_audit(task_id,kind,outcome,registrable_domain)
+  values(t.id,r.effect,coalesce(item->>'outcome',next_state),null);
  perform lemma_life.drive_request_state(r,next_state);
  return item;
 end
@@ -464,6 +486,10 @@ begin
  elsif op='status' then
   return lemma_life.drive_phone_status(t);
  elsif op='say' then
+  if a#>>'{body,kind}'='answer' and exists(select 1 from lemma_life.drive_task_transient x
+    where x.task_id=t.id and x.category='case' and x.payload->>'answer_to'=a#>>'{body,answer_to}') then
+   return lemma_life.drive_security_answer(t,phone,a);
+  end if;
   result:=public.drive_task_event_post(p_owner,t.ref,null,a->'body',array(select jsonb_array_elements_text(a->'to')),
     a->>'tab_ref',a->>'profile',(a->>'generation')::int);
   return result;

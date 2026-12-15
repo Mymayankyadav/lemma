@@ -133,6 +133,24 @@ end
 $$;
 revoke all on function lemma_life.drive_security_live(lemma_life.drive_tasks,lemma_life.drive_security_nominations) from public,anon,authenticated,service_role;
 
+-- The service reads the native classification only for this exact revision.
+-- Nomination independently rechecks the same live state under the task lock.
+create function public.drive_security_policy(p_owner uuid,p_task text,p_client uuid,p_request jsonb)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare t lemma_life.drive_tasks; actor lemma_life.drive_task_participants; r lemma_life.drive_requests_all;
+begin
+ t:=lemma_life.drive_task_lock(p_owner,p_task);
+ actor:=lemma_life.drive_task_actor(t.id,p_client);
+ select * into r from lemma_life.drive_requests_all where task_id=t.id and ref=p_request->>'ref' order by revision desc limit 1;
+ if not found or actor.role not in ('main','workspace','reviewer') or r.state<>'waiting'
+  or r.revision is distinct from (p_request->>'revision')::int or r.digest is distinct from p_request->>'digest'
+  or r.expires<=clock_timestamp() then raise exception 'Review unavailable' using errcode='42501'; end if;
+ return jsonb_build_object('policy_facts',lemma_life.drive_tab_policy(t,r.binding));
+end
+$$;
+revoke all on function public.drive_security_policy(uuid,text,uuid,jsonb) from public,anon,authenticated;
+grant execute on function public.drive_security_policy(uuid,text,uuid,jsonb) to service_role;
+
 create function public.drive_security_nominate(p_owner uuid,p_task text,p_client uuid,p_request jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare t lemma_life.drive_tasks; actor lemma_life.drive_task_participants; n lemma_life.drive_security_nominations;
@@ -143,6 +161,7 @@ begin
  select * into r from lemma_life.drive_requests_all where task_id=t.id and ref=p_request->>'ref' order by revision desc limit 1;
  if not found or actor.role not in ('main','reviewer','workspace') or p_request->>'kind' is distinct from 'request_security'
   or r.revision is distinct from (p_request->>'revision')::int or r.digest is distinct from p_request->>'digest'
+  or p_request-array['kind','ref','revision','digest','trigger']<>'{}'
   or r.state<>'waiting' or r.expires<=clock_timestamp() or r.review='satisfied'
   or lemma_life.drive_binding_live(t,r.actor,r.binding) is not true
  then raise exception 'Review unavailable' using errcode='42501'; end if;
@@ -218,7 +237,7 @@ revoke all on function lemma_life.drive_appointment_digest(lemma_life.drive_secu
 create function public.drive_security_status(p_owner uuid,p_task text,p_phone uuid)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare t lemma_life.drive_tasks; n lemma_life.drive_security_nominations; c lemma_life.drive_security_cases;
- a lemma_life.drive_security_appointments; preview jsonb;
+ a lemma_life.drive_security_appointments; preview jsonb; question text;
 begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  select * into n from lemma_life.drive_security_nominations where task_id=t.id and state in ('invited','reserved','confirmed');
@@ -230,13 +249,14 @@ begin
  select * into a from lemma_life.drive_security_appointments where task_id=t.id and epoch=n.epoch;
  select * into c from lemma_life.drive_security_cases where task_id=t.id and epoch=n.epoch;
  if c.ref is not null then
-  select payload->'preview' into preview from lemma_life.drive_task_transient where task_id=t.id and category='case' and ref=n.ref;
+  select payload->'preview',payload->>'answer_to' into preview,question from lemma_life.drive_task_transient
+   where task_id=t.id and category='case' and ref=n.ref;
  end if;
  return jsonb_strip_nulls(jsonb_build_object('kind','appointment_status','ref',n.ref,'epoch',n.epoch,'state',n.state,
   'revision',n.epoch,'digest',lemma_life.drive_appointment_digest(n),'candidate',n.candidate,'provider',n.provider,
   'purpose',n.purpose,'evidence_classes',n.evidence_classes,'expires_at',coalesce(a.expires,n.expires),
   'case',case when c.ref is not null then jsonb_build_object('ref',c.ref,'revision',c.revision,
-   'digest',c.preview_digest,'preview',preview,'state',c.state,'expires_at',coalesce(c.deadline,a.expires)) end));
+   'digest',c.preview_digest,'preview',preview,'state',c.state,'answer_to',question,'expires_at',coalesce(c.deadline,a.expires)) end));
 end
 $$;
 revoke all on function public.drive_security_status(uuid,text,uuid) from public,anon,authenticated;
@@ -289,7 +309,7 @@ begin
    perform lemma_life.drive_security_end(n,'ended');
    return jsonb_build_object('state','ended');
   end if;
-  if act<>'release' or c.state not in ('preview','clarification') then raise exception 'Release unavailable'; end if;
+  if act<>'release' or c.state<>'preview' then raise exception 'Release unavailable'; end if;
   started:=clock_timestamp(); until_at:=least(a.expires,started+interval '2 minutes');
   update lemma_life.drive_security_cases set state='released',released_at=started,deadline=until_at,
    binding_hash=lemma_life.drive_security_binding(t,n,r,preview,until_at) where task_id=t.id and epoch=n.epoch;
@@ -343,7 +363,7 @@ begin
  perform lemma_life.drive_security_log(n,n.candidate,result,answer_ref);
  if result='need_fact' then
   preview:=preview||jsonb_build_object('unknowns',jsonb_build_array(p_answer->>'fact'));
-  update lemma_life.drive_task_transient set payload=payload||jsonb_build_object('preview',preview)
+  update lemma_life.drive_task_transient set payload=payload||jsonb_build_object('preview',preview,'answer_to',gen_random_uuid())
    where task_id=t.id and category='case' and ref=n.ref;
   update lemma_life.drive_security_cases set state='clarification',revision=2,released_at=null,deadline=null,
    preview_digest=lemma_life.drive_security_hash(preview),binding_hash=lemma_life.drive_security_binding(t,n,r,preview,a.expires)
@@ -358,6 +378,56 @@ end
 $$;
 revoke all on function public.drive_security_review(uuid,text,uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.drive_security_review(uuid,text,uuid,jsonb) to service_role;
+
+-- A signed Owner reply uses the existing answer_to carrier. Never append
+-- either the question or the answer to the ordinary participant thread.
+create function lemma_life.drive_security_answer(t lemma_life.drive_tasks,phone uuid,args jsonb)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare n lemma_life.drive_security_nominations; r lemma_life.drive_requests_all; c lemma_life.drive_security_cases;
+ a lemma_life.drive_security_appointments; preview jsonb; fact text; answer text:=args#>>'{body,text}';
+begin
+ select * into n from lemma_life.drive_security_nominations where task_id=t.id and state='confirmed' for update;
+ if not found or not lemma_life.drive_security_live(t,n) or (answer in ('Yes','No')) is not true
+  or args#>>'{body,kind}' is distinct from 'answer'
+  or (args->'to'='[]'::jsonb or args->'to'=jsonb_build_array(n.candidate)) is not true
+  or not exists(select 1 from public.life_browser_sessions b join lemma_life.drive_task_sessions ds
+   on ds.browser_session_ref=b.id::text and ds.task_id=t.id and ds.generation=t.generation and ds.ended is null
+   where b.user_id=t.user_id and b.device_id=phone)
+ then raise exception 'Clarification unavailable' using errcode='42501'; end if;
+ r:=lemma_life.drive_security_request(n);
+ select * into strict c from lemma_life.drive_security_cases where task_id=t.id and epoch=n.epoch for update;
+ select * into strict a from lemma_life.drive_security_appointments where task_id=t.id and epoch=n.epoch;
+ select payload->'preview' into preview from lemma_life.drive_task_transient
+  where task_id=t.id and generation=t.generation and category='case' and ref=n.ref and expires>clock_timestamp()
+   and payload->>'answer_to'=args#>>'{body,answer_to}';
+ if not found or c.state<>'clarification' or c.revision<>2
+  or c.preview_digest is distinct from lemma_life.drive_security_hash(preview)
+  or c.binding_hash is distinct from lemma_life.drive_security_binding(t,n,r,preview,a.expires)
+  or (args?'generation' and (args->>'generation')::integer is distinct from t.generation)
+  or (args?'profile' and args->>'profile' is distinct from r.binding->>'profile')
+  or (args?'tab_ref' and args->>'tab_ref' is distinct from r.binding->>'tab_ref')
+ then raise exception 'Clarification changed' using errcode='42501'; end if;
+ if answer='No' then
+  perform lemma_life.drive_request_state(r,'cancelled','blocked');
+  perform lemma_life.drive_security_end(n,'ended');
+  return jsonb_build_object('state','ended');
+ end if;
+ fact:=preview#>>'{unknowns,0}';
+ -- Preserve the other unresolved fact. Never infer scope from destination,
+ -- nor a destination from the Owner's confirmation of purpose.
+ if fact='destination' then preview:=preview||'{"target_relation":"expected_site","unknowns":["scope"]}';
+ elsif fact='scope' then preview:=preview||'{"scope_match":"matches_scope","observations":["matches_scope"],"unknowns":["destination"]}';
+ elsif fact='purpose' then preview:=preview||'{"scope_match":"purpose_confirmed","unknowns":["scope"]}';
+ else raise exception 'Unknown fact'; end if;
+ update lemma_life.drive_task_transient set payload=(payload-'answer_to')||jsonb_build_object('preview',preview)
+  where task_id=t.id and category='case' and ref=n.ref;
+ update lemma_life.drive_security_cases set state='preview',preview_digest=lemma_life.drive_security_hash(preview),
+   binding_hash=lemma_life.drive_security_binding(t,n,r,preview,a.expires) where task_id=t.id and epoch=n.epoch;
+ perform lemma_life.drive_security_log(n,'owner','clarified');
+ return jsonb_build_object('state','preview');
+end
+$$;
+revoke all on function lemma_life.drive_security_answer(lemma_life.drive_tasks,uuid,jsonb) from public,anon,authenticated,service_role;
 
 create function lemma_life.drive_security_sweep()
 returns void language plpgsql security definer set search_path='' as $$

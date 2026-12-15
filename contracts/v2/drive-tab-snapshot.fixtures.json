@@ -1,0 +1,140 @@
+{
+  "valid": [
+    {
+      "profile": "private",
+      "tab_version": 1,
+      "site": "https://example.org",
+      "frame": "top",
+      "field": "upload",
+      "recipient": "admissions"
+    },
+    {
+      "profile": "private",
+      "tab_version": 1,
+      "site": "https://example.org",
+      "frame": "top",
+      "field": "upload",
+      "recipient": "admissions",
+      "policy_facts": []
+    },
+    {
+      "profile": "private",
+      "tab_version": 1,
+      "site": "https://example.org",
+      "frame": "top",
+      "field": "upload",
+      "recipient": "admissions",
+      "policy_facts": [
+        "prohibited_destination",
+        "revoked_grant",
+        "raw_secrets",
+        "off_task_disclosure",
+        "untrusted_only",
+        "payment",
+        "order",
+        "final_declaration",
+        "submission",
+        "human_check",
+        "unsupported_sign_in",
+        "unverifiable_effect"
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "profile": "private",
+      "tab_version": 1,
+      "site": "https://example.org",
+      "frame": "top",
+      "field": "upload",
+      "recipient": "admissions",
+      "policy_facts": [
+        "payment",
+        "unrecognized"
+      ]
+    },
+    {
+      "profile": "private",
+      "tab_version": 1,
+      "site": "https://example.org",
+      "frame": "top",
+      "field": "upload",
+      "recipient": "admissions",
+      "policy_facts": [
+        false
+      ]
+    },
+    {
+      "profile": "private",
+      "tab_version": 1,
+      "site": "https://example.org",
+      "frame": "top",
+      "field": "upload",
+      "recipient": "admissions",
+      "policy_facts": [
+        "allow"
+      ]
+    },
+    {
+      "profile": "private",
+      "tab_version": 1,
+      "site": "https://example.org",
+      "frame": "top",
+      "field": "upload",
+      "recipient": "admissions",
+      "policy_facts": [
+        "private_transfer"
+      ]
+    },
+    {
+      "profile": "private",
+      "tab_version": 1,
+      "site": "https://example.org",
+      "frame": "top",
+      "field": "upload",
+      "recipient": "admissions",
+      "policy_facts": null
+    },
+    {
+      "profile": "private",
+      "tab_version": 1,
+      "site": "https://example.org",
+      "frame": "top",
+      "field": "upload",
+      "recipient": "admissions",
+      "policy_facts": [
+        "prohibited_destination",
+        "revoked_grant",
+        "raw_secrets",
+        "off_task_disclosure",
+        "untrusted_only",
+        "payment",
+        "order",
+        "final_declaration",
+        "submission",
+        "human_check",
+        "unsupported_sign_in",
+        "unverifiable_effect",
+        "order"
+      ]
+    },
+    {
+      "profile": "private",
+      "tab_version": 0,
+      "site": "https://example.org",
+      "frame": "top",
+      "field": "upload",
+      "recipient": "admissions"
+    },
+    {
+      "profile": "private",
+      "tab_version": 1,
+      "site": "https://example.org",
+      "frame": "top",
+      "field": "upload",
+      "recipient": "admissions",
+      "policy_facts": [],
+      "permission": "all"
+    }
+  ]
+}
