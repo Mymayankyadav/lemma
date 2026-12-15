@@ -1,8 +1,29 @@
-import type {ApprovalInboxRow} from '../../data/approval-inbox';
+import type {ApprovalInboxRow,MoneyCategoryTransaction} from '../../data/approval-inbox';
 export const appliedByAi=(row:ApprovalInboxRow)=>row.status==='approved'&&(row.decided_by==='ai_on_request'||row.decided_by?.startsWith('policy:')===true);
 export const pendingRequest=(row:ApprovalInboxRow,now:number)=>row.status==='pending'&&(!row.expires_at||Date.parse(row.expires_at)>now);
+const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
+export function categoryTransactions(row:ApprovalInboxRow):MoneyCategoryTransaction[]{
+ const values=row.family==='money'&&row.kind==='categorise'?object(row.preview).transactions:null;
+ return Array.isArray(values)?values.filter(value=>value&&typeof value==='object'&&!Array.isArray(value)):[];
+}
+/** An incomplete preview cannot be approved individually or by a capture's Approve all. */
+export function categoryPreviewComplete(row:ApprovalInboxRow){
+ const items=object(object(row.preview).patch).items,transactions=categoryTransactions(row);
+ if(!Array.isArray(items)||items.length<1||items.length>50||transactions.length!==items.length)return false;
+ return transactions.every((transaction,index)=>{
+  const item=object(items[index]),categories=transaction.categories;
+  if(!Number.isSafeInteger(transaction.entry_no)||(transaction.entry_no??0)<1||String(item.entryNo)!==String(transaction.entry_no)
+   ||typeof transaction.merchant!=='string'||typeof transaction.value_on!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(transaction.value_on)
+   ||!Number.isSafeInteger(transaction.amount_minor)||typeof transaction.currency!=='string'||!/^[A-Z]{3}$/.test(transaction.currency)
+   ||!Array.isArray(categories)||!categories.length||categories.some(category=>!category||typeof category.label!=='string'||!category.label.trim()))return false;
+  if('splits' in item)return Array.isArray(item.splits)&&item.splits.length===categories.length&&item.splits.every((split,index)=>
+   Number.isSafeInteger(object(split).amountBaseMinor)&&object(split).amountBaseMinor===categories[index].amount_minor);
+  return typeof item.categoryKey==='string'&&categories.length===1&&categories[0].amount_minor===null;
+ });
+}
 export function canDecide(row:ApprovalInboxRow,now:number,decision:'approve'|'reject'='approve'){
  if(!pendingRequest(row,now)||row.family==='access'||row.family==='browser')return false;
+ if(row.family==='money'&&row.kind==='categorise'&&decision==='approve')return categoryPreviewComplete(row);
  if(row.family!=='life'||row.request_id.startsWith('ai:'))return true;
  return ['task','memory','collection'].includes(row.kind)||(row.kind==='capture'&&decision==='reject');
 }

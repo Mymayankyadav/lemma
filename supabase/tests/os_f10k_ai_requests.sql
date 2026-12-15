@@ -534,6 +534,103 @@ begin
     end if;
   end;
 
+  -- Categorisation previews resolve every entry and category through the owner
+  -- ledger. Proposed split amounts are separate from the actual account posting.
+  declare
+    preview_id uuid:=gen_random_uuid();
+    second_id uuid:=gen_random_uuid();
+    counterparty uuid:=gen_random_uuid();
+    foreign_account uuid:=gen_random_uuid();
+    foreign_id uuid:=gen_random_uuid();
+    foreign_category uuid:=gen_random_uuid();
+    foreign_session uuid:=gen_random_uuid();
+    first_no bigint;
+    second_no bigint;
+    foreign_no bigint;
+    category_a public.money_categories;
+    category_b public.money_categories;
+    projection jsonb;
+  begin
+    select entry_no into strict first_no from public.money_entries
+      where user_id=u and kind='purchase' and merchant_text='Campus Cafe';
+    select * into strict category_a from public.money_categories
+      where user_id=u and kind='expense' order by key limit 1;
+    select * into strict category_b from public.money_categories
+      where user_id=u and kind='expense' and id<>category_a.id order by key limit 1;
+    insert into public.money_counterparties(user_id,id,name_text) values(u,counterparty,'Transit kiosk');
+    perform lemma_money.create_entry(u,second_id,jsonb_build_object('accountId',acct,'valueOn','2026-12-02',
+      'amountMinor',-2200,'currency','INR','counterpartyId',counterparty),'app',null,'reported');
+    select entry_no into strict second_no from public.money_entries where user_id=u and id=second_id;
+    insert into public.money_proposals(user_id,id,kind,title,patch,reason,snapshot_hash,expires_at)
+      values(u,preview_id,'categorise','Two purchase categories',jsonb_build_object('items',jsonb_build_array(
+        jsonb_build_object('entryNo',first_no,'categoryKey',category_a.key),
+        jsonb_build_object('entryNo',second_no,'splits',jsonb_build_array(
+          jsonb_build_object('categoryId',category_a.id,'amountBaseMinor',1200),
+          jsonb_build_object('categoryId',category_b.id,'amountBaseMinor',1000))))),
+        'Preview regression','preview-regression',now()+interval '1 day');
+    set local role authenticated;
+    select preview->'transactions' into projection from public.approval_inbox where request_id='money:'||preview_id;
+    if jsonb_array_length(projection) is distinct from 2
+      or projection#>>'{0,entry_no}' is distinct from first_no::text
+      or projection#>>'{0,merchant}' is distinct from 'Campus Cafe'
+      or projection#>>'{0,amount_minor}' is distinct from '-45000'
+      or projection#>>'{0,currency}' is distinct from 'INR'
+      or projection#>>'{0,value_on}' is distinct from '2026-12-01'
+      or projection#>>'{0,categories,0,label}' is distinct from category_a.label_text
+      or projection#>>'{1,entry_no}' is distinct from second_no::text
+      or projection#>>'{1,merchant}' is distinct from 'Transit kiosk'
+      or projection#>>'{1,amount_minor}' is distinct from '-2200'
+      or projection#>>'{1,value_on}' is distinct from '2026-12-02'
+      or jsonb_array_length(projection#>'{1,categories}') is distinct from 2
+      or projection#>>'{1,categories,0,label}' is distinct from category_a.label_text
+      or projection#>>'{1,categories,0,amount_minor}' is distinct from '1200'
+      or projection#>>'{1,categories,1,label}' is distinct from category_b.label_text
+      or projection#>>'{1,categories,1,amount_minor}' is distinct from '1000' then
+      raise exception 'Inbox categorise preview misses owner transaction details: %',projection;
+    end if;
+    reset role;
+
+    perform lemma_money.command(v,jsonb_build_object('operationId',gen_random_uuid(),'schemaVersion',1,
+      'resource','money_accounts','operation','create','target',jsonb_build_object('id',foreign_account),
+      'expectedVersion',0,'patch',jsonb_build_object('kind','cash','label','Other wallet',
+        'openingBalanceMinor',100000,'openingOn','2026-01-01')),'app',null);
+    perform lemma_money.create_entry(v,foreign_id,jsonb_build_object('accountId',foreign_account,'valueOn','2026-12-03',
+      'amountMinor',-3300,'currency','INR','merchantText','Other owner merchant'),'app',null,'reported');
+    select entry_no into strict foreign_no from public.money_entries where user_id=v and id=foreign_id;
+    insert into public.money_categories(user_id,id,kind,key,label_text)
+      values(v,foreign_category,'expense','preview-private','Other owner category');
+    update public.money_proposals set patch=jsonb_build_object('items',jsonb_build_array(
+      null,'malformed',jsonb_build_object('entryNo','999999999999999999999999999999'),
+      jsonb_build_object('entryNo',foreign_no,'categoryKey',category_a.key),
+      jsonb_build_object('entryNo',first_no,'splits',jsonb_build_array(jsonb_build_object(
+        'categoryId',foreign_category,'amountBaseMinor',45000))),
+      jsonb_build_object('entryNo',first_no,'splits',null,'categoryKey',category_a.key))) where id=preview_id;
+    set local role authenticated;
+    select preview->'transactions' into projection from public.approval_inbox where request_id='money:'||preview_id;
+    if jsonb_array_length(projection) is distinct from 6
+      or projection#>>'{3,entry_no}' is not null or projection#>>'{3,amount_minor}' is not null
+      or projection#>>'{4,categories,0,label}' is not null
+      or projection#>'{5,categories}' is distinct from '[]'::jsonb
+      or projection::text like '%Other owner merchant%' or projection::text like '%Other owner category%' then
+      raise exception 'Unresolved category preview lost item identity or exposed another owner: %',projection;
+    end if;
+    reset role;
+    update public.money_proposals set patch='{"items":"malformed"}' where id=preview_id;
+    set local role authenticated;
+    if (select preview->'transactions' from public.approval_inbox where request_id='money:'||preview_id)
+      is distinct from '[]'::jsonb then raise exception 'Malformed category items broke the Inbox'; end if;
+    reset role;
+    insert into auth.sessions(id,user_id) values(foreign_session,v);
+    perform set_config('request.jwt.claims',jsonb_build_object('iss','https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1',
+      'role','authenticated','aud','authenticated','is_anonymous',false,'sub',v,'session_id',foreign_session)::text,true);
+    set local role authenticated;
+    if exists(select 1 from public.approval_inbox where request_id='money:'||preview_id) then
+      raise exception 'Another owner read the category preview';
+    end if;
+    reset role;
+    perform set_config('request.jwt.claims',claims::text,true);
+  end;
+
   -- 8. The view: all sources, the new kinds, the rule and the undo window.
   declare
     keep uuid:=gen_random_uuid();

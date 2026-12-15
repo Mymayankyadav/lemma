@@ -16,13 +16,34 @@ import {useMoneyLocked} from '../money/appLock';
 import {useAmountsRevealed} from '../money/amountReveal';
 import {useMoneySnapshot} from '../../data/money/queries';
 import {AiSettingsPanel} from '../settings/v8/AiSettings';
-import {browserRequestId,canDecide,canUndo,pendingRequest,secondsRemaining,splitInbox} from './aiInboxModel';
+import {browserRequestId,canDecide,canUndo,categoryPreviewComplete,categoryTransactions,pendingRequest,secondsRemaining,splitInbox} from './aiInboxModel';
 import {useAiCommand,useApprovalInbox,useBrowserInboxAction} from './useAiInbox';
 import './aiInbox.css';
 
 const labels={study:'Study',money:'Money',life:'Life',access:'Access',browser:'Access'};
 function object(value:unknown):Record<string,unknown>{return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};}
 function field(value:unknown){return typeof value==='string'||typeof value==='number'?String(value):null;}
+function transactionAmount(amount:unknown,currency:unknown){
+ return typeof amount==='number'&&Number.isSafeInteger(amount)&&typeof currency==='string'&&/^[A-Z]{3}$/.test(currency)
+  ?new Intl.NumberFormat('en-IN',{style:'currency',currency}).format(amount/100):'Not supplied';
+}
+function CategoryPreview({row}:{row:ApprovalInboxRow}){
+ const transactions=categoryTransactions(row);
+ return <section aria-label="Categorisation preview"><h4>Proposed categories</h4>
+  {!categoryPreviewComplete(row)&&<p>Transaction details unavailable. Refresh the Inbox before approving.</p>}
+  {transactions.map((transaction,index)=><article className="ai-preview-face" key={index}>
+   <h5>Transaction {index+1}</h5><dl>
+    <div><dt>Merchant</dt><dd>{transaction.merchant||'Not supplied'}</dd></div>
+    <div><dt>Amount</dt><dd>{transactionAmount(transaction.amount_minor,transaction.currency)}</dd></div>
+    <div><dt>Date</dt><dd>{transaction.value_on??'Not supplied'}</dd></div>
+    <div><dt>Category</dt><dd>{Array.isArray(transaction.categories)&&transaction.categories.length?<ul>
+     {transaction.categories.map((category,part)=><li key={part}>{category?.label??'Not supplied'}
+      {category?.amount_minor!=null&&<> · {transactionAmount(category.amount_minor,transaction.currency)}</>}</li>)}
+    </ul>:'Not supplied'}</dd></div>
+   </dl>
+  </article>)}
+ </section>;
+}
 function ReceiptImages({origin}:{origin:string}){
  const [urls,setUrls]=useState<string[]>([]),[error,setError]=useState(false);
  useEffect(()=>{
@@ -45,15 +66,17 @@ function Preview({row,open}:{row:ApprovalInboxRow;open:boolean}){
  const plan=row.family==='study'&&(row.kind==='plan'||row.kind==='plan_change');
  const steps=Array.isArray(payload.ops)?payload.ops:Array.isArray(payload.checkpoints)?payload.checkpoints:[];
  const spending=row.family==='money'&&row.kind==='spending';
+ const categorise=row.family==='money'&&row.kind==='categorise';
  const moneyAmount=typeof payload.amount_minor==='number'?new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(payload.amount_minor/100):null;
  return <div className="ai-inbox-preview">
   <p>{row.summary}</p><p>Source: {row.origin_label}{row.origin_item_ref?.startsWith('mail:')&&<> · <Link to={'/life/mail?message='+encodeURIComponent(row.origin_item_ref.slice(5))}>Open message</Link></>}</p>
   {faces.map(key=>{const current=key==='front'?row.currentCard?.front:row.currentCard?.back;const proposed=field(payload[key])??current;return <div className="ai-preview-face" key={key}><strong>{key==='front'?'Front':'Back'}</strong>{current!=null&&current!==proposed&&<><small>Current</small><MathText source={current}/><small>Proposed</small></>}{proposed!=null?<MathText source={proposed}/>:<p>Not supplied</p>}</div>;})}
   {plan&&<section aria-label="Plan changes"><h4>Plan changes</h4>{steps.length?<ol>{steps.map((step,index)=>{const item=object(step);return <li key={index}><strong>{field(item.op)??field(item.title)??'Checkpoint'}</strong> {field(item.code)??''} {field(item.title)??''}<p>{JSON.stringify(item)}</p></li>;})}</ol>:<p>Review the proposed plan details below.</p>}</section>}
   {spending&&<section aria-label="Receipt preview" className="ai-preview-face"><h4>Receipt</h4><dl><div><dt>Merchant</dt><dd>{field(payload.merchant)??'Not supplied'}</dd></div><div><dt>Amount</dt><dd>{moneyAmount??'Not supplied'}</dd></div><div><dt>Date</dt><dd>{field(payload.value_on)??'Not supplied'}</dd></div><div><dt>Category</dt><dd>{field(payload.category)??field(payload.category_id)??'Not supplied'}</dd></div><div><dt>Evidence</dt><dd>{field(object(payload.evidence).kind)??field(payload.evidence)??'Not supplied'}</dd></div></dl>{open&&row.origin_item_ref?.startsWith('capture:')&&row.captureSource?.files.some(file=>file.mime.startsWith('image/'))&&<ReceiptImages key={row.origin_item_ref} origin={row.origin_item_ref}/>}</section>}
+  {categorise&&<CategoryPreview row={row}/>}
   {row.family==='access'&&<p>{field(preview.client_label)} · {field(preview.scope)} · {field(preview.requested_seconds)} seconds</p>}
   {row.family==='browser'&&<p>{field(preview.origin)} · {field(preview.access_level)} · {field(preview.reason)}</p>}
-  {row.family!=='access'&&row.family!=='browser'&&<dl>{Object.entries(payload).filter(([key])=>!faces.includes(key)).map(([key,value])=><div key={key}><dt>{key.replaceAll('_',' ')}</dt><dd>{field(value)??JSON.stringify(value)}</dd></div>)}</dl>}
+  {row.family!=='access'&&row.family!=='browser'&&!categorise&&<dl>{Object.entries(payload).filter(([key])=>!faces.includes(key)).map(([key,value])=><div key={key}><dt>{key.replaceAll('_',' ')}</dt><dd>{field(value)??JSON.stringify(value)}</dd></div>)}</dl>}
   {preview.answer!=null&&<p>Answer: {JSON.stringify(preview.answer)}</p>}
   {preview.citations!=null&&<p>Evidence: {JSON.stringify(preview.citations)}</p>}
  </div>;
