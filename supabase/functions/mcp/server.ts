@@ -72,6 +72,16 @@ export function buildServer(c:Context,tutor?:TutorConnector,reader?:ReaderConnec
         if(ctx.batch?.length){
           const data=await commitBatch(ctx,n,a,result);
           action=data?.action;
+          if(n==='save_pages'&&!a.source){
+            const sourceId=ctx.batch.find(change=>change.op==='insert'&&change.table==='sources')?.values.id;
+            if(sourceId){
+              // The DB may allocate a different short from the title. Keep the save receipt on read failure.
+              try{
+                const saved=await scoped(ctx,'sources','short').eq('id',sourceId).maybeSingle();
+                if(saved.data?.short)result='Source: '+saved.data.short+'. '+result;
+              }catch{/* pages are already committed */}
+            }
+          }
           if(n==='save_progress'&&data?.result){
             const {step,events}=data.result;
             result=`saved ${String(a.session).toUpperCase()}: step ${step??0}, ${events??0} events`;
@@ -186,7 +196,7 @@ export function buildServer(c:Context,tutor?:TutorConnector,reader?:ReaderConnec
   const card=z.object({
     front:S().min(1).max(1500),back:S().max(3000).optional(),
     type:z.enum(['basic','cloze','reverse']).optional(),kind:z.enum(['definition','theorem','why','example','counterexample','proof','other']).optional(),
-    checkpoint:cp.optional(),concept:S().max(60).optional(),page:S().max(12).optional(),
+    checkpoint:cp.optional(),concept:S().max(60).optional(),page:S().max(12).optional(),source:name.optional(),
     reason:S().max(200).optional()
   });
   register('propose_cards',"Draft cards.",z.object({
