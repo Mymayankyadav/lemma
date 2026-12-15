@@ -64,6 +64,10 @@ A matching assessment retry returns the original receipt. A different answer con
 
 The route and appointment Node suite passed 20 cases. Native PostgreSQL passed 64 Security assertions including shared identity, expiry, a second reservation, replacement, revocation, late response, unchanged preview, retry conflict and a favorable review leaving the original decision open.
 
+### Assignment lifecycle checks · chat-511426#jr5c
+
+The native PostgreSQL 17.12 run applied all 344 migrations in order. pgTAP passed all 350 assertions across the six OS-L63 and OS-L64 suites. The 73 Security assertions include nine added checks for same-epoch reuse without new credentials, activation and release deadlines, loss of a verified connection, deletion of the transient preview, a changed goal revision and an audit record linked to the assessor's receipt. The runner also passed 18 related Node checks. The local runner used a disposable PostgreSQL instance on loopback with pgTAP installed, preserving the project's SQL, fixtures, assertion counts and psql options.
+
 ## Part D · The redacted case and assessment
 
 The protocol restatement and combined JSON Schema are under `docs/current/drive-v7/`. Each of the five closed payloads also has its own v2 schema. The device status wrapper adds the signed operation context separately. Security sees only the eight enumerated fields plus an opaque case ref and revision. The server keeps the binding digest and verifies the current task, principal, session, request, scope, deadline and preview under lock.

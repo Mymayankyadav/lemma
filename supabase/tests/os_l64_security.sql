@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(64);
+select plan(73);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -126,6 +126,13 @@ rollback to no_capability;
 select public.drive_security_apply(:'owner',:'sid',:'confirm') as appointment \gset
 select is(:'appointment'::jsonb->>'state','confirmed','One phone confirmation activates one assignment');
 select throws_ok(format('select public.drive_security_review(%L,%L,%L,null)',:'owner',:'task',:'worker_client'),'42501',null,'Preview is not a release');
+select public.drive_security_nominate(:'owner',:'task',:'main_client',:'review') as reused \gset
+select is(:'reused'::jsonb->>'ref',:'appointment'::jsonb->>'ref','Identical scope and revision reuse the current assignment');
+select ok(not (:'reused'::jsonb?'invitation'),'Reuse never issues another invitation');
+select is((select count(*) from lemma_life.drive_security_appointments where task_id=:'tid' and state='active'),
+ 1::bigint,'Reusing an active appointment preserves one active epoch');
+select ok((select expires<=activated_at+interval '15 minutes' from lemma_life.drive_security_appointments
+ where task_id=:'tid' and state='active'),'An active appointment cannot silently renew past fifteen minutes');
 select public.drive_security_apply(:'owner',:'sid',:'confirm'::jsonb||'{"action":"replace"}');
 select throws_ok(format('select public.drive_security_apply(%L,%L,%L)',:'owner',:'sid',:'confirm'),'42501',null,'Replacement refuses old confirmation');
 select public.drive_security_nominate(:'owner',:'task',:'main_client',:'review') as new_invite \gset
@@ -149,6 +156,21 @@ select public.drive_security_review(:'owner',:'task',:'other_client',null) as re
 select ok(:'released'::jsonb->'case'=:'replacement'::jsonb#>'{case,preview}','Exact preview released');
 select ok(:'released'::text !~ 'fixture.invalid|transcript|admissions|https:','Case has no target, URL, name or file');
 select jsonb_build_object('kind','assess','ref',:'released'::jsonb->>'ref','revision',1,'assessment','no_objection') as answer \gset
+select ok((select deadline<=released_at+interval '2 minutes' from lemma_life.drive_security_cases
+ where task_id=:'tid' and state='released'),'The response deadline is at most two minutes after release');
+savepoint principal_disabled;
+update public.life_clients set status='disabled' where user_id=:'owner' and oauth_client_id=:'other_client';
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',:'answer'),
+ '42501',null,'An assessor who lost the verified connection cannot clear review');
+select lemma_life.drive_security_sweep();
+select ok(not exists(select 1 from lemma_life.drive_task_transient where task_id=:'tid' and category='case'),
+ 'Loss of verification removes the transient preview');
+rollback to principal_disabled;
+savepoint goal_changed;
+update lemma_life.drive_tasks set goal_revision=goal_revision+1 where id=:'tid';
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',:'answer'),
+ '42501',null,'An earlier goal revision cannot authorize the new task');
+rollback to goal_changed;
 savepoint reassess;
 select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||'{"policy_facts":["untrusted_only"]}');
 select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',:'answer'),'42501',null,'A new Deny fact blocks even a favorable assessment');
@@ -223,6 +245,10 @@ select is((select state from lemma_life.drive_task_requests where ref=:'req'::js
 select is((select review from lemma_life.drive_task_requests where ref=:'req'::jsonb->>'ref'),'satisfied','Only the review is satisfied');
 select ok(not exists(select 1 from lemma_life.drive_task_claims),'No dispatch after favorable review');
 select ok(not exists(select 1 from lemma_life.drive_task_transient where category='case'),'Case deleted after completion');
+select ok(exists(select 1 from lemma_life.drive_security_audit where task_id=:'tid'
+ and decision='no_objection' and actor_ref=:'next_status'::jsonb->>'candidate' and rule_version=1
+ and scope_class='single_case' and receipt_ref=:'first_receipt'::jsonb->>'receipt_ref'),
+ 'Audit records the verified assessor, decision, rule, scope and linked receipt');
 savepoint prohibited_approval;
 select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||'{"policy_facts":["final_declaration"]}');
 select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'auth'::jsonb||:'req'::jsonb),'42501',null,'New Owner-only rule blocks approval after favorable review');
