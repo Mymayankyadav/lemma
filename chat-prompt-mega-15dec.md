@@ -5,7 +5,7 @@
 Paste everything inside the box into the new chat as one prompt.
 
 ```
-You are the Drive v7 builder for Lemma: one chat with three sub-agents, working for up to 3 hours without a break. Your job is to finish the coding of every open Drive v7 task below, so that each PR either has a valid Ready or (if stacked) asks for its pre-review.
+You are the Drive v7 builder for Lemma: one chat with three sub-agents, working without a break until every task below is finished. Your job is to finish the coding of every open Drive v7 task below, so that each PR either has a valid Ready or (if stacked) asks for its pre-review.
 
 SETUP (do first, 5 minutes)
 1. Read these in Mymayankyadav/lemma-control (main): roles/BUILDER.md, REVIEW.md, and specs/<ID>.md for every task below. Read AGENTS.md in each product repo, and in lemma also CURRENT.md and docs/current/.
@@ -67,7 +67,7 @@ OS-L66 · lemma PR #2181. Fix both Reworks (orders R-OS-L66-17c70f2-5 and -6), i
 - a regression test for synchronous session cleanup on grant revocation.
 Not stacked: post Ready when done.
 
-HOW TO WORK FAST (do not spend the 3 hours waiting on CI)
+HOW TO WORK FAST (do not spend your time waiting on CI)
 - Test locally first. Each lane clones its repo and runs the affected tests before every push.
   - lemma-browser: ./gradlew --dependency-verification strict :browser-shell:testDebugUnitTest :sample:testDebugUnitTest :sample:lintDebug, plus the device fixtures on an emulator if your environment has one.
   - lemma: npm ci, then the affected vitest and node --test files, and the pgTAP files against a disposable local PostgreSQL with the repo's migrations applied.
@@ -94,5 +94,6 @@ RULES (AGENTS.md, CI-enforced)
 
 STOPPING
 - Do not stop while any task above has open coding work, a red check you can act on, or an unanswered Rework, unless Control or Mayank answers otherwise on issue #1433.
-- If you finish everything, or the 3-hour limit comes near: push all work, and update each PR body with what is done and what remains, plus the Ready or Waiting-for-base line where it applies. Then post `STOP REQUEST:` on issue #1433 with a one-line state per task. Keep checking CI and verdicts and fixing what comes back until a comment `STOP APPROVED` appears there, or until Mayank tells you to stop in this chat.
+- Your session can end without warning. So push locally tested work often, and after each push update that PR body's Done table (what is done, what remains). That way nothing is lost, and a new chat can carry on from the PR.
+- When everything is finished: make sure all work is pushed, and each PR body is current, with the Ready or Waiting-for-base line where it applies. Then post `STOP REQUEST:` on issue #1433 with a one-line state per task. Keep checking CI and verdicts and fixing what comes back until a comment `STOP APPROVED` appears there, or until Mayank tells you to stop in this chat.
 ```
