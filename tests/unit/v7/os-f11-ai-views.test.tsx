@@ -160,6 +160,44 @@ describe('OS-F11 continuation',()=>{
   const receipt=host.querySelector('[aria-label="Receipt preview"]');
   expect(receipt?.textContent).toContain('Market');expect(receipt?.textContent).toContain('125.00');expect(receipt?.textContent).toContain('2026-12-14');
  });
+ it('renders every categorise transaction and proposed split before approval, then removes them under Hide',()=>{
+  const row={...moneyRow,request_id:'money:'+id,kind:'categorise',title:'Categorise two purchases',
+   preview:{family:'money',kind:'categorise',id,version:1,effects:[],citations:[],patch:{items:[
+    {entryNo:17,categoryKey:'books'},
+    {entryNo:18,splits:[{categoryId:id,amountBaseMinor:1200},{categoryId:'other-category',amountBaseMinor:1000}]},
+   ]},transactions:[
+    {entry_no:17,merchant:'Campus Cafe',value_on:'2026-12-01',amount_minor:-45000,currency:'INR',categories:[{label:'Books',amount_minor:null}]},
+    {entry_no:18,merchant:'Transit kiosk',value_on:'2026-12-02',amount_minor:-2200,currency:'INR',categories:[{label:'Travel',amount_minor:1200},{label:'Meals',amount_minor:1000}]},
+   ]}} as ApprovalInboxRow;
+  const decide=vi.fn();
+  const draw=(hidden:boolean)=>render(<ApprovalRow row={row} now={now} hidden={hidden} busy={false} onDecision={decide} onUndo={vi.fn()}/>);
+  draw(false);
+  const preview=host.querySelector('[aria-label="Categorisation preview"]');
+  expect(preview?.querySelectorAll('article')).toHaveLength(2);
+  for(const detail of ['Campus Cafe','450.00','2026-12-01','Books','Transit kiosk','22.00','2026-12-02','Travel','12.00','Meals','10.00'])
+   expect(preview?.textContent).toContain(detail);
+  expect(host.textContent).not.toContain('categoryId');
+  expect(host.textContent).not.toContain('entryNo');
+  flushSync(()=>buttons().find(button=>button.textContent==='Approve')!.click());
+  expect(decide).toHaveBeenCalledWith(row,'approve',undefined);
+  draw(true);
+  expect(host.querySelector('[aria-label="Categorisation preview"]')).toBeNull();
+  for(const detail of ['Campus Cafe','Transit kiosk','450.00','22.00','Books','Travel','Meals','Categorise two purchases'])
+   expect(host.textContent).not.toContain(detail);
+  expect(buttons()).toHaveLength(0);
+ });
+ it('keeps Dismiss but withholds categorise approval when any owner detail is missing',()=>{
+  const decide=vi.fn();
+  const row={...moneyRow,request_id:'money:'+id,kind:'categorise',preview:{family:'money',kind:'categorise',id,
+   version:1,effects:[],citations:[],patch:{items:[{entryNo:17,categoryKey:'books'},{entryNo:18,categoryKey:'travel'}]},
+   transactions:[{entry_no:17,merchant:'Campus Cafe',value_on:'2026-12-01',amount_minor:-45000,currency:'INR',categories:[{label:'Books',amount_minor:null}]},
+    {entry_no:null,merchant:'',value_on:null,amount_minor:null,currency:null,categories:[{label:null,amount_minor:null}]}]}} as ApprovalInboxRow;
+  render(<ApprovalRow row={row} now={now} hidden={false} busy={false} onDecision={decide} onUndo={vi.fn()}/>);
+  expect(host.textContent).toContain('Transaction details unavailable');
+  expect(buttons().map(button=>button.textContent)).toEqual(['Dismiss']);
+  flushSync(()=>buttons()[0].click());
+  expect(decide).toHaveBeenCalledWith(row,'reject');
+ });
  it('matches metadata for messages beyond the first page',()=>{
   const late={...mail,id:'late'};
   const corpus={...data,tags:[...data.tags,{item_ref:'mail:late',tag_id:'ai',source:'ai' as const,removed:false}],states:[{item_ref:'mail:late',state:'needs_owner' as const,summary:null}]};
