@@ -199,6 +199,86 @@ begin
   end if;
 end
 $$;
+-- BUG2133: the original phone settles a released owner wait after Pause or takeover.
+savepoint bug_2133;
+select gen_random_uuid() as late_fill_key \gset
+select pg_temp.safety_snapshot();
+create temp table late_fill as
+  select s.owner,o.session_id as auth_session,s.phone,s.browser,k.key_id,k.public_key,
+    :'late_fill_key'::uuid as request,
+    (pg_temp.safety_begin('drive',:'late_fill_key','{"kind":"secure_fill","target_ref":"e1","fill_kind":"code"}')
+      #>>'{command,command_id}')::uuid as command
+  from safety_sessions s join life_test.owners o on o.id = s.owner
+  join public.life_device_keys k on (k.user_id,k.app_device_id,k.purpose) = (s.owner,s.phone,'device') and k.revoked_at is null
+  where s.mode = 'drive';
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_phone_command(phone,command,1) is not null,'the original phone claims the fill') from late_fill;
+
+update public.life_browser_sessions s set state = 'handed_over' from late_fill f where (s.user_id,s.id) = (f.owner,f.browser);
+select life_test.ok(public.life_phone_result_authority(owner,auth_session,command)#>>'{command,command_id}' = command::text,
+  'an unreleased claim still has result authority after takeover') from late_fill;
+update public.life_browser_sessions s set state = 'active' from late_fill f where (s.user_id,s.id) = (f.owner,f.browser);
+select life_test.ok(pg_temp.safety_release(request) = '{"code":"waiting_for_owner"}',
+  'the HTTP cutoff releases the secure fill while its phone claim is pending') from late_fill;
+
+create function pg_temp.check_late_fill(p_state text)
+returns void language plpgsql as $$
+declare
+  f late_fill;
+  authority jsonb;
+  payload jsonb;
+begin
+  select * into strict f from late_fill;
+  update public.life_browser_sessions set state = p_state where (user_id,id) = (f.owner,f.browser);
+  authority := public.life_phone_result_authority(f.owner,f.auth_session,f.command);
+  perform life_test.ok(authority#>>'{command,command_id}' = f.command::text and authority#>>'{command,device_id}' = f.phone::text
+    and authority->>'keyId' = f.key_id and authority->>'publicKey' = encode(f.public_key,'hex'),
+    'released owner-wait result authority in ' || p_state);
+  perform life_test.ok((lemma_life.live_phone_command(f.owner,f.command,false)).id is null,
+    'releasing the call prevents new phone work in ' || p_state);
+  perform life_test.ok(public.life_phone_result_authority(f.owner,f.auth_session,f.request) is null
+    and (select public.life_phone_result_authority(o.id,o.session_id,f.command) is null
+      and public.life_phone_result_authority(f.owner,o.session_id,f.command) is null from life_test.owners o where o.name = 'other'),
+    'result authority binds the command, owner and phone login');
+  payload := '{"kind":"steps","results":[{"step_index":0,"outcome":"filled"}]}'::jsonb || jsonb_build_object('audit',
+    jsonb_build_array(jsonb_build_object('step_index',0,'event','code_filled','origin','https://catalogue.invalid'),
+      pg_temp.safety_approval_marker('code')));
+  perform life_test.ok(not public.life_browser_record_safety_result(f.owner,f.auth_session,f.command,'other-phone-key',
+    date_trunc('second',clock_timestamp()),'done',payload,2,sha256(convert_to(payload::text,'UTF8')),decode('3006020101020102','hex'))
+    and not public.life_browser_record_safety_result(f.owner,f.auth_session,f.command,f.key_id,
+    date_trunc('second',clock_timestamp()),'done',payload,2,sha256(convert_to(payload::text,'UTF8')),decode('00','hex')),
+    'a different phone key or malformed signature cannot settle the fill');
+  perform life_test.ok(pg_temp.complete_safety(f.request,'done',payload),'store the completed owner fill in ' || p_state);
+  perform life_test.ok((select state = p_state from public.life_browser_sessions where (user_id,id) = (f.owner,f.browser)),
+    'receiving the result preserves the session state');
+  update public.life_browser_sessions set state = 'active' where (user_id,id) = (f.owner,f.browser);
+  perform life_test.ok(pg_temp.safety_next()#>'{value,payload}' = payload - 'audit','chat sees the completed fill on its next active read');
+end
+$$;
+
+savepoint pending_fill;
+select pg_temp.check_late_fill('active');
+rollback to pending_fill;
+select pg_temp.check_late_fill('paused');
+rollback to pending_fill;
+select pg_temp.check_late_fill('handed_over');
+rollback to pending_fill;
+
+update public.life_device_commands c set issued_at = issued_at - interval '1 minute',expires_at = clock_timestamp() - interval '1 millisecond'
+  from late_fill f where (c.user_id,c.id) = (f.owner,f.command);
+select life_test.ok(public.life_phone_result_authority(owner,auth_session,command) is null,'an expired command loses result authority') from late_fill;
+rollback to pending_fill;
+update public.life_browser_sessions s set started_at = started_at - interval '1 minute',expires_at = clock_timestamp() - interval '1 millisecond'
+  from late_fill f where (s.user_id,s.id) = (f.owner,f.browser);
+select life_test.ok(public.life_phone_result_authority(owner,auth_session,command) is null,'an expired session loses result authority') from late_fill;
+rollback to pending_fill;
+set local role authenticated;
+select public.life_security_stop(owner) from safety_sessions where mode = 'drive';
+reset role;
+select life_test.ok(public.life_phone_result_authority(owner,auth_session,command) is null,'Stop ends the released fill authority') from late_fill;
+rollback to bug_2133;
+release savepoint bug_2133;
+
 select pg_temp.safety_roundtrip('waiting_for_owner','passkey_required',null);
 select pg_temp.safety_roundtrip('waiting_for_owner','code_waiting','code');
 select pg_temp.safety_roundtrip('done','filled','code','code_filled');
@@ -309,6 +389,10 @@ begin
     'an ordinary click with no signed wait reports the cutoff');
   perform life_test.ok((select status = 'claimed' from public.life_device_commands where id = command),
     'the original phone can still report a signed safety result');
+  update public.life_browser_sessions set state = 'paused' where (user_id,id) = (f.owner,f.browser);
+  perform life_test.ok(public.life_phone_result_authority(f.owner,(select session_id from life_test.owners where id = f.owner),command) is null,
+    'a released ordinary click that returned needs_phone has no result authority during Pause');
+  update public.life_browser_sessions set state = 'active' where (user_id,id) = (f.owner,f.browser);
   read_result := pg_temp.safety_next();
   perform life_test.ok(read_result->>'code' is distinct from 'waiting_for_owner','next does not report an unobserved owner wait');
   if read_result ? 'command' then perform pg_temp.safety_release((read_result#>>'{command,correlation_id}')::uuid); end if;
