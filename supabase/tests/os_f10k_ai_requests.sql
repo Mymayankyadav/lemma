@@ -7,14 +7,14 @@ create table if not exists auth.sessions(id uuid primary key,user_id uuid refere
 -- Inject a stale snapshot at the seam between proposal creation and approval.
 -- Only this fixture's reason matches; the real Money command must refuse it.
 create function pg_temp.os_f11_stale_category_snapshot()
-returns trigger language plpgsql as $
+returns trigger language plpgsql as $$
 begin
   if new.kind='categorise' and new.reason='Fixture stale category snapshot' then
     new.snapshot_hash:='fixture-stale-snapshot';
   end if;
   return new;
 end
-$;
+$$;
 create trigger os_f11_stale_category_snapshot before insert on public.money_proposals
   for each row execute function pg_temp.os_f11_stale_category_snapshot();
 do $test$
@@ -162,6 +162,8 @@ begin
   exception when insufficient_privilege then null;
   end;
 
+  -- Another owner's list must never disable automation for this account.
+  insert into public.ai_processing_settings(user_id,excluded_merchants) values(v,array['campus cafe']);
   -- 5. Spending: recording is bookkeeping. Auto-apply needs 0.9 and one receipt or bank message.
   set local role service_role;
   r:=public.ai_propose(u,run1,'spending',jsonb_build_object('amount_minor',45000,'value_on','2026-12-01','merchant','Campus Cafe',
@@ -190,6 +192,77 @@ begin
   if (select count(*) from public.money_entries where user_id=u and merchant_text like 'Kiosk%')<>0 then
     raise exception 'A spending which should wait was recorded';
   end if;
+
+  -- Exclusions are owner-only, apply to policy and AI-on-request decisions,
+  -- and may change after a request is already waiting.
+  declare
+    waiting text:=r->>'request_id';
+    draft jsonb:=jsonb_build_object('amount_minor',1200,'value_on','2026-12-02',
+      'merchant','Corner Shop','account_id',acct,'evidence',ev);
+    blocked text;
+    excluded_by text;
+  begin
+    claims:=jsonb_build_object('iss','https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1','role','authenticated',
+      'aud','authenticated','is_anonymous',false,'sub',u,'session_id',sess);
+    perform set_config('request.jwt.claims',claims::text,true);
+    perform set_config('test.uid',u::text,true);
+    if has_function_privilege('service_role','public.ai_set_money_exclusions(text[],uuid[])','EXECUTE')
+      or has_function_privilege('anon','public.ai_set_money_exclusions(text[],uuid[])','EXECUTE') then
+      raise exception 'Only the owner may configure Money exclusions';
+    end if;
+    set local role authenticated;
+    begin
+      perform public.ai_set_money_exclusions(array['Corner Shop'],array[gen_random_uuid()]);
+      raise exception 'Saved an unowned account as an exclusion';
+    exception when sqlstate '22023' then null;
+    end;
+    begin
+      perform public.ai_set_money_exclusions(array['   '],'{}');
+      raise exception 'Empty merchant exclusion was accepted';
+    exception when sqlstate '22023' then null;
+    end;
+    reset role;
+    foreach excluded_by in array array['merchant','account'] loop
+      set local role authenticated;
+      if excluded_by='merchant' then
+        perform public.ai_set_money_exclusions(array['  CORNER   shop ','Corner Shop'],'{}');
+        if (select excluded_merchants from public.ai_processing_settings where user_id=u)
+          is distinct from array['corner shop'] then raise exception 'Merchant list not normalized'; end if;
+      else
+        perform public.ai_set_money_exclusions('{}',array[acct]);
+      end if;
+      reset role;
+      set local role service_role;
+      r:=public.ai_propose(u,run1,'spending',draft,'mail:'||mail,'Receipt',0.99,'excluded-'||excluded_by,oauth_a);
+      blocked:=r->>'request_id';
+      if r->>'status' is distinct from 'pending' then raise exception 'Excluded spending applied: %',r; end if;
+      begin
+        perform public.ai_decide_on_request(u,run1,blocked,oauth_a);
+        raise exception 'Chat bypassed the % exclusion',excluded_by;
+      exception when insufficient_privilege then null;
+      end;
+      reset role;
+      if exists(select 1 from public.money_entries where user_id=u and merchant_text='Corner Shop')
+        or not exists(select 1 from public.ai_requests where user_id=u and 'ai:'||id=blocked and status='pending' and decided_by is null)
+        or exists(select 1 from public.ai_request_effects where user_id=u and request_id=blocked)
+        then raise exception 'Exclusion changed the ledger, receipt or pending decision'; end if;
+    end loop;
+    set local role service_role;
+    begin
+      perform public.ai_decide_on_request(u,run1,waiting,oauth_a);
+      raise exception 'Did not recheck account exclusions at decision time';
+    exception when insufficient_privilege then null;
+    end;
+    reset role;
+    set local role authenticated;
+    r:=public.approval_decide(blocked,'approve');
+    if r->>'decided_by' is distinct from 'owner' then raise exception 'Manual approval refused'; end if;
+    perform public.ai_set_money_exclusions('{}','{}');
+    reset role;
+    if (select count(*) from public.money_entries where user_id=u and merchant_text='Corner Shop')<>1
+      or (select excluded_merchants from public.ai_processing_settings where user_id=v) is distinct from array['campus cafe']
+      then raise exception 'Manual approval or owner isolation failed'; end if;
+  end;
 
   -- 6. A task from mail is a life request; from a capture the default policy (mail only) leaves it pending.
   set local role service_role;
@@ -270,6 +343,23 @@ begin
     insert into public.money_grants(user_id,label,oauth_client_id,scopes,purposes,expires_at)
       values(u,'Category review',oauth_a::text,array['money.propose'],array['review'],now()+interval '1 day')
       returning id into grant_id;
+    for n in 1..2 loop
+      set local role authenticated;
+      if n=1 then perform public.ai_set_money_exclusions(array['Campus Cafe'],'{}');
+      else perform public.ai_set_money_exclusions('{}',array[acct]); end if;
+      reset role;
+      result:=lemma_life.ai_propose_category(u,oauth_a,args||jsonb_build_object('idempotency_key','excluded-category-'||n));
+      if result->>'status' is distinct from 'pending'
+        or not exists(select 1 from public.money_proposals p where 'money:'||p.id=result->>'request_id'
+          and p.user_id=u and p.status='pending' and p.decided_by is null and p.ai_category_undo_until is null)
+        or (select to_jsonb(c) from public.money_classifications c where c.id=class_id) is distinct from original
+        or (select count(*) from public.money_action_history where user_id=u)<>history_before then
+        raise exception 'An excluded category proposal changed the ledger: %',result;
+      end if;
+    end loop;
+    set local role authenticated;
+    perform public.ai_set_money_exclusions('{}','{}');
+    reset role;
     result:=lemma_life.ai_propose_category(u,oauth_a,args||'{"idempotency_key":"category-low","confidence":0.89}');
     pending_id:=result->>'request_id';
     if result->>'status' is distinct from 'pending'

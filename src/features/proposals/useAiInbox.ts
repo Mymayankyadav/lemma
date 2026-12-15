@@ -18,10 +18,10 @@ export function useApprovalInbox(enabled:boolean,includeMoney:boolean){
  return useQuery({queryKey:['ai-inbox',scope.generation,'requests',includeMoney],enabled:enabled&&!scope.demo&&!!scope.owner,retry:false,gcTime:0,
   queryFn:async()=>{const {db,owner,verify}=await settingsOwnerClient(ownerScope);const rows=await readApprovalInbox(db,includeMoney,owner);verify();return rows;}});
 }
-export function useAiSettings(enabled:boolean){
+export function useAiSettings(enabled:boolean,includeMoney=false){
  const scope=useAiScope(),ownerScope=captureSettingsOwner();
- return useQuery({queryKey:['ai-inbox',scope.generation,'settings'],enabled:enabled&&!scope.demo&&!!scope.owner,retry:false,gcTime:0,
-  queryFn:async()=>{const {db,owner,verify}=await settingsOwnerClient(ownerScope);const value=await readAiSettings(db,owner);verify();return value;}});
+ return useQuery({queryKey:['ai-inbox',scope.generation,'settings',includeMoney],enabled:enabled&&!scope.demo&&!!scope.owner,retry:false,gcTime:0,
+  queryFn:async()=>{const {db,owner,verify}=await settingsOwnerClient(ownerScope);const value=await readAiSettings(db,owner,includeMoney);verify();return value;}});
 }
 export function useAiMail(enabled:boolean,refs:string[]){
  const scope=useAiScope(),ownerScope=captureSettingsOwner();

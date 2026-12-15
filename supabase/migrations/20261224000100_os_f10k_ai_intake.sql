@@ -116,6 +116,9 @@ create table public.approval_policies (
 create table public.ai_processing_settings (
   user_id uuid primary key references auth.users(id) on delete cascade,
   paused boolean not null default false,
+  -- Private owner preferences. Do not include these in the connector's run or policy payload.
+  excluded_merchants text[] not null default '{}' check (cardinality(excluded_merchants)<=100),
+  excluded_account_ids uuid[] not null default '{}' check (cardinality(excluded_account_ids)<=100),
   defaults_seeded_at timestamptz,
   updated_at timestamptz not null default statement_timestamp()
 );

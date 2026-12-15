@@ -210,6 +210,21 @@ try{
  const pendingCategory=async requestId=>(await q("select status,decided_by,ai_category_undo_until from public.money_proposals where user_id=$1 and id=$2",[owner,requestId.slice(6)]))[0];
  assert.deepEqual(await classification(),{splits:entry.splits,version:entry.version});
  assert.deepEqual(await pendingCategory(low.value.request_id),{status:'pending',decided_by:null,ai_category_undo_until:null});
+ // Exercising the public gateway while the owner changes the exclusions.
+ const beforeEntries=await q('select id from public.money_entries where user_id=$1 order by id',[owner]);
+ for(const [why,merchants,accounts] of [['merchant',['campus cafe'],[]],['account',[],[account]]]){
+  await q('update public.ai_processing_settings set excluded_merchants=$2::text[],excluded_account_ids=$3::uuid[] where user_id=$1',
+    [owner,merchants,accounts]);
+  const blocked=(await propose('spending',spending,0.99,'spending-'+why,'mail:'+mail)).value;
+  assert.equal(blocked.status,'pending',why+' excludes automatic spending');
+  await refused(call('decide',{request_id:blocked.request_id},run),/needs owner review/);
+  assert.deepEqual(await q('select id from public.money_entries where user_id=$1 order by id',[owner]),beforeEntries);
+  const held=(await propose('categorise',catPayload,0.99,'category-'+why)).value;
+  assert.equal(held.status,'pending',why+' excludes automatic categorisation');
+  assert.deepEqual(await pendingCategory(held.request_id),{status:'pending',decided_by:null,ai_category_undo_until:null});
+  assert.deepEqual(await classification(),{splits:entry.splits,version:entry.version});
+ }
+ await q("update public.ai_processing_settings set excluded_merchants='{}',excluded_account_ids='{}' where user_id=$1",[owner]);
  const approved=await propose('categorise',catPayload,0.99,'category-high');
  assert.equal(approved.value.status,'approved',JSON.stringify(approved));
  assert.match(approved.value.decided_by,/^policy:/);

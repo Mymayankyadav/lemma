@@ -3,7 +3,7 @@ import type {ApprovalInboxRow} from './approval-inbox';
 import type {Database} from './live/database.types';
 
 type Functions = Database['public']['Functions'];
-export type AiCommand = {[K in 'approval_decide'|'approval_undo'|'ai_set_policy'|'ai_upsert_tag'|'ai_upsert_watch'|'ai_set_paused'|'ai_set_item_tag']: {name: K; args: Functions[K]['Args']}}['approval_decide'|'approval_undo'|'ai_set_policy'|'ai_upsert_tag'|'ai_upsert_watch'|'ai_set_paused'|'ai_set_item_tag'];
+export type AiCommand = {[K in 'approval_decide'|'approval_undo'|'ai_set_policy'|'ai_upsert_tag'|'ai_upsert_watch'|'ai_set_money_exclusions'|'ai_set_paused'|'ai_set_item_tag']: {name: K; args: Functions[K]['Args']}}['approval_decide'|'approval_undo'|'ai_set_policy'|'ai_upsert_tag'|'ai_upsert_watch'|'ai_set_money_exclusions'|'ai_set_paused'|'ai_set_item_tag'];
 export type AiTag = {id:string;name:string;description:string;color:string;ai_applies:boolean;watch:boolean;rule_kind:string|null;created_by:'owner'|'ai_suggested_and_approved'};
 export type AiWatch = {id:string;title:string;criteria:string;tag_ids:string[];status:string;active:boolean;last_checked_at:string|null;next_check_hint:string|null};
 export type AiPolicy = {id:string;family:string;kind:string;origin:string;tag_id:string|null;mode:'ask'|'auto'|'auto_and_tell';daily_cap:number|null;expires_at:string|null};
@@ -52,16 +52,24 @@ export async function aiCommand(db:SupabaseClient,command:AiCommand){
  if(error||data===null)throw new Error('The change could not be confirmed. Refresh before trying again.');
  return data;
 }
-export async function readAiSettings(db:SupabaseClient,owner:string){
+export type MoneyExclusions = {merchants:string[]; accountIds:string[]};
+export async function readAiSettings(db:SupabaseClient,owner:string,includeMoney=false){
  const [tags,watches,policies,runs,pause]=await Promise.all([
   db.from('ai_tags').select('id,name,description,color,ai_applies,watch,rule_kind,created_by').eq('user_id',owner).order('name'),
   db.from('ai_watches').select('id,title,criteria,tag_ids,status,active,last_checked_at,next_check_hint').eq('user_id',owner).order('title'),
   db.from('approval_policies').select('id,family,kind,origin,tag_id,mode,daily_cap,expires_at').eq('user_id',owner).order('family').order('kind'),
   db.from('ai_runs').select('run_id,client,started_at,finished_at,status,seen,tagged,proposed,auto_applied').eq('user_id',owner).order('started_at',{ascending:false}).limit(30),
-  db.from('ai_processing_settings').select('paused').eq('user_id',owner).maybeSingle(),
+  includeMoney
+   ?db.from('ai_processing_settings').select('paused,excluded_merchants,excluded_account_ids').eq('user_id',owner).maybeSingle()
+   :db.from('ai_processing_settings').select('paused').eq('user_id',owner).maybeSingle(),
  ]);
  if([tags,watches,policies,runs,pause].some(result=>result.error))throw new Error('Could not load AI settings.');
- return {tags:(tags.data??[]) as AiTag[],watches:(watches.data??[]) as AiWatch[],policies:(policies.data??[]) as AiPolicy[],runs:(runs.data??[]) as AiRun[],paused:pause.data?.paused===true};
+ // Mail also reads these settings. Only the unlocked Approval rules screen needs the private lists.
+ const preferences:{paused:boolean;excluded_merchants?:string[];excluded_account_ids?:string[]}|null=pause.data;
+ const exclusions:MoneyExclusions|undefined=includeMoney?{
+  merchants:preferences?.excluded_merchants??[],accountIds:preferences?.excluded_account_ids??[],
+ }:undefined;
+ return {...(exclusions?{exclusions}:{}),tags:(tags.data??[]) as AiTag[],watches:(watches.data??[]) as AiWatch[],policies:(policies.data??[]) as AiPolicy[],runs:(runs.data??[]) as AiRun[],paused:preferences?.paused===true};
 }
 /** Read metadata in bounded requests, including every row even when one batch has many tags. */
 export async function readAiMail(db:SupabaseClient,owner:string,refs:string[]){

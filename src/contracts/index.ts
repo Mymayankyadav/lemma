@@ -926,6 +926,7 @@ export interface OwnerCaptureV2 {
   readonly session_id: WireUuid
   readonly tab_ref: OpaqueRef
   readonly kind: OwnerCaptureKindV2
+  readonly tabs?: CompanionTabListV2
   readonly url: CobrowsePageUrlV2
   readonly title: string
   readonly created_at: CobrowseTimestampV2

@@ -7,7 +7,7 @@ import type {ApprovalInboxRow} from '../../../src/data/approval-inbox';
 import type {AiMailData,AiTag} from '../../../src/data/ai-inbox';
 import type {MailMessage} from '../../../src/data/life/feed';
 import {ApprovalRow} from '../../../src/features/proposals/AiInbox';
-import {ApprovalRules,aiSettingsSearchRows,demoAiSettings} from '../../../src/features/settings/v8/AiSettings';
+import {ApprovalRules,MoneyExclusionEditor,aiSettingsSearchRows,demoAiSettings} from '../../../src/features/settings/v8/AiSettings';
 import {MailAiPreview,MailAiFilters,emptyMailAiFilter,readMailPins,writeMailPins,mailMatchesAi} from '../../../src/features/life/MailAi';
 import {CaptureOutcome} from '../../../src/features/proposals/CaptureOutcome';
 
@@ -51,6 +51,30 @@ describe('OS-F11 views',()=>{
   expect(host.textContent).toContain('Access: Always ask');
   expect(host.textContent).toContain('Never automatic: sending messages, paying or moving money, deleting, sharing');
   expect(Array.from(host.querySelectorAll('select')).every(select=>!select.parentElement?.textContent?.includes('access'))).toBe(true);
+ });
+ it('keeps excluded accounts until explicitly unchecked and saves the owner merchant list',()=>{
+  const save=vi.fn();
+  render(<MoneyExclusionEditor value={{merchants:['campus cafe'],accountIds:['archived']}}
+   accounts={[{id,label:'Wallet'}]} save={save} busy={false}/>);
+  const editor=host.querySelector('textarea')!;
+  expect(editor.value).toBe('campus cafe');
+  editor.value='  Campus Cafe  \n\nCorner Store';
+  const boxes=host.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
+  expect(boxes[1].checked).toBe(true);
+  flushSync(()=>{boxes[0].click();buttons()[0].click();});
+  expect(save).toHaveBeenCalledWith({name:'ai_set_money_exclusions',args:{p_merchants:['Campus Cafe','Corner Store'],p_account_ids:[id,'archived']}});
+  editor.value='   ';
+  flushSync(()=>{boxes[0].click();boxes[1].click();buttons()[0].click();});
+  expect(save).toHaveBeenLastCalledWith({name:'ai_set_money_exclusions',args:{p_merchants:[],p_account_ids:[]}});
+ });
+ it('offers the seeded category rule and permits explicit Ask',()=>{
+  const save=vi.fn();
+  render(<ApprovalRules policies={[]} save={save} busy={false}/>);
+  const select=Array.from(host.querySelectorAll('select')).find(el=>el.parentElement?.textContent?.includes('categorise'))!;
+  expect(select.value).toBe('auto');
+  select.value='ask';
+  flushSync(()=>select.dispatchEvent(new Event('change',{bubbles:true})));
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({name:'ai_set_policy',args:expect.objectContaining({p_kind:'categorise',p_mode:'ask'})}));
  });
  it('shows AI and owner chip provenance, respects owner removal, keeps unprocessed mail visible',()=>{
   render(<MailAiPreview row={mail} data={data}/>);

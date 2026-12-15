@@ -13,14 +13,14 @@ declare
   receipt public.ai_propose_receipts;
   origin_ref text := p_args->>'origin_item_ref';
   key text := p_args->>'idempotency_key';
-  confidence numeric := (p_args->>'confidence')::numeric;
+  v_confidence numeric := (p_args->>'confidence')::numeric;
   payload jsonb := p_args->'payload';
   digest bytea;
   item jsonb;
   original public.money_classifications;
   category uuid;
   normalized jsonb := '[]';
-  effects jsonb := '[]';
+  undo_effects jsonb := '[]';
   seen bigint[] := '{}';
   n bigint;
   can_auto boolean := true;
@@ -29,7 +29,7 @@ declare
 begin
   if p_args->>'kind' is distinct from 'categorise' or coalesce(p_args->>'family','money') <> 'money'
     or key is null or char_length(key) not between 1 and 128 or char_length(coalesce(p_args->>'reason',''))>600
-    or confidence not between 0 and 1 or lemma_life.ai_never_auto('money','categorise') then
+    or v_confidence not between 0 and 1 or lemma_life.ai_never_auto('money','categorise') then
     raise exception 'Invalid category proposal' using errcode='22023';
   end if;
   r := lemma_life.ai_lock_intake_run(p_owner,(p_args->>'run_id')::uuid,p_oauth_client);
@@ -66,7 +66,7 @@ begin
       can_auto := false;
       normalized := normalized||jsonb_build_array(item);
     else
-      select id into category from public.money_categories where user_id=p_owner and key=item->>'categoryKey' and not archived;
+      select k.id into category from public.money_categories k where k.user_id=p_owner and k.key=item->>'categoryKey' and not archived;
       if category is null then raise exception 'Category unavailable' using errcode='P0002'; end if;
       if jsonb_array_length(original.splits)<>1 then
         can_auto := false;
@@ -74,14 +74,14 @@ begin
       else
         normalized := normalized||jsonb_build_array(jsonb_build_object('entryNo',n,'splits',
           jsonb_build_array(jsonb_set(original.splits->0,'{categoryId}',to_jsonb(category)))));
-        effects := effects||jsonb_build_array(jsonb_build_object('id',original.id,'splits',original.splits,'version',original.version+1));
+        undo_effects := undo_effects||jsonb_build_array(jsonb_build_object('id',original.id,'splits',original.splits,'version',original.version+1));
       end if;
     end if;
   end loop;
   p := lemma_money.create_proposal(p_owner,gen_random_uuid(),jsonb_build_object('kind','categorise',
     'payload',jsonb_build_object('items',normalized),'reason',coalesce(p_args->>'reason','')),g.id,r.client);
   request_id := 'money:'||p.id;
-  update public.money_proposals m set run_id=r.run_id,confidence=ai_propose_category.confidence,origin_item_ref=origin_ref
+  update public.money_proposals m set run_id=r.run_id,confidence=v_confidence,origin_item_ref=origin_ref
     where (m.user_id,m.id)=(p_owner,p.id);
   insert into public.ai_propose_receipts(user_id,idempotency_key,request_id,digest) values(p_owner,key,request_id,digest);
   if split_part(origin_ref,':',1)='capture' then
@@ -90,7 +90,18 @@ begin
   end if;
   perform 1 from public.approval_policies a where a.user_id=p_owner for share;
   policy := lemma_life.ai_matching_policy(p_owner,'money','categorise',origin_ref);
-  if can_auto and confidence>=0.9 and policy.mode in ('auto','auto_and_tell')
+  -- Check every entry and every posting in the owner ledger. A single
+  -- excluded item leaves the entire proposal for the owner's review.
+  if can_auto and exists (
+    select 1 from public.money_entries e where e.user_id=p_owner and e.entry_no=any(seen)
+      and lemma_life.ai_money_excluded(p_owner,e.merchant_text,array(
+        select posting.account_id from public.money_postings posting
+        where posting.user_id=p_owner and posting.entry_id=e.id and posting.account_id is not null
+      ))
+  ) then
+    can_auto := false;
+  end if;
+  if can_auto and v_confidence>=0.9 and policy.mode in ('auto','auto_and_tell')
     and (policy.daily_cap is null or (select count(*) from public.money_proposals m where m.user_id=p_owner
       and m.decided_by='policy:'||policy.id and m.decided_at >= date_trunc('day',clock_timestamp() at time zone 'UTC') at time zone 'UTC')<policy.daily_cap)
     and not lemma_life.ai_never_auto('money','categorise') then
@@ -100,7 +111,7 @@ begin
         'resource','money_proposals','operation','approve','target',jsonb_build_object('id',p.id),
         'expectedVersion',p.version,'patch','{}'::jsonb),'app',r.client);
       until_at := clock_timestamp()+interval '7 days';
-      update public.money_proposals m set decided_by='policy:'||policy.id,ai_category_undo_until=until_at,ai_category_undo=effects
+      update public.money_proposals m set decided_by='policy:'||policy.id,ai_category_undo_until=until_at,ai_category_undo=undo_effects
         where (m.user_id,m.id)=(p_owner,p.id);
     exception when others then
       until_at := null; -- entire approval subtransaction rolls back; proposal stays pending

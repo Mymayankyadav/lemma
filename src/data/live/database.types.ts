@@ -1411,6 +1411,7 @@ export type Database = {
       // OS-F11 Part K: first-party Inbox and AI settings commands (the connector calls are service-only).
       approval_decide: { Args: { p_request_id: string; p_decision: 'approve' | 'reject'; p_edits?: Json }; Returns: Json }
       approval_undo: { Args: { p_request_id: string }; Returns: Json }
+      ai_set_money_exclusions: { Args: { p_merchants: string[]; p_account_ids: string[] }; Returns: boolean }
       ai_set_paused: { Args: { p_paused: boolean }; Returns: boolean }
       ai_set_item_tag: { Args: { p_item_ref: string; p_tag_id: string; p_present: boolean }; Returns: boolean }
       ai_set_policy: {

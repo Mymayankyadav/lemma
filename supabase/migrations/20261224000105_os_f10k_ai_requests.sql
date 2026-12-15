@@ -90,6 +90,26 @@ returns boolean language sql immutable set search_path = '' as $$
 $$;
 revoke all on function lemma_life.ai_never_auto(text,text) from public,anon,authenticated,service_role;
 
+-- Match whole merchant names, ignoring case and runs of whitespace. Account UUIDs
+-- come from the spending draft or from the ledger's own postings for categorisation.
+create function lemma_life.ai_merchant_key(p_name text)
+returns text language sql immutable strict set search_path = '' as $$
+  select lower(btrim(regexp_replace(p_name,'[[:space:]]+',' ','g')))
+$$;
+revoke all on function lemma_life.ai_merchant_key(text) from public,anon,authenticated,service_role;
+
+-- ai_lock_intake_run already holds the settings row lock until the decision commits.
+create function lemma_life.ai_money_excluded(p_owner uuid,p_merchant text,p_accounts uuid[])
+returns boolean language sql stable set search_path = '' as $$
+  select exists (
+    select 1 from public.ai_processing_settings s where s.user_id=p_owner and (
+      s.excluded_account_ids && p_accounts or
+      lemma_life.ai_merchant_key(p_merchant) = any(s.excluded_merchants)
+    )
+  )
+$$;
+revoke all on function lemma_life.ai_money_excluded(uuid,text,uuid[]) from public,anon,authenticated,service_role;
+
 -- Only these kinds can be undone, so only these can ever be applied without the owner.
 create function lemma_life.ai_auto_capable(p_family text,p_kind text)
 returns boolean language sql immutable set search_path = '' as $$
@@ -407,6 +427,12 @@ begin
       raise exception 'These fields cannot be edited' using errcode = '22023';
     end if;
     effective := lemma_life.ai_check_payload(v_kind,v_payload || coalesce(p_edits,'{}'::jsonb));
+    -- Policy approval and chat approval both pass here. Re-read the owner's
+    -- choices even for an earlier pending request. Manual review stays available.
+    if v_kind='spending' and p_decided_by is distinct from 'owner' and
+       lemma_life.ai_money_excluded(p_owner,effective->>'merchant',array[(effective->>'account_id')::uuid]) then
+      raise exception 'This spending needs owner review' using errcode='42501';
+    end if;
     effect := lemma_life.ai_apply(p_owner,v_kind,effective,v_origin,coalesce(v_client,'other'));
     insert into public.ai_request_effects(user_id,request_id,effect,undo_until) values (p_owner,p_request_id,effect,undo_at)
       on conflict (user_id,request_id) do nothing;
@@ -661,6 +687,41 @@ grant execute on function public.approval_undo(text) to authenticated;
 -- ---------------------------------------------------------------------------------------------
 -- First-party writers for Settings › AI (Part L). Policy writes pass the write-time exclusions.
 -- ---------------------------------------------------------------------------------------------
+create function public.ai_set_money_exclusions(p_merchants text[],p_account_ids uuid[])
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  u uuid := lemma_life.first_party_owner();
+  merchants text[];
+begin
+  if current_setting('role',true) is distinct from 'service_role' then
+    perform set_config('lemma.source','app',true);
+    perform set_config('lemma.tool','ai_set_money_exclusions',true);
+    perform set_config('lemma.summary','Change Money approval exclusions',true);
+  end if;
+  if current_setting('role',true) is distinct from 'authenticated' or u is null then
+    raise exception 'First-party owner required' using errcode='42501';
+  end if;
+  if p_merchants is null or p_account_ids is null or cardinality(p_merchants)>100
+    or cardinality(p_account_ids)>100 or array_ndims(p_merchants)>1 or array_ndims(p_account_ids)>1
+    or exists(select 1 from unnest(p_merchants) m
+       where m is null or char_length(m)>120 or lemma_life.ai_merchant_key(m)='') then
+    raise exception 'Invalid Money approval exclusions' using errcode='22023';
+  end if;
+  if exists(select 1 from unnest(p_account_ids) i
+    where not exists(select 1 from public.money_accounts a where a.user_id=u and a.id=i)) then
+    raise exception 'Money account unavailable' using errcode='22023';
+  end if;
+  merchants := array(select distinct lemma_life.ai_merchant_key(m) from unnest(p_merchants) m order by 1);
+  insert into public.ai_processing_settings(user_id,excluded_merchants,excluded_account_ids)
+    values(u,merchants,array(select distinct i from unnest(p_account_ids) i order by i))
+    on conflict(user_id) do update set excluded_merchants=excluded.excluded_merchants,
+      excluded_account_ids=excluded.excluded_account_ids,updated_at=statement_timestamp();
+  return true;
+end
+$$;
+revoke all on function public.ai_set_money_exclusions(text[],uuid[]) from public,anon,authenticated,service_role;
+grant execute on function public.ai_set_money_exclusions(text[],uuid[]) to authenticated;
+
 create function public.ai_set_policy(p_family text,p_kind text,p_origin text,p_mode text,p_daily_cap integer default null,
   p_expires_at timestamptz default null,p_tag_id uuid default null)
 returns uuid language plpgsql security definer set search_path = '' as $$
