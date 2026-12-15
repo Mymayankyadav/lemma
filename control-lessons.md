@@ -51,3 +51,4 @@ The logs of the v1 wave 1 chat (recovery-wave1-chat-734177-0kvs-2.zip, Gradle ga
 So the "ordinary chat sandbox" that built for hours is a Codex-backed managed container. "No execution environment is selected for this turn" means that container was not assigned to the chat. The plain fallback sandbox a test chat reports (Node only, no npm registry, no internet) cannot run the Gradle or npm builds.
 - Check the account's Codex usage limit and Codex environments first. A prompt cannot fix either.
 - Until the container is back, chats can still review from Drive (reviews/text/).
+- Confirmed by the Owner on 16 Dec: he disconnected the ChatGPT GitHub connection between the working v1 chats and the failing v2 chats. Keep a GitHub connection in place, with the Owner account and only selected repositories, because the chats' build container depends on it. Before starting a builder chat, test with a throwaway chat: `pwd; echo $CODEX_ENVIRONMENT_ID; npm ping`.
