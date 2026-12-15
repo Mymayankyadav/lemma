@@ -7,6 +7,7 @@ create table lemma_life.drive_task_files (
  state text not null default 'staged' check(state in ('staged','admitted','expired')),
  unique(task_id,id)
 );
+revoke insert, update, delete, truncate on lemma_life.drive_task_files from anon, authenticated;
 create table lemma_life.drive_task_file_versions (
  id uuid primary key default gen_random_uuid(),
  ref text not null unique default replace(gen_random_uuid()::text,'-','') check(ref ~ '^[A-Za-z0-9_-]{8,96}$'),
@@ -32,6 +33,7 @@ create table lemma_life.drive_task_file_versions (
  check((admitted is null)=(admitted_by is null)),
  check(expires>staged)
 );
+revoke insert, update, delete, truncate on lemma_life.drive_task_file_versions from anon, authenticated;
 create index drive_workspace_expiry on lemma_life.drive_task_file_versions(expires) where deleted is null;
 alter table lemma_life.drive_task_files enable row level security;
 grant select on lemma_life.drive_task_files to authenticated;

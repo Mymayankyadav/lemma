@@ -1,0 +1,82 @@
+// Only the authenticated account-delete handler supplies the owner.
+// The RPC returns authoritative task roots; the Storage API removes bytes.
+type Result<T>={data:T|null;error:unknown};
+type StorageEntry={id:string|null;name:string};
+type OwnerDeleteAdmin={
+ rpc(name:string,args:{p_owner:string}):PromiseLike<Result<unknown>>;
+ storage:{
+  listBuckets():PromiseLike<Result<{id:string}[]>>;
+  from(bucket:string):{
+   list(path:string,options:{limit:number;offset:number;sortBy:{column:string;order:'asc'}}):PromiseLike<Result<StorageEntry[]>>;
+   remove(paths:string[]):PromiseLike<{error:unknown}>;
+  };
+ };
+ auth:{admin:{deleteUser(owner:string,soft:boolean):PromiseLike<{error:unknown}>}};
+};
+
+function safeName(value:string):boolean{
+ return !!value&&value!=='.'&&value!=='..'&&!value.includes('/')&&
+  !value.includes('\\')&&!value.includes('\u0000');
+}
+/** Exact Auth UUID prefixes and service-discovered Drive task roots only. */
+async function purgeOwnerStorage(admin:OwnerDeleteAdmin,owner:string,roots:string[]){
+ const buckets=await admin.storage.listBuckets();
+ if(buckets.error||!buckets.data)throw Error('Cannot list Storage buckets');
+ if(roots.length&&!buckets.data.some(bucket=>bucket.id==='drive-workspace'))
+  throw Error('Drive workspace bucket is unavailable');
+ let requests=0;
+ for(const bucket of buckets.data){
+  const storage=admin.storage.from(bucket.id);
+  const folders=bucket.id==='drive-workspace'?[owner,...roots]:[owner];
+  while(folders.length){
+   const parent=folders.pop()!;
+   const entries:{id:string|null;name:string}[]=[];
+   for(let offset=0;;offset+=100){
+    if(++requests>1500)throw Error('Storage cleanup exceeded bounded listing');
+    const result=await storage.list(parent,{limit:100,offset,
+     sortBy:{column:'name',order:'asc'}});
+    if(result.error||!result.data)throw Error('Owner Storage listing failed');
+    for(const item of result.data){
+     if(!safeName(item.name))throw Error('Invalid owner Storage path');
+     entries.push({id:item.id,name:item.name});
+    }
+    if(result.data.length<100)break;
+   }
+   const paths=entries.filter(x=>x.id!==null)
+    .map(x=>parent+'/'+x.name);
+   for(let i=0;i<paths.length;i+=100){
+    const removed=await storage.remove(paths.slice(i,i+100));
+    if(removed.error)throw Error('Owner Storage cleanup failed');
+   }
+   for(const folder of entries.filter(x=>x.id===null))
+    folders.push(parent+'/'+folder.name);
+  }
+ }
+}
+
+export async function deleteOwnerAccount(admin:OwnerDeleteAdmin,userId:string){
+  const started=await admin.rpc('lemma_begin_account_delete',{p_owner:userId});
+  if(started.error)throw Error('Deletion request could not be secured');
+  const discovered=await admin.rpc('lemma_account_drive_storage_roots',{p_owner:userId});
+  if(discovered.error||!Array.isArray(discovered.data)||
+   !discovered.data.every(root=>typeof root==='string'&&
+    /^(?:staging|admitted)\/[A-Za-z0-9_-]{8,96}$/.test(root)&&
+    safeName(root.split('/')[1])&&!/[\r\n]/.test(root)))
+   throw Error('Cannot resolve Drive workspace roots');
+  const roots=[...new Set<string>(discovered.data)];
+  await purgeOwnerStorage(admin,userId,roots);
+  // Auth FKs include non-cascading audit rows. Remove only this owner's
+  // records while the deletion marker still prevents new Storage writes.
+  // A write that was already in flight when the marker committed can land
+  // after the purge and block the Auth FK. New writes are refused by the
+  // marker, so purge again and retry Auth deletion a bounded number of times.
+  let deletedAuth=false;
+  for(let attempt=0;attempt<3&&!deletedAuth;attempt++){
+   const cleanup=await admin.rpc('lemma_purge_account_rows',{p_owner:userId});
+   if(cleanup.error||!cleanup.data||typeof cleanup.data!=='object'||!('status' in cleanup.data)||cleanup.data.status!=='purged')
+    throw Error('Owner database cleanup did not complete');
+   const deleted=await admin.auth.admin.deleteUser(userId,false);
+   deletedAuth=!deleted.error;
+  }
+  if(!deletedAuth)throw Error('Auth deletion failed');
+}

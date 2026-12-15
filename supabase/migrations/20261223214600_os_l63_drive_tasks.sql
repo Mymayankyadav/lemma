@@ -13,6 +13,7 @@ create table lemma_life.drive_tasks (
  closed_reason text check(char_length(closed_reason) between 1 and 500),
  check((state='closed')=(closed_reason is not null))
 );
+revoke insert, update, delete, truncate on lemma_life.drive_tasks from anon, authenticated;
 create table lemma_life.drive_task_sessions (
  id uuid primary key default gen_random_uuid(), task_id uuid not null references lemma_life.drive_tasks(id),
  generation integer not null check(generation>=0),
@@ -20,6 +21,7 @@ create table lemma_life.drive_task_sessions (
  started timestamptz not null default clock_timestamp(), ended timestamptz, end_reason text,
  check((ended is null)=(end_reason is null))
 );
+revoke insert, update, delete, truncate on lemma_life.drive_task_sessions from anon, authenticated;
 create unique index drive_task_one_session on lemma_life.drive_task_sessions(task_id) where ended is null;
 create table lemma_life.drive_task_participants (
  id uuid primary key default gen_random_uuid(),
@@ -39,6 +41,7 @@ create table lemma_life.drive_task_participants (
  check(role<>'worker' or reports_to is not null),
  check(state<>'active' or (joined is not null and ended is null))
 );
+revoke insert, update, delete, truncate on lemma_life.drive_task_participants from anon, authenticated;
 create unique index drive_task_live_principal on lemma_life.drive_task_participants(task_id,principal) where state in ('requested','active');
 create unique index drive_task_live_main on lemma_life.drive_task_participants(task_id) where role='main' and state in ('requested','active');
 create table lemma_life.drive_task_grants (
@@ -53,6 +56,7 @@ create table lemma_life.drive_task_grants (
  generation integer not null check(generation>=0),
  foreign key(task_id,participant_id) references lemma_life.drive_task_participants(task_id,id)
 );
+revoke insert, update, delete, truncate on lemma_life.drive_task_grants from anon, authenticated;
 create index drive_task_grant_lookup on lemma_life.drive_task_grants(task_id,participant_id,resource,resource_ref,access) where revoked is null;
 create table lemma_life.drive_task_invitations (
  id uuid primary key default gen_random_uuid(),
@@ -68,6 +72,7 @@ create table lemma_life.drive_task_invitations (
  foreign key(task_id,reserved_by) references lemma_life.drive_task_participants(task_id,id),
  check(role<>'worker' or reports_to is not null)
 );
+revoke insert, update, delete, truncate on lemma_life.drive_task_invitations from anon, authenticated;
 create index drive_task_invitation_expiry on lemma_life.drive_task_invitations(task_id,expires) where retired is null;
 alter table lemma_life.drive_tasks enable row level security;
 grant select on lemma_life.drive_tasks to authenticated;
