@@ -60,14 +60,8 @@ export function isRevokeOnNewFunction(stmt, created) {
 
 /** Pure (v2.7, bugs #1126/#1145): tables this migration creates with a plain `create table` (not `if not exists`, which
  *  could name an existing table). */
-/** A table's key: `name` in public (or unqualified), `schema.name` in any other schema (v4.1: lemma_life tables). */
-const tableKey = (schema, table) => {
-  const s = String(schema || '').toLowerCase();
-  const t = String(table).toLowerCase();
-  return !s || s === 'public' ? t : `${s}.${t}`;
-};
 export function createdTables(stripped) {
-  return new Set([...String(stripped).matchAll(/\bcreate\s+(?:unlogged\s+)?table\s+(?!if\s+not\s+exists\b)(?:"?(\w+)"?\.)?"?(\w+)"?/gi)].map((m) => tableKey(m[1], m[2])));
+  return new Set([...String(stripped).matchAll(/\bcreate\s+(?:unlogged\s+)?table\s+(?!if\s+not\s+exists\b)(?:"?public"?\.)?"?(\w+)"?/gi)].map((m) => m[1].toLowerCase()));
 }
 
 const TABLE_PRIVS = new Set(['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger', 'all', 'all privileges']);
@@ -81,12 +75,9 @@ export function isRevokeOnNewTable(stmt, created) {
   const privs = m[1].split(',').map((x) => x.trim().toLowerCase().replace(/\s+/g, ' '));
   if (!privs.length || !privs.every((x) => TABLE_PRIVS.has(x))) return false;
   if (/\ball\s+tables\b|\bschema\b/i.test(m[2])) return false;
-  const tables = m[2].split(',').map((x) => {
-    const parts = x.trim().replace(/"/g, '').split('.');
-    return parts.length === 2 ? tableKey(parts[0], parts[1]) : parts.length === 1 ? tableKey('', parts[0]) : '';
-  });
+  const tables = m[2].split(',').map((x) => x.trim().replace(/"/g, '').replace(/^public\./i, '').toLowerCase());
   const roles = m[3].split(',').map((x) => x.trim().replace(/"/g, '').toLowerCase());
-  return tables.length > 0 && tables.every((t) => /^\w+(\.\w+)?$/.test(t) && created.has(t)) && roles.every((r) => /^\w+$/.test(r));
+  return tables.length > 0 && tables.every((t) => /^\w+$/.test(t) && created.has(t)) && roles.every((r) => /^\w+$/.test(r));
 }
 
 /** Pure: findings for one new migration's SQL. replacesOk = names the PR body declares with
