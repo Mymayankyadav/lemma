@@ -415,12 +415,20 @@ try{
  await q('delete from auth.users where id=$1',[cascadeOwner]);
  for(const {table_name} of moneyTables)
   checkEqual(await moneyRows(cascadeOwner,table_name),null,'post-Auth cascade must remove '+table_name);
- const source=await readFile(new URL('../../../supabase/functions/account-delete/index.ts',import.meta.url),'utf8');
+ // The handler authenticates the caller; purge.ts owns the actual Storage,
+ // row-purge and Auth cleanup. Inspect both, never silently drop an assertion.
+ const source=(await Promise.all([
+  readFile(new URL('../../../supabase/functions/account-delete/index.ts',import.meta.url),'utf8'),
+  readFile(new URL('../../../supabase/functions/account-delete/purge.ts',import.meta.url),'utf8'),
+ ])).join('\n');
  assert(source.includes("admin.auth.getUser(token)"));
  assert(source.includes("admin.storage.from(bucket.id)"));
  assert(source.includes("storage.remove(paths.slice(i,i+100))"));
  assert(source.includes("admin.auth.admin.deleteUser(userId,false)"));
+ assert(source.includes("admin.rpc('lemma_account_drive_storage_roots',{p_owner:userId})"));
  assert(source.includes("admin.rpc('lemma_purge_account_rows',{p_owner:userId})"));
+ assert(source.indexOf("admin.rpc('lemma_account_drive_storage_roots'")<
+  source.indexOf("admin.rpc('lemma_purge_account_rows'"));
  assert(source.indexOf("admin.rpc('lemma_purge_account_rows'")<
   source.indexOf("admin.auth.admin.deleteUser(userId,false)"));
  assert(!source.includes("delete from storage.objects"));
