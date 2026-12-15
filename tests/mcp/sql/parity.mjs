@@ -1033,20 +1033,24 @@ try{
   [card.id,owner]))[0];
  const beforeSchedule=await cardOwnerRow();
  await role('service_role');
- const due='2026-12-15T12:30:00Z';
+ // incident #2184: a fixed date became "today" on 15 Dec 2026, the card fell due and
+ // entered the N48 review queue below ahead of the run card. Keep it 30 days out.
+ const dueAt=new Date(Math.floor(Date.now()/60000)*60000+30*86400000);
+ const due=dueAt.toISOString();
+ const dueNextDay=new Date(dueAt.getTime()+86400000).toISOString();
  const rescheduleRequest=command('card_schedule','reschedule',{
   target:{noteNo:cardNote.no,ord:1},patch:{due},
  });
  const rescheduled=status(await mcp(rescheduleRequest),'card_schedule','reschedule');
  assert.deepEqual(await mcp(rescheduleRequest),rescheduled,
   'card_schedule: reschedule receipt did not replay');
- const alteredSchedule=await mcp({...rescheduleRequest,patch:{due:'2026-12-16T12:30:00Z'}});
+ const alteredSchedule=await mcp({...rescheduleRequest,patch:{due:dueNextDay}});
  assert.equal(alteredSchedule.status,'conflict',
   'card_schedule: operationId payload conflict not preserved');
  await as(owner);
  const scheduled=(await q('select due,state,stability,difficulty,reps from public.cards where id=$1',
   [card.id]))[0];
- assert.equal(new Date(scheduled.due).toISOString(),'2026-12-15T12:30:00.000Z');
+ assert.equal(new Date(scheduled.due).toISOString(),due);
  assert.equal(scheduled.state,beforeSchedule.state);
  assert.equal(scheduled.stability,beforeSchedule.stability);
  await role(null);
@@ -1078,7 +1082,7 @@ try{
  const undoneSchedule=await cardOwnerRow();
  assert.equal(undoneSchedule.state,2,'card_schedule: undo reset did not recover state');
  assert.equal(undoneSchedule.stability,3,'card_schedule: undo lost FSRS state');
- assert.equal(new Date(undoneSchedule.due).toISOString(),'2026-12-15T12:30:00.000Z');
+ assert.equal(new Date(undoneSchedule.due).toISOString(),due);
  mark('card_schedule','reschedule','reset');
 
  // N48 review run queue: test a real authenticated owner card as a queued
