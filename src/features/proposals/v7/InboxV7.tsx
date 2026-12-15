@@ -1,3 +1,4 @@
+import AiInbox from '../AiInbox';
 import MoneyInbox from '../../../app/v7/MoneyInbox';
 import {LifeInbox} from '../../life/web/LifeInbox';
 import {useSurfaceBeta} from '../../../app/surfaceBeta';
@@ -143,6 +144,9 @@ function CardInboxEnd({plans}:{plans:number}){
 }
 /** PLAN §6.10 Inbox: a triage stack for cards (swipe, buttons or keys), a list view for batches, and plan cards. */
 export default function InboxV7(){
+ return isFlagOn('aiInbox')?<AiInbox/>:<LegacyInboxV7/>;
+}
+function LegacyInboxV7(){
  const uiBeta=useSurfaceBeta();
  const v8=isFlagOn('v8Look');
  const studyRepair=useStudyUi();

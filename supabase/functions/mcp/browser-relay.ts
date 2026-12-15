@@ -1,7 +1,7 @@
 import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-gateway.ts';
 import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
 import {isObject, uuid, type JsonObject} from './life-schema.ts';
-import {projectMediaInfo} from './browser-cobrowse-wire.ts';
+import {projectMediaInfo,validCompanionNoAnswer} from './browser-cobrowse-wire.ts';
 import {isBrowserOwnerStepProjection, isOwnerMessageProjection, isBrowserStepProjection, isSecureFillStep, isStoredBrowserSafetyResult, phoneBrowserArgs,
   storedResultForBrowserCommand, validDeviceCommand, validSiteAccessResult, validBrowserViewStep} from './browser-wire.ts';
 
@@ -78,7 +78,7 @@ export async function readBrowserWithSiteAccess(db: LifeDatabase, caller: OAuthC
   signal: AbortSignal, clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
   const browser = await relayBrowser(db,caller,key,'browser_read',args,signal,clock,notify);
   if (args.op === 'media_info' || typeof args.session !== 'string' ||
-      (args.op === 'next' && 'value' in browser && isObject(browser.value.payload) && browser.value.payload.kind === 'owner_messages') ||
+      (args.op === 'next' && 'value' in browser && isObject(browser.value.payload) && ['owner_messages','owner_question'].includes(String(browser.value.payload.kind))) ||
       ('code' in browser && (browser.code === 'denied' || browser.code === 'expired'))) return browser;
   const receipt = await lifeRpc(db,'life_site_access_answers',{
     ...lifeCallerArgs(caller),p_session:args.session,
@@ -146,6 +146,13 @@ function releaseSafetyResult(outcome: LifeCallResult, command: JsonObject, obser
 function releasedOwnerResult(outcome: LifeCallResult, session: string | null): LifeCallResult {
   const reply = 'value' in outcome ? outcome.value : outcome.details;
   if (!reply || !isObject(reply.payload)) return outcome;
+  if (reply.payload.kind === 'owner_question') {
+    // Only the audited owner read may settle a question. A poll timeout or
+    // a display acknowledgement is not an answer, or proof of expiry.
+    if (!('value' in outcome) || reply.status !== 'done' || session === null || reply.session !== session ||
+        reply.untrusted !== true || !validCompanionNoAnswer(reply.payload)) return {code:'refused'};
+    return {value:{status:'done',session,payload:reply.payload,untrusted:true}};
+  }
   if (reply.payload.kind === 'owner_messages') {
     if (!('value' in outcome) || reply.status !== 'done' || session === null || reply.session !== session ||
         reply.untrusted !== true || !isOwnerMessageProjection(reply.payload)) return {code:'refused'};
@@ -210,6 +217,13 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
     if (!isObject(begin.command)) {
       const outcome = lifeOutcome(begin);
       if (op === 'next') return releasedOwnerResult(outcome,requestedSession);
+      // A registered question is pending, not a display acknowledgement or an answer.
+      const question = Array.isArray(requestedSteps) && requestedSteps.length === 1 ? requestedSteps[0] : null;
+      if (isObject(question) && question.kind === 'ask_owner' && 'value' in outcome &&
+          outcome.value.state === 'pending' && outcome.value.question_id === question.id &&
+          outcome.value.expires_in === question.expires_in) {
+        return {value:{question_id:question.id,state:'pending',expires_in:question.expires_in}};
+      }
       return tool === 'browser_act' ? browserCode(outcome) : outcome;
     }
     const command = begin.command;

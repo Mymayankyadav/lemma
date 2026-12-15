@@ -60,6 +60,9 @@ try {
     'supabase/migrations/20261223209401_bug2094_site_access.sql',
     'supabase/migrations/20261223214504_os_l59_owner_message.sql',
     'supabase/migrations/20261223214505_os_l59_owner_message_delivery.sql',
+    'supabase/migrations/20261224000107_os_f11_companion_carrier.sql',
+    'supabase/migrations/20261224000108_os_f11_question_delivery.sql',
+    'supabase/migrations/20261224000109_os_f11_turn_tabs.sql',
     'supabase/tests/cobrowse_01.sql',
   ];
   for (const file of migrations) await execute(file,await read(file));

@@ -7,7 +7,9 @@ const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite
 async function run(researchInstalled) {
 const db = new PGlite();
 const todayMigrations = ['20261222061900_today_needs_you.sql', '20261222061901_today_needs_you_phone_wake.sql',
-  '20261222061902_today_needs_you_research_reports.sql'];
+  '20261222061902_today_needs_you_research_reports.sql', '20261224000106_os_f10k_approval_projection.sql',
+  // The category projection extends the original view and its browser helper.
+  '20261224000110_os_f11_category_proposals.sql','20261224000111_os_f11_category_command_receipts.sql'];
 const migrations = new URL('../../../supabase/migrations/', import.meta.url);
 const q = async (sql, args) => (await db.query(sql, args)).rows[0];
 const load = async name => db.exec(await readFile(new URL(name, migrations), 'utf8'));
