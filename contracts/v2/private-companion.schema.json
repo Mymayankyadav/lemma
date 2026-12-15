@@ -1,0 +1,501 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/private-companion.schema.json",
+  "title": "PrivateCompanionUploadV2",
+  "description": "Signed owner-only Private tab sends. Omit attachment_version when unattached, site_domain when absent, and tab_ref on a whole-session close. The server validates the signature, live grant, image and UTF-8 byte limits.",
+  "oneOf": [
+    {
+      "title": "PrivateCompanionMessageUploadV2",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "sent": {
+          "const": true
+        },
+        "private": {
+          "const": true
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "device_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "attachment_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "tab_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "sent_at": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 128,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6}0*)?(?:Z|[+-][0-9]{2}:[0-9]{2})(?![\\s\\S])"
+        },
+        "site_domain": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?![\\s\\S])"
+        },
+        "kind": {
+          "const": "owner_message"
+        },
+        "id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "message": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/owner-message.schema.json"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "sent",
+        "private",
+        "session_id",
+        "device_id",
+        "generation",
+        "tab_ref",
+        "sent_at",
+        "kind",
+        "attachment_version",
+        "id",
+        "message"
+      ]
+    },
+    {
+      "title": "PrivateCompanionTurnUploadV2",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "sent": {
+          "const": true
+        },
+        "private": {
+          "const": true
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "device_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "attachment_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "tab_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "sent_at": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 128,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6}0*)?(?:Z|[+-][0-9]{2}:[0-9]{2})(?![\\s\\S])"
+        },
+        "site_domain": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?![\\s\\S])"
+        },
+        "kind": {
+          "const": "handoff_turn"
+        },
+        "turn": {
+          "$ref": "#/$defs/Turn"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "sent",
+        "private",
+        "session_id",
+        "device_id",
+        "generation",
+        "tab_ref",
+        "sent_at",
+        "kind",
+        "turn"
+      ]
+    },
+    {
+      "title": "PrivateCompanionCaptureUploadV2",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "sent": {
+          "const": true
+        },
+        "private": {
+          "const": true
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "device_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "attachment_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "tab_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "sent_at": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 128,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6}0*)?(?:Z|[+-][0-9]{2}:[0-9]{2})(?![\\s\\S])"
+        },
+        "site_domain": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?![\\s\\S])"
+        },
+        "kind": {
+          "const": "capture"
+        },
+        "capture": {
+          "$ref": "#/$defs/Capture"
+        },
+        "image_base64": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 1333336,
+          "pattern": "^[A-Za-z0-9+/]+={0,2}(?![\\s\\S])"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "sent",
+        "private",
+        "session_id",
+        "device_id",
+        "generation",
+        "tab_ref",
+        "sent_at",
+        "kind",
+        "capture"
+      ]
+    },
+    {
+      "title": "PrivateCompanionCloseUploadV2",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "sent": {
+          "const": true
+        },
+        "private": {
+          "const": true
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "device_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "attachment_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "tab_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "sent_at": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 128,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6}0*)?(?:Z|[+-][0-9]{2}:[0-9]{2})(?![\\s\\S])"
+        },
+        "kind": {
+          "const": "private_close"
+        },
+        "id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "sent",
+        "private",
+        "session_id",
+        "device_id",
+        "generation",
+        "sent_at",
+        "kind",
+        "id"
+      ]
+    }
+  ],
+  "$defs": {
+    "Capture": {
+      "title": "PrivateCompanionCaptureV2",
+      "type": "object",
+      "properties": {
+        "capture_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "tab_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "kind": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/Kind"
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^(?:https://(?:[A-Za-z0-9][A-Za-z0-9.-]*|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]{1,5})?(?:[/?#][^\\s\\u0000-\\u001f\\u007f-\\u009f<>\\\\]*)?)?(?![\\s\\S])"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 128,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6}0*)?(?:Z|[+-][0-9]{2}:[0-9]{2})(?![\\s\\S])"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 128,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6}0*)?(?:Z|[+-][0-9]{2}:[0-9]{2})(?![\\s\\S])"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 8000
+        },
+        "outline": {
+          "type": "string",
+          "maxLength": 8192,
+          "pattern": "^(?:[^<\\u0000]|</?(?:h[1-6]|p|ul|ol|li|table|thead|tbody|tr|th|td|code|pre|figure|figcaption)\\s*>|<a(?:\\s+href\\s*=\\s*(?:\"[^\"<>]*\"|'[^'<>]*'|[^\\s\"'`=<>]+))?\\s*>|</a\\s*>|<img(?:\\s+alt\\s*=\\s*(?:\"[^\"<>]*\"|'[^'<>]*'|[^\\s\"'`=<>]+))?\\s*/?>)*(?![\\s\\S])"
+        },
+        "element_ids": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "https://schemas.lemma.invalid/life/v2/browser-view-step.schema.json#/$defs/ElementId"
+          }
+        },
+        "image": {
+          "$ref": "#/$defs/Image"
+        },
+        "video": {
+          "$ref": "#/$defs/Video"
+        },
+        "strokes": {
+          "$ref": "#/$defs/Strokes"
+        },
+        "private": {
+          "const": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "capture_id",
+        "session_id",
+        "tab_ref",
+        "kind",
+        "url",
+        "title",
+        "created_at",
+        "expires_at",
+        "private"
+      ]
+    },
+    "Image": {
+      "title": "PrivateCompanionImageV2",
+      "type": "object",
+      "properties": {
+        "mime": {
+          "const": "image/jpeg"
+        },
+        "width": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/ImageDimension"
+        },
+        "height": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/ImageDimension"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "redactions": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/Redaction"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "mime",
+        "width",
+        "height",
+        "bytes",
+        "redactions"
+      ]
+    },
+    "Video": {
+      "title": "PrivateCompanionVideoV2",
+      "type": "object",
+      "properties": {
+        "time_s": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/Seconds"
+        },
+        "duration_s": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/Seconds"
+        },
+        "captions": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "$ref": "#/$defs/Caption"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "time_s",
+        "captions"
+      ]
+    },
+    "Caption": {
+      "title": "PrivateCompanionCaptionV2",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/Seconds"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 8000
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "t",
+        "text"
+      ]
+    },
+    "Strokes": {
+      "title": "PrivateCompanionStrokesV2",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "labels": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 8000
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "labels"
+      ]
+    },
+    "Turn": {
+      "title": "PrivateCompanionHandoffV2",
+      "type": "object",
+      "properties": {
+        "turn_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "sent_at": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 128,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6}0*)?(?:Z|[+-][0-9]{2}:[0-9]{2})(?![\\s\\S])"
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "capture_ids": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+          }
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^(?:https://(?:[A-Za-z0-9][A-Za-z0-9.-]*|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]{1,5})?(?:[/?#][^\\s\\u0000-\\u001f\\u007f-\\u009f<>\\\\]*)?)?(?![\\s\\S])"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "turn_id",
+        "sent_at",
+        "question",
+        "capture_ids",
+        "url",
+        "title"
+      ]
+    }
+  }
+}

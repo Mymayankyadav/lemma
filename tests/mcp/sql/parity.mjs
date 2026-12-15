@@ -1114,7 +1114,7 @@ try{
   [runId]))[0];
  assert.equal(beforeRun.status,'running','review_runs: authenticated app cannot see run');
  assert.equal(beforeRun.version,startedRun.run.version);
- const items=(await q('select id,card_id,state from public.review_run_items where run_id=$1 order by position',
+ const items=(await q('select id,card_id,state,position from public.review_run_items where run_id=$1 order by position',
   [runId]));
  assert.ok(items.some(x=>x.card_id===runCard.id),'review_runs: real owner card missing');
  const pausedRun=status(await app('review_runs_command',command('review_runs','pause',{
@@ -1152,6 +1152,8 @@ try{
  // Keep the real runCard-in-queue assertion above, then stale the first
  // pending item and audit the review_run and review_run_item together.
  const staleItem=items[0];
+ assert.ok(staleItem,'review_runs: missing current pending queue item');
+ assert.equal(staleItem.position,resumedRun.run.position,'review_runs: first pending item must be the current run position');
  assert.equal(staleItem.state,'pending','review_runs: current queue item must be pending');
  await role(null);
  const beforeCard=(await q('select version from public.cards where id=$1',[staleItem.card_id]))[0];

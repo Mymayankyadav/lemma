@@ -3,6 +3,7 @@ import {validHandoffTurn,validHandoffUpload,validOwnerCapture,validOwnerMessage,
 import {captureObjectPath,isCaptureObjectPath,matchesCaptureJpeg,ownerCaptureBucket,type CaptureStorageWrite} from './life-cobrowse.ts';
 import {deviceStatementFrame,hasUniqueJsonMembers,postgresBytes} from './life-device-signature.ts';
 import type {LifeDatabase} from './life-gateway.ts';
+import {readPrivateUpload,storePrivateUpload,type PrivateUpload} from './cobrowse-private.ts';
 import {parseLifeJson} from './life-json.ts';
 import {isObject,type JsonObject} from './life-schema.ts';
 import type {HandoffTurnV2,OwnerCaptureV2,OwnerMessageV2} from '../../../src/contracts/index.ts';
@@ -10,9 +11,9 @@ import type {HandoffTurnV2,OwnerCaptureV2,OwnerMessageV2} from '../../../src/con
 type OwnerSession = {p_owner:string;p_auth_session:string};
 type UploadDatabase = LifeDatabase & {storage:{from(bucket: string): CaptureStorageWrite}};
 type SendContext = {sessionId:string;deviceId:string;generation:number;attachmentVersion:number | null};
-type DeviceUpload = SendContext &
+type DeviceUpload = PrivateUpload | (SendContext &
   ({kind:'capture';capture:OwnerCaptureV2;encodedImage?:string} |
-   {kind:'handoff_turn';turn:HandoffUpload} | {kind:'owner_message';id:string;message:OwnerMessageV2});
+   {kind:'handoff_turn';turn:HandoffUpload} | {kind:'owner_message';id:string;message:OwnerMessageV2}));
 type UploadReply = {status:204 | 400 | 409 | 503} | {status:200;turn:HandoffTurnV2};
 
 const encoder = new TextEncoder();
@@ -21,6 +22,7 @@ const uploadLimit = 2*1024*1024;
 const cleanupBatchLimit = 100;
 
 function readUpload(wire: unknown): DeviceUpload | null {
+  if (isObject(wire) && wire.private === true) return readPrivateUpload(wire);
   if (!isObject(wire) || wire.protocol_version !== 2 || wire.sent !== true || wire.private !== false ||
       typeof wire.session_id !== 'string' || !uuidWire.test(wire.session_id) ||
       typeof wire.device_id !== 'string' || !uuidWire.test(wire.device_id)) return null;
@@ -84,10 +86,10 @@ export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: Owne
   try {wire = parseLifeJson(exactJson);} catch {return {status:400};}
   const upload = readUpload(wire);
   if (!upload || !hasUniqueJsonMembers(exactJson,true)) return {status:400};
-  const id = upload.kind === 'capture' ? upload.capture.capture_id :
+  const id = 'privateUpload' in upload ? upload.id : upload.kind === 'capture' ? upload.capture.capture_id :
     upload.kind === 'handoff_turn' ? upload.turn.turn_id : upload.id;
   const path = captureObjectPath(caller.p_owner,id);
-  if (upload.kind === 'capture' && upload.capture.image && upload.capture.image.blob !== path) return {status:400};
+  if (!('privateUpload' in upload) && upload.kind === 'capture' && upload.capture.image && upload.capture.image.blob !== path) return {status:400};
 
   const args = {...caller,p_session:upload.sessionId,p_device:upload.deviceId,p_generation:upload.generation,
     p_attachment_version:upload.attachmentVersion};
@@ -101,6 +103,7 @@ export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: Owne
     if (!await verifyEnrolledP256(authority.publicKey,authority.keyId,signature,frame)) return {status:400};
     const signed = {...args,p_key:authority.keyId,p_result_sha256:postgresBytes(digest)};
     signal.throwIfAborted();
+    if ('privateUpload' in upload) return await storePrivateUpload(db,signed,upload,signal);
     if (upload.kind === 'owner_message') {
       const saved = await rpc(db,'life_cobrowse_record_owner_message',{...signed,p_id:id,p_payload:upload.message},signal);
       return {status:saved === true ? 204 : 409};
@@ -125,7 +128,7 @@ export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: Owne
     const recorded = await rpc(db,'life_cobrowse_record_capture',{...signed,p_payload:capture},signal);
     return {status:recorded === true ? 204 : recorded === false ? 409 : 503};
   } catch {
-    return {status:upload.kind === 'owner_message' ? 409 : 503};
+    return {status:'privateUpload' in upload || upload.kind === 'owner_message' ? 409 : 503};
   }
 }
 
