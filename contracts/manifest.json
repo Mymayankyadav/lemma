@@ -142,6 +142,10 @@
         {
           "schema": "v2/drive-task.schema.json",
           "fixtures": "v2/drive-task.fixtures.json"
+        },
+        {
+          "schema": "v2/drive-event.schema.json",
+          "fixtures": "v2/drive-event.fixtures.json"
         }
       ]
     }

@@ -693,15 +693,79 @@ export interface DeviceWaitingPayload {
   readonly results?: BrowserInterruptedStepResults
 }
 
+export interface DriveAnswerEvent {
+  readonly kind: "answer"
+  readonly answer_to: string
+  readonly text: string
+}
+
+export interface DriveAssessmentEvent {
+  readonly kind: "assessment"
+  readonly assessment: DriveEventAssessmentKind
+}
+
+export type DriveEventAssessmentKind = "no_objection" | "need_fact" | "concern" | "owner_only"
+
+export type DriveEventBody = DriveMessageEvent | DriveQuestionEvent | DriveAnswerEvent | DriveReportEvent | DriveParticipantEvent | DriveSecurityStatusEvent | DriveAssessmentEvent | DriveHandoverEvent
+
+export type DriveEventMemberState = "requested" | "active" | "revoked" | "closed" | "expired"
+
+export type DriveEventReviewState = "invited" | "pending" | "active" | "ended" | "expired" | "revoked"
+
 export type DriveFilePurpose = "source" | "derived" | "checkpoint" | "export"
 
 export type DriveGrantAccess = "read" | "upload" | "offer" | "read_page"
 
 export type DriveGrantResource = "file" | "site" | "case"
 
+export interface DriveHandoverEvent {
+  readonly kind: "handover"
+  readonly detail: string
+  readonly checklist: ReadonlyArray<string>
+}
+
+export interface DriveMessageEvent {
+  readonly kind: "message"
+  readonly text: string
+}
+
+export interface DriveOwnerChoice {
+  readonly id: OpaqueRef
+  readonly label: CompanionPlainLabelV2
+}
+
+export interface DriveParticipantEvent {
+  readonly kind: "participant"
+  readonly participant: string
+  readonly state: DriveEventMemberState
+}
+
 export type DriveParticipantRole = "main" | "reviewer" | "workspace" | "security" | "worker"
 
 export type DriveParticipantState = "requested" | "active" | "revoked" | "closed" | "expired"
+
+export interface DriveQuestionEvent {
+  readonly kind: "question"
+  readonly id: string
+  readonly question: string
+  readonly choices: ReadonlyArray<DriveOwnerChoice>
+  readonly allow_text: boolean
+  readonly expires_in: number
+}
+
+export interface DriveReportEvent {
+  readonly kind: "report"
+  readonly provider: string
+  readonly claim: string
+  readonly source: string
+  readonly observed: string
+  readonly trust: "reported_by_chat"
+}
+
+export interface DriveSecurityStatusEvent {
+  readonly kind: "security_status"
+  readonly status: DriveEventReviewState
+}
 
 export interface DriveTaskFileVersionRecord {
   readonly kind: "file_version"
