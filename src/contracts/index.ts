@@ -90,6 +90,10 @@ export interface BrowserAttached {
   readonly session_id: WireUuid
 }
 
+export interface BrowserBackV3 {
+  readonly kind: "back"
+}
+
 export interface BrowserBatchDone {
   readonly outcome: "done"
   readonly results: ReadonlyArray<BrowserStepOutcome>
@@ -107,13 +111,27 @@ export interface BrowserBatchPaused {
   readonly results: BrowserInterruptedStepResults
 }
 
+export type BrowserBatchV3 = ReadonlyArray<BrowserStepV3>
+
 export interface BrowserBatchWaiting {
   readonly outcome: "waiting_for_owner"
   readonly request_ref: OpaqueRef
   readonly results: BrowserInterruptedStepResults
 }
 
+export interface BrowserCheckV3 {
+  readonly kind: "check"
+  readonly target_ref: OpaqueRef
+  readonly checked: boolean
+}
+
 export interface BrowserClick {
+  readonly kind: "click"
+  readonly target_ref: OpaqueRef
+  readonly rule_ref?: OpaqueRef
+}
+
+export interface BrowserClickV3 {
   readonly kind: "click"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
@@ -148,11 +166,38 @@ export interface BrowserDocumentProjection {
 
 export type BrowserDocumentTarget = BrowserDocumentLinkOrButton | BrowserDocumentField
 
+export interface BrowserDragV3 {
+  readonly kind: "drag"
+  readonly screenshot: string
+  readonly from_x: number
+  readonly from_y: number
+  readonly to_x: number
+  readonly to_y: number
+}
+
+export type BrowserFillKindV3 = "code" | "password"
+
 export interface BrowserFillText {
   readonly kind: "fill_text"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
   readonly text: string
+}
+
+export interface BrowserFillTextV3 {
+  readonly kind: "fill_text"
+  readonly target_ref: OpaqueRef
+  readonly rule_ref?: OpaqueRef
+  readonly text: string
+}
+
+export interface BrowserForwardV3 {
+  readonly kind: "forward"
+}
+
+export interface BrowserGoV3 {
+  readonly kind: "go"
+  readonly url: string
 }
 
 export interface BrowserHistory {
@@ -168,7 +213,19 @@ export interface BrowserHistoryInput {
 
 export type BrowserInterruptedStepResults = ReadonlyArray<BrowserStepOutcome>
 
+export interface BrowserKeyV3 {
+  readonly kind: "key"
+  readonly key: string
+  readonly repeat?: number
+}
+
 export interface BrowserNavigate {
+  readonly kind: "navigate"
+  readonly target_ref: OpaqueRef
+  readonly rule_ref?: OpaqueRef
+}
+
+export interface BrowserNavigateV3 {
   readonly kind: "navigate"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
@@ -203,6 +260,10 @@ export interface BrowserReadRefused {
 
 export type BrowserReadResult = BrowserAttached | BrowserSnapshot | BrowserTabs | BrowserHistory | BrowserReadRefused
 
+export interface BrowserReloadV3 {
+  readonly kind: "reload"
+}
+
 export type BrowserSafetyAuditEventV2 = "code_filled" | "password_filled"
 
 export type BrowserSafetyAuditRecordV2 = BrowserSafetyEventRecordV2 | BrowserPasskeyAuditRecordV2
@@ -229,9 +290,55 @@ export interface BrowserSafetyStepResultV2 {
 
 export type BrowserSafetyWaitingReasonV2 = "passkey_required" | "code_waiting" | "your_turn_payment"
 
+export interface BrowserScreenshotImageV3 {
+  readonly mime: "image/jpeg"
+  readonly bytes: number
+}
+
+export interface BrowserScreenshotMarkV3 {
+  readonly n: number
+  readonly target_ref: string
+}
+
+export interface BrowserScreenshotResultV3 {
+  readonly kind: "screenshot"
+  readonly screenshot: BrowserScreenshotV3
+  readonly image: BrowserScreenshotImageV3
+}
+
+export type BrowserScreenshotSideV3 = number
+
+export interface BrowserScreenshotV3 {
+  readonly id: string
+  readonly width: BrowserScreenshotSideV3
+  readonly height: BrowserScreenshotSideV3
+  readonly scale: number
+  readonly tab: string
+  readonly url: string
+  readonly title: string
+  readonly marks: ReadonlyArray<BrowserScreenshotMarkV3>
+}
+
 export interface BrowserScroll {
   readonly kind: "scroll"
   readonly direction: ScrollDirection
+  readonly viewport_steps: number
+}
+
+export interface BrowserScrollAtV3 {
+  readonly kind: "scroll_at"
+  readonly screenshot: string
+  readonly x: number
+  readonly y: number
+  readonly dx: number
+  readonly dy: number
+}
+
+export type BrowserScrollDirectionV3 = "up" | "down"
+
+export interface BrowserScrollV3 {
+  readonly kind: "scroll"
+  readonly direction: BrowserScrollDirectionV3
   readonly viewport_steps: number
 }
 
@@ -246,7 +353,20 @@ export interface BrowserSecureFillStepV2 {
   readonly secure_fill: BrowserSecureFillArgsV2
 }
 
+export interface BrowserSecureFillV3 {
+  readonly kind: "secure_fill"
+  readonly target_ref: OpaqueRef
+  readonly fill_kind: BrowserFillKindV3
+}
+
 export interface BrowserSelect {
+  readonly kind: "select"
+  readonly target_ref: OpaqueRef
+  readonly rule_ref?: OpaqueRef
+  readonly option_ref: OpaqueRef
+}
+
+export interface BrowserSelectV3 {
   readonly kind: "select"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
@@ -258,9 +378,46 @@ export interface BrowserSnapshot {
   readonly document: BrowserDocumentProjection
 }
 
+export interface BrowserSnapshotDocumentV3 {
+  readonly version: 3
+  readonly session_id: WireUuid
+  readonly snapshot_ref: OpaqueRef
+  readonly url: string
+  readonly title: string
+  readonly tab: string
+  readonly viewport: BrowserViewportV3
+  readonly text: ReadonlyArray<BrowserSnapshotTextV3>
+  readonly targets: ReadonlyArray<BrowserSnapshotTargetV3>
+  readonly more: boolean
+  readonly next_from?: number
+}
+
 export interface BrowserSnapshotInput {
   readonly kind: "snapshot"
   readonly session_id: WireUuid
+}
+
+export interface BrowserSnapshotTargetV3 {
+  readonly target_ref: OpaqueRef
+  readonly kind: BrowserTargetKindV3
+  readonly label: string
+  readonly value?: string
+  readonly states?: BrowserTargetStatesV3
+  readonly choices?: ReadonlyArray<BrowserTargetChoiceV3>
+  readonly where: BrowserTargetWhereV3
+  readonly frame?: string
+}
+
+export type BrowserSnapshotTextKindV3 = "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "td" | "label" | "alert" | "dialog" | "caption"
+
+export interface BrowserSnapshotTextV3 {
+  readonly t: BrowserSnapshotTextKindV3
+  readonly s: string
+}
+
+export interface BrowserSnapshotV3 {
+  readonly kind: "snapshot"
+  readonly document: BrowserSnapshotDocumentV3
 }
 
 export type BrowserStep = BrowserClick | BrowserFillText | BrowserSelect | BrowserNavigate | BrowserScroll
@@ -297,6 +454,8 @@ export interface BrowserStepStale {
   readonly target_ref: OpaqueRef
 }
 
+export type BrowserStepV3 = BrowserClickV3 | BrowserNavigateV3 | BrowserFillTextV3 | BrowserSelectV3 | BrowserScrollV3 | BrowserSecureFillV3 | BrowserCheckV3 | BrowserGoV3 | BrowserBackV3 | BrowserForwardV3 | BrowserReloadV3 | BrowserTabOpenV3 | BrowserTabSwitchV3 | BrowserTabCloseV3 | BrowserKeyV3 | BrowserTypeFocusedV3 | BrowserWaitV3 | BrowserTapV3 | BrowserDragV3 | BrowserScrollAtV3
+
 export interface BrowserTab {
   readonly tab_ref: OpaqueRef
   readonly title: ShortLabel
@@ -318,6 +477,11 @@ export interface BrowserTabArgumentsV2 {
   readonly operation: BrowserTabOperationV2
 }
 
+export interface BrowserTabCloseV3 {
+  readonly kind: "tab_close"
+  readonly tab: string
+}
+
 export interface BrowserTabDoneV2 {
   readonly outcome: "done"
   readonly receipt: BrowserTabReceiptV2
@@ -326,6 +490,11 @@ export interface BrowserTabDoneV2 {
 export interface BrowserTabHandedOverV2 {
   readonly outcome: "handed_over"
   readonly reason: PolicyError
+}
+
+export interface BrowserTabOpenV3 {
+  readonly kind: "tab_open"
+  readonly url: string
 }
 
 export type BrowserTabOperationV2 = OpenBrowserTabV2 | SelectBrowserTabV2 | CloseBrowserTabV2
@@ -349,6 +518,11 @@ export interface BrowserTabRefusedV2 {
   readonly reason: PolicyError
 }
 
+export interface BrowserTabSwitchV3 {
+  readonly kind: "tab_switch"
+  readonly tab: string
+}
+
 export interface BrowserTabWaitingV2 {
   readonly outcome: "waiting_for_owner"
   readonly request_ref: OpaqueRef
@@ -362,6 +536,41 @@ export interface BrowserTabs {
 export interface BrowserTabsInput {
   readonly kind: "tabs"
   readonly session_id: WireUuid
+}
+
+export interface BrowserTapV3 {
+  readonly kind: "tap"
+  readonly screenshot: string
+  readonly x: number
+  readonly y: number
+  readonly count: number
+}
+
+export interface BrowserTargetChoiceV3 {
+  readonly option_ref: OpaqueRef
+  readonly label: string
+}
+
+export type BrowserTargetKindV3 = "link" | "button" | "field" | "select" | "checkbox" | "radio" | "switch" | "tab" | "menuitem" | "option" | "slider" | "clickable"
+
+export interface BrowserTargetStatesV3 {
+  readonly checked?: BrowserTriStateV3
+  readonly expanded?: boolean
+  readonly selected?: boolean
+  readonly pressed?: BrowserTriStateV3
+  readonly disabled?: boolean
+  readonly required?: boolean
+  readonly invalid?: boolean
+  readonly focused?: boolean
+}
+
+export type BrowserTargetWhereV3 = "in_view" | "above" | "below"
+
+export type BrowserTriStateV3 = boolean | "mixed"
+
+export interface BrowserTypeFocusedV3 {
+  readonly kind: "type_focused"
+  readonly text: string
 }
 
 export interface BrowserViewAnnotateV2 {
@@ -459,6 +668,18 @@ export interface BrowserViewSecureFieldRefusalV2 {
 }
 
 export type BrowserViewStepV2 = BrowserViewSayV2 | BrowserViewAnnotateV2 | BrowserViewClearMarksV2 | BrowserViewOverlayV2 | BrowserViewScrollToV2
+
+export interface BrowserViewportV3 {
+  readonly width: number
+  readonly height: number
+  readonly scroll_y: number
+  readonly page_height: number
+}
+
+export interface BrowserWaitV3 {
+  readonly kind: "wait"
+  readonly ms: number
+}
 
 export interface CloseBrowserTabV2 {
   readonly kind: "close_tab"

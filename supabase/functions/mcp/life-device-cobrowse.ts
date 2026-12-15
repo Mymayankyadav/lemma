@@ -139,7 +139,8 @@ export async function cleanExpiredCaptureObjects(db: UploadDatabase, secret: str
       const receipt = await rpc(db,'life_cobrowse_cleanup',{p_secret:secret,p_finish:false},signal);
       if (receipt === null) return 401;
       if (!isObject(receipt) || !Array.isArray(receipt.paths) || receipt.paths.length > cleanupBatchLimit ||
-          !receipt.paths.every(isCaptureObjectPath) || new Set(receipt.paths).size !== receipt.paths.length) return 503;
+          !receipt.paths.every(path => isCaptureObjectPath(path) ||
+            typeof path === 'string' && /^browser-screens(?:\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}){3}\.jpg(?![\s\S])/u.test(path)) || new Set(receipt.paths).size !== receipt.paths.length) return 503;
       if (!receipt.paths.length) break;
       if (receipt.paths.some(path => removed.has(path))) return 503;
       signal.throwIfAborted();
