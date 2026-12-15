@@ -51,7 +51,8 @@ const v3ScreenshotSchema: InputSchema = {...v3SnapshotSchema,properties:{...v3Sn
 const validV3DeviceCommand = (wire: unknown): boolean =>
   matchesInput(v3SnapshotSchema,wire) || matchesInput(v3ScreenshotSchema,wire) ||
   (matchesInput(v3ActSchema,wire) && isObject(wire) && isObject(wire.args) && validBrowserV3Batch(wire.args.steps) &&
-    !wire.args.steps.some(isSecureFillStep));
+    !wire.args.steps.some(isSecureFillStep) &&
+    (typeof wire.args.snapshot_ref === 'string' || !wire.args.steps.some(step => 'target_ref' in step)));
 const viewActSchema: InputSchema = {...actSchema,properties:{...actSchema.properties,args:{
   type:'object',additionalProperties:false,required:['steps'],properties:{
     steps:{type:'array',minItems:1,maxItems:5,items:browserViewStepInput},

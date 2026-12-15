@@ -160,7 +160,9 @@ export function resultForBrowserV3Command(command: JsonObject,wire: unknown): wi
   if (payload.kind === 'screenshot') return command.kind === 'screenshot' && isObject(command.args) &&
     validScreenshotPayload(payload) && (command.args.marks === true || !payload.screenshot.marks.length);
   if (payload.kind === 'snapshot') return command.kind === 'snapshot' && isObject(payload.document) &&
-    payload.document.session_id === command.session_id;
+    payload.document.session_id === command.session_id && isObject(command.args) &&
+    (payload.document.more === false || (typeof command.args.from === 'number' &&
+      typeof payload.document.next_from === 'number' && payload.document.next_from > command.args.from));
   if (wire.outcome === 'stale_ref' && payload.kind === undefined) return command.kind === 'act' &&
     isObject(command.args) && validBrowserV3Batch(command.args.steps) &&
     command.args.steps.some(step => step.target_ref === payload.target_ref);

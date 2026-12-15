@@ -1,6 +1,7 @@
 import {inputs,lookupInput,lookupRequest} from './life-inputs.ts';
 import {browserRequest, browserTools, browserCatalog, browserDiscoveryInputs} from './browser-tools.ts';
 import {phoneBrowserArgs} from './browser-wire.ts';
+import {unsupportedStepMessage} from './browser-v3.ts';
 import {compactToolSchema, type ToolInputSchema} from './browser-tool-schema.ts';
 import {isObject, matchesInput, uuid, type InputSchema, type JsonObject} from './life-schema.ts';
 import {JsonNumberPrecisionError, parseLifeJson} from './life-json.ts';
@@ -352,8 +353,8 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   const name = params.name as LifeTool;
   const args = params.arguments === undefined ? {} : params.arguments;
   if (!isObject(args)) return fail(-32602, 'Invalid tool call parameters');
-  const browserArgs = name === 'browser_act' || name === 'browser_read'
-    ? phoneBrowserArgs(name === 'browser_act' ? 'act' : String(args.op),args) : undefined;
+  const browserArgs = name === 'browser_act' ? phoneBrowserArgs('act',args) :
+    name === 'browser_read' && typeof args.op === 'string' ? phoneBrowserArgs(args.op,args) : undefined;
   // Preserve the legacy proof parser for outstanding receipts. New requests
   // can never combine a secure fill with any other action.
   const mixedFill = name === 'browser_act' && Array.isArray(args.steps) && args.steps.length > 1 &&
@@ -395,7 +396,11 @@ function toolContent(value: JsonObject, error: boolean) {
 }
 
 function toolOutput(outcome: LifeCallResult, allowImage = false) {
-  const value = 'value' in outcome ? outcome.value : {...outcome.details,code:outcome.code,message:lifeErrors[outcome.code]};
+  // Preserve only the fixed update hint from a verified, released phone refusal.
+  // A free-form field in an error must never override the server's wording.
+  const value = 'value' in outcome ? outcome.value : {...outcome.details,code:outcome.code,
+    message:outcome.code === 'refused' && outcome.details?.update_hint === unsupportedStepMessage
+      ? unsupportedStepMessage : lifeErrors[outcome.code]};
   const output = toolContent(value, 'code' in outcome);
   if ('value' in outcome && outcome.image) {
     const {mimeType,data} = outcome.image;
