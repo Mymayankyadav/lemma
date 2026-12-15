@@ -37,4 +37,17 @@ describe('OS-F11 unified Inbox',()=>{
   expect(canUndo(approved,now+1)).toBe(false);
   expect(captureRequestCounts([approved,pending,live],'x')).toEqual({total:2,applied:1});
  });
+ it('requires complete spending and a current owner account while retaining Dismiss',()=>{
+  const account={id:'11111111-1111-4111-8111-111111111111',label:'Wallet',archived:false};
+  const spending=row('spend-4',{request_id:'ai:spend-4',family:'money',kind:'spending',
+   preview:{family:'money',kind:'spending',id:'spend-4',payload:{merchant:'Kiosk 3',value_on:'2026-12-02',amount_minor:1000},answer:null}});
+  expect(canDecide(spending,now,'approve',[account])).toBe(false);
+  expect(canDecide(spending,now,'reject',[])).toBe(true);
+  expect(canDecide(spending,now,'approve',[account],{account_id:account.id})).toBe(true);
+  for(const edits of [{account_id:'foreign'},{account_id:''},{account_id:account.id,amount_minor:0},
+   {account_id:account.id,merchant:' '},{account_id:account.id,value_on:'2026-02-30'}])
+   expect(canDecide(spending,now,'approve',[account],edits)).toBe(false);
+  expect(canDecide(spending,now,'approve',[{...account,archived:true}],{account_id:account.id})).toBe(false);
+  expect(canDecide(spending,now,'approve',[],{account_id:account.id})).toBe(false);
+ });
 });

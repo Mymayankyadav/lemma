@@ -1,4 +1,7 @@
 import type {ApprovalInboxRow,MoneyCategoryTransaction} from '../../data/approval-inbox';
+import type {Json} from '../../data/live/database.types';
+import type {Account} from '../../data/money/contract';
+export type SpendingAccount=Pick<Account,'id'|'label'|'archived'>;
 export const appliedByAi=(row:ApprovalInboxRow)=>row.status==='approved'&&(row.decided_by==='ai_on_request'||row.decided_by?.startsWith('policy:')===true);
 export const pendingRequest=(row:ApprovalInboxRow,now:number)=>row.status==='pending'&&(!row.expires_at||Date.parse(row.expires_at)>now);
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
@@ -21,9 +24,20 @@ export function categoryPreviewComplete(row:ApprovalInboxRow){
   return typeof item.categoryKey==='string'&&categories.length===1&&categories[0].amount_minor===null;
  });
 }
-export function canDecide(row:ApprovalInboxRow,now:number,decision:'approve'|'reject'='approve'){
+/** A spending request may wait without an account; only the owner's current active accounts complete it. */
+export function spendingPreviewComplete(row:ApprovalInboxRow,accounts:readonly SpendingAccount[],edits?:Json){
+ const payload={...object(object(row.preview).payload),...object(edits)};
+ const day=typeof payload.value_on==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(payload.value_on)?new Date(payload.value_on+'T00:00:00Z'):null;
+ return typeof payload.account_id==='string'&&accounts.some(account=>account.id===payload.account_id&&!account.archived)
+  &&typeof payload.amount_minor==='number'&&Number.isSafeInteger(payload.amount_minor)&&payload.amount_minor>0&&payload.amount_minor<=999999999999
+  &&typeof payload.merchant==='string'&&[...payload.merchant.trim()].length>0&&[...payload.merchant.trim()].length<=120
+  &&day!==null&&Number.isFinite(day.getTime())&&day.toISOString().slice(0,10)===payload.value_on
+  &&(payload.currency===undefined||payload.currency==='INR');
+}
+export function canDecide(row:ApprovalInboxRow,now:number,decision:'approve'|'reject'='approve',accounts:readonly SpendingAccount[]=[],edits?:Json){
  if(!pendingRequest(row,now)||!['study','money','life'].includes(row.family))return false;
  if(row.family==='money'&&row.kind==='categorise'&&decision==='approve')return categoryPreviewComplete(row);
+ if(row.family==='money'&&row.kind==='spending'&&decision==='approve')return spendingPreviewComplete(row,accounts,edits);
  if(row.family!=='life'||row.request_id.startsWith('ai:'))return true;
  return ['task','memory','collection'].includes(row.kind)||(row.kind==='capture'&&decision==='reject');
 }

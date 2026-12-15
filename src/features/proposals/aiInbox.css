@@ -24,7 +24,8 @@
 .ai-preview-face{display:grid;gap:6px;margin-block:8px;padding:12px;border:1px solid var(--hair);border-radius:8px}
 .ai-inbox-edit{display:grid;gap:8px;min-width:0}
 .ai-inbox-edit label{display:grid;gap:4px}
-.ai-inbox-edit textarea{width:100%;min-height:44px;resize:vertical;background:var(--paper);color:var(--ink);border:1px solid var(--hair);border-radius:6px;padding:8px}
+.ai-inbox-edit textarea,.ai-inbox-edit select{box-sizing:border-box;width:100%;min-width:0;min-height:44px;background:var(--paper);color:var(--ink);border:1px solid var(--hair);border-radius:6px;padding:8px}
+.ai-inbox-edit textarea{resize:vertical}
 .ai-inbox[data-v12=true] .ai-inbox-row,.ai-settings-panel[data-v12=true] .ai-settings-form{border:1px solid var(--hair);border-radius:16px;margin-block:8px;background:var(--paper)}
 .ai-inbox[data-v12=true] .ai-preview-face{border-radius:12px;background:var(--paper-2)}
 
