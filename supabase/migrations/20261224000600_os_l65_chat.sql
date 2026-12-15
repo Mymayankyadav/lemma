@@ -262,26 +262,3 @@ end
 $$;
 revoke all on function public.drive_chat_perform(uuid,uuid,text,integer,integer,text,text,text,jsonb) from public,anon,authenticated;
 grant execute on function public.drive_chat_perform(uuid,uuid,text,integer,integer,text,text,text,jsonb) to service_role;
-
--- A final assessment retires the Security role. Recover a lost reply for
--- that completed case without ever reactivating the assessor or opening a
--- second path to drive_security_review. Require a fresh admitted chat call.
-create function public.drive_chat_assessment_receipt(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
- p_request_key uuid,p_task text,p_generation integer,p_answer jsonb)
-returns jsonb language plpgsql security definer set search_path='' as $$
-declare t lemma_life.drive_tasks; actor public.life_clients;
-begin
- t:=lemma_life.drive_task_lock(p_owner,p_task);
- actor:=lemma_life.mcp_actor(p_owner,p_oauth_client,p_auth_session,p_expires_at);
- if actor.status is distinct from 'active' or p_generation is distinct from t.generation
-  or not lemma_life.drive_chat_enabled(p_owner) or p_answer->>'kind' is distinct from 'assess'
-  or not exists(select 1 from lemma_life.drive_tool_receipts where (user_id,oauth_client,request_key,tool,operation,outcome)=
-   (p_owner,p_oauth_client,p_request_key,'drive_review','assess','allowed') for update)
- then return null; end if;
- return lemma_life.drive_security_receipt(t,p_oauth_client,p_answer,true);
-exception when unique_violation then
- return jsonb_build_object('conflict',true);
-end
-$$;
-revoke all on function public.drive_chat_assessment_receipt(uuid,uuid,uuid,bigint,uuid,text,integer,jsonb) from public,anon,authenticated;
-grant execute on function public.drive_chat_assessment_receipt(uuid,uuid,uuid,bigint,uuid,text,integer,jsonb) to service_role;

@@ -85,3 +85,7 @@ Run `node tests/mcp/sql/os-l63-drive.mjs` with Docker to replay the migrations a
 Docker was unavailable in the local workspace. A temporary external process adapter ran that same entry point with a fresh local PostgreSQL 17 cluster and preinstalled pgTAP. The independent migration replay also ran directly against disposable PostgreSQL. Neither run used a deployed database.
 
 The joined OS-L64 repair at `cbc75d67f9d700bbf133360726498cee006631f3` delivers a bounded `ask_owner` step through the signed task channel. Added checks verify that the locked post preserves the exact Companion payload, the authenticated participant and the Owner as the sole recipient.
+
+### Additive migration history · chat-511426#jr5c
+
+The five published migrations at 20261224000600 through 20261224000604 retain their exact bytes from `ec65cd961221294d9354a08d2b5f75cce12c9215`. Migration 20261224000605 adds the service-only assessment receipt lookup and binds a browser wait to the same grant and tab lifetime. It uses the OS-L64 helpers at 20261224000203. The existing browser access function keeps its signature and privileges. This branch also includes the OS-L62 release packer change for contract version 3.
