@@ -83,7 +83,8 @@ export function browserDetailTitle(row:StepDetail): string | undefined {
   const {kind,detail} = row;
   if (kind === 'tap') {
     const where = point(detail.x,detail.y);
-    return where ? 'Tapped on the page at '+where : 'Tapped on the page';
+    const tap = detail.count === 2 ? 'Tapped twice on the page' : 'Tapped on the page';
+    return where ? tap+' at '+where : tap;
   }
   if (kind === 'drag') {
     const start = point(detail.from_x,detail.from_y);
@@ -94,11 +95,28 @@ export function browserDetailTitle(row:StepDetail): string | undefined {
     const where = point(detail.x,detail.y);
     return where ? 'Scrolled part of the page at '+where : 'Scrolled part of the page';
   }
-  if (kind === 'key') return typeof detail.key === 'string' && driveKeys.has(detail.key) ? 'Pressed '+detail.key : 'Pressed a key';
+  if (kind === 'key') {
+    if (typeof detail.key !== 'string' || !driveKeys.has(detail.key)) return 'Pressed a key';
+    const repeat = detail.repeat;
+    return 'Pressed '+detail.key+(typeof repeat === 'number' && Number.isInteger(repeat) && repeat >= 2 &&
+      repeat <= 10 ? ` ${repeat} times` : '');
+  }
+  if (kind === 'wait' && typeof detail.ms === 'number' && Number.isInteger(detail.ms) &&
+      detail.ms >= 100 && detail.ms <= 5000) return `Waited ${detail.ms} ms`;
+  if (typeof detail.tab === 'string' && /^t[1-5]$/.test(detail.tab)) {
+    if (kind === 'tab_switch') return 'Switched to tab '+detail.tab;
+    if (kind === 'tab_close') return 'Closed tab '+detail.tab;
+  }
   if (kind === 'go' || kind === 'tab_open') {
     const fallback = kind === 'go' ? 'Opened a page' : 'Opened a tab';
-    if (typeof detail.url !== 'string' || !exactOrigin(detail.url)) return fallback;
-    return 'Opened '+new URL(detail.url).host+(kind === 'tab_open' ? ' in a new tab' : '');
+    // Navigation can visit HTTP too. Display only a canonical origin, without
+    // relaxing the HTTPS-only site permission and approval checks.
+    if (typeof detail.url !== 'string') return fallback;
+    try {
+      const url = new URL(detail.url);
+      if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.origin !== detail.url) return fallback;
+      return 'Opened '+url.host+(kind === 'tab_open' ? ' in a new tab' : '');
+    } catch { return fallback; }
   }
   if (kind === 'check' && typeof detail.checked === 'boolean') return detail.checked ? 'Checked a checkbox' : 'Unchecked a checkbox';
   return label(detailLabels,kind) ?? label(steps,kind);

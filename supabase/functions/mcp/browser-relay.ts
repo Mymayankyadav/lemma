@@ -273,8 +273,7 @@ function releaseV3Result(outcome: LifeCallResult,command: JsonObject,observed: J
   const released = releaseCobrowseResult(outcome,command,observed);
   const reply = 'value' in released ? released.value : released.details;
   if (!reply || !browserV3Unsupported(reply.payload)) return released;
-  // Error rendering owns its generic message; keep the phone-update hint in
-  // a separate field so it reaches Claude unchanged on either outcome.
+  // Only this fixed hint may replace the generic refusal in Life's renderer.
   return 'value' in released ? {value:{...released.value,message:unsupportedStepMessage}} :
     {...released,details:{...released.details,update_hint:unsupportedStepMessage}};
 }

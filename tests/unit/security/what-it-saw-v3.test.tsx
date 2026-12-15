@@ -20,6 +20,17 @@ test('v3 audit labels describe exact actions without exposing typed text',()=>{
   expect(title('tap',{x:210,y:488})).toBe('Tapped on the page at 210, 488');
   expect(title('key',{key:'Enter'})).toBe('Pressed Enter');
   expect(title('go',{url:'https://site.example'})).toBe('Opened site.example');
+  expect(title('go',{url:'http://site.example:8080'})).toBe('Opened site.example:8080');
+  expect(title('tab_open',{url:'http://site.example'})).toBe('Opened site.example in a new tab');
+  expect(title('tap',{x:210,y:488,count:2})).toBe('Tapped twice on the page at 210, 488');
+  expect(title('key',{key:'Tab',repeat:3})).toBe('Pressed Tab 3 times');
+  expect(title('tab_switch',{tab:'t3'})).toBe('Switched to tab t3');
+  expect(title('tab_close',{tab:'t1'})).toBe('Closed tab t1');
+  expect(title('wait',{ms:800})).toBe('Waited 800 ms');
+  for (const url of ['http://person@site.example','https://site.example/path','https://site.example?q=a',
+    'https://site.example#private','file:///a','malformed']) {
+    expect(title('go',{url})).toBe('Opened a page');
+  }
   expect(title('type_focused',{text:'secret fixture'})).toBe('Entered text in the focused field');
   expect(title('key',{key:'secret fixture'})).toBe('Pressed a key');
 });
