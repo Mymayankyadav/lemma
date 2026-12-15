@@ -40,3 +40,14 @@ The v2 prompts made the chats stop twice, at about $10 each time. The first time
 
 ## Chats must never stop to ask the Owner (16 Dec 2026)
 Both fresh v2 chats ended their turn to ask Mayank to "attach a computer". Each restart costs a chat. Every prompt now says: never stop to ask Mayank in the chat; post a BLOCKER in QUESTIONS, switch lanes and keep working. When a chat must be resumed, give one paste-ready continuation message, never a new chat.
+
+## What the chats' sandbox actually is (16 Dec 2026)
+The logs of the v1 wave 1 chat (recovery-wave1-chat-734177-0kvs-2.zip, Gradle gate logs) list the environment variables of the container it ran in:
+- CODEX_ENVIRONMENT_ID, CODEX_EXEC_SERVER_REMOTE_BASE_URL and CODEX_THREAD_ID;
+- SITES_MANAGED_LINUX_CONTAINER;
+- package proxies (npm_config_https_proxy, PIP_PROXY);
+- the working directory /workspace.
+
+So the "ordinary chat sandbox" that built for hours is a Codex-backed managed container. "No execution environment is selected for this turn" means that container was not assigned to the chat. The plain fallback sandbox a test chat reports (Node only, no npm registry, no internet) cannot run the Gradle or npm builds.
+- Check the account's Codex usage limit and Codex environments first. A prompt cannot fix either.
+- Until the container is back, chats can still review from Drive (reviews/text/).
