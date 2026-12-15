@@ -58,7 +58,7 @@ test('a chat cannot emit a trusted answer or assessment and Security cannot use 
   }
 });
 
-test('two workers require a named mention and neither gains a new grant', async t=>{
+async function migratedDatabase(t){
   const {PGlite}=await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
   const db=new PGlite();
   t.after(()=>db.close());
@@ -81,6 +81,11 @@ test('two workers require a named mention and neither gains a new grant', async 
   for(const file of (await readdir(root)).filter(name=>name.endsWith('.sql')).sort()) {
     await db.exec(await readFile(new URL(file,root),'utf8'));
   }
+  return db;
+}
+
+test('two workers require a named mention and neither gains a new grant', async t=>{
+  const db=await migratedDatabase(t);
   const {owner,client}=caller;
   const rows=async(sql,args=[])=>(await db.query(sql,args)).rows;
   await rows('insert into auth.users(id) values($1)',[owner]);
@@ -98,4 +103,64 @@ test('two workers require a named mention and neither gains a new grant', async 
   const [{ref}]=await rows("select ref from lemma_life.drive_task_participants where display_name='Ari'");
   assert.deepEqual(event.to,[ref]);
   assert.deepEqual(await rows('select * from lemma_life.drive_task_grants'),before);
+});
+
+test('a signed tab classification reaches live admission and a chat cannot replace it',async t=>{
+  const {createHash,generateKeyPairSync,sign}=await import('node:crypto');
+  const {deviceStatementFrame}=await import('../../../supabase/functions/mcp/life-device-signature.ts');
+  const {applyDriveStatement}=await import('../../../supabase/functions/mcp/drive/owner-statements.ts');
+  const {driveSecurity}=await import('../../../supabase/functions/mcp/drive/security-appointment.ts');
+  const pg=await migratedDatabase(t);
+  const rows=async(sql,...args)=>(await pg.query(sql,args)).rows;
+  const {owner,client,session}=caller;
+  const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'P-256'});
+  const {x,y}=publicKey.export({format:'jwk'});
+  const point=(Buffer.from(y,'base64url').at(-1)&1?'03':'02')+Buffer.from(x,'base64url').toString('hex');
+  const keyId=createHash('sha256').update(publicKey.export({type:'spki',format:'der'})).digest('hex');
+  await rows('insert into auth.users(id) values($1)',owner);
+  await rows('insert into auth.sessions(id,user_id) values($1,$2)',session,owner);
+  await rows('insert into auth.oauth_clients(id) values($1)',client);
+  const [{id:registered}]=await rows("insert into public.life_clients(user_id,oauth_client_id,label,status) values($1,$2,'Main','active') returning id",owner,client);
+  const [{id}]=await rows("insert into lemma_life.drive_tasks(user_id,ref,title,goal,retention_until) values($1,$2,'Task','Plan',now()+interval '1 hour') returning id",owner,task);
+  await rows("insert into lemma_life.drive_task_participants(task_id,principal,role,display_name,state,joined) values($1,$2,'main','Main','active',now())",id,client);
+  await rows('insert into public.settings(user_id,flags) values($1,$2)',owner,{driveTasks:true});
+  const [{id:device}]=await rows("insert into public.app_devices(user_id,device_key,label,platform) values($1,$2,'Fixture','android') returning id",owner,crypto.randomUUID());
+  const [{id:key}]=await rows("insert into public.life_device_keys(user_id,app_device_id,label,purpose,public_key,key_id) values($1,$2,'Fixture','device',decode($3,'hex'),$4) returning id",owner,device,point,keyId);
+  await rows('insert into public.life_policy(user_id,enabled,generation) values($1,true,0)',owner);
+  const [{id:browser}]=await rows("insert into public.life_browser_sessions(user_id,device_id,device_key_id,generation,mode,client_id,task,state,expires_at) values($1,$2,$3,0,'drive',$4,'Fixture','active',now()+interval '10 minutes') returning id",owner,device,key,registered);
+  await rows('select public.drive_task_session_start($1,$2,$3,$4)',owner,task,client,browser);
+  const [{registry}]=await rows("select to_regclass('lemma_life.drive_device_capabilities') as registry");
+  if(!registry)await pg.exec('create table lemma_life.drive_device_capabilities(user_id uuid,device_id uuid,device_key_id uuid,reported_at timestamptz,request_id uuid,capabilities text[]); revoke insert, update, delete, truncate on lemma_life.drive_device_capabilities from anon,authenticated;');
+  await rows("insert into lemma_life.drive_device_capabilities(user_id,device_id,device_key_id,reported_at,request_id,capabilities) values($1,$2,$3,now(),gen_random_uuid(),array['tab_profiles_v1','drive_task_v1'])",owner,device,key);
+  const db={async rpc(name,args){
+    assert.ok(['drive_device_authority','drive_phone_action','drive_task_member','drive_security_policy','drive_security_nominate'].includes(name));
+    const params=Object.keys(args).map((key,i)=>key+'=> $'+(i+1));
+    const [result]=await rows('select public.'+name+'('+params.join(',')+') as data',...Object.values(args));
+    return result;
+  }};
+  const snapshot={profile:'private',tab_version:1,site:'https://example.org',frame:'top',field:'file',recipient:'admissions'};
+  const tab=async policy_facts=>{
+    const statement_id=crypto.randomUUID();
+    const json=JSON.stringify({device_id:device,statement_id,task,expires_at:new Date(Date.now()+60000).toISOString(),
+      op:'tab',args:{tab_ref:'t1',generation:1,snapshot:{...snapshot,policy_facts}}});
+    const frame=deviceStatementFrame('lemma.drive-device.v1\0',owner,device,statement_id,null,createHash('sha256').update(json).digest());
+    const signature=sign('sha256',frame,privateKey).toString('base64');
+    return applyDriveStatement({db,caller:{p_owner:owner,p_auth_session:session},json,signature,signal},false);
+  };
+  const propose=async()=> {
+    const [{request}]=await rows("select public.drive_task_request($1,$2,$3,$4,'read_access','tap_once',now()+interval '4 minutes') as request",
+      owner,task,client,{...snapshot,generation:1,tab_ref:'t1'});
+    return {kind:'request_security',trigger:'owner_request',...request};
+  };
+  const security=driveSecurity(db,caller,signal);
+  assert.equal(await tab([]),true);
+  const before=await propose();
+  assert.equal(await tab(['payment']),true);
+  await assert.rejects(security.request(task,before));
+  await assert.rejects(security.request(task,{...before,policy_facts:[]}));
+  assert.deepEqual(await rows('select ref from lemma_life.drive_security_nominations'),[]);
+  snapshot.tab_version++;
+  assert.equal(await tab([]),true);
+  const live=await propose();
+  assert.equal((await security.request(task,live)).state,'invited');
 });

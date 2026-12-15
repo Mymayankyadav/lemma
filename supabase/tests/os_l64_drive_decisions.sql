@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(20);
+select plan(22);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -43,7 +43,7 @@ insert into lemma_life.drive_task_file_versions(task_id,file_id,version,sha256,s
  values(:'tid',:'fid',1,repeat('a',64),100,'application/pdf','source',:'mid',1,'staging/one','admitted/one',now(),now(),:'mid',now()+interval '1 hour');
 select public.drive_task_grant(:'owner',:'task',:'member',1,'file',:'file_ref','upload',now()+interval '10 minutes');
 select '{"profile":"personal","tab_version":1,"site":"https://fixture.invalid","frame":"top","recipient":"admissions","field":"transcript"}'::jsonb as snapshot \gset
-select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot');
+select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||'{"policy_facts":[]}');
 select :'snapshot'::jsonb||jsonb_build_object('tab_ref','t1','generation',1,'file_ref',:'file_ref','file_version',1) as binding \gset
 select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes') as req \gset
 select jsonb_build_object('task',:'task','domain','drive-decision-v1','action','approve','statement_id',gen_random_uuid(),
@@ -76,7 +76,7 @@ select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','sen
 select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes',:'first'::jsonb->>'ref') as replaced \gset
 select is((:'replaced'::jsonb->>'revision')::int,2,'Replacement has next revision');
 select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'auth'::jsonb||:'first'::jsonb),'42501',null,'Old signed revision refused');
-select public.drive_task_tab(:'owner',:'task',1,'t2',:'snapshot'::jsonb||'{"profile":"private"}');
+select public.drive_task_tab(:'owner',:'task',1,'t2',:'snapshot'::jsonb||'{"profile":"private","policy_facts":[]}');
 select public.drive_task_request(:'owner',:'task',:'main_client',:'binding'::jsonb||'{"tab_ref":"t2","profile":"private"}','send','screen_lock',now()+interval '3 minutes') as private_req \gset
 select public.drive_owner_apply(:'owner',:'sid',:'auth'::jsonb||:'private_req'::jsonb);
 select public.drive_phone_execution(:'owner',:'sid',:'claim_statement'::jsonb||:'private_req'::jsonb)->>'claim' as private_claim \gset
@@ -90,5 +90,9 @@ insert into lemma_life.drive_task_file_versions(task_id,file_id,version,sha256,s
  values(:'tid',:'fid',2,repeat('b',64),100,'application/pdf','source',:'mid',1,'staging/two','admitted/two',now(),now(),:'mid',now()+interval '1 hour');
 select is((select state from lemma_life.drive_task_requests where ref=:'replaced'::jsonb->>'ref' and revision=2),'stale','New file version stales the pending request');
 select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'auth'::jsonb||:'replaced'::jsonb),'42501',null,'No approval or send after version change');
+select is((select count(*) from lemma_life.drive_action_audit where task_id=:'tid' and kind='send'),7::bigint,'Each decision, claim, receipt or reconciliation writes one audit entry');
+select ok(not exists(select 1 from lemma_life.drive_action_audit a where a.registrable_domain is not null
+ or to_jsonb(a)::text ~ 'fixture.invalid|transcript|admissions|private|https:'),
+ 'A full site cannot stand in for a registrable domain and the private audit holds no page or file data');
 select * from finish();
 rollback;

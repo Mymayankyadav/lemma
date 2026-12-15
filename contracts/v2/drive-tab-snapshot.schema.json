@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/drive-tab-snapshot.schema.json",
+  "title": "DriveTabSnapshot",
+  "type": "object",
+  "properties": {
+    "profile": {
+      "title": "DriveSnapshotProfile",
+      "type": "string",
+      "enum": [
+        "private",
+        "personal"
+      ]
+    },
+    "tab_version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 999999999
+    },
+    "site": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "^https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?$"
+    },
+    "frame": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "field": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "recipient": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "policy_facts": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 12,
+      "items": {
+        "title": "DrivePolicyFact",
+        "type": "string",
+        "enum": [
+          "prohibited_destination",
+          "revoked_grant",
+          "raw_secrets",
+          "off_task_disclosure",
+          "untrusted_only",
+          "payment",
+          "order",
+          "final_declaration",
+          "submission",
+          "human_check",
+          "unsupported_sign_in",
+          "unverifiable_effect"
+        ]
+      }
+    }
+  },
+  "required": [
+    "profile",
+    "tab_version",
+    "site",
+    "frame",
+    "field",
+    "recipient"
+  ],
+  "additionalProperties": false
+}

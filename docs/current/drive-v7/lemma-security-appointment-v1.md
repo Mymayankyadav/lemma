@@ -20,7 +20,7 @@ The Owner sees a preview before release. A separate `security-case-release-v1` s
 
 ## 4. Assessment
 
-A verified `no_objection` satisfies only this revision's review. The Owner must still decide, and normal policy checks continue to apply. A single `need_fact` names a closed-list fact and leads to a fixed question for the Owner. A `concern` stops this version. An `owner_only` outcome ends automated handling.
+A verified `no_objection` satisfies only this revision's review. The Owner must still decide, and normal policy checks continue to apply. A single `need_fact` names a closed-list fact and leads to a fixed question for the Owner. A signed answer can update only that fact, and the new preview needs its own Owner release. A negative answer stops the version. A `concern` stops this version. An `owner_only` outcome ends automated handling.
 
 Missing, late, malformed or unverified responses grant nothing. Accept one assessment per case revision. Return its original receipt for an identical retry and reject a conflicting answer.
 

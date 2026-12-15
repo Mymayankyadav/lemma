@@ -170,6 +170,10 @@
         {
           "schema": "v2/security-assess.schema.json",
           "fixtures": "v2/security-assess.fixtures.json"
+        },
+        {
+          "schema": "v2/drive-tab-snapshot.schema.json",
+          "fixtures": "v2/drive-tab-snapshot.fixtures.json"
         }
       ]
     }

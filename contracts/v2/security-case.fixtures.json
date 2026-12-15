@@ -15,6 +15,54 @@
       "unknowns": [
         "scope"
       ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "matches_scope",
+      "observations": [
+        "matches_scope"
+      ],
+      "unknowns": [
+        "destination"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "purpose_confirmed",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "expected_site",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
     }
   ],
   "invalid": [
