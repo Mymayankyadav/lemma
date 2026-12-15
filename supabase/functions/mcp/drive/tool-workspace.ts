@@ -1,11 +1,47 @@
 import type {LifeDatabase} from '../life-gateway.ts';
 import type {LifeCallResult,OAuthCaller} from '../life-profile.ts';
-import type {JsonObject} from '../life-schema.ts';
-import {driveContext,denied} from './tool-context.ts';
+import {isObject,type JsonObject} from '../life-schema.ts';
+import {driveContext,denied,updatePhone} from './tool-context.ts';
+import {driveRpc,type DrivePurpose} from './records.ts';
+import {driveWorkspace as workspaceService,type DriveStorage} from './workspace.ts';
+import {driveDecisions} from './decisions.ts';
+import {driveRef} from './refs.ts';
 
-// The dispatch boundary remains closed until Part B supplies the handler.
+export function taskFiles(db:LifeDatabase,caller:OAuthCaller,signal:AbortSignal) {
+  if (!('storage' in db) || !isObject(db.storage) || typeof db.storage.from!=='function') {
+    throw new Error('Workspace storage unavailable');
+  }
+  return workspaceService(db,db.storage as unknown as DriveStorage,caller,signal);
+}
+
 export async function driveWorkspace(db:LifeDatabase,caller:OAuthCaller,_key:string,args:JsonObject,
   signal:AbortSignal):Promise<LifeCallResult> {
-  await driveContext(db,caller,'drive_workspace',args,signal).catch(()=>null);
-  return denied;
+  try {
+    const {member,task,base,context}=await driveContext(db,caller,'drive_workspace',args,signal,
+      ['main','reviewer','workspace','worker']);
+    if (args.op==='propose_use') {
+      if (member.role!=='main' && member.role!=='workspace') return denied;
+      if (context.phone!==true) return updatePhone;
+      // The device snapshot is the sole source of profile, site, recipient
+      // and version. SQL checks the exact file and live grant again at issue.
+      const binding=await driveRpc(db,'drive_chat_use_binding',{...base,p_version:args.version,
+        p_tab:args.tab_ref,p_field:args.field},signal);
+      if (!isObject(binding) || binding.generation!==args.generation || binding.tab_ref!==args.tab_ref ||
+          binding.field!==args.field) return denied;
+      const request=await driveDecisions(db,caller,signal).proposeUse(task,binding,
+        args.replace===undefined?undefined:driveRef(args.replace));
+      return {value:request};
+    }
+    const files=taskFiles(db,caller,signal);
+    if (args.op==='read') return {value:await files.read(task,driveRef(args.version))};
+    if (args.op==='versions') return {value:{versions:await files.list(task),untrusted:true}};
+    if (args.op==='offer') return {value:await files.offer(task,{
+      name:String(args.name),sha256:String(args.sha256),size:Number(args.size),mime:String(args.mime),
+      purpose:args.purpose as DrivePurpose,...(args.file!==undefined && {file:driveRef(args.file)}),
+    })};
+    return denied;
+  } catch {
+    signal.throwIfAborted();
+    return denied;
+  }
 }

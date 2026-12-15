@@ -51,7 +51,7 @@ export const driveTools = {
     description:'Read the next assigned review or active Security case. Security can assess. Only granted Reviewers or Workspace Managers can decide their assigned check. The owner decides every owner action.',
     inputSchema:operations(
       arm('next',task),
-      arm('assess',{...task,ref,revision:integer(),assessment:choice('no_objection','need_fact','concern','owner_only'),
+      arm('assess',{...task,ref,revision:integer(1,2),assessment:choice('no_objection','need_fact','concern','owner_only'),
         fact:choice('destination','scope','purpose')},['fact']),
       arm('decide',{...task,ref,revision:integer(),digest,decision:choice('accept','reject')}),
     ),

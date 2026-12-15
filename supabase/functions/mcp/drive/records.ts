@@ -17,6 +17,7 @@ export async function driveRpc(db: LifeDatabase, name: string, args: JsonObject,
   const request = db.rpc(name,args);
   const {data,error} = await (request.abortSignal?.(signal) ?? request);
   signal.throwIfAborted();
+  if (name==='drive_security_review' && isObject(error) && error.code==='23505') throw new Error('Assessment conflict');
   if (error) throw new Error('Drive action refused');
   return data;
 }
