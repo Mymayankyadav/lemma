@@ -14,7 +14,7 @@ describe('feature flags',()=>{
  it('enables Build features for Beta devices and preserves explicit test overrides',()=>{
   const money={money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true,universalSearch:true}
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-moneyExecute'}))
-   .toEqual({...FLAG_DEFAULTS,...money,v8Look:true,v12Look:true,captureMenu:true,oauthConsent:true,reader:true,researchRuns:true,browserLinks:true,miniBrowser:true,phoneDataEntry:true,popOut:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
+   .toEqual({...FLAG_DEFAULTS,...money,aiInbox:true,v8Look:true,v12Look:true,captureMenu:true,oauthConsent:true,reader:true,researchRuns:true,browserLinks:true,miniBrowser:true,phoneDataEntry:true,popOut:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
   for(const name of Object.keys(money))expect(FLAG_DEFAULTS[name as keyof typeof money],name).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyExecute'}).moneyExecute).toBe(false)
   expect(FLAG_DEFAULTS.captureMenu).toBe(false)
@@ -65,6 +65,13 @@ describe('feature flags',()=>{
   expect(FLAG_DEFAULTS.androidShell).toBe(false)
   expect(resolveFlags({allowOverrides:true,search:'?flags=androidShell'}).androidShell).toBe(true)
   expect(resolveFlags({allowOverrides:false,search:'?flags=androidShell',envFlags:'androidShell'}).androidShell).toBe(false)
+ })
+ it('OS-F11 enables the Inbox in Beta and keeps the production default off',()=>{
+  expect(FLAG_DEFAULTS.aiInbox).toBe(false)
+  expect(resolveFlags({allowOverrides:false,search:'?flags=aiInbox',envFlags:'aiInbox'}).aiInbox).toBe(false)
+  expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-aiInbox'}).aiInbox).toBe(true)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-aiInbox'}).aiInbox).toBe(false)
+  expect(resolveFlags({allowOverrides:true,search:'?flags=aiInbox'}).aiInbox).toBe(true)
  })
  it('enables OS-L47 in Beta and requires a permitted override outside Beta',()=>{
   expect(FLAG_DEFAULTS.researchRuns).toBe(false)

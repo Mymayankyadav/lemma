@@ -1,0 +1,94 @@
+-- Run on an isolated branch database. Every fixture and mutation rolls back.
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path = public, extensions, pg_catalog;
+select plan(20);
+select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
+  gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
+insert into auth.users(id) values (:'owner');
+insert into auth.oauth_clients(id) values (:'main_client'), (:'worker_client'),
+ (:'manager_client'), (:'other_client');
+insert into public.life_clients(user_id,oauth_client_id,label,status) values
+ (:'owner',:'main_client','Main fixture','active'),
+ (:'owner',:'worker_client','Worker fixture','active'),
+ (:'owner',:'manager_client','Manager fixture','active'),
+ (:'owner',:'other_client','Other fixture','active');
+select id as main_registered from public.life_clients where user_id=:'owner' and oauth_client_id=:'main_client' \gset
+select public.drive_task_create(:'owner','Read','Plan without browser',null,clock_timestamp()+interval '1 day') as task \gset
+select public.drive_task_invite(:'owner',:'task',null,'main','{}','source',null) as invite \gset
+select public.drive_task_join(:'owner',:'task',:'main_client',:'invite','Main','{}') as member \gset
+select public.drive_task_confirm_participant(:'owner',:'task',:'member',true);
+insert into public.app_devices(user_id,device_key,label,platform) values(:'owner',gen_random_uuid()::text,'Fixture phone','android') returning id as phone \gset
+insert into public.life_device_keys(user_id,app_device_id,label,purpose,public_key,key_id)
+ values(:'owner',:'phone','Fixture key','device',decode('0272018ba017553f5adb736cf3813311c3c18eb36d084c7839857b54069c6f4d0c','hex'),
+ '4fe13802f8783a959aba73af3d7e5ce11d8136c5e055fd133e058f686e01d23a') returning id as device_key \gset
+insert into public.life_policy(user_id,enabled,generation) values(:'owner',true,0);
+insert into public.life_browser_sessions(user_id,device_id,device_key_id,generation,mode,client_id,task,state,expires_at)
+ values(:'owner',:'phone',:'device_key',0,'drive',:'main_registered','Fixture session','active',clock_timestamp()+interval '10 minutes') returning id as browser \gset
+select public.drive_task_session_start(:'owner',:'task',:'main_client',:'browser');
+insert into auth.sessions(id,user_id) values(gen_random_uuid(),:'owner') returning id as sid \gset
+insert into public.app_device_approval_keys(user_id,device_id,approval_key,revision) values
+ (:'owner',:'phone','p256v1:A2sX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKW',1) returning id as enrollment \gset
+select ok(public.drive_device_authority(:'owner',:'sid',:'phone',:'enrollment') is null,'Flag off by default');
+insert into public.settings(user_id,flags) values(:'owner','{"driveTasks":true}');
+select public.drive_device_authority(:'owner',:'sid',:'phone',:'enrollment')->>'keyId' as approval_key \gset
+select public.drive_device_authority(:'owner',:'sid',:'phone',null)->>'keyId' as transport_key \gset
+select isnt(:'transport_key'::text,:'approval_key'::text,'Distinct approval and transport keys');
+select ok(not has_function_privilege('authenticated','public.drive_owner_apply(uuid,uuid,jsonb)','EXECUTE')
+ and not has_function_privilege('anon','public.drive_phone_execution(uuid,uuid,jsonb)','EXECUTE'),'No client decision RPC');
+select id as tid from lemma_life.drive_tasks where ref=:'task' \gset
+select id as mid from lemma_life.drive_task_participants where ref=:'member' \gset
+insert into lemma_life.drive_task_files(task_id,name,state) values(:'tid','transcript.pdf','admitted') returning ref as file_ref,id as fid \gset
+insert into lemma_life.drive_task_file_versions(task_id,file_id,version,sha256,size,mime,purpose,offered_by,generation,staging_path,object_path,staged,admitted,admitted_by,expires)
+ values(:'tid',:'fid',1,repeat('a',64),100,'application/pdf','source',:'mid',1,'staging/one','admitted/one',now(),now(),:'mid',now()+interval '1 hour');
+select public.drive_task_grant(:'owner',:'task',:'member',1,'file',:'file_ref','upload',now()+interval '10 minutes');
+select '{"profile":"personal","tab_version":1,"site":"https://fixture.invalid","frame":"top","recipient":"admissions","field":"transcript"}'::jsonb as snapshot \gset
+select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot');
+select :'snapshot'::jsonb||jsonb_build_object('tab_ref','t1','generation',1,'file_ref',:'file_ref','file_version',1) as binding \gset
+select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes') as req \gset
+select jsonb_build_object('task',:'task','domain','drive-decision-v1','action','approve','statement_id',gen_random_uuid(),
+ 'device_id',:'phone','key_id',:'approval_key','enrollment_id',:'enrollment','generation',1,'expires_at',now()+interval '2 minutes') as auth \gset
+select :'auth'::jsonb||:'req'::jsonb as statement \gset
+select set_config('request.jwt.claims',jsonb_build_object('iss','https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1',
+ 'aud','authenticated','role','authenticated','is_anonymous',false,'sub',:'owner','session_id',:'sid')::text,true);
+set local role authenticated;
+select preview as card from public.approval_inbox where family='drive_request' \gset
+reset role;
+select ok(:'card'::jsonb->>'action'='open_phone' and :'card'::jsonb->>'id'=:'req'::jsonb->>'ref'
+ and :'card'::jsonb->>'digest'=:'req'::jsonb->>'digest','Inbox opens the same signed phone card');
+select is(public.drive_owner_apply(:'owner',:'sid',:'statement')->>'outcome','approved','Phone signs one approval');
+select is(public.drive_owner_apply(:'owner',:'sid',:'statement'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),'action','deny'))->>'outcome','approved','Inbox and chat return same decision');
+set local role authenticated;
+select count(*) as open_cards from public.approval_inbox where family='drive_request' \gset
+reset role;
+select is(:'open_cards'::int,0,'No stale action or Inbox history after a decision');
+select is((select count(*) from lemma_life.drive_task_decisions),1::bigint,'Second decision never inserted');
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'statement'::jsonb||jsonb_build_object('digest',repeat('f',64))),'42501',null,'Another digest refused');
+select (:'statement'::jsonb-'enrollment_id')||jsonb_build_object('domain','lemma.drive-device.v1','key_id',:'transport_key','action','claim') as claim_statement \gset
+select public.drive_phone_execution(:'owner',:'sid',:'claim_statement')->>'claim' as ticket \gset
+select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'claim_statement'),'42501',null,'Second claim refused');
+select :'claim_statement'::jsonb||jsonb_build_object('action','receipt','claim',:'ticket','outcome','uncertain') as receipt \gset
+select is(public.drive_phone_execution(:'owner',:'sid',:'receipt')->>'outcome','uncertain','Uncertain receipt recorded');
+select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'claim_statement'),'42501',null,'Never retry uncertain execution');
+select is(public.drive_phone_execution(:'owner',:'sid',:'receipt'::jsonb||'{"action":"reconcile","outcome":"confirmed"}')->>'outcome','confirmed','Reconciliation on original claim');
+select is((select count(*) from lemma_life.drive_task_claims),1::bigint,'No second dispatch on reconciliation');
+select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes') as first \gset
+select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes',:'first'::jsonb->>'ref') as replaced \gset
+select is((:'replaced'::jsonb->>'revision')::int,2,'Replacement has next revision');
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'auth'::jsonb||:'first'::jsonb),'42501',null,'Old signed revision refused');
+select public.drive_task_tab(:'owner',:'task',1,'t2',:'snapshot'::jsonb||'{"profile":"private"}');
+select public.drive_task_request(:'owner',:'task',:'main_client',:'binding'::jsonb||'{"tab_ref":"t2","profile":"private"}','send','screen_lock',now()+interval '3 minutes') as private_req \gset
+select public.drive_owner_apply(:'owner',:'sid',:'auth'::jsonb||:'private_req'::jsonb);
+select public.drive_phone_execution(:'owner',:'sid',:'claim_statement'::jsonb||:'private_req'::jsonb)->>'claim' as private_claim \gset
+select public.drive_phone_execution(:'owner',:'sid',:'receipt'::jsonb||:'private_req'::jsonb||jsonb_build_object('claim',:'private_claim'));
+select is((select count(*) from lemma_life.drive_task_transient where tab_ref='t2'),5::bigint,'Private tab, request, decision, claim and receipt are all transient');
+select public.drive_task_tab(:'owner',:'task',1,'t2',null);
+select ok(not exists(select 1 from lemma_life.drive_task_transient where tab_ref='t2')
+ and not exists(select 1 from lemma_life.drive_task_requests where ref=:'private_req'::jsonb->>'ref')
+ and not exists(select 1 from lemma_life.drive_task_receipts where claim=:'private_claim'),'Nothing private remains');
+insert into lemma_life.drive_task_file_versions(task_id,file_id,version,sha256,size,mime,purpose,offered_by,generation,staging_path,object_path,staged,admitted,admitted_by,expires)
+ values(:'tid',:'fid',2,repeat('b',64),100,'application/pdf','source',:'mid',1,'staging/two','admitted/two',now(),now(),:'mid',now()+interval '1 hour');
+select is((select state from lemma_life.drive_task_requests where ref=:'replaced'::jsonb->>'ref' and revision=2),'stale','New file version stales the pending request');
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'auth'::jsonb||:'replaced'::jsonb),'42501',null,'No approval or send after version change');
+select * from finish();
+rollback;

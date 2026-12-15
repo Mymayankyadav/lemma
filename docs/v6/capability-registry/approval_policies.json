@@ -1,0 +1,83 @@
+{
+  "table": "approval_policies",
+  "version": 1,
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "id": {
+      "classification": "derived",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "family": {
+      "classification": "command-managed",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "kind": {
+      "classification": "command-managed",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "origin": {
+      "classification": "command-managed",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "tag_id": {
+      "classification": "command-managed",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "mode": {
+      "classification": "command-managed",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "daily_cap": {
+      "classification": "command-managed",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "expires_at": {
+      "classification": "command-managed",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "created_from": {
+      "classification": "command-managed",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    }
+  }
+}

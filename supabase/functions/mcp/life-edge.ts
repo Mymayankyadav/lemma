@@ -7,6 +7,7 @@ import {isStoredCobrowseRead,readCobrowse} from './life-cobrowse.ts';
 import {cleanExpiredCaptureObjects} from './life-device-cobrowse.ts';
 import {lifeOwner} from './life-owner.ts';
 import {admitResearch, callResearch, recordResearchDenial, serveResearchControl} from './research.ts';
+import {admitAiIntake, callAiIntake, recordAiIntakeDenial} from './ai-intake.ts';
 
 const notifyLifeAccess: NotifyLifeAccess = async (owner,requestId,signal) => {
   const secret = Deno.env.get('PUSH_SHARED_SECRET');
@@ -55,14 +56,21 @@ export async function serveLifeEdge(req: Request): Promise<Response> {
       const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
       return !error && data?.flags?.researchRuns === true;
     },
+    async aiIntakeEnabled(caller,signal) {
+      const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
+      return !error && data?.flags?.aiIntake === true;
+    },
     admit: (caller,key,op,valid,stop,signal) => op.tool === 'research' ?
-      admitResearch(db,caller,key,op.operation,valid,signal) : admitLife(db,caller,key,op,valid,stop,signal),
+      admitResearch(db,caller,key,op.operation,valid,signal) : op.tool === 'ai_intake' ?
+      admitAiIntake(db,caller,key,op.operation,valid,signal) : admitLife(db,caller,key,op,valid,stop,signal),
     recordDenial: (caller,key,op,outcome,signal) => op.tool === 'research' ?
-      recordResearchDenial(db,caller,key,op.operation,outcome,signal) : recordLifeDenial(db,caller,key,op,outcome,signal),
+      recordResearchDenial(db,caller,key,op.operation,outcome,signal) : op.tool === 'ai_intake' ?
+      recordAiIntakeDenial(db,caller,key,op.operation,outcome,signal) : recordLifeDenial(db,caller,key,op,outcome,signal),
     task: (caller,key,op,id,signal) => op === 'cancel' ? lookupCancel(db,caller,key,id,signal,true) :
       lookupStatus(db,caller,key,id,signal,op === 'get' ? 'task_get' : 'task_update'),
     async call(caller,key,tool,args,signal) {
       if (tool === 'research') return callResearch(db,caller,key,args,signal);
+      if (tool === 'ai_intake') return callAiIntake(db,caller,key,args,signal);
       if (tool === 'lookup') return lookup(db,caller,key,args,signal,undefined,notifyLifeAccess);
       if (tool === 'access' && args.op === 'status') {
         return typeof args.handle === 'string' ? lookupStatus(db,caller,key,args.handle,signal) :

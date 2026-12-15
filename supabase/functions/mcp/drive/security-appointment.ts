@@ -1,0 +1,38 @@
+import type {LifeDatabase} from '../life-gateway.ts';
+import type {OAuthCaller} from '../life-profile.ts';
+import {isObject,type JsonObject} from '../life-schema.ts';
+import {driveCaller,driveRpc,requireDriveMember} from './records.ts';
+import {driveRef} from './refs.ts';
+import {securityRoute} from './security-route.ts';
+import {assessSecurity,validateSecurityOperation} from './security-assess.ts';
+import {releasedCase} from './security-case.ts';
+
+/** Invitation reservation is deliberately outside ordinary membership.
+ * SQL locks the task and checks the verified connection, not a claimed role.
+ * A receipt retry can succeed after the one-case appointment has ended. */
+export function driveSecurity(db:LifeDatabase,caller:OAuthCaller,signal:AbortSignal) {
+  const rpc=async(name:string,task:string,args:JsonObject)=>{
+    const data=await driveRpc(db,name,{...driveCaller(caller,task),...args},signal);
+    if (!isObject(data)) throw new Error('Review unavailable');
+    return data;
+  };
+  return {
+    async request(task:string,input:JsonObject) {
+      await requireDriveMember(db,caller,task,signal,['main','reviewer','workspace']);
+      validateSecurityOperation('request_security',input);
+      if (securityRoute({[String(input.trigger)]:true}).route!=='elevated') throw new Error('No review required');
+      return rpc('drive_security_nominate',task,{p_request:input});
+    },
+    async join(task:string,input:JsonObject) {
+      validateSecurityOperation('join_security',input);
+      return rpc('drive_security_join',task,{p_ref:driveRef(input.ref)});
+    },
+    async next(task:string) {
+      await requireDriveMember(db,caller,task,signal,['security']);
+      return releasedCase(await rpc('drive_security_review',task,{p_answer:null}));
+    },
+    async assess(task:string,input:JsonObject) {
+      return assessSecurity(input,answer=>rpc('drive_security_review',task,{p_answer:answer}));
+    },
+  };
+}
