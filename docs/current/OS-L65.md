@@ -36,6 +36,12 @@ The merge with OS-L64 `078b567dff803e3ee2c4fbb8ffb66b62b9d1519b` uses `drive_pro
 
 Control answer 7741234160 covers the optional frame. The workspace regression requires separate grants for the current site and exact admitted file version. It stages a use against a canonical HTTPS child origin, rejects a top-frame classification and accepts only the matching signed child-frame observation. Even after classification the proposal awaits approval. Another field or frame on the same document gets a fresh request identity and needs its own classification. Withdrawing the site grant stops the waiting use and prevents a new one. All four OS-L65 SQL suites run from `tests/mcp/sql/os-l63-drive.mjs` with their complete pgTAP plans.
 
+### Lost assessment acknowledgements · chat-511426#jr5c
+
+A final review closes the one-case participant. If a second assessment reaches the connector after that closure, the normal active-member path refuses it. The connector can then request just the original receipt from OS-L64. This service-only lookup requires a freshly admitted assessment, the live verified connection, the current generation, a matching case and the original assessor. It cannot write an answer, restore membership or return case contents. A different assessment for that revision reports a conflict. A flag change, withdrawn authorization or Stop blocks the lookup.
+
+The new Node regression reproduced the denial of a legitimate lost reply. All 19 Drive tool checks now pass. The 15 additional pgTAP assertions use the real classified file proposal, appointment, signed release path, chat assessment, membership closure and receipt recovery. The disposable PostgreSQL 17.12 run passed all 504 assertions across the ten plans, both concurrent transition checks and 18 related Node tests.
+
 ## Part C · Phone capabilities, tab opening and Private receipts
 
 The existing device-result endpoint verifies the enrolled device signature over the exact capabilities_json bytes, the request UUID, owner and device. It rejects duplicate members, unknown capabilities, a replaced key and older reports. A signed empty list withdraws support. The success reply returns the separate driveTasks owner flag, defaulting to false. A report never grants permission.

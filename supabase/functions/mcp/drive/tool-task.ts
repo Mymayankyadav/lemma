@@ -8,7 +8,7 @@ import {driveSecurity} from './security-appointment.ts';
 import {validDriveInput,type DriveTool} from './inputs.ts';
 import {driveContext,denied,updatePhone} from './tool-context.ts';
 import {driveWorkspace} from './tool-workspace.ts';
-import {driveReview} from './tool-review.ts';
+import {completedAssessment,driveReview} from './tool-review.ts';
 
 export async function admitDrive(db:LifeDatabase,caller:OAuthCaller,key:string,op:LifeAuditOperation,valid:boolean,
   signal:AbortSignal):Promise<LifeAdmission> {
@@ -23,7 +23,11 @@ export async function recordDriveDenial(db:LifeDatabase,caller:OAuthCaller,key:s
 export async function callDrive(db:LifeDatabase,caller:OAuthCaller,key:string,tool:DriveTool,args:JsonObject,
   signal:AbortSignal):Promise<LifeCallResult> {
   const handler=tool==='drive_task'?driveTask:tool==='drive_workspace'?driveWorkspace:driveReview;
-  const result=await handler(db,caller,key,args,signal);
+  let result=await handler(db,caller,key,args,signal);
+  // A successful terminal assessment closes the one-case membership before
+  // the response travels back to the caller. Recover only its opaque receipt.
+  if (tool==='drive_review' && args.op==='assess' && 'code' in result && result.code==='denied' && validDriveInput(tool,args))
+    result=await completedAssessment(db,caller,key,args,signal);
   const outcome='value' in result?'done':result.code;
   if (await driveRpc(db,'drive_chat_finish',{p_owner:caller.owner,p_oauth_client:caller.client,
     p_request_key:key,p_outcome:outcome},signal)!==true) return denied;

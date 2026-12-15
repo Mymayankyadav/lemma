@@ -1,8 +1,8 @@
-import type {LifeDatabase} from '../life-gateway.ts';
+import {lifeCallerArgs,type LifeDatabase} from '../life-gateway.ts';
 import type {LifeCallResult,OAuthCaller} from '../life-profile.ts';
 import {isObject,type JsonObject} from '../life-schema.ts';
 import {driveContext,denied} from './tool-context.ts';
-import {driveRpc} from './records.ts';
+import {driveCaller,driveRpc} from './records.ts';
 import {taskFiles} from './tool-workspace.ts';
 import {driveSecurity} from './security-appointment.ts';
 import {driveRef} from './refs.ts';
@@ -38,5 +38,24 @@ export async function driveReview(db:LifeDatabase,caller:OAuthCaller,_key:string
     signal.throwIfAborted();
     return error instanceof Error && error.message==='Assessment conflict'?
       {code:'refused',details:{reason:'conflict'}}:denied;
+  }
+}
+
+// Called only after the normal participant check failed. The read-only
+// function cannot accept a new assessment or return case content.
+export async function completedAssessment(db:LifeDatabase,caller:OAuthCaller,key:string,args:JsonObject,
+  signal:AbortSignal):Promise<LifeCallResult> {
+  try {
+    const {p_task}=driveCaller(caller,driveRef(args.task_ref));
+    const {ref,revision,assessment,fact}=args;
+    const receipt=await driveRpc(db,'drive_chat_assessment_receipt',{...lifeCallerArgs(caller),
+      p_request_key:key,p_task,p_generation:args.generation,
+      p_answer:{kind:'assess',ref,revision,assessment,...(fact!==undefined && {fact})}},signal);
+    if (!isObject(receipt)) return denied;
+    if (receipt.conflict===true) return {code:'refused',details:{reason:'conflict'}};
+    return {value:{receipt_ref:driveRef(receipt.receipt_ref)}};
+  } catch {
+    signal.throwIfAborted();
+    return denied;
   }
 }

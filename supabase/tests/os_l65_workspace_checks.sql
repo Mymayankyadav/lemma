@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions,pg_catalog;
-select plan(46);
+select plan(61);
 select gen_random_uuid() owner_id,gen_random_uuid() main_client,gen_random_uuid() workspace_client,
  gen_random_uuid() reviewer_client \gset
 insert into auth.users(id) values(:'owner_id');
@@ -169,6 +169,71 @@ select is(public.drive_phone_action(:'owner_id',:'sid',:'device_statement'::json
 select ok(lemma_life.drive_request_live(t,r) and r.state='waiting','classified does not mean approved')
  from lemma_life.drive_tasks t join lemma_life.drive_requests_all r on t.id=r.task_id
  where t.id=:'task_id' and r.ref=:'proposal'::jsonb->>'ref';
+-- Classify, appoint an independent assessor and lose the terminal reply.
+-- Only a fresh, authenticated assessment retry can recover that receipt.
+savepoint assessment;
+select gen_random_uuid() assessor,gen_random_uuid() chat_session,gen_random_uuid() lookup_key,
+ extract(epoch from now())::bigint+300 expiry \gset
+insert into auth.oauth_clients(id) values(:'assessor');
+insert into auth.sessions(id,user_id,oauth_client_id) values(:'chat_session',:'owner_id',:'assessor');
+insert into public.life_clients(user_id,oauth_client_id,label,status) values(:'owner_id',:'assessor','Security','active');
+select public.drive_security_nominate(:'owner_id',:'task_ref',:'main_client',
+ :'proposal'::jsonb||'{"kind":"request_security","trigger":"owner_request"}') nomination \gset
+select public.drive_security_join(:'owner_id',:'task_ref',:'assessor',:'nomination'::jsonb->>'invitation');
+select public.drive_security_status(:'owner_id',:'task_ref',:'dev') reservation \gset
+select public.drive_security_apply(:'owner_id',:'sid',(:'approval'::jsonb-'scope')||jsonb_build_object(
+ 'domain','security-appointment-v1','action','confirm','statement_id',gen_random_uuid(),
+ 'ref',:'reservation'::jsonb->>'ref','revision',:'reservation'::jsonb->'revision','digest',:'reservation'::jsonb->>'digest')) assignment \gset
+select public.drive_security_apply(:'owner_id',:'sid',(:'approval'::jsonb-'scope')||jsonb_build_object(
+ 'domain','security-case-release-v1','action','release','statement_id',gen_random_uuid(),
+ 'ref',:'assignment'::jsonb#>>'{case,ref}','revision',1,'digest',:'assignment'::jsonb#>>'{case,digest}'));
+select jsonb_build_object('kind','assess','ref',:'assignment'::jsonb#>>'{case,ref}',
+ 'revision',1,'assessment','no_objection') answer \gset
+select public.drive_chat_perform(:'owner_id',:'assessor',:'task_ref',1,1,:'reservation'::jsonb->>'candidate',
+ 'security','drive_security_review',jsonb_build_object('p_answer',:'answer'::jsonb)) original \gset
+select ok(public.drive_task_member(:'owner_id',:'task_ref',:'assessor') is null,'the assessment closed this participant');
+select ok(not has_function_privilege('authenticated',
+ 'public.drive_chat_assessment_receipt(uuid,uuid,uuid,bigint,uuid,text,integer,jsonb)','EXECUTE'),
+ 'receipt lookup is restricted to the service');
+create temp table lookup as select :'owner_id'::uuid owner_id,:'assessor'::uuid assessor,:'chat_session'::uuid chat_session,
+ :'expiry'::bigint expiry,:'lookup_key'::uuid lookup_key,:'task_ref' task_ref,1 generation,:'answer'::jsonb answer;
+create function pg_temp.lookup_receipt() returns jsonb language sql as $$
+ select public.drive_chat_assessment_receipt(owner_id,assessor,chat_session,expiry,lookup_key,task_ref,generation,answer) from lookup
+$$;
+select is(pg_temp.lookup_receipt(),null::jsonb,'an unadmitted request cannot recover an assessment');
+select is(public.drive_chat_admit(:'owner_id',:'assessor',:'chat_session',:'expiry',:'lookup_key','drive_review','assess',true),
+ 'allowed','a fresh verified assessment call is admitted');
+select is(pg_temp.lookup_receipt(),:'original'::jsonb,'same answer returns the exact original receipt');
+select is(:'original'::jsonb-'receipt_ref','{}'::jsonb,'the receipt contains no case or authority');
+savepoint recheck;
+update lookup set answer=answer||'{"assessment":"concern"}';
+select is(pg_temp.lookup_receipt(),'{"conflict":true}'::jsonb,'a changed answer is a conflict');
+rollback to recheck;
+update lookup set generation=0;
+select is(pg_temp.lookup_receipt(),null::jsonb,'a stale caller generation cannot recover a receipt');
+rollback to recheck;
+update lookup set chat_session=gen_random_uuid();
+select is(pg_temp.lookup_receipt(),null::jsonb,'a different unverified chat session cannot recover a receipt');
+rollback to recheck;
+update public.settings set flags='{"driveTasks":false}' where user_id=:'owner_id';
+select is(pg_temp.lookup_receipt(),null::jsonb,'the feature switch still applies');
+rollback to recheck;
+update public.life_clients set status='disabled' where oauth_client_id=:'assessor';
+select is(pg_temp.lookup_receipt(),null::jsonb,'the client must remain verified after admission');
+rollback to recheck;
+update lemma_life.drive_task_participants set state='revoked' where ref=:'reservation'::jsonb->>'candidate';
+select is(pg_temp.lookup_receipt(),null::jsonb,'a revoked participant cannot recover a receipt');
+rollback to recheck;
+select public.drive_task_stop(:'owner_id',:'task_ref','Stop');
+select throws_ok('select pg_temp.lookup_receipt()','42501',null,'Stop after admission blocks receipt recovery');
+rollback to recheck;
+select ok(public.drive_task_member(:'owner_id',:'task_ref',:'assessor') is null
+ and (select count(*) from lemma_life.drive_security_claims where task_id=:'task_id')=1
+ and not exists(select 1 from lemma_life.drive_task_transient where task_id=:'task_id' and category='case'),
+ 'recovery never reopens the case, revives a role or adds a claim');
+select public.drive_chat_finish(:'owner_id',:'assessor',:'lookup_key','done');
+select is(pg_temp.lookup_receipt(),null::jsonb,'another lookup needs a new admitted call');
+rollback to assessment;
 -- Proposing another input on the same document must neither navigate
 -- nor transfer the first target's signed classification to the second.
 select public.drive_chat_use_binding(:'owner_id',:'main_client',:'task_ref',1,1,:'second_ref','t1','certificate',

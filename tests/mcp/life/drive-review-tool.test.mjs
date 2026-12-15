@@ -104,3 +104,39 @@ test('Workspace admission rechecks the original authority around Storage and bef
     assert.ok(!db.calls.includes('drive_file_admit'));
   }
 });
+
+test('a completed assessment recovers only its own receipt after ordinary membership closes',async()=>{
+  const {callDrive}=await import('../../../supabase/functions/mcp/drive/tool-task.ts');
+  async function dispatch(input,lookup) {
+    const calls=[];
+    const db={async rpc(name,params){
+      calls.push([name,params]);
+      if(name==='drive_task_member')return {data:null};
+      if(name==='drive_chat_assessment_receipt')return {data:lookup};
+      if(name==='drive_chat_finish')return {data:true};
+      assert.fail('No further operation is allowed after closure');
+    }};
+    const result=await callDrive(db,caller,key,'drive_review',{...base,...input},signal);
+    assert.equal(calls[0][0],'drive_task_member');
+    assert.equal(calls.at(-1)[0],'drive_chat_finish');
+    assert.equal(calls.at(-1)[1].p_outcome,'value' in result?'done':result.code);
+    return {result,calls};
+  }
+  const receipt={receipt_ref:'receipt_01'};
+  const recovered=await dispatch(assess,{...receipt,case:preview});
+  assert.deepEqual(recovered.result,{value:receipt});
+  assert.deepEqual(recovered.calls[1],['drive_chat_assessment_receipt',{
+    p_owner:caller.owner,p_oauth_client:caller.client,p_auth_session:caller.session,p_expires_at:caller.expiresAt,
+    p_task:base.task_ref,p_generation:base.generation,p_request_key:key,
+    p_answer:{kind:'assess',ref:assess.ref,revision,assessment:assess.assessment},
+  }]);
+  assert.deepEqual((await dispatch({...assess,assessment:'concern'},{conflict:true})).result,
+    {code:'refused',details:{reason:'conflict'}});
+  for(const lookup of [null,{}, {receipt_ref:'bad'}])
+    assert.deepEqual((await dispatch(assess,lookup)).result,{code:'denied'});
+  for(const input of [{op:'next'},decide,{...assess,unexpected:true},{...assess,assessment:'need_fact'}]){
+    const rejected=await dispatch(input,receipt);
+    assert.deepEqual(rejected.result,{code:'denied'});
+    assert.deepEqual(rejected.calls.map(([name])=>name),['drive_task_member','drive_chat_finish']);
+  }
+});
