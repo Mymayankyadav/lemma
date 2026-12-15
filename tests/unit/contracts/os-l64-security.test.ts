@@ -6,7 +6,8 @@ import manifest from '../../../contracts/manifest.json'
 const require=createRequire(import.meta.url)
 const Ajv2020=require('ajv/dist/2020.js').default
 const read=(path:string)=>JSON.parse(readFileSync(path,'utf8'))
-const all=new Ajv2020({strict:true}).compile(read('docs/current/drive-v7/lemma-security-appointment-v1.schema.json'))
+const combined=read('docs/current/drive-v7/lemma-security-appointment-v1.schema.json')
+const all=new Ajv2020({strict:true}).compile(combined)
 
 describe('OS-L64 Security contracts',()=>{
   for(const name of ['request','join','appointment-status','case','assess']){
@@ -14,7 +15,12 @@ describe('OS-L64 Security contracts',()=>{
       const schema='v2/security-'+name+'.schema.json'
       const fixtures='v2/security-'+name+'.fixtures.json'
       expect(manifest.extensions[0].schemas).toContainEqual({schema,fixtures})
-      const validate=new Ajv2020({strict:true}).compile(read('contracts/'+schema))
+      const individual=read('contracts/'+schema)
+      const body={...individual}
+      delete body.$schema
+      delete body.$id
+      expect(combined.oneOf).toContainEqual(body)
+      const validate=new Ajv2020({strict:true}).compile(individual)
       const {valid,invalid}=read('contracts/'+fixtures)
       expect(valid.length).toBeGreaterThan(0)
       expect(invalid.length).toBeGreaterThan(0)

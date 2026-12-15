@@ -38,6 +38,12 @@
       "revision": 1,
       "assessment": "need_fact",
       "fact": "purpose"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 2,
+      "assessment": "no_objection"
     }
   ],
   "invalid": [
@@ -203,6 +209,13 @@
       "revision": 1,
       "assessment": "need_fact",
       "fact": "invalid"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 2,
+      "assessment": "need_fact",
+      "fact": "destination"
     }
   ]
 }
