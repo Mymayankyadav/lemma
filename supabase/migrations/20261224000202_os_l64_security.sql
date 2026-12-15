@@ -69,30 +69,6 @@ create function lemma_life.drive_security_hash(p jsonb) returns text
 language sql immutable set search_path='' as $$select encode(sha256(convert_to(p::text,'UTF8')),'hex')$$;
 revoke all on function lemma_life.drive_security_hash(jsonb) from public,anon,authenticated,service_role;
 
--- After the transient case has gone, recheck the accepted outcome for
--- this exact operation. Its digest includes the revision and all bindings.
-create function lemma_life.drive_security_satisfied(t lemma_life.drive_tasks,r lemma_life.drive_requests_all)
-returns boolean language sql security definer set search_path='' as $$
- select exists(
-  select 1 from lemma_life.drive_security_nominations n
-  join lemma_life.drive_security_appointments a using(task_id,epoch)
-  join lemma_life.drive_security_cases k using(task_id,epoch)
-  join lemma_life.drive_security_claims x using(task_id,epoch,revision)
-  join lemma_life.drive_security_audit log on log.task_id=n.task_id and log.epoch=n.epoch
-   and log.actor_ref=n.candidate and log.receipt_ref=x.receipt_ref and log.goal_revision=t.goal_revision
-   and log.rule_version=1 and log.decision='no_objection'
-  join lemma_life.drive_task_participants p on p.task_id=t.id and p.ref=n.candidate
-   and p.principal=n.principal::text and p.role='security' and p.state='closed'
-  join public.life_clients l on l.user_id=t.user_id and l.oauth_client_id=n.principal and l.status='active'
-  where n.task_id=t.id and r.task_id=t.id and n.generation=t.generation and n.goal_revision=t.goal_revision
-   and n.binding_hash=lemma_life.drive_security_hash(to_jsonb(r.digest)) and n.purpose=r.effect
-   and (not lemma_life.drive_private_transfer(r) or n.trigger_reason='private_transfer')
-   and n.state='ended' and a.state='ended' and k.state='ended' and a.participant=n.candidate
-   and a.principal=n.principal and x.principal=n.principal)
-$$;
-revoke all on function lemma_life.drive_security_satisfied(lemma_life.drive_tasks,lemma_life.drive_requests_all)
- from public,anon,authenticated,service_role;
-
 -- Materialize the live binding only in this transaction. Request references,
 -- revisions, recipients and targets for a Private case never enter a logged row.
 create function lemma_life.drive_security_binding(t lemma_life.drive_tasks,n lemma_life.drive_security_nominations,
@@ -124,7 +100,7 @@ begin
  if r.state='waiting' and r.review='held' then perform lemma_life.drive_request_state(r,'waiting','blocked'); end if;
  update lemma_life.drive_security_appointments set state=why where task_id=n.task_id and epoch=n.epoch;
  update lemma_life.drive_security_cases set state=why where task_id=n.task_id and epoch=n.epoch;
- update lemma_life.drive_task_participants set state=case when why='expired' then 'expired' when why='ended' then 'closed' else 'revoked' end,
+ update lemma_life.drive_task_participants set state=case when why='expired' then 'expired' else 'revoked' end,
   ended=clock_timestamp(),epoch=epoch+1 where task_id=n.task_id and ref=n.candidate and state in ('active','requested');
  delete from lemma_life.drive_task_transient where task_id=n.task_id and category='case' and ref=n.ref;
  perform lemma_life.drive_security_log(n,coalesce(n.candidate,n.requester),why);
@@ -157,17 +133,6 @@ end
 $$;
 revoke all on function lemma_life.drive_security_live(lemma_life.drive_tasks,lemma_life.drive_security_nominations) from public,anon,authenticated,service_role;
 
--- drive_task_actor has matched the active OAuth client to the task owner.
--- Only the Owner's Main conversation may raise owner_request. The separate
--- transfer reason is independently checked against the exact live binding.
-create function lemma_life.drive_security_requester(p_role text,p_trigger text)
-returns boolean language sql immutable set search_path='' as $$
- select p_role in ('main','reviewer','workspace','worker') and
-  (p_trigger in ('combined_disclosure','untrusted_influence','conflicting_evidence','private_transfer')
-   or (p_trigger='owner_request' and p_role='main'))
-$$;
-revoke all on function lemma_life.drive_security_requester(text,text) from public,anon,authenticated,service_role;
-
 -- The service reads the native classification only for this exact revision.
 -- Nomination independently rechecks the same live state under the task lock.
 create function public.drive_security_policy(p_owner uuid,p_task text,p_client uuid,p_request jsonb)
@@ -177,11 +142,10 @@ begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  actor:=lemma_life.drive_task_actor(t.id,p_client);
  select * into r from lemma_life.drive_requests_all where task_id=t.id and ref=p_request->>'ref' order by revision desc limit 1;
- if not found or lemma_life.drive_security_requester(actor.role,p_request->>'trigger') is not true or r.state<>'waiting'
+ if not found or actor.role not in ('main','workspace','reviewer') or r.state<>'waiting'
   or r.revision is distinct from (p_request->>'revision')::int or r.digest is distinct from p_request->>'digest'
   or r.expires<=clock_timestamp() then raise exception 'Review unavailable' using errcode='42501'; end if;
- return jsonb_build_object('policy_facts',lemma_life.drive_tab_policy(t,r),
-  'derived_trigger',case when lemma_life.drive_private_transfer(r) then 'private_transfer' end);
+ return jsonb_build_object('policy_facts',lemma_life.drive_tab_policy(t,r));
 end
 $$;
 revoke all on function public.drive_security_policy(uuid,text,uuid,jsonb) from public,anon,authenticated;
@@ -195,17 +159,12 @@ begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  actor:=lemma_life.drive_task_actor(t.id,p_client);
  select * into r from lemma_life.drive_requests_all where task_id=t.id and ref=p_request->>'ref' order by revision desc limit 1;
- if not found or lemma_life.drive_security_requester(actor.role,trigger_name) is not true or p_request->>'kind' is distinct from 'request_security'
+ if not found or actor.role not in ('main','reviewer','workspace') or p_request->>'kind' is distinct from 'request_security'
   or r.revision is distinct from (p_request->>'revision')::int or r.digest is distinct from p_request->>'digest'
   or p_request-array['kind','ref','revision','digest','trigger']<>'{}'
   or r.state<>'waiting' or r.expires<=clock_timestamp() or r.review='satisfied'
   or lemma_life.drive_request_live(t,r) is not true
  then raise exception 'Review unavailable' using errcode='42501'; end if;
- -- Signed Deny and Owner-only facts already failed drive_request_live.
- -- No validated request can relabel the server-derived transfer reason.
- if lemma_life.drive_private_transfer(r) then trigger_name:='private_transfer';
- elsif trigger_name='private_transfer' then raise exception 'Review unavailable' using errcode='42501';
- end if;
  select * into n from lemma_life.drive_security_nominations where task_id=t.id and state in ('invited','reserved','confirmed');
  if found then
   if not lemma_life.drive_security_live(t,n) then perform lemma_life.drive_security_end(n,'expired');
@@ -364,49 +323,26 @@ $$;
 revoke all on function public.drive_security_apply(uuid,uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.drive_security_apply(uuid,uuid,jsonb) to service_role;
 
--- Read-only lookup for a lost response. The caller holds drive_task_lock.
--- Closed participants have no membership. Only the assessor of this exact
--- case and epoch may recover the opaque receipt during the same live Drive.
-create function lemma_life.drive_security_receipt(t lemma_life.drive_tasks,p_client uuid,p_answer jsonb,p_completed_only boolean)
-returns jsonb language plpgsql security definer set search_path='' as $$
-declare prior lemma_life.drive_security_claims;
-begin
- if p_answer is null or not lemma_life.drive_live_session(t) then return null; end if;
- select x.* into prior from lemma_life.drive_security_claims x
- join lemma_life.drive_security_cases k using(task_id,epoch)
- join lemma_life.drive_security_appointments a using(task_id,epoch)
- join lemma_life.drive_security_nominations n using(task_id,epoch)
- join lemma_life.drive_task_participants p on p.task_id=t.id and p.ref=n.candidate
- join public.life_clients l on l.user_id=t.user_id and l.oauth_client_id=p_client and l.status='active'
- where x.task_id=t.id and k.ref=p_answer->>'ref' and x.revision=(p_answer->>'revision')::int
-  and x.principal=p_client and a.principal=p_client and n.principal=p_client and a.participant=p.ref
-  and p.principal=p_client::text and p.role='security' and n.generation=t.generation and n.goal_revision=t.goal_revision
-  and ((n.state='ended' and a.state='ended' and k.state='ended' and p.state='closed'
-    -- An Owner takeover or a negative answer can also end the case.
-    -- A need_fact claim is for the preceding revision, never the final one.
-    and x.revision=k.revision
-    and not exists(select 1 from lemma_life.drive_task_participants other where other.task_id=t.id
-     and other.principal=p.principal and other.id<>p.id and (other.state in ('requested','active') or other.ended>=p.ended)))
-   or (not p_completed_only and n.state='confirmed' and p.state='active' and lemma_life.drive_security_live(t,n)))
- for share of p,l;
- if not found then return null; end if;
- if prior.answer_hash<>lemma_life.drive_security_hash(p_answer) then raise exception 'Assessment conflict' using errcode='23505'; end if;
- return jsonb_build_object('receipt_ref',prior.receipt_ref);
-end
-$$;
-revoke all on function lemma_life.drive_security_receipt(lemma_life.drive_tasks,uuid,jsonb,boolean) from public,anon,authenticated,service_role;
-
 create function public.drive_security_review(p_owner uuid,p_task text,p_client uuid,p_answer jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare t lemma_life.drive_tasks; n lemma_life.drive_security_nominations; r lemma_life.drive_requests_all;
  c lemma_life.drive_security_cases; a lemma_life.drive_security_appointments;
- prior jsonb; preview jsonb; result text:=p_answer->>'assessment'; answer_ref text;
+ prior lemma_life.drive_security_claims; preview jsonb; result text:=p_answer->>'assessment'; answer_ref text;
 begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  if not exists(select 1 from public.life_clients where user_id=t.user_id and oauth_client_id=p_client and status='active')
  then raise exception 'Unverified client' using errcode='42501'; end if;
- prior:=lemma_life.drive_security_receipt(t,p_client,p_answer,false);
- if prior is not null then return prior; end if;
+ -- Only the original verified principal can retrieve its opaque receipt.
+ -- This narrow path returns no case and confers no continuing membership.
+ if p_answer is not null then
+  select x.* into prior from lemma_life.drive_security_claims x join lemma_life.drive_security_cases k
+   on k.task_id=x.task_id and k.epoch=x.epoch where x.task_id=t.id and k.ref=p_answer->>'ref'
+    and x.principal=p_client and x.revision=(p_answer->>'revision')::int;
+  if found then
+   if prior.answer_hash<>lemma_life.drive_security_hash(p_answer) then raise exception 'Assessment conflict' using errcode='23505'; end if;
+   return jsonb_build_object('receipt_ref',prior.receipt_ref);
+  end if;
+ end if;
  select * into n from lemma_life.drive_security_nominations where task_id=t.id and state='confirmed' and principal=p_client;
  if not found or not lemma_life.drive_security_live(t,n) then raise exception 'Review unavailable' using errcode='42501'; end if;
  r:=lemma_life.drive_security_request(n);

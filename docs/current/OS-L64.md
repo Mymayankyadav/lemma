@@ -101,3 +101,7 @@ A case has one source (task), one observation (an elevated trigger, scope_unclea
 The assessment schema now restricts need_fact to revision 1 in both the standalone and combined documents. A final outcome remains valid on revision 2. Adding the invalid second clarification first produced one failure in the assessment contract test. With the corrected bound, all five contract tests pass and compare the complete payload bodies for equality. All 23 Security Node tests pass. Contract generation and the generated-TypeScript drift check pass. No generated TypeScript changed for this numeric bound.
 
 The branch remains stacked on OS-F11 #2180.
+
+### Additive migration history · chat-511426#jr5c
+
+The three migrations at 20261224000200 through 20261224000202 retain the exact bytes from the published task head `cbc75d67f9d700bbf133360726498cee006631f3`. The continuation at 20261224000203 adds the tab lifetime, derives the Private transfer hold, checks the exact reviewed revision before release and restricts recovery of a lost assessment receipt. Its event view preserves the previous columns and invoker access. An older carrier without a lifetime cannot be delivered to a replacement tab. Existing function identities and privileges stay in place. The new helpers are restricted to internal use.
