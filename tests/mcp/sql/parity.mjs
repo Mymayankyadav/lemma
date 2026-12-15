@@ -1110,7 +1110,7 @@ try{
   [runId]))[0];
  assert.equal(beforeRun.status,'running','review_runs: authenticated app cannot see run');
  assert.equal(beforeRun.version,startedRun.run.version);
- const items=(await q('select id,card_id,state from public.review_run_items where run_id=$1 order by position',
+ const items=(await q('select id,card_id,state,position from public.review_run_items where run_id=$1 order by position',
   [runId]));
  assert.ok(items.some(x=>x.card_id===runCard.id),'review_runs: real owner card missing');
  const pausedRun=status(await app('review_runs_command',command('review_runs','pause',{
@@ -1142,14 +1142,18 @@ try{
  assert.deepEqual(await mcp(resumeRun),resumedRun,
   'review_runs: resume exact retry mutated twice');
  assert.equal(resumedRun.run.status,'running');
- // A card version change makes its snapshotted queue item stale; advance
- // must audit both the review_run and review_run_item in the same receipt.
+ // The inserted card must be included, but other due cards can precede
+ // it. Assert and select the actual current pending item of this run.
+ const staleItem=items.find(x=>x.position===resumedRun.run.position && x.state==='pending');
+ assert.ok(staleItem,'review_runs: missing current pending queue item');
+ // Alter the current card after the snapshot, not an arbitrary queued card.
+ // The command must still audit its state, receipt, retry and undo.
  await role(null);
- await q('update public.cards set reps=reps+1 where id=$1',[runCard.id]);
- const currentCard=(await q('select version from public.cards where id=$1',[runCard.id]))[0];
- assert.ok(currentCard.version>runCard.version,'review_runs: fixture card version did not advance');
+ const beforeStaleVersion=(await q('select version from public.cards where id=$1',[staleItem.card_id]))[0].version;
+ await q('update public.cards set reps=reps+1 where id=$1',[staleItem.card_id]);
+ const currentCard=(await q('select version from public.cards where id=$1',[staleItem.card_id]))[0];
+ assert.ok(currentCard.version>beforeStaleVersion,'review_runs: fixture card version did not advance');
  await role('service_role');
- const staleItem=items.find(x=>x.card_id===runCard.id);
  const advanceRun=command('review_runs','advance',{
   target:{id:runId},expectedVersion:resumedRun.run.version,
   patch:{kind:'stale',item_id:staleItem.id,reason:'Owner card changed after queue snapshot'}});

@@ -283,7 +283,7 @@ reset role;
 select ok((select allowed from os_l66_attached),'live Private capture admitted on same attachment');
 insert into public.life_owner_captures(id,owner_id,session_id,kind,url,title,meta,created_at,expires_at,attachment_version,upload_sha256)
 select gen_random_uuid(),f.owner_id,f.attached_session,'selection','https://example.invalid/list',
-  'Synthetic Personal list item','{}'::jsonb,i.created_at+n*interval '1 millisecond',
+  'Synthetic Personal list item','{"tab_ref":"tab1"}'::jsonb,i.created_at+n*interval '1 millisecond',
   i.created_at+n*interval '1 millisecond'+interval '24 hours',1,decode(repeat('33',32),'hex')
 from os_l66_attached f join lemma_life.private_companion_items i
   on (i.owner_id,i.id)=(f.owner_id,f.private_capture) cross join generate_series(1,50) n;
@@ -293,6 +293,8 @@ update os_l66_attached f set first_list=public.private_companion_read(f.owner_id
 reset role;
 select ok((select jsonb_array_length(first_list#>'{value,captures}')=50
   and first_list#>>'{value,has_more}'='true'
+  and not exists(select 1 from jsonb_array_elements(first_list#>'{value,captures}') c
+    where jsonb_typeof(c->'tab_ref') is distinct from 'string')
   and exists(select 1 from jsonb_array_elements(first_list#>'{value,captures}') c
     where c->>'capture_id'=personal_capture::text and c->>'private'='false')
   and exists(select 1 from jsonb_array_elements(first_list#>'{value,captures}') c

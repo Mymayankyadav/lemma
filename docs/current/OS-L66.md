@@ -18,3 +18,5 @@ Added `supabase/tests/os_l66_private_companion.sql` pgTAP assertions using synth
 - B1: ordinary attached lists merge authorized Personal captures with live Private items in chronological pages. Only explicit future-range cursors select claimed turns. A 52-item SQL regression crosses the 50-item page boundary; Node covers fallback on later Personal-only pages.
 - Design 4: pgTAP checks synchronous grant-revocation deletion of every tab in the linked session, preserving unrelated items.
 - Tests: the new regressions and retained earlier assertions are present. Local checkout unavailable (GitHub DNS resolution failed); npm ci, Node, Vitest and disposable PostgreSQL/pgTAP could not run here. CI on the pushed head is the executable verification gate. Nothing left in the specified implementation findings.
+
+- CI follow-up: the first SQL fast-gate run also exposed an unrelated N94 parity fixture race: the queue's current item need not be its newly inserted card. The parity regression now selects and versions the actual current pending item while retaining the same replay/undo checks; the OS-L66 synthetic Personal rows now retain a valid `tab_ref` in their wire shape.
