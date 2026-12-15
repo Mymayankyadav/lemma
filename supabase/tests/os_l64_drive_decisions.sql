@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(108);
+select plan(111);
 select ok((select count(*)=4 and bool_and(has_function_privilege('service_role',p.oid,'EXECUTE')
  and not has_function_privilege('anon',p.oid,'EXECUTE') and not has_function_privilege('authenticated',p.oid,'EXECUTE'))
  from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in
@@ -388,6 +388,21 @@ select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner'
 rollback to reconcile_revoked;
 select is(public.drive_phone_execution(:'owner',:'sid',:'receipt'::jsonb||'{"action":"reconcile","outcome":"confirmed","policy_facts":[],"evidence":{"name":"transcript.pdf","size":100,"acknowledgement":"Received"}}')->>'outcome','confirmed','Reconciliation on original claim');
 select is((select count(*) from lemma_life.drive_task_claims),1::bigint,'No second dispatch on reconciliation');
+-- The first assignment is complete. A second input on the same document
+-- can be proposed without a tab reset but cannot inherit the first proof.
+savepoint next_input;
+select :'binding'::jsonb||'{"frame":"https://forms.example.org","field":"photo"}' as next_binding \gset
+select public.drive_task_request(:'owner',:'task',:'main_client',:'next_binding','send','screen_lock',now()+interval '3 minutes') as next_request \gset
+select is((select state from lemma_life.drive_task_requests where ref=:'next_request'::jsonb->>'ref'),'classifying',
+ 'A different input on the same document starts inert');
+select throws_ok(format('select public.drive_task_tab(%L,%L,1,%L,%L)',:'owner',:'task','t1',:'snapshot'::jsonb||
+ jsonb_build_object('recipient',:'next_request'::jsonb->>'ref','policy_request',:'next_request'::jsonb,'policy_facts','[]'::jsonb)),
+ '42501',null,'The previous frame and field cannot authorize the second input');
+select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||'{"frame":"https://forms.example.org","field":"photo"}'||
+ jsonb_build_object('recipient',:'next_request'::jsonb->>'ref','policy_request',:'next_request'::jsonb,'policy_facts','[]'::jsonb));
+select is((select state from lemma_life.drive_task_requests where ref=:'next_request'::jsonb->>'ref'),'waiting',
+ 'Only a new signed classification of that exact target makes it actionable');
+rollback to next_input;
 select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes') as first \gset
 select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes',:'first'::jsonb->>'ref') as replaced \gset
 select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||

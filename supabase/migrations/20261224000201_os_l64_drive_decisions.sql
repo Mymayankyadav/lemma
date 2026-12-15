@@ -303,11 +303,9 @@ returns boolean language sql security definer set search_path='' as $$
  and exists(select 1 from lemma_life.drive_task_transient tab where tab.task_id=t.id
   and tab.generation=t.generation and tab.category='tab' and tab.current_tab
   and tab.ref=b->>'tab_ref' and tab.expires>clock_timestamp()
-  and tab.payload @> (b-array['tab_ref','generation','file_ref','file_version','frame','field','recipient'])
-  -- A page observation supplies no file-control identity. The proposal is
-  -- inert until a second signed observation matches every frozen field.
-  and (tab.payload->>'field'='page' or
-   (tab.payload->>'field'=b->>'field' and tab.payload->>'frame'=b->>'frame')))
+  -- Only document identity is known before a native classification.
+  -- Each new operation still needs its exact drive_tab_policy match.
+  and tab.payload @> (b-array['tab_ref','generation','file_ref','file_version','frame','field','recipient']))
  and exists(select 1 from lemma_life.drive_task_participants p
   join public.life_clients c on c.user_id=t.user_id and c.oauth_client_id::text=p.principal and c.status='active'
   join lemma_life.drive_task_sessions ds on ds.task_id=t.id and ds.generation=t.generation
