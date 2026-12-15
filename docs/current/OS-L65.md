@@ -22,6 +22,10 @@ Local checks cover the three-tool listing, closed fields, roles, generations, re
 
 The Security join reports pending only for a reserved participant with a valid opaque reference. The public tool schema now advertises the same single clarification round as the closed Security contract. Revision 2 can give a final assessment only. The two new Node regressions failed before these corrections. All 18 Drive tool tests then passed, including the catalogue budget and the flag-off list.
 
+### Requesting a review · chat-511426#jr5c
+
+Control confirmed that only the Owner’s active, registered Main conversation may raise `owner_request`. A Reviewer, Workspace Manager or worker may raise combined disclosure, untrusted influence or conflicting evidence. The handler checks the role before consulting the phone. OS-L64 rechecks both the active account and the participant when resolving policy and again at nomination. A Private send, save, addition or export is automatically held on its exact classified revision. Asking for review cannot relabel that transfer.
+
 ## Part B · Workspace and review
 
 The tool delegates one-file staging and short-lived reads to OS-L63, including its grant recheck after URL signing. Proposals resolve the admitted version and signed active tab, then return a request receipt alone.

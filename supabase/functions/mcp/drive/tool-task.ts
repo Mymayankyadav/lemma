@@ -5,6 +5,7 @@ import {driveCaller,driveRpc} from './records.ts';
 import {driveRef,isDriveRef} from './refs.ts';
 import {driveEvents,type DriveEventTab} from './events.ts';
 import {driveSecurity} from './security-appointment.ts';
+import {canRequestSecurity} from './security-route.ts';
 import {validDriveInput,type DriveTool} from './inputs.ts';
 import {driveContext,denied,updatePhone} from './tool-context.ts';
 import {driveWorkspace} from './tool-workspace.ts';
@@ -67,7 +68,7 @@ export async function driveTask(db:LifeDatabase,caller:OAuthCaller,key:string,ar
       return accepted===true?{value:{status:'pending'}}:denied;
     }
     if (op==='request_security') {
-      if (member.role==='worker') return denied;
+      if (!canRequestSecurity(member.role,args.trigger)) return denied;
       if (context.phone!==true) return updatePhone;
       const result=await driveSecurity(service,caller,signal).request(task,{kind:'request_security',...fields});
       return isObject(result)?{value:result}:denied;

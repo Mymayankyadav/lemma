@@ -69,7 +69,7 @@ test('task ops follow their verified roles, questions are bounded and reports ar
     const db=fixture(role);
     const result=await run(db,{...base,...input});
     const allowed=role!=='security' && (input.op!=='request_worker'||role==='main') &&
-      (input.op!=='request_security'||role!=='worker');
+      (input.op!=='request_security'||role==='main');
     assert.equal('value' in result,allowed,role+' '+input.op);
     if(!allowed)continue;
     if(input.op==='report') {
@@ -165,5 +165,23 @@ test('the advertised review schema and handler reject a second clarification',as
     [{op:'assess',...base,ref:input.ref,assessment:'no_objection',revision:2},true]]) {
     assert.equal(matchesInput(driveTools.drive_review.inputSchema,args),ok);
     assert.equal(validDriveInput('drive_review',args),ok);
+  }
+});
+
+test('only Main speaks for the Owner, while each ordinary participant may request an evidence review',async()=>{
+  for(const role of ['main','reviewer','workspace','worker','security']){
+    for(const trigger of ['combined_disclosure','untrusted_influence','conflicting_evidence','owner_request']){
+      const db=fixture(role);
+      const result=await run(db,{...base,...calls[6],trigger});
+      const allowed=role!=='security' && (trigger!=='owner_request'||role==='main');
+      if(allowed){
+        assert.equal(result.value.ref,'security_001');
+        assert.equal(db.calls.at(-1).name,'drive_security_nominate');
+        assert.equal(db.calls.at(-1).args.p_request.trigger,trigger);
+      }else{
+        assert.deepEqual(result,{code:'denied'});
+        assert.ok(db.calls.every(c=>['drive_task_member','drive_chat_context'].includes(c.name)));
+      }
+    }
   }
 });
