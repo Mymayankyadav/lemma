@@ -212,16 +212,7 @@ begin
   if current_setting('role',true) is distinct from 'authenticated' or u is null then
     raise exception 'First-party owner required' using errcode = '42501';
   end if;
-  if p_request_id ~ '^money:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12} from public.ai_request_effects e where (e.user_id,e.request_id) = (u,p_request_id) for update;
-  if not found or fx.undo_until is null then raise exception 'Nothing to undo' using errcode = 'P0002'; end if;
-  if fx.undone_at is not null then raise exception 'Already undone' using errcode = '22023'; end if;
-  if fx.undo_until <= clock_timestamp() then raise exception 'The undo window has passed' using errcode = '22023'; end if;
-  perform lemma_life.ai_undo_effect(u,fx.effect);
-  update public.ai_request_effects e set undone_at = clock_timestamp() where (e.user_id,e.request_id) = (u,p_request_id);
-  return jsonb_build_object('request_id',p_request_id,'undone',true);
-end
-$$;
- then
+  if p_request_id ~ '^money:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then
     return lemma_life.ai_undo_category(u,split_part(p_request_id,':',2)::uuid);
   end if;
   select * into fx from public.ai_request_effects e where (e.user_id,e.request_id) = (u,p_request_id) for update;
