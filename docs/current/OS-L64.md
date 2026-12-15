@@ -26,7 +26,13 @@ A verified Main created directly by OS-L65 has no invitation. Its digest instead
 
 A signed-device test runs start, tab observation, separate P-256 approval signatures, sibling origin refusal, file and site grants, Security invitation and end against migrated PGlite. A combined run with OS-L62 and OS-L65 uses the actual drive_chat_admit and drive_chat_create functions. The phone also receives `security_request` with the original held request ref, revision and digest, so the device can find its exact guarded tab. A changed request suppresses the mismatched preview.
 
-Native pgTAP passed all 63 decision tests including the Inbox projection, replay, version change, Private teardown, claim and reconciliation. Nine decision Node tests passed including real P-256 signatures and tampering for every approval domain. Four Inbox tests cover the exact link, expiry, mismatched identities and unknown family refusal.
+### Reading an approved file on the phone
+
+Control answer 7740684899 adds signed `read_by_claim` with the request ref, revision, digest, generation and original claim UUID. Approval includes the immutable version, name, SHA-256, size and MIME type in the request digest. Before minting a Storage URL and before returning it, core verifies the task and browser generations, both enrollments, exact approved actor and target, signed site and version grants, expiry and the admitted artifact digest. The second check consumes the release atomically. Only this phone receives the URL. It expires within 60 seconds and never outlives authorization. The phone must verify the downloaded size and SHA-256 before use, keep the bytes in memory and discard them afterwards.
+
+The phone status includes the claim and release marker for recovery. A second claim or URL release is refused, even after a crash. A confirmed upload requires a signed matching name, size and execution policy result. An optional site acknowledgement is bounded to 500 characters. A refused assignment can fail before its effect. An unverifiable effect stays uncertain until reconciliation on the original claim. A signed P-256 migration test exercises both approval and transport keys, manager admission, release, a lost reply, receipt and reconciliation. Storage URL signing is the simulated boundary. Private claims, evidence and receipts stay transient.
+
+Native pgTAP passed all 80 decision tests including the Inbox projection, replay, version change, Private teardown, claim and reconciliation. Nine decision Node tests passed including real P-256 signatures and tampering for every approval domain. Four Inbox tests cover the exact link, expiry, mismatched identities and unknown family refusal.
 
 ## Part C · Security routes and the appointment
 

@@ -5,6 +5,7 @@ import type {LifeDatabase} from '../life-gateway.ts';
 import {isObject,matchesInput,uuid,type InputSchema,type JsonObject} from '../life-schema.ts';
 import {appointmentStatus,checkedCase} from './security-case.ts';
 import {questionFor} from './security-assess.ts';
+import {denyReasons,ownerReasons} from './security-route.ts';
 import {validBinding} from './decisions.ts';
 import {eventBody} from './events.ts';
 import {driveRpc} from './records.ts';
@@ -29,7 +30,11 @@ const validRevision=(v:JsonObject)=>isDriveRef(v.ref) && integer(v.revision) && 
   typeof v.digest==='string' && hex.test(v.digest);
 
 type Owner={p_owner:string;p_auth_session:string};
-type SignedInput={db:LifeDatabase;caller:Owner;json:string;signature:string;signal:AbortSignal};
+const DRIVE_WORKSPACE_BUCKET='drive-workspace';
+type ClaimStorage={from(bucket:string):{
+  createSignedUrl(path:string,seconds:number):PromiseLike<{data:{signedUrl:string}|null;error:unknown}>;
+}};
+type SignedInput={db:LifeDatabase;storage?:ClaimStorage;caller:Owner;json:string;signature:string;signal:AbortSignal};
 
 function parse(json:string) {
   if (json.length>16384 || !json.isWellFormed()) return null;
@@ -116,11 +121,48 @@ function deviceArgs(op:string,args:JsonObject):JsonObject|null {
         typeof args.mime==='string' && ['application/pdf','image/png','image/jpeg','image/webp','text/plain'].includes(args.mime)
         ? args : null;
     case 'claim': return keys(args,revisionFields) && validRevision(args) ? args : null;
-    case 'receipt': case 'reconcile':
-      return keys(args,[...revisionFields,'claim','outcome']) && validRevision(args) && id(args.claim) &&
-        typeof args.outcome==='string' && ['confirmed','failed','uncertain'].includes(args.outcome) ? args : null;
+    case 'read_by_claim': return keys(args,[...revisionFields,'claim']) && validRevision(args) && id(args.claim) ? args : null;
+    case 'receipt': case 'reconcile': {
+      const {policy_facts:facts,evidence,outcome}=args;
+      if (!keys(args,[...revisionFields,'claim','outcome'],['evidence','policy_facts']) || !validRevision(args) ||
+          !id(args.claim) || typeof outcome!=='string' || !['confirmed','failed','uncertain'].includes(outcome)) return null;
+      const known:readonly string[]=[...denyReasons,...ownerReasons];
+      if ('policy_facts' in args && (!Array.isArray(facts) || !facts.every(v=>typeof v==='string'&&known.includes(v)) ||
+          new Set(facts).size!==facts.length || (outcome==='confirmed' && facts.length!==0))) return null;
+      if ('evidence' in args && (outcome!=='confirmed' || !Array.isArray(facts) ||
+          !isObject(evidence) || !keys(evidence,['name','size'],['acknowledgement']) ||
+          !bounded(evidence.name,120) || !integer(evidence.size,1,20*1024*1024) ||
+          ('acknowledgement' in evidence && !bounded(evidence.acknowledgement,500)))) return null;
+      return args;
+    }
     default: return null;
   }
+}
+
+async function claimFile(input:SignedInput,request:JsonObject,baseUrl?:string) {
+  if (!input.storage || !baseUrl) return null;
+  const authorize=(release:boolean)=>driveRpc(input.db,'drive_claim_file',{...request,p_release:release},input.signal);
+  const row=await authorize(false);
+  if (!isObject(row) || typeof row.path!=='string' || !/^admitted\/[A-Za-z0-9_-]{8,96}\/[A-Za-z0-9_-]{8,96}\/[A-Za-z0-9_-]{8,96}$/.test(row.path)
+      || !isObject(request.p_statement) || row.path.split('/')[1]!==request.p_statement.task ||
+      row.path.split('/')[2]!==row.file_ref || !isDriveRef(row.version_ref) ||
+      !integer(row.file_version) || !bounded(row.name,120) || !integer(row.size,1,20*1024*1024) ||
+      typeof row.mime!=='string' || !['application/pdf','image/png','image/jpeg','image/webp','text/plain'].includes(row.mime) ||
+      typeof row.sha256!=='string' || !hex.test(row.sha256) || typeof row.expires!=='string') return null;
+  const deadline=Date.parse(row.expires);
+  const ttl=Math.min(60,Math.floor((deadline-Date.now())/1000)-1);
+  if (!Number.isSafeInteger(ttl) || ttl<1) return null;
+  const {data,error}=await input.storage.from(DRIVE_WORKSPACE_BUCKET).createSignedUrl(row.path,ttl);
+  if (error || !data || typeof data.signedUrl!=='string') return null;
+  const url=new URL(data.signedUrl);
+  if (url.protocol!=='https:' || url.origin!==new URL(baseUrl).origin || url.username || url.password || url.hash ||
+      url.pathname!=='/storage/v1/object/sign/'+DRIVE_WORKSPACE_BUCKET+'/'+row.path || !url.searchParams.get('token')) return null;
+  // Never return a URL minted before a revoke, enrollment rotation or
+  // concurrent release. The second call atomically consumes this claim.
+  const latest=await authorize(true);
+  if (!isObject(latest) || Object.keys(row).some(k=>latest[k]!==row[k]) || Date.now()+ttl*1000>deadline) return null;
+  const {file_ref,file_version,sha256,name,size,mime}=row;
+  return {file_ref,file_version,sha256,name,size,mime,url:url.href,expires_in:ttl};
 }
 
 export async function applyDriveStatement(input:SignedInput,approval:boolean,config?:WorkspaceUploadConfig) {
@@ -141,11 +183,12 @@ export async function applyDriveStatement(input:SignedInput,approval:boolean,con
   if (!args) return null;
   const key=await authenticate(transport,input,body,false);
   if (!key) return null;
-  const execution=['claim','receipt','reconcile'].includes(body.op);
+  const execution=['claim','receipt','reconcile','read_by_claim'].includes(body.op);
   const request={...caller,p_statement:{
     domain:transport,device_id:body.device_id,key_id:key,statement_id:body.statement_id,expires_at:body.expires_at,
     action:body.op,task:body.task,...(execution?args:{args}),
   }};
+  if (body.op==='read_by_claim') return claimFile(input,request,config?.baseUrl);
   const operation=execution?'drive_phone_execution':body.op==='invite'?'drive_phone_workers':'drive_phone_action';
   const result=await driveRpc(db,operation,request,signal);
   if (body.op==='status' && isObject(result)) {

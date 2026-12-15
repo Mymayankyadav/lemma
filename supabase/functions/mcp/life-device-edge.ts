@@ -24,7 +24,7 @@ export async function serveLifeDeviceResult(req: Request) {
   const drive = approval ? envelope.statement_json : envelope.drive_json;
   if (typeof drive === 'string') {
     try {
-      const value = await applyDriveStatement({db,caller,json:drive,signature:envelope.signature_der_base64,
+      const value = await applyDriveStatement({db,storage:db.storage,caller,json:drive,signature:envelope.signature_der_base64,
         signal:req.signal},approval,{baseUrl:base,secret:Deno.env.get('PUSH_SHARED_SECRET') ?? ''});
       return value === null ? reply(400) : Response.json({value},{headers});
     } catch {return reply(409);}

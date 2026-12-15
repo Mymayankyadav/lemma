@@ -4,7 +4,7 @@ create table lemma_life.drive_task_requests (
  task_id uuid not null references lemma_life.drive_tasks(id) on delete cascade,
  ref text not null, revision int not null check(revision>0), digest text not null check(digest ~ '^[0-9a-f]{64}$'),
  tier text not null check(tier in ('tap_once','screen_lock')), effect text not null,
- binding jsonb not null check(binding->>'profile'='personal'), consequence text not null,
+ artifact jsonb, binding jsonb not null check(binding->>'profile'='personal'), consequence text not null,
  actor text not null, expires timestamptz not null, created_at timestamptz not null default clock_timestamp(),
  state text not null check(state in ('waiting','approved','denied','cancelled','replaced','expired','stale','claimed','done','uncertain')),
  review text not null default 'unneeded' check(review in ('unneeded','held','satisfied','blocked')),
@@ -16,7 +16,7 @@ alter table lemma_life.drive_task_requests enable row level security;
 create table lemma_life.drive_task_decisions (
  task_id uuid not null, ref text not null, revision int not null, digest text not null,
  outcome text not null check(outcome in ('approved','denied')), statement_id uuid not null unique,
- device_id uuid not null, created_at timestamptz not null default clock_timestamp(),
+ device_id uuid not null, enrollment_id uuid not null, approval_key_id text not null, created_at timestamptz not null default clock_timestamp(),
  primary key(task_id,ref,revision), foreign key(task_id,ref,revision)
  references lemma_life.drive_task_requests(task_id,ref,revision) on delete cascade
 );
@@ -24,7 +24,7 @@ revoke insert, update, delete, truncate on lemma_life.drive_task_decisions from 
 alter table lemma_life.drive_task_decisions enable row level security;
 
 create table lemma_life.drive_task_claims (
- task_id uuid not null, ref text not null, revision int not null, claim uuid not null unique,
+ task_id uuid not null, ref text not null, revision int not null, claim uuid not null unique, released timestamptz,
  device_id uuid not null, created_at timestamptz not null default clock_timestamp(),
  primary key(task_id,ref,revision), foreign key(task_id,ref,revision)
  references lemma_life.drive_task_decisions(task_id,ref,revision) on delete cascade
@@ -34,7 +34,7 @@ alter table lemma_life.drive_task_claims enable row level security;
 
 create table lemma_life.drive_task_receipts (
  claim uuid primary key references lemma_life.drive_task_claims(claim) on delete cascade,
- outcome text not null check(outcome in ('confirmed','failed','uncertain')),
+ evidence jsonb, policy_facts jsonb, outcome text not null check(outcome in ('confirmed','failed','uncertain')),
  created_at timestamptz not null default clock_timestamp(), reconciled_at timestamptz
 );
 revoke insert, update, delete, truncate on lemma_life.drive_task_receipts from anon, authenticated;
@@ -52,11 +52,11 @@ revoke insert, update, delete, truncate on lemma_life.drive_action_audit from an
 alter table lemma_life.drive_action_audit enable row level security;
 
 create view lemma_life.drive_requests_all with (security_invoker=true) as
- select task_id,ref,revision,digest,tier,effect,binding,consequence,actor,expires,created_at,state,review
+ select task_id,ref,revision,digest,tier,effect,binding,consequence,actor,expires,created_at,state,review,artifact
  from lemma_life.drive_task_requests
  union all
  select task_id,ref,revision,payload->>'digest',payload->>'tier',payload->>'effect',payload->'binding',
- payload->>'consequence',payload->>'actor',expires,created_at,payload->>'state',payload->>'review'
+ payload->>'consequence',payload->>'actor',expires,created_at,payload->>'state',payload->>'review',payload->'artifact'
  from lemma_life.drive_task_transient where category='request';
 
 create function lemma_life.drive_request_state(r lemma_life.drive_requests_all,p_state text,p_review text default null)
@@ -343,6 +343,19 @@ create trigger drive_actor_changed after update of state on lemma_life.drive_tas
 create trigger drive_grant_changed after update of revoked on lemma_life.drive_task_grants
  for each row execute function lemma_life.drive_invalidate_requests();
 
+-- Bind the name, bytes and immutable version independently of any signer
+-- input. Storage verifies this SHA-256 on admission. The device verifies it
+-- again on download before passing bytes to the guarded field.
+create function lemma_life.drive_artifact(t lemma_life.drive_tasks,b jsonb)
+returns jsonb language sql security definer set search_path='' as $$
+ select jsonb_build_object('file_ref',f.ref,'file_version',v.version,'version_ref',v.ref,'sha256',v.sha256,
+  'name',f.name,'size',v.size,'mime',v.mime)
+ from lemma_life.drive_task_files f join lemma_life.drive_task_file_versions v on v.file_id=f.id and v.task_id=t.id
+ where f.task_id=t.id and f.ref=b->>'file_ref' and f.state='admitted' and v.version=(b->>'file_version')::int
+  and v.admitted is not null and v.deleted is null and v.cleanup_claim is null and v.expires>clock_timestamp()
+$$;
+revoke all on function lemma_life.drive_artifact(lemma_life.drive_tasks,jsonb) from public,anon,authenticated,service_role;
+
 create function public.drive_task_request(p_owner uuid,p_task text,p_client uuid,p_binding jsonb,p_effect text,
  p_tier text,p_expires timestamptz,p_replace text default null)
 returns jsonb language plpgsql security definer set search_path='' as $$
@@ -376,14 +389,18 @@ begin
  -- server-supplied digest verbatim. Dates use UTC regardless of session zone.
  body:=jsonb_build_object('task',t.ref,'ref',request_ref,'revision',rev,'actor',actor.ref,'binding',p_binding,
   'effect',p_effect,'tier',p_tier,'consequence',consequence,'expires_at',to_char(p_expires at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'));
+ if p_binding?'file_ref' then
+  body:=body||jsonb_build_object('artifact',lemma_life.drive_artifact(t,p_binding));
+  if jsonb_typeof(body->'artifact')<>'object' then raise exception 'Artifact unavailable' using errcode='42501'; end if;
+ end if;
  digest:=encode(sha256(convert_to(body::text,'UTF8')),'hex');
  body:=body||jsonb_build_object('digest',digest,'state','waiting','review','unneeded');
  if p_binding->>'profile'='private' then
   insert into lemma_life.drive_task_transient(task_id,generation,tab_ref,category,ref,revision,payload,expires)
    values(t.id,t.generation,p_binding->>'tab_ref','request',request_ref,rev,body,p_expires);
  else
-  insert into lemma_life.drive_task_requests(task_id,ref,revision,digest,tier,effect,binding,consequence,actor,expires,state)
-   values(t.id,request_ref,rev,digest,p_tier,p_effect,p_binding,consequence,actor.ref,p_expires,'waiting');
+  insert into lemma_life.drive_task_requests(task_id,ref,revision,digest,tier,effect,binding,consequence,actor,expires,state,artifact)
+   values(t.id,request_ref,rev,digest,p_tier,p_effect,p_binding,consequence,actor.ref,p_expires,'waiting',body->'artifact');
  end if;
  return jsonb_build_object('ref',request_ref,'revision',rev,'digest',digest);
 end
@@ -465,13 +482,14 @@ begin
  else
   select jsonb_build_object('outcome',d.outcome,'statement_id',d.statement_id,'device_id',d.device_id) into decision
    from lemma_life.drive_task_decisions d where d.task_id=t.id and d.ref=r.ref and d.revision=r.revision;
-  select jsonb_build_object('claim',c.claim,'device_id',c.device_id) into ticket from lemma_life.drive_task_claims c
+  select jsonb_build_object('claim',c.claim,'device_id',c.device_id,'released',c.released) into ticket from lemma_life.drive_task_claims c
    where c.task_id=t.id and c.ref=r.ref and c.revision=r.revision;
   select jsonb_build_object('claim',x.claim,'outcome',x.outcome) into receipt from lemma_life.drive_task_receipts x
    where x.claim=(ticket->>'claim')::uuid;
  end if;
  if action in ('approve','deny','claim') then
-  if r.expires<=clock_timestamp() or lemma_life.drive_binding_live(t,r.actor,r.binding) is not true then
+  if r.expires<=clock_timestamp() or lemma_life.drive_binding_live(t,r.actor,r.binding) is not true
+    or r.artifact is distinct from lemma_life.drive_artifact(t,r.binding) then
    raise exception 'Target changed' using errcode='42501'; end if;
   if action<>'claim' and decision is not null then return decision; end if;
   if action<>'deny' and r.review not in ('unneeded','satisfied') then raise exception 'Review required'; end if;
@@ -479,10 +497,11 @@ begin
  if action in ('approve','deny') and r.state='waiting' then
   next_state:=case when action='approve' then 'approved' else 'denied' end;
   category:='decision';
-  item:=jsonb_build_object('outcome',next_state,'statement_id',s->>'statement_id','device_id',p_device);
+  item:=jsonb_build_object('outcome',next_state,'statement_id',s->>'statement_id','device_id',p_device,
+   'enrollment_id',s->>'enrollment_id','approval_key_id',s->>'key_id');
   if not transient then
-   insert into lemma_life.drive_task_decisions(task_id,ref,revision,digest,outcome,statement_id,device_id)
-    values(t.id,r.ref,r.revision,r.digest,next_state,(s->>'statement_id')::uuid,p_device);
+   insert into lemma_life.drive_task_decisions(task_id,ref,revision,digest,outcome,statement_id,device_id,enrollment_id,approval_key_id)
+    values(t.id,r.ref,r.revision,r.digest,next_state,(s->>'statement_id')::uuid,p_device,(s->>'enrollment_id')::uuid,s->>'key_id');
   end if;
  elsif action='claim' and r.state='approved' and decision->>'outcome'='approved'
   and (decision->>'device_id')::uuid=p_device and ticket is null then
@@ -495,19 +514,28 @@ begin
  elsif action in ('receipt','reconcile') and ticket->>'claim'=s->>'claim'
   and (ticket->>'device_id')::uuid=p_device and s->>'outcome' in ('confirmed','failed','uncertain') then
   outcome:=s->>'outcome';
+  if r.effect='send' and outcome='confirmed' and (
+    ticket->>'released' is null or s->'policy_facts' is distinct from '[]'::jsonb
+    or s#>>'{evidence,name}' is distinct from r.artifact->>'name'
+    or s#>'{evidence,size}' is distinct from r.artifact->'size'
+    or (s->'evidence')-array['name','size','acknowledgement']<>'{}'::jsonb
+    or char_length(s#>>'{evidence,acknowledgement}')>500)
+  then raise exception 'Upload evidence required' using errcode='42501'; end if;
   if receipt->>'outcome'=outcome then return receipt; end if;
   category:='receipt'; next_state:=case when outcome='uncertain' then 'uncertain' else 'done' end;
-  item:=jsonb_build_object('claim',ticket->>'claim','outcome',outcome);
+  item:=jsonb_strip_nulls(jsonb_build_object('claim',ticket->>'claim','outcome',outcome,
+   'policy_facts',s->'policy_facts','evidence',s->'evidence'));
   if action='receipt' and r.state='claimed' and receipt is null then
    if not transient then
-    insert into lemma_life.drive_task_receipts(claim,outcome) values((ticket->>'claim')::uuid,outcome);
+    insert into lemma_life.drive_task_receipts(claim,outcome,policy_facts,evidence)
+     values((ticket->>'claim')::uuid,outcome,s->'policy_facts',s->'evidence');
    end if;
   elsif action='reconcile' and r.state='uncertain' and receipt->>'outcome'='uncertain' and outcome<>'uncertain' then
    if transient then
     update lemma_life.drive_task_transient x set payload=item
      where x.task_id=t.id and x.ref=r.ref and x.revision=r.revision and x.category='receipt';
    else
-    update lemma_life.drive_task_receipts x set outcome=s->>'outcome',reconciled_at=clock_timestamp()
+    update lemma_life.drive_task_receipts x set outcome=s->>'outcome',policy_facts=s->'policy_facts',evidence=s->'evidence',reconciled_at=clock_timestamp()
      where x.claim=(ticket->>'claim')::uuid;
    end if;
    category:=null;
@@ -645,6 +673,83 @@ end
 $$;
 revoke all on function lemma_life.drive_owner_offer(lemma_life.drive_tasks,jsonb) from public,anon,authenticated,service_role;
 
+-- This call is made twice by the trusted device relay. The first pass
+-- authorizes URL creation. The second rechecks all facts after the Storage
+-- call and consumes the single release under the same task lock.
+create function public.drive_claim_file(p_owner uuid,p_auth_session uuid,p_statement jsonb,p_release boolean)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare t lemma_life.drive_tasks; r lemma_life.drive_requests_all; phone uuid; ticket jsonb;
+ verified uuid; approval text; auth jsonb; member uuid; ds lemma_life.drive_task_sessions; b public.life_browser_sessions;
+ v lemma_life.drive_task_file_versions; deadline timestamptz; private_tab boolean;
+begin
+ t:=lemma_life.drive_task_lock(p_owner,p_statement->>'task');
+ phone:=lemma_life.drive_require_device(p_owner,p_auth_session,p_statement,false);
+ select * into r from lemma_life.drive_requests_all where task_id=t.id and ref=p_statement->>'ref'
+  order by revision desc limit 1;
+ if not found or p_statement->>'domain' is distinct from 'lemma.drive-device.v1'
+  or p_statement->>'action' is distinct from 'read_by_claim' or p_release is null
+  or r.state<>'claimed' or r.effect<>'send' or r.review not in ('unneeded','satisfied')
+  or t.generation is distinct from (p_statement->>'generation')::int
+  or r.revision is distinct from (p_statement->>'revision')::int or r.digest is distinct from p_statement->>'digest'
+  or r.expires<=clock_timestamp() or not lemma_life.drive_binding_live(t,r.actor,r.binding)
+  or r.artifact is null or r.artifact is distinct from lemma_life.drive_artifact(t,r.binding)
+ then raise exception 'Claim unavailable' using errcode='42501'; end if;
+ private_tab:=r.binding->>'profile'='private';
+ if private_tab then
+  select x.payload into ticket from lemma_life.drive_task_transient x
+   where x.task_id=t.id and x.category='claim' and x.ref=r.ref and x.revision=r.revision
+    and x.generation=t.generation and x.expires>clock_timestamp();
+  select (x.payload->>'enrollment_id')::uuid,x.payload->>'approval_key_id' into verified,approval
+   from lemma_life.drive_task_transient x where x.task_id=t.id and x.category='decision'
+    and x.ref=r.ref and x.revision=r.revision and x.generation=t.generation and x.expires>clock_timestamp()
+    and x.payload->>'outcome'='approved' and x.payload->>'device_id'=phone::text;
+ else
+  select jsonb_build_object('claim',c.claim,'device_id',c.device_id,'released',c.released),
+   d.enrollment_id,d.approval_key_id into ticket,verified,approval
+   from lemma_life.drive_task_claims c join lemma_life.drive_task_decisions d using(task_id,ref,revision)
+   where c.task_id=t.id and c.ref=r.ref and c.revision=r.revision and d.outcome='approved'
+    and d.device_id=phone and d.digest=r.digest;
+ end if;
+ if ticket is null or ticket->>'claim' is distinct from p_statement->>'claim' or ticket->>'released' is not null
+  or (ticket->>'device_id')::uuid is distinct from phone or verified is null or approval is null
+ then raise exception 'Claim unavailable' using errcode='42501'; end if;
+ auth:=public.drive_device_authority(p_owner,p_auth_session,phone,verified);
+ if auth->>'keyId' is distinct from approval then raise exception 'Approval enrollment expired' using errcode='42501'; end if;
+ select * into ds from lemma_life.drive_task_sessions
+  where task_id=t.id and generation=t.generation and ended is null and owner_signed;
+ if not found then raise exception 'Owner Drive unavailable' using errcode='42501'; end if;
+ b:=lemma_life.drive_owner_browser(t,phone,ds.browser_session_ref);
+ select id into member from lemma_life.drive_task_participants
+  where task_id=t.id and ref=r.actor and state='active' and role in ('main','workspace');
+ if not found or not lemma_life.drive_site_scope_live(t,member,b.id,r.binding->>'site')
+  or not exists(select 1 from lemma_life.drive_task_transient x
+   where x.task_id=t.id and x.category='tab' and x.current_tab and x.tab_ref=r.binding->>'tab_ref'
+    and x.generation=t.generation and x.expires>clock_timestamp())
+ then raise exception 'Target unavailable' using errcode='42501'; end if;
+ select * into v from lemma_life.drive_task_file_versions where task_id=t.id and ref=r.artifact->>'version_ref'
+  and sha256=r.artifact->>'sha256' and admitted is not null and deleted is null
+  and cleanup_claim is null and expires>clock_timestamp() for share;
+ if not found then raise exception 'Version unavailable' using errcode='42501'; end if;
+ select max(g.expires) into deadline from lemma_life.drive_task_grants g where g.task_id=t.id and g.participant_id=member
+  and g.generation=t.generation and g.revoked is null and g.resource='file' and g.resource_ref=r.binding->>'file_ref'
+  and g.file_version=v.version and g.access='upload' and g.expires>clock_timestamp();
+ if deadline is null then raise exception 'Upload grant unavailable' using errcode='42501'; end if;
+ deadline:=least(deadline,b.expires_at,r.expires,t.retention_until,v.expires,(p_statement->>'expires_at')::timestamptz);
+ if deadline<=clock_timestamp() then raise exception 'Claim expired' using errcode='42501'; end if;
+ if p_release then
+  if private_tab then
+   update lemma_life.drive_task_transient x set payload=x.payload||jsonb_build_object('released',clock_timestamp())
+    where x.task_id=t.id and x.category='claim' and x.ref=r.ref and x.revision=r.revision;
+  else
+   update lemma_life.drive_task_claims set released=clock_timestamp() where claim=(ticket->>'claim')::uuid;
+  end if;
+ end if;
+ return r.artifact||jsonb_build_object('path',v.object_path,'expires',deadline);
+end
+$$;
+revoke all on function public.drive_claim_file(uuid,uuid,jsonb,boolean) from public,anon,authenticated;
+grant execute on function public.drive_claim_file(uuid,uuid,jsonb,boolean) to service_role;
+
 create function lemma_life.drive_phone_status(t lemma_life.drive_tasks)
 returns jsonb language sql security definer set search_path='' as $$
  select jsonb_build_object('task',t.ref,'generation',t.generation,'state',t.state,
@@ -659,16 +764,21 @@ returns jsonb language sql security definer set search_path='' as $$
     and (p.state='active' or (i.retired is null and i.expires>clock_timestamp()))),'[]'::jsonb),
   'requests',coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('task',t.ref,'ref',r.ref,'revision',r.revision,
     'actor',r.actor,'digest',r.digest,'tier',r.tier,'effect',r.effect,'binding',r.binding,
-    'file',f.name,'consequence',r.consequence,'expires_at',r.expires,
+    'file',r.artifact->'name','sha256',r.artifact->'sha256','size',r.artifact->'size','mime',r.artifact->'mime',
+    'consequence',r.consequence,'expires_at',r.expires,
     'state',case when r.state in ('waiting','approved') and r.expires<=clock_timestamp() then 'expired'
      when r.state in ('waiting','approved') and not lemma_life.drive_binding_live(t,r.actor,r.binding) then 'stale'
      else r.state end,'transient',r.binding->>'profile'='private','review',r.review,
+    'claim',coalesce(c.claim::text,y.payload->>'claim'),
+    'released',case when c.claim is not null then c.released is not null
+     when y.payload is not null then y.payload?'released' end,
     'receipt',case when r.binding->>'profile'='private' then x.payload when d.claim is not null
-     then jsonb_build_object('claim',d.claim,'outcome',d.outcome) end)) order by r.created_at desc)
+     then jsonb_build_object('claim',d.claim,'outcome',d.outcome,'evidence',d.evidence) end)) order by r.created_at desc)
    from lemma_life.drive_requests_all r
-   left join lemma_life.drive_task_files f on f.task_id=t.id and f.ref=r.binding->>'file_ref'
    left join lemma_life.drive_task_claims c on c.task_id=t.id and c.ref=r.ref and c.revision=r.revision
    left join lemma_life.drive_task_receipts d on d.claim=c.claim
+   left join lemma_life.drive_task_transient y on y.task_id=t.id and y.ref=r.ref and y.revision=r.revision
+    and y.category='claim' and y.expires>clock_timestamp()
    left join lemma_life.drive_task_transient x on x.task_id=t.id and x.ref=r.ref and x.revision=r.revision
     and x.category='receipt' and x.expires>clock_timestamp()
    where r.task_id=t.id and (r.binding->>'profile'='personal' or (lemma_life.drive_live_session(t)

@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(63);
+select plan(80);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -25,7 +25,6 @@ insert into public.life_device_keys(user_id,app_device_id,label,purpose,public_k
 insert into public.life_policy(user_id,enabled,generation) values(:'owner',true,0);
 insert into public.life_browser_sessions(user_id,device_id,device_key_id,generation,mode,client_id,task,state,expires_at)
  values(:'owner',:'phone',:'device_key',0,'drive',:'main_registered','Fixture session','active',clock_timestamp()+interval '10 minutes') returning id as browser \gset
-select public.drive_task_session_start(:'owner',:'task',:'main_client',:'browser');
 insert into auth.sessions(id,user_id) values(gen_random_uuid(),:'owner') returning id as sid \gset
 insert into public.app_device_approval_keys(user_id,device_id,approval_key,revision) values
  (:'owner',:'phone','p256v1:A2sX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKW',1) returning id as enrollment \gset
@@ -36,6 +35,30 @@ select public.drive_device_authority(:'owner',:'sid',:'phone',null)->>'keyId' as
 select isnt(:'transport_key'::text,:'approval_key'::text,'Distinct approval and transport keys');
 select ok(not has_function_privilege('authenticated','public.drive_owner_apply(uuid,uuid,jsonb)','EXECUTE')
  and not has_function_privilege('anon','public.drive_phone_execution(uuid,uuid,jsonb)','EXECUTE'),'No client decision RPC');
+-- OS-L65 supplies this table. The fixture follows the actual capability
+-- interface when the branch is stacked without OS-L65.
+do $$begin
+ if to_regclass('lemma_life.drive_device_capabilities') is null then
+  create table lemma_life.drive_device_capabilities(user_id uuid,device_id uuid,device_key_id uuid,
+    reported_at timestamptz,request_id uuid,capabilities text[]);
+  revoke insert, update, delete, truncate on lemma_life.drive_device_capabilities from anon,authenticated;
+ end if;
+end$$;
+insert into lemma_life.drive_device_capabilities(user_id,device_id,device_key_id,reported_at,request_id,capabilities)
+ values(:'owner',:'phone',:'device_key',clock_timestamp(),gen_random_uuid(),array['tab_profiles_v1','drive_task_v1']);
+-- The new native path cannot silently take over an L63 agent-originated
+-- session. Signing happens upstream and is exercised against migrated SQL
+-- in events.test.mjs with independent P-256 device and approval keys.
+select jsonb_build_object('task',:'task','domain','lemma.drive-device.v1','action','session_end',
+ 'statement_id',gen_random_uuid(),'device_id',:'phone','key_id',:'transport_key','expires_at',now()+interval '2 minutes',
+ 'args',jsonb_build_object('generation',1,'browser_session_ref',:'browser')) as finish_drive \gset
+savepoint legacy_drive;
+select public.drive_task_session_start(:'owner',:'task',:'main_client',:'browser');
+select throws_ok(format('select public.drive_phone_action(%L,%L,%L)',:'owner',:'sid',:'finish_drive'),
+ '42501',null,'Cannot unlink a session lacking a signed Owner start');
+rollback to legacy_drive;
+select public.drive_phone_action(:'owner',:'sid',jsonb_set(:'finish_drive','{args,generation}','0')||
+ jsonb_build_object('action','session_start','statement_id',gen_random_uuid()));
 select id as tid from lemma_life.drive_tasks where ref=:'task' \gset
 select id as mid from lemma_life.drive_task_participants where ref=:'member' \gset
 insert into lemma_life.drive_task_files(task_id,name,state) values(:'tid','transcript.pdf','admitted') returning ref as file_ref,id as fid \gset
@@ -56,22 +79,11 @@ select preview as card from public.approval_inbox where family='drive_request' \
 reset role;
 select ok(:'card'::jsonb->>'action'='open_phone' and :'card'::jsonb->>'id'=:'req'::jsonb->>'ref'
  and :'card'::jsonb->>'digest'=:'req'::jsonb->>'digest','Inbox opens the same signed phone card');
+savepoint missing_capability;
+delete from lemma_life.drive_device_capabilities where device_id=:'phone';
 select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'statement'),
  '42501','Phone update required','An absent capability report blocks signed decisions');
--- OS-L65 supplies this table. The fixture follows the actual capability
--- interface when the branch is stacked without OS-L65.
-do $$begin
- if to_regclass('lemma_life.drive_device_capabilities') is null then
-  create table lemma_life.drive_device_capabilities(user_id uuid,device_id uuid,device_key_id uuid,
-    reported_at timestamptz,request_id uuid,capabilities text[]);
-  revoke insert, update, delete, truncate on lemma_life.drive_device_capabilities from anon,authenticated;
- end if;
-end$$;
-insert into lemma_life.drive_device_capabilities(user_id,device_id,device_key_id,reported_at,request_id,capabilities)
- values(:'owner',:'phone',:'device_key',clock_timestamp(),gen_random_uuid(),array['tab_profiles_v1','drive_task_v1']);
--- The new native path cannot silently take over an L63 agent-originated
--- session. Signing happens upstream and is exercised against migrated SQL
--- in events.test.mjs with independent P-256 device and approval keys.
+rollback to missing_capability;
 savepoint stale_reservation;
 update lemma_life.drive_task_invitations set retired=clock_timestamp() where reserved_by=:'mid';
 select ok((select lemma_life.drive_participant_digest(t,p) is null from lemma_life.drive_tasks t
@@ -79,11 +91,6 @@ select ok((select lemma_life.drive_participant_digest(t,p) is null from lemma_li
  'A retired invitation cannot become a direct Main verification');
 rollback to stale_reservation;
 savepoint native_scopes;
-select jsonb_build_object('task',:'task','domain','lemma.drive-device.v1','action','session_end',
- 'statement_id',gen_random_uuid(),'device_id',:'phone','key_id',:'transport_key','expires_at',now()+interval '2 minutes',
- 'args',jsonb_build_object('generation',1,'browser_session_ref',:'browser')) as finish_drive \gset
-select throws_ok(format('select public.drive_phone_action(%L,%L,%L)',:'owner',:'sid',:'finish_drive'),
- '42501',null,'Cannot unlink a session lacking a signed Owner start');
 select public.drive_task_session_end(:'owner',:'task',null,'Close legacy session');
 select :'finish_drive'::jsonb||jsonb_build_object('action','session_start','args',
  jsonb_build_object('generation',2,'browser_session_ref',:'browser')) as start_drive \gset
@@ -197,6 +204,12 @@ update lemma_life.drive_device_capabilities set capabilities=array['drive_task_v
 select is(lemma_life.drive_require_device(:'owner',:'sid',:'statement',true),:'phone'::uuid,
  'The task capability is negotiated separately from tab opening');
 rollback to separate_features;
+select :'auth'::jsonb||jsonb_build_object('domain','drive-participant-v1','action','grant_scope',
+ 'ref',p.ref,'revision',p.epoch,'digest',lemma_life.drive_participant_digest(t,p),'scope',:'scope'::jsonb,'statement_id',gen_random_uuid()) as current_scope
+ from lemma_life.drive_tasks t join lemma_life.drive_task_participants p on p.task_id=t.id where t.id=:'tid' and p.id=:'mid' \gset
+select public.drive_owner_apply(:'owner',:'sid',:'current_scope')->>'grant' as exact_grant \gset
+select public.drive_owner_apply(:'owner',:'sid',:'current_scope'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),
+ 'scope',jsonb_build_object('resource','site','resource_ref',:'browser','site','https://fixture.invalid','access','read_page')));
 select is(public.drive_owner_apply(:'owner',:'sid',:'statement')->>'outcome','approved','Phone signs one approval');
 select is(public.drive_owner_apply(:'owner',:'sid',:'statement'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),'action','deny'))->>'outcome','approved','Inbox and chat return same decision');
 set local role authenticated;
@@ -213,10 +226,61 @@ select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner'
 rollback to no_claim;
 select public.drive_phone_execution(:'owner',:'sid',:'claim_statement')->>'claim' as ticket \gset
 select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'claim_statement'),'42501',null,'Second claim refused');
+select :'claim_statement'::jsonb||jsonb_build_object('claim',:'ticket','action','read_by_claim') as read_claim \gset
+select ok(not has_function_privilege('authenticated','public.drive_claim_file(uuid,uuid,jsonb,boolean)','EXECUTE')
+ and not has_function_privilege('anon','public.drive_claim_file(uuid,uuid,jsonb,boolean)','EXECUTE'),'No direct read-by-claim authority');
+select throws_ok(format('select public.drive_claim_file(%L,%L,%L,false)',:'owner',:'sid',:'read_claim'::jsonb||
+ jsonb_build_object('claim',gen_random_uuid())),'42501',null,'A different claim never opens bytes');
+select throws_ok(format('select public.drive_claim_file(%L,%L,%L,false)',:'owner',:'sid',:'read_claim'::jsonb||
+ jsonb_build_object('device_id',gen_random_uuid())),'42501',null,'The original claiming phone is required');
+select throws_ok(format('select public.drive_claim_file(%L,%L,%L,false)',:'owner',:'sid',:'read_claim'::jsonb||
+ '{"generation":9}'),'42501',null,'Stale generation refused for claim read');
+select throws_ok(format('select public.drive_claim_file(%L,%L,%L,false)',:'owner',:'sid',:'read_claim'::jsonb||
+ jsonb_build_object('digest',repeat('b',64))),'42501',null,'Request digest cannot change during claim read');
+savepoint missing_key;
+update public.app_device_approval_keys set retired_at=clock_timestamp() where id=:'enrollment';
+select throws_ok(format('select public.drive_claim_file(%L,%L,%L,true)',:'owner',:'sid',:'read_claim'),
+ '42501',null,'Retirement of the original approval key cancels release');
+rollback to missing_key;
+savepoint changed_artifact;
+update lemma_life.drive_task_file_versions set sha256=repeat('b',64) where file_id=:'fid';
+select throws_ok(format('select public.drive_claim_file(%L,%L,%L,true)',:'owner',:'sid',:'read_claim'),
+ '42501',null,'A changed artifact digest refuses release');
+rollback to changed_artifact;
+savepoint expired_request;
+update lemma_life.drive_task_requests set expires=now()-interval '1 minute' where task_id=:'tid';
+select throws_ok(format('select public.drive_claim_file(%L,%L,%L,true)',:'owner',:'sid',:'read_claim'),
+ '42501',null,'A past request deadline blocks release');
+rollback to expired_request;
+savepoint revoked_grant;
+update lemma_life.drive_task_grants set revoked=clock_timestamp() where ref=:'exact_grant';
+select throws_ok(format('select public.drive_claim_file(%L,%L,%L,true)',:'owner',:'sid',:'read_claim'),
+ '42501',null,'A revoked file scope blocks release despite a legacy grant');
+rollback to revoked_grant;
+savepoint changed_tab;
+select public.drive_task_tab(:'owner',:'task',1,'t2',:'snapshot'::jsonb||'{"policy_facts":[]}');
+select throws_ok(format('select public.drive_claim_file(%L,%L,%L,true)',:'owner',:'sid',:'read_claim'),
+ '42501',null,'Same origin on another tab cannot borrow this claim');
+rollback to changed_tab;
+select is(public.drive_claim_file(:'owner',:'sid',:'read_claim',false)->>'sha256',repeat('a',64),'Only the pinned artifact authorizes URL minting');
+select is(public.drive_claim_file(:'owner',:'sid',:'read_claim',true)->>'path','admitted/one','Only one release after checking the live claim again');
+select throws_ok(format('select public.drive_claim_file(%L,%L,%L,true)',:'owner',:'sid',:'read_claim'),
+ '42501',null,'A second release after a crash cannot cause a second upload');
+select ok((select lemma_life.drive_phone_status(t)#>>'{requests,0,claim}'=:'ticket' and
+ lemma_life.drive_phone_status(t)#>>'{requests,0,released}'='true' from lemma_life.drive_tasks t where id=:'tid'),
+ 'An enrolled phone recovers the original claim and release marker without storing local history');
+select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'read_claim'::jsonb||
+ '{"action":"receipt","outcome":"confirmed","policy_facts":[]}'),'42501',null,'A signature alone cannot prove file assignment');
+select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'read_claim'::jsonb||
+ '{"action":"receipt","outcome":"confirmed","policy_facts":[],"evidence":{"name":"other.pdf","size":100}}'),
+ '42501',null,'A different file name never confirms this upload');
+select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'read_claim'::jsonb||
+ '{"action":"receipt","outcome":"confirmed","policy_facts":[],"evidence":{"name":"transcript.pdf","size":101}}'),
+ '42501',null,'A different file size never confirms this upload');
 select :'claim_statement'::jsonb||jsonb_build_object('action','receipt','claim',:'ticket','outcome','uncertain') as receipt \gset
 select is(public.drive_phone_execution(:'owner',:'sid',:'receipt')->>'outcome','uncertain','Uncertain receipt recorded');
 select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'claim_statement'),'42501',null,'Never retry uncertain execution');
-select is(public.drive_phone_execution(:'owner',:'sid',:'receipt'::jsonb||'{"action":"reconcile","outcome":"confirmed"}')->>'outcome','confirmed','Reconciliation on original claim');
+select is(public.drive_phone_execution(:'owner',:'sid',:'receipt'::jsonb||'{"action":"reconcile","outcome":"confirmed","policy_facts":[],"evidence":{"name":"transcript.pdf","size":100,"acknowledgement":"Received"}}')->>'outcome','confirmed','Reconciliation on original claim');
 select is((select count(*) from lemma_life.drive_task_claims),1::bigint,'No second dispatch on reconciliation');
 select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes') as first \gset
 select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes',:'first'::jsonb->>'ref') as replaced \gset

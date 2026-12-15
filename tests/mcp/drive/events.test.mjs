@@ -152,18 +152,27 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   if(!registry)await pg.exec('create table lemma_life.drive_device_capabilities(user_id uuid,device_id uuid,device_key_id uuid,reported_at timestamptz,request_id uuid,capabilities text[]); revoke insert, update, delete, truncate on lemma_life.drive_device_capabilities from anon,authenticated;');
   await rows("insert into lemma_life.drive_device_capabilities(user_id,device_id,device_key_id,reported_at,request_id,capabilities) values($1,$2,$3,now(),gen_random_uuid(),array['tab_profiles_v1','drive_task_v1'])",owner,device,key);
   const db={async rpc(name,args){
-    assert.ok(['drive_device_authority','drive_phone_action','drive_owner_apply','drive_phone_workers','drive_security_status','drive_task_member','drive_security_policy','drive_security_nominate'].includes(name));
+    assert.ok(['drive_device_authority','drive_phone_action','drive_owner_apply','drive_claim_file','drive_phone_execution','drive_phone_workers','drive_security_status','drive_task_member','drive_security_policy','drive_security_nominate'].includes(name));
     const params=Object.keys(args).map((key,i)=>key+'=> $'+(i+1));
     const [result]=await rows('select public.'+name+'('+params.join(',')+') as data',...Object.values(args));
     return result;
   }};
   const snapshot={profile:'private',tab_version:1,site:'https://example.org',frame:'top',field:'file',recipient:'admissions'};
+  const urls=[];
+  const storage={from(bucket){
+    assert.equal(bucket,'drive-workspace');
+    return {async createSignedUrl(path,seconds){
+      assert.ok(seconds>0 && seconds<=60);
+      urls.push(path);
+      return {data:{signedUrl:'https://core.example.org/storage/v1/object/sign/'+bucket+'/'+path+'?token=fixture'},error:null};
+    }};
+  }};
   const phone=async(op,args)=>{
     const statement_id=crypto.randomUUID();
     const json=JSON.stringify({device_id:device,statement_id,task,expires_at:new Date(Date.now()+60000).toISOString(),op,args});
     const frame=deviceStatementFrame('lemma.drive-device.v1\0',owner,device,statement_id,null,createHash('sha256').update(json).digest());
     const signature=sign('sha256',frame,privateKey).toString('base64');
-    return applyDriveStatement({db,caller:{p_owner:owner,p_auth_session:session},json,signature,signal},false);
+    return applyDriveStatement({db,storage,caller:{p_owner:owner,p_auth_session:session},json,signature,signal},false,{baseUrl:'https://core.example.org',secret:''});
   };
   const tab=policy_facts=>phone('tab',{tab_ref:'t1',generation:1,snapshot:{...snapshot,policy_facts}});
   const sessionArgs={browser_session_ref:browser,generation:0};
@@ -174,15 +183,16 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   const {ref,revision,digest}=status.participants[0];
   assert.equal(ref,actor);
   assert.match(digest,/^[0-9a-f]{64}$/);
-  const grant=async scope=>{
-    const domain='drive-participant-v1',statement_id=crypto.randomUUID();
+  const approve=async(domain,details)=>{
+    const statement_id=crypto.randomUUID();
     const key_id=createHash('sha256').update(approval.publicKey.export({type:'spki',format:'der'})).digest('hex');
     const json=JSON.stringify({device_id:device,statement_id,task,expires_at:new Date(Date.now()+60000).toISOString(),
-      key_id,enrollment_id:enrollment,domain,ref,revision,digest,generation:1,action:'grant_scope',scope});
+      key_id,enrollment_id:enrollment,domain,generation:1,...details});
     const frame=deviceStatementFrame(domain+'\0',owner,device,statement_id,null,createHash('sha256').update(json).digest());
     const signature=sign('sha256',frame,approval.privateKey).toString('base64');
     return applyDriveStatement({db,caller:{p_owner:owner,p_auth_session:session},json,signature,signal},true);
   };
+  const grant=scope=>approve('drive-participant-v1',{ref,revision,digest,action:'grant_scope',scope});
   const site={resource:'site',resource_ref:browser,access:'read_page',site:snapshot.site};
   assert.equal(await phone('grant_scope',site),null);
   await assert.rejects(grant(site));
@@ -199,6 +209,44 @@ test('a signed tab classification reaches live admission and a chat cannot repla
     {name:'application.pdf',size:100,sha256:'a'.repeat(64),mime:'application/pdf'});
   assert.equal((await grant({resource:'file',resource_ref:file.file,file_version:1,access:'upload'})).accepted,true);
   assert.deepEqual(await rows('select public.drive_file_read($1,$2,$3,$4) as result',owner,task,client,file.version),[{result:null}]);
+  // Exercise the manager-only admission RPC and the immutable version. Only
+  // the external Storage signing service is replaced with a closed fixture.
+  const manager=crypto.randomUUID();
+  await rows('insert into auth.oauth_clients(id) values($1)',manager);
+  await rows("insert into public.life_clients(user_id,oauth_client_id,label,status) values($1,$2,'Manager','active')",owner,manager);
+  await rows("insert into lemma_life.drive_task_participants(task_id,principal,role,display_name,state,joined) values($1,$2,'workspace','Manager','active',now())",id,manager);
+  const [{object_path}]=await rows("select object_path from lemma_life.drive_task_file_versions where ref=$1",file.version);
+  await rows("insert into storage.objects(bucket_id,name,metadata) values('drive-workspace',$1,$2)",object_path,{size:100,mimetype:'application/pdf'});
+  assert.equal((await rows("select public.drive_file_admit($1,$2,$3,$4,$5,100) ok",owner,task,manager,file.version,'a'.repeat(64)))[0].ok,true);
+  assert.equal(await tab([]),true);
+  const [{upload}]=await rows("select public.drive_task_request($1,$2,$3,$4,'send','screen_lock',now()+interval '4 minutes') as upload",
+    owner,task,client,{...snapshot,generation:1,tab_ref:'t1',file_ref:file.file,file_version:1});
+  const signedUpload={...upload,generation:1};
+  assert.equal((await approve('drive-decision-v1',{...upload,action:'approve'})).outcome,'approved');
+  const {claim}=await phone('claim',signedUpload);
+  const claimed={...signedUpload,claim};
+  await assert.rejects(phone('read_by_claim',{...claimed,claim:crypto.randomUUID()}));
+  assert.deepEqual(urls,[]);
+  const read=await phone('read_by_claim',claimed);
+  assert.equal(read.file_ref,file.file);
+  assert.equal(read.file_version,1);
+  assert.equal(read.sha256,'a'.repeat(64));
+  assert.equal(read.url,'https://core.example.org/storage/v1/object/sign/drive-workspace/'+object_path+'?token=fixture');
+  assert.deepEqual(urls,[object_path]);
+  const fresh=(await phone('status',{})).requests.find(row=>row.ref===upload.ref);
+  assert.equal(fresh.claim,claim);
+  assert.equal(fresh.released,true);
+  assert.equal(fresh.state,'claimed');
+  assert.equal(Object.hasOwn(fresh,'url'),false);
+  await assert.rejects(phone('read_by_claim',claimed));
+  await assert.rejects(phone('claim',signedUpload));
+  assert.equal((await phone('receipt',{...claimed,outcome:'uncertain'})).outcome,'uncertain');
+  await assert.rejects(phone('read_by_claim',claimed));
+  const evidence={name:'application.pdf',size:100,acknowledgement:'Received'};
+  assert.equal((await phone('reconcile',{...claimed,outcome:'confirmed',policy_facts:[],evidence})).outcome,'confirmed');
+  assert.deepEqual(urls,[object_path]);
+  assert.deepEqual(await rows("select * from lemma_life.drive_task_claims where task_id=$1",id),[]);
+  assert.deepEqual(await rows("select * from lemma_life.drive_task_receipts where claim=$1",claim),[]);
   const propose=async()=> {
     const [{request}]=await rows("select public.drive_task_request($1,$2,$3,$4,'read_access','tap_once',now()+interval '4 minutes') as request",
       owner,task,client,{...snapshot,generation:1,tab_ref:'t1'});
