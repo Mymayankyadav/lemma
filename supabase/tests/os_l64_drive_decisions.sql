@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(22);
+select plan(32);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -56,6 +56,47 @@ select preview as card from public.approval_inbox where family='drive_request' \
 reset role;
 select ok(:'card'::jsonb->>'action'='open_phone' and :'card'::jsonb->>'id'=:'req'::jsonb->>'ref'
  and :'card'::jsonb->>'digest'=:'req'::jsonb->>'digest','Inbox opens the same signed phone card');
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'statement'),
+ '42501','Phone update required','An absent capability report blocks signed decisions');
+-- OS-L65 supplies this table. The fixture follows the actual capability
+-- interface when the branch is stacked without OS-L65.
+do $$begin
+ if to_regclass('lemma_life.drive_device_capabilities') is null then
+  create table lemma_life.drive_device_capabilities(user_id uuid,device_id uuid,device_key_id uuid,
+    reported_at timestamptz,request_id uuid,capabilities text[]);
+  revoke insert, update, delete, truncate on lemma_life.drive_device_capabilities from anon,authenticated;
+ end if;
+end$$;
+insert into lemma_life.drive_device_capabilities(user_id,device_id,device_key_id,reported_at,request_id,capabilities)
+ values(:'owner',:'phone',:'device_key',clock_timestamp(),gen_random_uuid(),array['tab_profiles_v1','drive_task_v1']);
+savepoint missing_task;
+update lemma_life.drive_device_capabilities set capabilities=array['tab_profiles_v1'] where device_id=:'phone';
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'statement'),
+ '42501','Phone update required','A profiles-only phone cannot approve');
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'statement'::jsonb||
+ '{"domain":"drive-participant-v1","action":"confirm"}'),
+ '42501','Phone update required','A participant operation also requires the current report');
+select (:'statement'::jsonb-'enrollment_id')||jsonb_build_object('domain','lemma.drive-device.v1','key_id',:'transport_key',
+ 'action','status','args','{}'::jsonb) as task_status \gset
+select throws_ok(format('select public.drive_phone_workers(%L,%L,%L)',:'owner',:'sid',:'task_status'),
+ '42501','Phone update required','Pending-worker lookup requires task support');
+select throws_ok(format('select public.drive_phone_action(%L,%L,%L)',:'owner',:'sid',:'task_status'),
+ '42501','Phone update required','Status cannot bypass the capability check');
+select is(lemma_life.drive_require_device(:'owner',:'sid',:'task_status'::jsonb||'{"action":"stop"}',false),:'phone'::uuid,
+ 'The enrolled device can still stop after a capability downgrade');
+rollback to missing_task;
+select is(public.drive_phone_action(:'owner',:'sid',:'task_status')->>'browser_session_ref',:'browser',
+ 'Only the active browser session is projected to its phone');
+savepoint end_session;
+select public.drive_task_session_end(:'owner',:'task',:'main_client','Fixture end');
+select is(public.drive_phone_action(:'owner',:'sid',:'task_status'::jsonb||jsonb_build_object('statement_id',gen_random_uuid()))->>'browser_session_ref',null::text,
+ 'A later phone status has no ended session reference');
+rollback to end_session;
+savepoint separate_features;
+update lemma_life.drive_device_capabilities set capabilities=array['drive_task_v1'] where device_id=:'phone';
+select is(lemma_life.drive_require_device(:'owner',:'sid',:'statement',true),:'phone'::uuid,
+ 'The task capability is negotiated separately from tab opening');
+rollback to separate_features;
 select is(public.drive_owner_apply(:'owner',:'sid',:'statement')->>'outcome','approved','Phone signs one approval');
 select is(public.drive_owner_apply(:'owner',:'sid',:'statement'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),'action','deny'))->>'outcome','approved','Inbox and chat return same decision');
 set local role authenticated;
@@ -65,6 +106,11 @@ select is(:'open_cards'::int,0,'No stale action or Inbox history after a decisio
 select is((select count(*) from lemma_life.drive_task_decisions),1::bigint,'Second decision never inserted');
 select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'statement'::jsonb||jsonb_build_object('digest',repeat('f',64))),'42501',null,'Another digest refused');
 select (:'statement'::jsonb-'enrollment_id')||jsonb_build_object('domain','lemma.drive-device.v1','key_id',:'transport_key','action','claim') as claim_statement \gset
+savepoint no_claim;
+delete from lemma_life.drive_device_capabilities where device_id=:'phone';
+select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'claim_statement'),
+ '42501','Phone update required','Execution rechecks capabilities after approval');
+rollback to no_claim;
 select public.drive_phone_execution(:'owner',:'sid',:'claim_statement')->>'claim' as ticket \gset
 select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'claim_statement'),'42501',null,'Second claim refused');
 select :'claim_statement'::jsonb||jsonb_build_object('action','receipt','claim',:'ticket','outcome','uncertain') as receipt \gset

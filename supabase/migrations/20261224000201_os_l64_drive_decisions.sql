@@ -211,7 +211,7 @@ grant execute on function public.drive_device_authority(uuid,uuid,uuid,uuid) to 
 
 create function lemma_life.drive_require_device(p_owner uuid,p_auth_session uuid,p_statement jsonb,p_approval boolean)
 returns uuid language plpgsql security definer set search_path='' as $$
-declare authority jsonb; phone uuid:=(p_statement->>'device_id')::uuid;
+declare authority jsonb; phone uuid:=(p_statement->>'device_id')::uuid; supported boolean:=false;
 begin
  if p_approval is distinct from (p_statement->>'enrollment_id' is not null)
  or p_statement->>'action' is null or p_statement->>'statement_id' is null
@@ -220,6 +220,18 @@ begin
  authority:=public.drive_device_authority(p_owner,p_auth_session,phone,(p_statement->>'enrollment_id')::uuid);
  if authority is null or authority->>'keyId' is distinct from p_statement->>'key_id' then
   raise exception 'Device unavailable' using errcode='42501'; end if;
+ -- A signed emergency Stop never starts work and must remain available
+ -- after a capability downgrade. All other operations require Drive task support
+ -- from this device's current transport key, including approval-key calls.
+ if not p_approval and p_statement->>'domain'='lemma.drive-device.v1' and p_statement->>'action'='stop'
+ then return phone; end if;
+ if to_regclass('lemma_life.drive_device_capabilities') is not null then
+  execute 'select exists(select 1 from lemma_life.drive_device_capabilities c join public.life_device_keys k
+   on k.id=c.device_key_id and k.user_id=c.user_id and k.app_device_id=c.device_id
+   where c.user_id=$1 and c.device_id=$2 and k.purpose=''device'' and k.revoked_at is null
+   and c.capabilities @> array[''drive_task_v1''] for share of c)' into supported using p_owner,phone;
+ end if;
+ if supported is not true then raise exception 'Phone update required' using errcode='42501'; end if;
  return phone;
 end
 $$;
@@ -417,6 +429,8 @@ revoke all on function lemma_life.drive_owner_offer(lemma_life.drive_tasks,jsonb
 create function lemma_life.drive_phone_status(t lemma_life.drive_tasks)
 returns jsonb language sql security definer set search_path='' as $$
  select jsonb_build_object('task',t.ref,'generation',t.generation,'state',t.state,
+  'browser_session_ref',(select ds.browser_session_ref from lemma_life.drive_task_sessions ds
+    where ds.task_id=t.id and ds.generation=t.generation and ds.ended is null and lemma_life.drive_live_session(t)),
   'participants',coalesce((select jsonb_agg(jsonb_build_object('ref',p.ref,'role',p.role,'revision',p.epoch,
     'display_name',p.display_name,'state',p.state,'digest',lemma_life.drive_participant_digest(t,p),
     'expires_at',case when p.state='requested' then i.expires else t.retention_until end,
@@ -456,7 +470,7 @@ alter table lemma_life.drive_transport_nonces enable row level security;
 create function public.drive_phone_action(p_owner uuid,p_auth_session uuid,p_statement jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare t lemma_life.drive_tasks; phone uuid; op text:=p_statement->>'action'; a jsonb:=p_statement->'args';
- result jsonb; supported boolean:=false;
+ result jsonb;
 begin
  phone:=lemma_life.drive_require_device(p_owner,p_auth_session,p_statement,false);
  if p_statement->>'domain' is distinct from 'lemma.drive-device.v1' then raise exception 'Invalid channel'; end if;
@@ -468,17 +482,10 @@ begin
   return jsonb_build_object('ref',public.drive_task_create(p_owner,a->>'title',a->>'goal',a->>'brief',clock_timestamp()+interval '24 hours'));
  end if;
  t:=lemma_life.drive_task_lock(p_owner,p_statement->>'task');
- if op='offer' then return lemma_life.drive_owner_offer(t,a); end if;
  if t.state='active' and not exists(select 1 from lemma_life.drive_task_sessions s join public.life_browser_sessions b
   on b.id::text=s.browser_session_ref and b.user_id=t.user_id and b.device_id=phone
   where s.task_id=t.id and s.ended is null and s.generation=t.generation) then raise exception 'Wrong phone'; end if;
- if to_regclass('lemma_life.drive_device_capabilities') is not null then
-  execute 'select exists(select 1 from lemma_life.drive_device_capabilities c join public.life_device_keys k
-   on k.id=c.device_key_id and k.user_id=c.user_id and k.app_device_id=c.device_id
-   where c.user_id=$1 and c.device_id=$2 and k.purpose=''device'' and k.revoked_at is null
-   and c.capabilities @> array[''drive_task_v1''])' into supported using p_owner,phone;
- end if;
- if not supported then raise exception 'Phone update required' using errcode='42501'; end if;
+ if op='offer' then return lemma_life.drive_owner_offer(t,a); end if;
  if op='tab' then
   return to_jsonb(public.drive_task_tab(p_owner,t.ref,(a->>'generation')::int,a->>'tab_ref',nullif(a->'snapshot','null'::jsonb)));
  elsif op='events' then
