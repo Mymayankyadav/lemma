@@ -25,3 +25,22 @@ describe('v2.7 a new table may revoke browser DML in its creating migration (#11
   expect(isRevokeOnNewTable('revoke execute on public.a from anon',new Set(['a']))).toBe(false)
  })
 })
+
+describe('v4.1 the new-table revoke also covers tables in other schemas (lemma_life, OS-L63/OS-L66 Rework)',()=>{
+ it('accepts the AGENTS.md revoke on a lemma_life table created in the same migration',()=>{
+  expect(sqlFindings(`create table lemma_life.private_turns(id uuid primary key);\nalter table lemma_life.private_turns enable row level security;\nrevoke insert, update, delete, truncate on lemma_life.private_turns from anon, authenticated;`)).toEqual([])
+  expect(sqlFindings(`create unlogged table "lemma_life"."live_items"(id int);\nrevoke all on table "lemma_life"."live_items" from anon, authenticated;`)).toEqual([])
+ })
+ it('still rejects revokes on an existing table in another schema, or the same name in a different schema',()=>{
+  expect(sqlFindings('revoke insert on lemma_life.access_grants from authenticated;').join()).toMatch(/REVOKE/)
+  expect(sqlFindings('create table lemma_life.a(x int);\nrevoke insert on public.a from authenticated;').join()).toMatch(/REVOKE/)
+  expect(sqlFindings('create table public.a(x int);\nrevoke insert on lemma_life.a from authenticated;').join()).toMatch(/REVOKE/)
+  expect(sqlFindings('create table if not exists lemma_life.a(x int);\nrevoke insert on lemma_life.a from authenticated;').join()).toMatch(/REVOKE/)
+  expect(sqlFindings('create table lemma_life.a(x int);\nrevoke insert on all tables in schema lemma_life from authenticated;').join()).toMatch(/REVOKE/)
+ })
+ it('keys created tables by schema outside public',()=>{
+  expect([...createdTables('create table public.a(x int); create table lemma_life.b(x int); create table "c"(x int); create table "Lemma_Life"."D"(x int)')]).toEqual(['a','lemma_life.b','c','lemma_life.d'])
+  expect(isRevokeOnNewTable('revoke insert on lemma_life.b from anon',new Set(['lemma_life.b']))).toBe(true)
+  expect(isRevokeOnNewTable('revoke insert on x.lemma_life.b from anon',new Set(['lemma_life.b']))).toBe(false)
+ })
+})
