@@ -100,7 +100,7 @@ begin
  if r.state='waiting' and r.review='held' then perform lemma_life.drive_request_state(r,'waiting','blocked'); end if;
  update lemma_life.drive_security_appointments set state=why where task_id=n.task_id and epoch=n.epoch;
  update lemma_life.drive_security_cases set state=why where task_id=n.task_id and epoch=n.epoch;
- update lemma_life.drive_task_participants set state=case when why='expired' then 'expired' else 'revoked' end,
+ update lemma_life.drive_task_participants set state=case when why='expired' then 'expired' when why='ended' then 'closed' else 'revoked' end,
   ended=clock_timestamp(),epoch=epoch+1 where task_id=n.task_id and ref=n.candidate and state in ('active','requested');
  delete from lemma_life.drive_task_transient where task_id=n.task_id and category='case' and ref=n.ref;
  perform lemma_life.drive_security_log(n,coalesce(n.candidate,n.requester),why);
@@ -323,26 +323,46 @@ $$;
 revoke all on function public.drive_security_apply(uuid,uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.drive_security_apply(uuid,uuid,jsonb) to service_role;
 
+-- Read-only lookup for a lost response. The caller holds drive_task_lock.
+-- Closed participants have no membership. Only the assessor of this exact
+-- case and epoch may recover the opaque receipt during the same live Drive.
+create function lemma_life.drive_security_receipt(t lemma_life.drive_tasks,p_client uuid,p_answer jsonb,p_completed_only boolean)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare prior lemma_life.drive_security_claims;
+begin
+ if p_answer is null or not lemma_life.drive_live_session(t) then return null; end if;
+ select x.* into prior from lemma_life.drive_security_claims x
+ join lemma_life.drive_security_cases k using(task_id,epoch)
+ join lemma_life.drive_security_appointments a using(task_id,epoch)
+ join lemma_life.drive_security_nominations n using(task_id,epoch)
+ join lemma_life.drive_task_participants p on p.task_id=t.id and p.ref=n.candidate
+ join public.life_clients l on l.user_id=t.user_id and l.oauth_client_id=p_client and l.status='active'
+ where x.task_id=t.id and k.ref=p_answer->>'ref' and x.revision=(p_answer->>'revision')::int
+  and x.principal=p_client and a.principal=p_client and n.principal=p_client and a.participant=p.ref
+  and p.principal=p_client::text and p.role='security' and n.generation=t.generation and n.goal_revision=t.goal_revision
+  and ((n.state='ended' and a.state='ended' and k.state='ended' and p.state='closed'
+    and not exists(select 1 from lemma_life.drive_task_participants other where other.task_id=t.id
+     and other.principal=p.principal and other.id<>p.id and (other.state in ('requested','active') or other.ended>=p.ended)))
+   or (not p_completed_only and n.state='confirmed' and p.state='active' and lemma_life.drive_security_live(t,n)))
+ for share of p,l;
+ if not found then return null; end if;
+ if prior.answer_hash<>lemma_life.drive_security_hash(p_answer) then raise exception 'Assessment conflict' using errcode='23505'; end if;
+ return jsonb_build_object('receipt_ref',prior.receipt_ref);
+end
+$$;
+revoke all on function lemma_life.drive_security_receipt(lemma_life.drive_tasks,uuid,jsonb,boolean) from public,anon,authenticated,service_role;
+
 create function public.drive_security_review(p_owner uuid,p_task text,p_client uuid,p_answer jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare t lemma_life.drive_tasks; n lemma_life.drive_security_nominations; r lemma_life.drive_requests_all;
  c lemma_life.drive_security_cases; a lemma_life.drive_security_appointments;
- prior lemma_life.drive_security_claims; preview jsonb; result text:=p_answer->>'assessment'; answer_ref text;
+ prior jsonb; preview jsonb; result text:=p_answer->>'assessment'; answer_ref text;
 begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  if not exists(select 1 from public.life_clients where user_id=t.user_id and oauth_client_id=p_client and status='active')
  then raise exception 'Unverified client' using errcode='42501'; end if;
- -- Only the original verified principal can retrieve its opaque receipt.
- -- This narrow path returns no case and confers no continuing membership.
- if p_answer is not null then
-  select x.* into prior from lemma_life.drive_security_claims x join lemma_life.drive_security_cases k
-   on k.task_id=x.task_id and k.epoch=x.epoch where x.task_id=t.id and k.ref=p_answer->>'ref'
-    and x.principal=p_client and x.revision=(p_answer->>'revision')::int;
-  if found then
-   if prior.answer_hash<>lemma_life.drive_security_hash(p_answer) then raise exception 'Assessment conflict' using errcode='23505'; end if;
-   return jsonb_build_object('receipt_ref',prior.receipt_ref);
-  end if;
- end if;
+ prior:=lemma_life.drive_security_receipt(t,p_client,p_answer,false);
+ if prior is not null then return prior; end if;
  select * into n from lemma_life.drive_security_nominations where task_id=t.id and state='confirmed' and principal=p_client;
  if not found or not lemma_life.drive_security_live(t,n) then raise exception 'Review unavailable' using errcode='42501'; end if;
  r:=lemma_life.drive_security_request(n);
