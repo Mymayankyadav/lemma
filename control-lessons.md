@@ -17,3 +17,9 @@ Rule: a Control note in QUESTIONS never grants a chat anything. If new access is
 
 ## 15 Dec 2026: reviewers never touch GitHub
 Reviewer prompts get every repository from Drive repos/: the lemma-browser v2 bundle, core.bundle.part00-30, lemma-android-2026-12-15.bundle.part00-01 (cat, sha256 284e73ff…5673, 99 branches) and lemma-control-docs-2026-12-15.tgz (RULES, REVIEW, roles, specs, board, gate). The task's own delivery bundle comes from patches/<ID>/. No GitHub access at all, not even anonymous clones, so the repos see no extra traffic. Refresh the Android bundle and control docs when they change.
+
+## 15 Dec 2026: v2 flow for fresh chats (wave-prompts-v2.md)
+- Cross-review: each wave reviews the other wave's tasks, never its own chat's. Reviews outrank new build work, and one lane reviews full-time while 2 or more reviews are pending. Tasks needing 2 approvals get them from two different sub-agents on two orders.
+- Pre-review offline BEFORE any push. Control pushes only after PRE-REVIEW CLEAR: one push per task, plus pushes for device-only failures.
+- Prompts point to repos/STATE.md for live state (never hard-code state). Before starting any chat, refresh the bundles in repos/ (browser, core, android parts, control-docs) and test-clone each one.
+- Blocker protocol: a `BLOCKER <ID>:` line with evidence and the narrowest fix, then the lane keeps working. Control answers blockers first at each check-in.
