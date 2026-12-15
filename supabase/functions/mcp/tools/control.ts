@@ -1,8 +1,12 @@
+import renderer from '../../../../src/lib/render/render.js';
+import {eligibleReviewQueue} from '../review-queue.ts';
+type ClozeMode = {ord:number;side:'front'|'back'} | null;
+const {transformCloze} = renderer as typeof renderer & {transformCloze(source:string,mode:ClozeMode):string};
 import {resolveQuickCapture} from './quick-captures.ts';
 import {reviewableProjects} from '../v3.ts';
 import {reuseSubject} from '../v3.ts';
 import {planningFields} from '../planning.ts';
-import {Context,scoped,all,paged,insert,update,rpc} from '../db.ts';
+import {Context,scoped,all,insert,update,rpc} from '../db.ts';
 import {project,checkpoint,session,source} from '../resolve.ts';
 import {settings} from '../packet.ts';
 import {ownerEditableSettingsFields,settingsEditCommand} from './settings-edit.ts';
@@ -12,7 +16,7 @@ import {slug,cut} from '../text.ts';
 import {flagOn,lintNotices} from '../adaptive.ts';
 import {cardMovePatch} from './card-move.ts';
 import {confirmedSourceUpload,pageCount} from './source-upload.ts';
-import {DAY,studyClock} from '../../_shared/calendar.ts';
+import {studyClock} from '../../_shared/calendar.ts';
 import FSRS from '../../_shared/fsrs.js';
 const allowed:Record<string,string[]|string>={
  projects:projectEditFields.join(' '),checkpoints:'stage code title objective criterion steps pages book prereqs ideas status current_step recheck_prompt recheck_due due_on needs_revisit after kind tier estimate_minutes pinned plan_state deferred_reason step_meta',
@@ -55,17 +59,15 @@ async function idea(c:Context,name:string,subject_id:string){
  const existing=(await all(c,'concepts')).find(matches);
  return existing||insert(c,'concepts',{subject_id,slug:slug(name),name});
 }
-async function ideaLinks(c:Context,row:any,fields:any,replace:boolean){
+async function ideaLinks(c:Context,row:any,fields:any,replace:boolean,edgeCommands=c.batch!){
  const kinds={prereqs:'prereq',related:'related'} as const;
  const allLinks=await ownerGraphRows(c,'concept_links','from_id,to_id,kind');
  const existing=allLinks.filter(x=>x.to_id===row.id);
  const replacing=new Set(Object.entries(kinds).filter(([field])=>replace&&field in fields).map(([,kind])=>kind));
  const graph=allLinks.filter(x=>!(replace&&x.to_id===row.id&&replacing.has(x.kind)));
  const linked=new Map<string,string>();
- for(const x of existing){
-  if(replacing.has(x.kind))c.batch!.push({op:'delete',table:'concept_links',where:{from_id:x.from_id,to_id:x.to_id}});
-  else linked.set(x.from_id,x.kind);
- }
+ for(const kind of replacing)edgeCommands.push({op:'delete',table:'concept_links',where:{to_id:row.id,kind},required:false});
+ for(const x of existing)if(!replacing.has(x.kind))linked.set(x.from_id,x.kind);
  for(const [field,kind] of Object.entries(kinds))for(const name of fields[field]||[]){
   const other=await idea(c,name,row.subject_id);
   if(other.id===row.id)throw Error('An idea cannot link to itself');
@@ -77,7 +79,7 @@ async function ideaLinks(c:Context,row:any,fields:any,replace:boolean){
    graph.push({from_id:other.id,to_id:row.id,kind});
   }
   linked.set(other.id,kind);
-  c.batch!.push({op:'insert',table:'concept_links',values:{from_id:other.id,to_id:row.id,kind}});
+  edgeCommands.push({op:'insert',table:'concept_links',values:{from_id:other.id,to_id:row.id,kind}});
  }
 }
 export async function setPrompt(c:Context,a:any){const global=a.scope==='all',r=global?await settings(c):await project(c,a.scope),key=global?'master_prompt':'prompt';
@@ -85,29 +87,42 @@ export async function setPrompt(c:Context,a:any){const global=a.scope==='all',r=
  if((value?.length||0)>(global?2000:1000))throw Error('Prompt exceeds '+(global?2000:1000)+' characters');
  c.notices=[...(c.notices??[]),...lintNotices([[global?'master_prompt':'prompt',value]])];
  c.batch!.push({op:'update',table:global?'settings':'projects',where:global?{user_id:c.userId}:{id:r.id},expected:{[key]:r[key]??null},values:{[key]:value}});return 'saved for '+(global?'all chats':r.slug)+' ('+(value?.length||0)+' chars)';}
-export async function history(c:Context,a:any){const fetched=await scoped(c,'v_history').order('no',{ascending:false}).limit(1000);if(fetched.error)throw Error(fetched.error.message);let acts:any[]=(fetched.data||[]).filter((x:any)=>x.tool!=='heartbeat');if(a.project){
-  const p=await project(c,a.project),actionNos=acts.map(x=>x.no),ids=new Set<number>();
-  // Filter in PostgREST *before* pagination: scanning every owner's change
-  // (and transferring old/new row JSON) can exhaust an Edge request budget.
-  // A project action can change its own row (id) or a child (project_id).
+export async function history(c:Context,a:any){
+ const limit=a.limit||10;
+ let acts:any[]=[];
+ if(a.project){
+  const p=await project(c,a.project);
   const projectFilter=['old','new'].flatMap(side=>[
    side+'_project_id.eq.'+p.id,side+'_id.eq.'+p.id
   ]).join(',');
-  if(actionNos.length){
-   const pageSize=500;
-   for(let offset=0;;offset+=pageSize){
-    const {data,error}=await c.db.from('v_action_changes_owner').select('action_no')
-     .eq('user_id',c.userId).in('action_no',actionNos).or(projectFilter)
-     .order('id',{ascending:true}).range(offset,offset+pageSize-1);
-    if(error)throw Error(error.message);
-    const page=data||[];
-    for(const x of page)ids.add(Number(x.action_no));
-    if(page.length<pageSize)break;
-   }
+  // Page matching changes first, so unrelated owner actions never consume the
+  // path's history limit. One matching change establishes action membership.
+  const pageSize=100;
+  let before:string|undefined;
+  while(acts.length<limit){
+   let query=c.db.from('v_action_changes_owner').select('action_no::text')
+    .eq('user_id',c.userId).or(projectFilter);
+   if(before!==undefined)query=query.lt('action_no',before);
+   const page=await query.order('action_no',{ascending:false}).range(0,pageSize-1);
+   if(page.error)throw Error(page.error.message);
+   const rows=page.data??[];
+   if(!rows.length)break;
+   const actionNos=[...new Set(rows.map((row:any)=>row.action_no))];
+   const matched=await scoped(c,'v_history','no::text,created_at,source,tool,summary,undone_by')
+    .in('no',actionNos).order('no',{ascending:false});
+   if(matched.error)throw Error(matched.error.message);
+   acts.push(...(matched.data??[]).filter((row:any)=>row.tool!=='heartbeat'));
+   if(rows.length<pageSize)break;
+   const oldest=rows[rows.length-1].action_no;
+   if(typeof oldest!=='string'||oldest===before)throw Error('The project history page did not advance');
+   before=oldest;
   }
-  acts=acts.filter(x=>ids.has(Number(x.no)));
+ }else{
+  const fetched=await scoped(c,'v_history').order('no',{ascending:false}).limit(1000);
+  if(fetched.error)throw Error(fetched.error.message);
+  acts=(fetched.data??[]).filter((row:any)=>row.tool!=='heartbeat');
  }
- const ordered=acts.sort((a,b)=>b.no-a.no).slice(0,a.limit||10),lines:string[]=[];
+ const ordered=acts.sort((a,b)=>BigInt(a.no)<BigInt(b.no)?1:BigInt(a.no)>BigInt(b.no)?-1:0).slice(0,limit),lines:string[]=[];
  for(let i=0;i<ordered.length;i++){const x=ordered[i];if(x.source==='app'&&['record_review','grade'].includes(x.tool)&&!x.undone_by){let end=i;while(end+1<ordered.length&&ordered[end+1].source==='app'&&['record_review','grade'].includes(ordered[end+1].tool)&&!ordered[end+1].undone_by&&ordered[end+1].created_at.slice(0,10)===x.created_at.slice(0,10))end++;if(end>i){lines.push('A'+ordered[end].no+'–A'+x.no+' app '+(end-i+1)+' reviews');i=end;continue;}}
  lines.push('A'+x.no+' '+x.created_at.slice(0,16).replace('T',' ')+' '+x.source+' '+(x.tool||'app')+': '+x.summary+(x.undone_by?' (undone by A'+x.undone_by+')':''));}
  return lines.join('\n')||'No changes.';}
@@ -183,7 +198,7 @@ export async function edit(c:Context,a:any){if(typeof a.target==='string'&&a.tar
  if(patch.subject!==undefined){
   if(patch.subject===null){if(table!=='projects')throw Error('Only project subjects can be unset');patch.subject_id=null;}
   else {const owned=await all(c,'subjects','id,name');const sub=reuseSubject(owned,String(patch.subject));
-   const target=sub||await insert(c,'subjects',{name:patch.subject,glyph:String(patch.subject).slice(0,1),hue:'amber'});
+   const target=sub||await insert(c,'subjects',{name:patch.subject,glyph:Array.from(String(patch.subject))[0]??'',hue:'amber'});
    patch.subject_id=target.id;}
   delete patch.subject;
  }
@@ -195,9 +210,35 @@ export async function edit(c:Context,a:any){if(typeof a.target==='string'&&a.tar
   const payload:any={note_no:row.no};for(const k of ['front','back','type'])if(k in patch){payload[k]=patch[k];delete patch[k];}
   const proposal=await insert(c,'proposals',{project_id:row.project_id,kind:'card_edit',origin:'other',payload,base_target_versions:{notes:{[row.id]:row.version}}});await rpc(c,'approve_proposal',{p_id:proposal.id});
  }
- if(patch.due!==undefined){const due=patch.due==='now'?new Date().toISOString():new Date(patch.due).toISOString();for(const x of (await all(c,'cards')).filter(x=>x.note_id===row.id))enqueue(c,'cards',{id:x.id},{due});delete patch.due;}
- if(patch.after!==undefined){const cps=(await all(c,'checkpoints')).filter(x=>x.project_id===p.id&&x.id!==row.id).sort((a,b)=>a.position-b.position);const i=patch.after===null?-1:cps.findIndex(x=>x.code===patch.after);if(patch.after!==null&&i<0)throw Error('Unknown insertion point');patch.position=i<0?(cps[0]?.position||10)-10:(cps[i].position+(cps[i+1]?.position||cps[i].position+20))/2;delete patch.after;}
- for(const [field,join,left,right] of [['prereqs','checkpoint_prereqs','checkpoint_id','prereq_id'],['ideas','checkpoint_concepts','checkpoint_id','concept_id']] as const){if(table==='checkpoints'&&field in patch){for(const x of (await all(c,join)).filter(x=>x[left]===row.id))c.batch!.push({op:'delete',table:join,where:{[left]:x[left],[right]:x[right]}});const linked=new Set<string>();for(const name of patch[field]){const r=field==='prereqs'?await checkpoint(c,p,name):await idea(c,name,p.subject_id);if(linked.has(r.id))continue;linked.add(r.id);const vals:any={[left]:row.id,[right]:r.id};c.batch!.push({op:'insert',table:join,values:vals});}delete patch[field];}}
+ if(patch.due!==undefined){
+  const due=patch.due==='now'?new Date().toISOString():new Date(patch.due).toISOString();
+  // Resolve every surviving face inside the transaction, after any type edit.
+  enqueue(c,'cards',{note_id:row.id},{due});
+  delete patch.due;
+ }
+ let reorderAfter:string|null|undefined;
+ if(patch.after!==undefined){
+  if(table!=='checkpoints'||(patch.after!==null&&typeof patch.after!=='string'))throw Error('Unknown insertion point');
+  if(patch.after!==null){
+   const {data:anchor,error}=await scoped(c,'checkpoints','id').eq('project_id',p.id).eq('code',patch.after).maybeSingle();
+   if(error)throw Error(error.message);
+   if(!anchor||anchor.id===row.id)throw Error('Unknown insertion point');
+  }
+  reorderAfter=patch.after;delete patch.after;
+ }
+ const edges:any[]=[];
+ for(const [field,join,left,right] of [['prereqs','checkpoint_prereqs','checkpoint_id','prereq_id'],['ideas','checkpoint_concepts','checkpoint_id','concept_id']] as const){
+  if(table!=='checkpoints'||!(field in patch))continue;
+  // Replace the entire relation set; a capped or stale read must not define it.
+  edges.push({op:'delete',table:join,where:{[left]:row.id},required:false});
+  const linked=new Set<string>();
+  for(const name of patch[field]){
+   const r=field==='prereqs'?await checkpoint(c,p,name):await idea(c,name,p.subject_id);
+   if(linked.has(r.id))continue;
+   linked.add(r.id);edges.push({op:'insert',table:join,values:{[left]:row.id,[right]:r.id}});
+  }
+  delete patch[field];
+ }
  if(table==='concepts'){
   if(patch.parent!==undefined&&patch.parent_id!==undefined)
    throw Error('Choose parent or parent_id, not both');
@@ -222,13 +263,22 @@ export async function edit(c:Context,a:any){if(typeof a.target==='string'&&a.tar
    assertValidAtlasParent(row,patch.parent_id===undefined?row.parent_id:patch.parent_id,
     patch.subject_id===undefined?row.subject_id:patch.subject_id,nodes);
   }
-  await ideaLinks(c,row,patch,true);delete patch.prereqs;delete patch.related;
+  await ideaLinks(c,row,patch,true,edges);delete patch.prereqs;delete patch.related;
  }
- if(Object.keys(patch).length){
+ if(edges.length){
+  // Lock and compare the parent before its edges, including an initially empty set.
+  const values=Object.keys(patch).length?patch:table==='concepts'?{name:row.name}:{title:row.title};
+  if(table==='concepts')c.batch!.push(learningEditCommand('concepts',row,values,c.userId,a.expectedVersion??row.version));
+  else c.batch!.push({op:'update',table,where:{id:row.id},expected:{version:row.version},values});
+  c.batch!.push(...edges);
+ }else if(Object.keys(patch).length){
   if(isLearningEditTable(table))
    c.batch!.push(learningEditCommand(table,row,patch,c.userId,a.expectedVersion));
   else enqueue(c,table,pk(table,row),patch);
  }
+ // The dispatcher takes the project lock before the parent CAS above, then
+ // calculates the rank after the other fields and edges have been applied.
+ if(reorderAfter!==undefined)c.batch!.push({op:'rpc',fn:'reorder_checkpoint_after',args:{id:row.id,after:reorderAfter}});
  return 'edited '+a.target+': '+Object.keys(a.set).join(', ');
 }
 export async function add(c:Context,a:any){const f={...a.fields};planningFields(f);const valid=String(allowed[({checkpoint:'checkpoints',card:'notes',subject:'subjects',idea:'concepts',style:'styles',comment:'card_comments',book:'sources'} as Record<string,string>)[a.kind]]||'').split(' ').concat(['card','key']);for(const k of Object.keys(f))if(!valid.includes(k))throw Error('Valid fields: '+valid.join(', '));const p=['checkpoint','card','book'].includes(a.kind)?await project(c,a.project):null;
@@ -242,7 +292,7 @@ export async function add(c:Context,a:any){const f={...a.fields};planningFields(
   if(!f.code)throw Error('No free checkpoint code');const prop=await insert(c,'proposals',{project_id:p.id,kind:'plan_change',origin:'other',payload:{ops:[{...f,op:'add',concepts:f.ideas,source:f.book}]}});await rpc(c,'approve_proposal',{p_id:prop.id});
   const extra:any={};if(flagOn(await settings(c),'recheck_v2')&&('recheck_due' in f||'needs_revisit' in f))throw Error('recheck_due and needs_revisit are retired: rechecks come only from evidence');for(const k of ['status','current_step','recheck_due','needs_revisit'])if(k in f)extra[k]=f[k];if(Object.keys(extra).length)enqueue(c,'checkpoints',{project_id:p.id,code:f.code},extra);return 'added '+f.code;
  }
- if(a.kind==='subject'){for(const k of Object.keys(f))if(!['name','glyph','hue','position'].includes(k))throw Error('Valid fields: name, glyph, hue, position');if(f.position!==undefined&&(typeof f.position!=='number'||!Number.isFinite(f.position)))throw Error('Position must be finite');await insert(c,'subjects',{glyph:f.name?.slice(0,1)||'M',hue:'amber',...f});}
+ if(a.kind==='subject'){for(const k of Object.keys(f))if(!['name','glyph','hue','position'].includes(k))throw Error('Valid fields: name, glyph, hue, position');if(f.position!==undefined&&(typeof f.position!=='number'||!Number.isFinite(f.position)))throw Error('Position must be finite');await insert(c,'subjects',{glyph:Array.from(String(f.name??''))[0]||'M',hue:'amber',...f});}
  else if(a.kind==='idea'){const sub=await find(c,'subjects','name',f.subject);const row=await idea(c,f.name,sub.id);const patch:any={};for(const k of ['topic','blurb','level'])if(f[k]!==undefined)patch[k]=f[k];if(f.star!==undefined)patch.is_star=!!f.star;
  if(f.parent){const parent=(await all(c,'concepts')).find(x=>x.subject_id===sub.id&&x.name.toLowerCase()===String(f.parent).toLowerCase());if(!parent)throw Error('Atlas parent must exist in this subject');patch.parent_id=parent.id;}
  if(Object.keys(patch).length)enqueue(c,'concepts',{id:row.id},patch);await ideaLinks(c,row,f,false);}
@@ -275,33 +325,19 @@ export async function remove(c:Context,a:any){
  return `${a.target}: ${deletions}.${retained} Confirm before deleting. previewToken: ${data.token}`;
 }
 export async function review(c:Context,a:any){const p=a.project?await project(c,a.project):null,s=await settings(c),now=Date.now();
- const clock=studyClock(s.rollover_hour,s.time_zone),studyIndex=clock.dayIndex(now),dayEnd=clock.dayStart(studyIndex+1);
- const ps=reviewableProjects(await paged(c,'projects'),c.selftestProjectIds);
- const notes=(await paged(c,'notes','*',q=>q.eq('status','active'))).filter(x=>x.status==='active'&&ps.some(project=>project.id===x.project_id)&&(!p||x.project_id===p.id));const nm=new Map(notes.map(x=>[x.id,x]));
- const ownerCards=await paged(c,'cards');
- const cards=ownerCards.filter(x=>nm.has(x.note_id)&&(x.state!==0?Date.parse(x.due)<dayEnd:a.new!==false));
- // Treat the wall-clock cutoff as UTC and back up a day to cover every IANA
- // offset. Exact civil-day membership handles both gaps and folds.
- const lowerBound=new Date((studyIndex-1)*DAY+clock.rolloverHour*3_600_000).toISOString(),upperBound=new Date(now).toISOString();
- // The decimal cursor for a bigint review ID must survive JSON parsing exactly.
- const logs=(await paged(c,'reviews','id::text,reviewed_at,state_before,undone_at',q=>
-  q.is('undone_at',null).gte('reviewed_at',lowerBound).lte('reviewed_at',upperBound)
- )).filter(x=>{
-  const reviewed=Date.parse(x.reviewed_at);
-  return !x.undone_at&&reviewed<=now&&clock.dayIndex(reviewed)===studyIndex;
- });
- const newLeft=Math.max(0,s.new_per_day-logs.filter(x=>x.state_before===0).length),left=Math.max(0,s.reviews_per_day-logs.length);
- const seenNotes=new Set<string>();const priority=(x:any)=>[1,3].includes(x.state)?0:x.state===2?1:2;
- const eligible=cards.sort((a,b)=>priority(a)-priority(b)||Date.parse(a.due)-Date.parse(b.due)||nm.get(a.note_id).no-nm.get(b.note_id).no||a.ord-b.ord).filter(x=>seenNotes.has(x.note_id)?false:(seenNotes.add(x.note_id),true));
- const learning=eligible.filter(x=>[1,3].includes(x.state)),due=eligible.filter(x=>x.state===2),fresh=eligible.filter(x=>x.state===0).slice(0,newLeft);const queue:any[]=[];let since=0,last='',ratio=Math.max(1,Math.ceil(due.length/(fresh.length+1)));
- const key=(x:any)=>{const n=nm.get(x.note_id);return n.project_id+':'+(n.checkpoint_id||'');};
- const take=(list:any[])=>{let i=s.mix_decks?list.findIndex(x=>key(x)!==last):0;if(i<0)i=0;const [x]=list.splice(i,1);if(x){last=key(x);queue.push(x);}return x;};
- while(queue.length<left&&(learning.length||due.length||fresh.length)){
-  if(learning.some(x=>Date.parse(x.due)<=now)){const ready=learning.findIndex(x=>Date.parse(x.due)<=now);const [x]=learning.splice(ready,1);queue.push(x);last=key(x);continue;}if(!due.length&&!fresh.length){const i=learning.findIndex(x=>Date.parse(x.due)<=now+s.learn_ahead_minutes*60000);if(i<0)break;queue.push(learning.splice(i,1)[0]);continue;}let pickNew=!!fresh.length&&(!due.length||since>=ratio);
-  if(s.mix_decks&&last){const pref=pickNew?fresh:due,alt=pickNew?due:fresh;if(!pref.some(x=>key(x)!==last)&&alt.some(x=>key(x)!==last))pickNew=!pickNew;}
-  take(pickNew?fresh:due);since=pickNew?0:since+1;
- }
- return queue.length+' due.\n'+queue.slice(0,a.count||5).map(x=>{const n=nm.get(x.note_id);const reverse=n.type==='reverse'&&x.ord===2;return 'N'+n.no+'.'+x.ord+' v'+x.version+' Front: '+(reverse?n.back:n.front)+' / Back: '+(reverse?n.front:n.back);}).join('\n');}
+ const {queue,notesById:nm}=await eligibleReviewQueue(c,s,now,p?.id,a.new!==false);
+ return queue.length+' due.\n'+queue.slice(0,a.count||5).map(x=>{
+  const n=nm.get(x.note_id),reverse=n.type==='reverse'&&x.ord===2;
+  let front=reverse?n.back:n.front,back=reverse?n.front:n.back;
+  if(n.type==='cloze'){
+   // Keep the app's math-aware cloze parser and render its hidden-hint markers as text.
+   front=transformCloze(n.front,{ord:x.ord,side:'front'})
+    .replace(/\uE003([^\uE004]*)\uE004/g,(_match:string,hint:string)=>'['+(hint||'…')+']');
+   const revealed=transformCloze(n.front,null);
+   back=n.back?revealed+'\n'+n.back:revealed;
+  }
+  return 'N'+n.no+'.'+x.ord+' v'+x.version+' Front: '+front+' / Back: '+back;
+ }).join('\n');}
 export async function grade(c:Context,a:any){const s=await settings(c),out:string[]=[];const seen=new Set<string>();
  for(const ans of a.answers){
  const m=ans.card.match(/^N(\d+)\.(\d+)$/i);if(!m)throw Error('Use N7.1');

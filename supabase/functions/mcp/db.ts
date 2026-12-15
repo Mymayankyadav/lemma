@@ -73,6 +73,6 @@ export async function commitBatch(c:Context,tool:string,args:any,summary:string)
   const st=await scoped(c,'settings','connector_last_client').single();if(st.error)throw Error(st.error.message);
   source=st.data?.connector_last_client||'other';
  }
- const {data,error}=await c.db.rpc('mcp_commit',{p_user:c.userId,p_tool:tool,p_source:source,p_summary:summary.slice(0,200),p_commands:c.batch});
+ const {data,error}=await c.db.rpc('mcp_commit',{p_user:c.userId,p_tool:tool,p_source:source,p_summary:Array.from(summary).slice(0,200).join(''),p_commands:c.batch});
  if(error)throw Error(error.message);return data;
 }

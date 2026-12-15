@@ -1,5 +1,5 @@
 import { Context, scoped, all } from '../db.ts';
-import { project, checkpoints, checkpoint, session, source } from '../resolve.ts';
+import { project, checkpoints, checkpoint, checkpointPrerequisites, session, source } from '../resolve.ts';
 import { settings, packet } from '../packet.ts';
 import { day, ui, display } from '../derive.ts';
 import { cut, capped, date, pageRange, printedPageLabels, number, validPdfPageIndex } from '../text.ts';
@@ -44,7 +44,8 @@ export async function get(c: Context, a:any):Promise<string>{
   const p=await project(c,a.project);
   const limit=Math.min(a.limit||20,50), pcs=await checkpoints(c,p);
   const ids=new Map(pcs.map((x:any)=>[x.id,x]));
-  const prereqs=(await all(c,'checkpoint_prereqs')).filter((x:any)=>ids.has(x.checkpoint_id));
+  const prereqs = a.what === 'plan' || a.what === 'checkpoint'
+    ? await checkpointPrerequisites(c, pcs.map((cp:any) => cp.id)) : [];
   const s=await settings(c);
   const status=(cp:any)=>ui(cp,prereqs.filter((x:any)=>x.checkpoint_id===cp.id).map((x:any)=>x.prereq_id),ids,day(s));
   if(a.what==='sources'){
