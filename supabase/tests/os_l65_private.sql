@@ -135,8 +135,8 @@ select is(public.drive_phone_action(owner_id,auth_id,:'device_statement'::jsonb|
  'statement_id',gen_random_uuid(),'action','session_start',
  'args',jsonb_build_object('generation',0,'browser_session_ref',session_id)))->>'generation','1',
  'an enrolled phone links the active seat to the chat task') from seat;
-select '{"profile":"private","site":"https://apply.example.org","tab_version":1,"frame":"top","field":"upload",
- "recipient":"school","policy_facts":[]}'::jsonb live \gset
+select '{"profile":"private","site":"https://apply.example.org","tab_version":1,"frame":"top","field":"page",
+ "recipient":"https://apply.example.org"}'::jsonb live \gset
 select is(public.drive_phone_action(owner_id,auth_id,:'device_statement'::jsonb||jsonb_build_object(
  'statement_id',gen_random_uuid(),'action','tab','args',jsonb_build_object(
  'generation',1,'tab_ref','t1','snapshot',:'live'::jsonb))),'true'::jsonb,'only the enrolled phone supplies the site') from seat;

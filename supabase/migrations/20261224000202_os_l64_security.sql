@@ -116,7 +116,7 @@ begin
  r:=lemma_life.drive_security_request(n);
  ok:=r.ref is not null and r.review='held' and r.state='waiting' and r.expires>clock_timestamp()
   and n.generation=t.generation and n.goal_revision=t.goal_revision
-  and lemma_life.drive_binding_live(t,r.actor,r.binding)
+  and lemma_life.drive_request_live(t,r)
   and (n.state='confirmed' or n.expires>clock_timestamp())
   and (n.principal is null or (
     exists(select 1 from public.life_clients c where c.user_id=t.user_id and c.oauth_client_id=n.principal and c.status='active')
@@ -145,7 +145,7 @@ begin
  if not found or actor.role not in ('main','workspace','reviewer') or r.state<>'waiting'
   or r.revision is distinct from (p_request->>'revision')::int or r.digest is distinct from p_request->>'digest'
   or r.expires<=clock_timestamp() then raise exception 'Review unavailable' using errcode='42501'; end if;
- return jsonb_build_object('policy_facts',lemma_life.drive_tab_policy(t,r.binding));
+ return jsonb_build_object('policy_facts',lemma_life.drive_tab_policy(t,r));
 end
 $$;
 revoke all on function public.drive_security_policy(uuid,text,uuid,jsonb) from public,anon,authenticated;
@@ -163,7 +163,7 @@ begin
   or r.revision is distinct from (p_request->>'revision')::int or r.digest is distinct from p_request->>'digest'
   or p_request-array['kind','ref','revision','digest','trigger']<>'{}'
   or r.state<>'waiting' or r.expires<=clock_timestamp() or r.review='satisfied'
-  or lemma_life.drive_binding_live(t,r.actor,r.binding) is not true
+  or lemma_life.drive_request_live(t,r) is not true
  then raise exception 'Review unavailable' using errcode='42501'; end if;
  select * into n from lemma_life.drive_security_nominations where task_id=t.id and state in ('invited','reserved','confirmed');
  if found then
@@ -473,7 +473,7 @@ create trigger drive_security_participant_ended after update of state on lemma_l
 -- absent proposal storage yields no candidates and no issuance.
 create function public.drive_phone_workers(p_owner uuid,p_auth_session uuid,p_statement jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare phone uuid; t lemma_life.drive_tasks; pending jsonb; invitation text;
+declare phone uuid; t lemma_life.drive_tasks; pending jsonb; invitation text; until_at timestamptz;
 begin
  t:=lemma_life.drive_task_lock(p_owner,p_statement->>'task');
  phone:=lemma_life.drive_require_device(p_owner,p_auth_session,p_statement,false);
@@ -488,13 +488,26 @@ begin
   end if;
   return coalesce(pending,'[]'::jsonb);
  end if;
- if p_statement->>'action'<>'invite' or to_regprocedure('public.drive_issue_worker(uuid,text,jsonb)') is null
- then raise exception 'No worker request'; end if;
+ if p_statement->>'action'<>'invite' then raise exception 'No invitation'; end if;
  insert into lemma_life.drive_transport_nonces(device_id,nonce,expires)
   values(phone,(p_statement->>'statement_id')::uuid,(p_statement->>'expires_at')::timestamptz);
- execute 'select public.drive_issue_worker($1,$2,$3)' into invitation using p_owner,t.ref,p_statement->'args';
- if invitation is null then raise exception 'No worker request'; end if;
- return jsonb_build_object('invitation',invitation);
+ if p_statement#>>'{args,role}'='main' then
+  if p_statement->'args' is distinct from '{"role":"main","inputs":[],"output":null,"reports_to":null}'::jsonb
+   or exists(select 1 from lemma_life.drive_task_participants p where p.task_id=t.id and p.role='main'
+    and p.state in ('requested','active'))
+  then raise exception 'Main unavailable' using errcode='42501'; end if;
+  update lemma_life.drive_task_invitations set retired=clock_timestamp()
+   where task_id=t.id and role='main' and consumed is null and retired is null;
+  invitation:=public.drive_task_invite(p_owner,t.ref,null,'main','{}',null,null);
+ else
+  if to_regprocedure('public.drive_issue_worker(uuid,text,jsonb)') is null
+  then raise exception 'No worker request'; end if;
+  execute 'select public.drive_issue_worker($1,$2,$3)' into invitation using p_owner,t.ref,p_statement->'args';
+ end if;
+ select expires into until_at from lemma_life.drive_task_invitations where task_id=t.id
+  and reference_hash=sha256(convert_to(invitation,'UTF8')) and retired is null and consumed is null;
+ if until_at is null then raise exception 'No invitation'; end if;
+ return jsonb_build_object('invitation',invitation,'expires_at',until_at);
 end
 $$;
 revoke all on function public.drive_phone_workers(uuid,uuid,jsonb) from public,anon,authenticated;

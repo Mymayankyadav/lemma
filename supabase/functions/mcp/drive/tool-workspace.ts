@@ -22,12 +22,13 @@ export async function driveWorkspace(db:LifeDatabase,caller:OAuthCaller,_key:str
     if (args.op==='propose_use') {
       if (member.role!=='main' && member.role!=='workspace') return denied;
       if (context.phone!==true) return updatePhone;
-      // The device snapshot is the sole source of profile, site, recipient
-      // and version. SQL checks the exact file and live grant again at issue.
+      // Frame and field are candidates only. The phone must classify
+      // this exact proposal before any review, approval or claim.
+      const frame=args.frame??'top';
       const binding=await driveRpc(db,'drive_chat_use_binding',{...base,p_version:args.version,
-        p_tab:args.tab_ref,p_field:args.field},signal);
+        p_tab:args.tab_ref,p_field:args.field,p_frame:frame},signal);
       if (!isObject(binding) || binding.generation!==args.generation || binding.tab_ref!==args.tab_ref ||
-          binding.field!==args.field) return denied;
+          binding.field!==args.field || binding.frame!==frame) return denied;
       const request=await driveDecisions(db,caller,signal).proposeUse(task,binding,
         args.replace===undefined?undefined:driveRef(args.replace));
       return {value:request};

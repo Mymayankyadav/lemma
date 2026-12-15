@@ -17,7 +17,7 @@ const fixture=(role='main',blocked=false)=>{
     if(name==='drive_task_member')return {data:blocked===true||blocked==='stop'?null:
       blocked==='revoked'?{...member,state:'revoked'}:member};
     if(name==='drive_chat_context')return {data:{...member,generation:blocked==='old'?4:3,public_brief:'A public brief',
-      state:'active',phone:blocked!=='old-phone',tab:{ref:'t1',profile:'private'}}};
+      state:'active',pending_classifications:[{ref:'private_ref'}],phone:blocked!=='old-phone',tab:{ref:'t1',profile:'private'}}};
     if(name==='drive_task_events_read')return {data:[]};
     if(name==='drive_task_event_post')return {data:{sequence:5,kind:args.p_body.kind,body:args.p_body,task:base.task_ref,
       from:member.ref,to:[],profile:args.p_profile,transient:args.p_profile==='private'}};
@@ -68,6 +68,7 @@ test('task ops follow their verified roles, questions are bounded and reports ar
       assert.equal(result.value.event.body.trust,'reported_by_chat');
       assert.equal(result.value.event.body.source,'https://example.org/path');
     }
+    if(input.op==='status')assert.ok(!('pending_classifications' in result.value));
     if(input.op==='request_worker')assert.deepEqual(result.value,{status:'pending'});
   }
   for(const extra of [{question:'x'.repeat(201)},{expires_in:1801},{choices:Array(4).fill({id:'y',label:'Yes'})}])

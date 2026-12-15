@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions,pg_catalog;
-select plan(13);
+select plan(38);
 select gen_random_uuid() owner_id,gen_random_uuid() main_client,gen_random_uuid() workspace_client,
  gen_random_uuid() reviewer_client \gset
 insert into auth.users(id) values(:'owner_id');
@@ -54,7 +54,17 @@ insert into public.life_device_keys(user_id,app_device_id,label,purpose,public_k
 insert into public.life_browser_sessions(user_id,device_id,device_key_id,generation,mode,client_id,task,state,expires_at)
  select :'owner_id',:'dev',:'dkey',0,'drive',id,'File review','active',now()+interval '10 min'
  from public.life_clients where oauth_client_id=:'main_client' returning id browser \gset
-select public.drive_task_session_start(:'owner_id',:'task_ref',:'main_client',:'browser');
+insert into auth.sessions(id,user_id) values(gen_random_uuid(),:'owner_id') returning id sid \gset
+insert into public.app_device_approval_keys(user_id,device_id,approval_key,revision) values
+ (:'owner_id',:'dev','p256v1:A2sX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKW',1) returning id enrollment \gset
+select public.drive_report_capabilities(:'owner_id',:'sid',:'dev',:'dkey',gen_random_uuid(),clock_timestamp(),
+ array['drive_task_v1','tab_profiles_v1']);
+select jsonb_build_object('task',:'task_ref','domain','lemma.drive-device.v1','device_id',:'dev',
+ 'key_id',public.drive_device_authority(:'owner_id',:'sid',:'dev',null)->>'keyId',
+ 'expires_at',clock_timestamp()+interval '2 minutes') device_statement \gset
+select is(public.drive_phone_action(:'owner_id',:'sid',:'device_statement'::jsonb||jsonb_build_object(
+ 'statement_id',gen_random_uuid(),'action','session_start','args',jsonb_build_object('generation',0,
+ 'browser_session_ref',:'browser')))->>'generation','1','the phone starts the signed task seat');
 insert into lemma_life.drive_task_grants(task_id,participant_id,resource,resource_ref,access,expires,generation,file_version)
  select task_id,id,'file',:'file_ref','read',now()+interval '1 minute',1,1 from lemma_life.drive_task_participants
  where task_id=:'task_id' and role='reviewer';
@@ -70,5 +80,90 @@ select is(public.drive_chat_file_check(:'owner_id',:'reviewer_client',:'task_ref
 select public.drive_chat_file_check(:'owner_id',:'reviewer_client',:'task_ref',1,1,:'version_ref',1,repeat('a',64),'accept');
 select is(public.drive_chat_file_check(:'owner_id',:'reviewer_client',:'task_ref',1,1,null,null,null,null),
  null::jsonb,'version two never surfaces after the first check');
+-- A real Owner upload grant can stage a proposal from a fresh page
+-- observation. Only the enrolled device sees it for exact classification.
+select '{"profile":"private","site":"https://apply.example.org","tab_version":1,"frame":"top",
+ "field":"page","recipient":"https://apply.example.org"}'::jsonb page \gset
+select is(public.drive_phone_action(:'owner_id',:'sid',:'device_statement'::jsonb||jsonb_build_object(
+ 'statement_id',gen_random_uuid(),'action','tab','args',jsonb_build_object('generation',1,'tab_ref','t1','snapshot',:'page'::jsonb))),
+ 'true'::jsonb,'the signed page supplies metadata only');
+select is(public.drive_chat_use_binding(:'owner_id',:'main_client',:'task_ref',1,1,:'second_ref','t1','transcript'),
+ null::jsonb,'no proposal without an upload scope');
+select jsonb_build_object('domain','drive-participant-v1','action','grant_scope','statement_id',gen_random_uuid(),
+ 'expires_at',clock_timestamp()+interval '2 minutes','task',t.ref,'generation',t.generation,'device_id',:'dev',
+ 'key_id',public.drive_device_authority(:'owner_id',:'sid',:'dev',:'enrollment')->>'keyId',
+ 'enrollment_id',:'enrollment','ref',p.ref,'revision',p.epoch,'digest',lemma_life.drive_participant_digest(t,p),
+ 'scope',jsonb_build_object('resource','file','resource_ref',:'file_ref','file_version',2,'access','upload'))
+ as approval from lemma_life.drive_tasks t join lemma_life.drive_task_participants p on t.id=p.task_id
+ where t.id=:'task_id' and p.role='main' \gset
+select is(public.drive_owner_apply(:'owner_id',:'sid',:'approval')->>'accepted','true',
+ 'a signed owner grant names file version two');
+select is(public.drive_chat_use_binding(:'owner_id',:'main_client',:'task_ref',1,1,:'second_ref','t1','transcript'),
+ null::jsonb,'an upload grant cannot substitute for the exact live site grant');
+select :'approval'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),
+ 'scope',jsonb_build_object('resource','site','resource_ref',:'browser',
+ 'site','https://apply.example.org','access','read_page')) site_scope \gset
+select is(public.drive_owner_apply(:'owner_id',:'sid',:'site_scope')->>'accepted','true',
+ 'the owner independently authorizes the active top-level site');
+select is(public.drive_chat_use_binding(:'owner_id',:'main_client',:'task_ref',1,1,:'version_ref','t1','transcript'),
+ null::jsonb,'a newer grant never covers an older version');
+select is(public.drive_chat_use_binding(:'owner_id',:'main_client',:'task_ref',1,1,:'second_ref','t1',''),
+ null::jsonb,'the proposed input must be named');
+select is(public.drive_chat_use_binding(:'owner_id',:'main_client',:'task_ref',1,1,:'second_ref','t1','transcript')->>'frame',
+ 'top','a proposed file input defaults to the top frame');
+select is(public.drive_chat_use_binding(:'owner_id',:'main_client',:'task_ref',1,1,:'second_ref','t1','transcript',
+ 'http://child.example.org'),null::jsonb,'non-HTTPS frames never reach the proposal');
+select is(public.drive_chat_use_binding(:'owner_id',:'main_client',:'task_ref',1,1,:'second_ref','t1','transcript',
+ 'https://child.example.org/path'),null::jsonb,'paths are not origins');
+select public.drive_chat_use_binding(:'owner_id',:'main_client',:'task_ref',1,1,:'second_ref','t1','transcript',
+ 'https://child.example.org') binding \gset
+select is(:'binding'::jsonb,:'page'::jsonb||jsonb_build_object('frame','https://child.example.org','field','transcript','recipient','pending','tab_ref','t1','generation',1,
+ 'file_ref',:'file_ref','file_version',2),'the current signed page anchors the proposed file input');
+select clock_timestamp()+interval '2 minutes' proposal_expiry \gset
+select public.drive_task_request(:'owner_id',:'task_ref',:'main_client',:'binding','send','screen_lock',
+ :'proposal_expiry') proposal \gset
+select is(:'proposal'::jsonb-array['ref','revision','digest'],'{}'::jsonb,'only a receipt is exposed to the connector');
+select public.drive_phone_action(:'owner_id',:'sid',:'device_statement'::jsonb||jsonb_build_object(
+ 'statement_id',gen_random_uuid(),'action','status','args','{}'::jsonb)) phone_status \gset
+select is(:'phone_status'::jsonb->'requests','[]'::jsonb,'the unclassified proposal cannot be approved');
+select is(:'phone_status'::jsonb#>'{pending_classifications,0}',:'proposal'::jsonb||jsonb_build_object(
+ 'effect','send','binding',:'binding'::jsonb||jsonb_build_object('recipient',:'proposal'::jsonb->>'ref'),
+ 'expires_at',:'proposal_expiry'::timestamptz,'file','notes','mime','text/plain','size',4,'sha256',repeat('b',64)),'the phone classifies this exact proposal and file');
+select ok(not (public.drive_chat_context(:'owner_id',:'main_client',:'task_ref',1,1,null)?'pending_classifications'),
+ 'signed classification work never appears in the chat context');
+select ok(not lemma_life.drive_request_live(t,r),'the placeholder cannot authorize execution')
+ from lemma_life.drive_tasks t join lemma_life.drive_requests_all r on t.id=r.task_id
+ where t.id=:'task_id' and r.ref=:'proposal'::jsonb->>'ref';
+select :'page'::jsonb||jsonb_build_object('frame','https://child.example.org','field','transcript',
+ 'recipient',:'proposal'::jsonb->>'ref','policy_facts','[]'::jsonb,'policy_request',:'proposal'::jsonb) classified \gset
+select throws_ok(format('select public.drive_task_tab(%L,%L,1,%L,%L)',:'owner_id',:'task_ref','t1',
+ :'classified'::jsonb||'{"frame":"top"}'::jsonb),'42501',null,'a top frame cannot classify a child frame proposal');
+select is(public.drive_phone_action(:'owner_id',:'sid',:'device_statement'::jsonb||jsonb_build_object(
+ 'statement_id',gen_random_uuid(),'action','tab','args',jsonb_build_object('generation',1,'tab_ref','t1',
+ 'snapshot',:'classified'::jsonb))),'true'::jsonb,'classification binds the frame, field, request revision and digest');
+select ok(lemma_life.drive_request_live(t,r) and r.state='waiting','classified does not mean approved')
+ from lemma_life.drive_tasks t join lemma_life.drive_requests_all r on t.id=r.task_id
+ where t.id=:'task_id' and r.ref=:'proposal'::jsonb->>'ref';
+-- Proposing another input on the same document must neither navigate
+-- nor transfer the first target's signed classification to the second.
+select public.drive_chat_use_binding(:'owner_id',:'main_client',:'task_ref',1,1,:'second_ref','t1','certificate',
+ 'https://docs.example.org') next_binding \gset
+select is(:'next_binding'::jsonb,:'binding'::jsonb||'{"frame":"https://docs.example.org","field":"certificate"}',
+ 'a second child frame and named field can be proposed on the same live tab');
+select public.drive_task_request(:'owner_id',:'task_ref',:'main_client',:'next_binding','send','screen_lock',
+ :'proposal_expiry') next_proposal \gset
+select ok(:'next_proposal'::jsonb->>'ref'<>:'proposal'::jsonb->>'ref' and
+ :'next_proposal'::jsonb->>'digest'<>:'proposal'::jsonb->>'digest','the second operation receives its own identity');
+select ok(r.state='classifying' and not lemma_life.drive_request_live(t,r)
+ and r.binding->>'recipient'=r.ref,'the previous field classification gives the next proposal no authority')
+ from lemma_life.drive_tasks t join lemma_life.drive_requests_all r on t.id=r.task_id
+ where t.id=:'task_id' and r.ref=:'next_proposal'::jsonb->>'ref';
+update lemma_life.drive_task_grants set revoked=clock_timestamp()
+ where task_id=:'task_id' and resource='site' and generation=1;
+select ok(not lemma_life.drive_request_live(t,r),'site withdrawal blocks the previously classified file use')
+ from lemma_life.drive_tasks t join lemma_life.drive_requests_all r on t.id=r.task_id
+ where t.id=:'task_id' and r.ref=:'proposal'::jsonb->>'ref';
+select is(public.drive_chat_use_binding(:'owner_id',:'main_client',:'task_ref',1,1,:'second_ref','t1','transcript',
+ 'https://child.example.org'),null::jsonb,'a withdrawn site cannot anchor another file proposal');
 select * from finish();
 rollback;

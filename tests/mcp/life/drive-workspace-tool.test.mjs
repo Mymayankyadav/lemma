@@ -5,13 +5,13 @@ import {driveWorkspace} from '../../../supabase/functions/mcp/drive/tool-workspa
 const caller={owner:crypto.randomUUID(),client:crypto.randomUUID(),session:crypto.randomUUID(),expiresAt:2_000_000_000};
 const signal=new AbortController().signal,base={task_ref:'task_00001',generation:3},key=crypto.randomUUID();
 const version='version_001',sha256='c'.repeat(64),file='file_00001',expires=new Date(Date.now()+120_000).toISOString();
-const binding={tab_ref:'t1',tab_version:5,profile:'private',site:'https://example.org',recipient:'recipient',
+const binding={tab_ref:'t1',tab_version:5,profile:'private',site:'https://example.org',recipient:'pending',
   frame:'top',field:'upload',file_ref:file,file_version:2,generation:3};
 const request={ref:'request_01',revision:1,digest:sha256};
 const run=(db,args)=>driveWorkspace(db,caller,key,{...base,...args},signal);
 const proposal={op:'propose_use',version,tab_ref:'t1',field:'upload'};
 const offer={op:'offer',name:'notes.txt',mime:'text/plain',size:8,sha256,purpose:'derived'};
-function fixture(role='worker',failure) {
+function fixture(role='worker',failure,frame='top') {
   const calls=[],member={kind:'participant',ref:'actor_00001',task:base.task_ref,role,display_name:'Writer',
     host_capabilities:[],state:failure==='revoked'?'revoked':'active',epoch:2,joined:'2026-12-12T00:00:00Z'};
   const path='staging/task_00001/file_00001/version_001';
@@ -28,9 +28,12 @@ function fixture(role='worker',failure) {
     if(name==='drive_file_offer')return {data:{file,version,path,expires,authorization_expires:expires}};
     if(name==='drive_file_upload_target')return {data:{path,expires}};
     if(name==='drive_file_list')return {data:[]};
-    if(name==='drive_chat_use_binding')return {data:failure==='grant'?null:binding};
+    if(name==='drive_chat_use_binding'){
+      assert.equal(args.p_frame,frame);
+      return {data:failure==='grant'?null:{...binding,frame:failure==='mismatch'?'top':frame}};
+    }
     if(name==='drive_task_request') {
-      assert.deepEqual(args.p_binding,binding);return {data:{...request,url:'never released'}};
+      assert.deepEqual(args.p_binding,{...binding,frame});return {data:{...request,url:'never released',pending_classifications:[binding],policy_facts:[]}};
     }
     assert.fail('unexpected RPC '+name);
   }};
@@ -60,8 +63,33 @@ test('propose_use binds trusted live fields and releases only the new request re
   for(const role of ['worker','reviewer','security'])assert.equal((await run(fixture(role),proposal)).code,'denied');
   for(const extra of [{profile:'personal'},{site:'https://other.invalid'},{recipient:'arbitrary'}])
     assert.equal((await run(fixture('main'),{...proposal,...extra})).code,'denied');
+  for(const extra of [{field:''},{field:'n'.repeat(129)},{field:{name:'input'}},{selector:'#field'},
+    {policy_request:request},{policy_facts:[]},{pending_classifications:[]},{upload_url:'https://example.org/'}]) {
+    const db=fixture('main');
+    assert.equal((await run(db,{...proposal,...extra})).code,'denied');
+    assert.ok(!db.calls.includes('drive_chat_use_binding'));
+    assert.ok(!db.calls.includes('drive_task_request'));
+  }
   assert.equal((await run(fixture('main','grant'),proposal)).code,'denied');
   assert.match((await run(fixture('main','phone'),proposal)).details.update_hint,/needs an update/);
+});
+test('an exact proposed child frame receives no authority and never supplies the recipient',async()=>{
+  for(const frame of ['top','https://child.example.org','https://child.example.org:8443']){
+    const db=fixture('main',undefined,frame);
+    assert.deepEqual(await run(db,{...proposal,frame}),{value:request});
+    assert.deepEqual(db.calls.filter(n=>n==='sign'||n==='drive_task_request'),['drive_task_request']);
+  }
+  const frame='https://child.example.org';
+  const mismatch=fixture('main','mismatch',frame);
+  assert.equal((await run(mismatch,{...proposal,frame})).code,'denied');
+  assert.ok(!mismatch.calls.includes('drive_task_request'));
+  for(const frame of ['','http://child.example.org','https://name@child.example.org','https://child.example.org/',
+    'https://child.example.org/path','https://child.example.org?x','https://child.example.org#x',
+    'https://child.example.org:443','https://CHILD.example.org','https://'+('a'.repeat(121)),null]) {
+    const db=fixture('main',undefined,frame);
+    assert.equal((await run(db,{...proposal,frame})).code,'denied');
+    assert.ok(!db.calls.includes('drive_chat_use_binding'));
+  }
 });
 test('revocation, stop and stale participants prevent every Workspace operation before file lookup',async()=>{
   for(const op of [offer,proposal,{op:'versions'},{op:'read',version}])for(const failure of ['revoked','stop','old','missing']) {

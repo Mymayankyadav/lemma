@@ -2,7 +2,12 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(80);
+select plan(111);
+select ok((select count(*)=4 and bool_and(has_function_privilege('service_role',p.oid,'EXECUTE')
+ and not has_function_privilege('anon',p.oid,'EXECUTE') and not has_function_privilege('authenticated',p.oid,'EXECUTE'))
+ from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in
+ ('drive_file_offer','drive_file_read','drive_file_list','drive_file_upload_target')),
+ 'All four compatible file RPCs retain OS-L63 service-only execution');
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -68,10 +73,89 @@ select public.drive_task_grant(:'owner',:'task',:'member',1,'file',:'file_ref','
 select '{"profile":"personal","tab_version":1,"site":"https://fixture.invalid","frame":"top","recipient":"admissions","field":"transcript"}'::jsonb as snapshot \gset
 select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||'{"policy_facts":[]}');
 select :'snapshot'::jsonb||jsonb_build_object('tab_ref','t1','generation',1,'file_ref',:'file_ref','file_version',1) as binding \gset
-select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes') as req \gset
 select jsonb_build_object('task',:'task','domain','drive-decision-v1','action','approve','statement_id',gen_random_uuid(),
  'device_id',:'phone','key_id',:'approval_key','enrollment_id',:'enrollment','generation',1,'expires_at',now()+interval '2 minutes') as auth \gset
+select jsonb_build_object('resource','file','resource_ref',:'file_ref','file_version',1,'access','upload') as scope \gset
+select :'auth'::jsonb||jsonb_build_object('domain','drive-participant-v1','action','grant_scope',
+ 'ref',p.ref,'revision',p.epoch,'digest',lemma_life.drive_participant_digest(t,p),'scope',:'scope'::jsonb,'statement_id',gen_random_uuid()) as current_scope
+ from lemma_life.drive_tasks t join lemma_life.drive_task_participants p on p.task_id=t.id where t.id=:'tid' and p.id=:'mid' \gset
+select public.drive_owner_apply(:'owner',:'sid',:'current_scope')->>'grant' as exact_grant \gset
+select public.drive_owner_apply(:'owner',:'sid',:'current_scope'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),
+ 'scope',jsonb_build_object('resource','site','resource_ref',:'browser','site','https://fixture.invalid','access','read_page')))->>'grant' as request_site_grant \gset
+savepoint site_required;
+update lemma_life.drive_task_grants set revoked=clock_timestamp() where ref=:'request_site_grant';
+select throws_ok(format('select public.drive_task_request(%L,%L,%L,%L,%L,%L,now()+interval ''3 minutes'')',
+ :'owner',:'task',:'main_client',:'binding','send','screen_lock'),'42501',null,'An exact live site grant is required for staging');
+rollback to site_required;
+savepoint file_required;
+update lemma_life.drive_task_grants set revoked=clock_timestamp() where ref=:'exact_grant';
+select throws_ok(format('select public.drive_task_request(%L,%L,%L,%L,%L,%L,now()+interval ''3 minutes'')',
+ :'owner',:'task',:'main_client',:'binding','send','screen_lock'),'42501',null,'Legacy file grants alone cannot stage an approved send');
+rollback to file_required;
+select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes') as req \gset
+select :'snapshot'::jsonb||jsonb_build_object('recipient',:'req'::jsonb->>'ref') as snapshot \gset
 select :'auth'::jsonb||:'req'::jsonb as statement \gset
+savepoint before_classification;
+update lemma_life.drive_task_grants set expires=now()-interval '1 second' where ref=:'request_site_grant';
+select throws_ok(format('select public.drive_task_tab(%L,%L,1,%L,%L)',:'owner',:'task','t1',:'snapshot'::jsonb||
+ jsonb_build_object('policy_facts','[]'::jsonb,'policy_request',:'req'::jsonb)),
+ '42501',null,'An expired site scope blocks classification');
+rollback to before_classification;
+select ok((select lemma_life.drive_phone_status(t,:'phone',:'sid')->'requests'='[]'::jsonb and
+ lemma_life.drive_phone_status(t,:'phone',:'sid')#>>'{pending_classifications,0,digest}'=:'req'::jsonb->>'digest'
+ from lemma_life.drive_tasks t where id=:'tid'),'Bare page facts only stage an inert proposal');
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'statement'),
+ '42501',null,'The Owner cannot approve an unclassified proposal');
+select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',
+ (:'statement'::jsonb-'enrollment_id')||jsonb_build_object('domain','lemma.drive-device.v1',
+ 'key_id',:'transport_key','action','claim')),'42501',null,'Unclassified request cannot be claimed');
+select throws_ok(format('select public.drive_task_tab(%L,%L,1,%L,%L)',:'owner',:'task','t1',:'snapshot'::jsonb||
+ jsonb_build_object('policy_facts','[]'::jsonb,'policy_request',:'req'::jsonb||'{"revision":2}')),
+ '42501',null,'Unknown policy revision refused');
+select throws_ok(format('select public.drive_task_tab(%L,%L,1,%L,%L)',:'owner',:'task','t1',:'snapshot'::jsonb||
+ jsonb_build_object('policy_facts','[]'::jsonb,'policy_request',:'req'::jsonb||jsonb_build_object('digest',repeat('f',64)))),
+ '42501',null,'A classification for another digest is refused');
+select throws_ok(format('select public.drive_task_tab(%L,%L,1,%L,%L)',:'owner',:'task','t1',:'snapshot'::jsonb||
+ jsonb_build_object('field','different','policy_facts','[]'::jsonb,'policy_request',:'req'::jsonb)),
+ '42501',null,'A classification for another target field is refused');
+select throws_ok(format('select public.drive_task_tab(%L,%L,1,%L,%L)',:'owner',:'task','t1',:'snapshot'::jsonb||
+ jsonb_build_object('recipient','old_request','policy_facts','[]'::jsonb,'policy_request',:'req'::jsonb)),
+ '42501',null,'The recipient must equal this request identifier');
+select throws_ok(format('select public.drive_task_tab(%L,%L,1,%L,%L)',:'owner',:'task','t1',:'snapshot'::jsonb||
+ jsonb_build_object('frame','https://child.example.org','policy_facts','[]'::jsonb,'policy_request',:'req'::jsonb)),
+ '42501',null,'The frame must match this request');
+select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||
+ jsonb_build_object('policy_request',:'req'::jsonb,'policy_facts','[]'::jsonb));
+savepoint before_approval;
+update lemma_life.drive_task_grants set revoked=clock_timestamp() where ref=:'request_site_grant';
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'statement'),
+ '42501',null,'A revoked exact site scope blocks approval');
+rollback to before_approval;
+savepoint first_main;
+select public.drive_task_create(:'owner','Companion','Find a programme',null,now()+interval '1 day') as companion \gset
+select jsonb_build_object('domain','lemma.drive-device.v1','device_id',:'phone','key_id',:'transport_key',
+ 'statement_id',gen_random_uuid(),'expires_at',now()+interval '1 minute','action','invite','task',:'companion',
+ 'args','{"role":"main","inputs":[],"output":null,"reports_to":null}'::jsonb) as invite_main \gset
+select throws_ok(format('select public.drive_phone_workers(%L,%L,%L)',:'owner',:'sid',jsonb_set(:'invite_main','{args,inputs}','["photo_001"]')),
+ '42501',null,'A Main invite never transfers files');
+select throws_ok(format('select public.drive_phone_workers(%L,%L,%L)',:'owner',:'sid',jsonb_set(:'invite_main','{args,output}','"source"')),
+ '42501',null,'A Main invite never grants an output');
+select throws_ok(format('select public.drive_phone_workers(%L,%L,%L)',:'owner',:'sid',jsonb_set(:'invite_main','{args,reports_to}','"manager_001"')),
+ '42501',null,'No reporting line can be asserted for Main');
+select public.drive_phone_workers(:'owner',:'sid',:'invite_main') as issued_main \gset
+select ok((:'issued_main'::jsonb->>'expires_at')::timestamptz>now(),'Main invitation has the authoritative expiry');
+select public.drive_task_join(:'owner',:'companion',:'other_client',:'issued_main'::jsonb->>'invitation','Ari','{}') as queued \gset
+select is((select state from lemma_life.drive_task_participants where ref=:'queued'),'requested','A verified join waits for the Owner');
+select throws_ok(format('select public.drive_phone_workers(%L,%L,%L)',:'owner',:'sid',:'invite_main'::jsonb||
+ jsonb_build_object('statement_id',gen_random_uuid())),'42501',null,'Requested Main blocks a second invitation');
+select public.drive_owner_apply(:'owner',:'sid',:'auth'::jsonb||jsonb_build_object('task',t.ref,'generation',t.generation,
+ 'domain','drive-participant-v1','ref',p.ref,'revision',p.epoch,'digest',lemma_life.drive_participant_digest(t,p),
+ 'action','confirm','statement_id',gen_random_uuid()))
+ from lemma_life.drive_task_participants p join lemma_life.drive_tasks t on t.id=p.task_id where p.ref=:'queued';
+select is((select state from lemma_life.drive_task_participants where ref=:'queued'),'active','Only per-use confirmation activates Main');
+select throws_ok(format('select public.drive_phone_workers(%L,%L,%L)',:'owner',:'sid',:'invite_main'::jsonb||
+ jsonb_build_object('statement_id',gen_random_uuid())),'42501',null,'Active Main blocks another invitation');
+rollback to first_main;
 select set_config('request.jwt.claims',jsonb_build_object('iss','https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1',
  'aud','authenticated','role','authenticated','is_anonymous',false,'sub',:'owner','session_id',:'sid')::text,true);
 set local role authenticated;
@@ -204,12 +288,6 @@ update lemma_life.drive_device_capabilities set capabilities=array['drive_task_v
 select is(lemma_life.drive_require_device(:'owner',:'sid',:'statement',true),:'phone'::uuid,
  'The task capability is negotiated separately from tab opening');
 rollback to separate_features;
-select :'auth'::jsonb||jsonb_build_object('domain','drive-participant-v1','action','grant_scope',
- 'ref',p.ref,'revision',p.epoch,'digest',lemma_life.drive_participant_digest(t,p),'scope',:'scope'::jsonb,'statement_id',gen_random_uuid()) as current_scope
- from lemma_life.drive_tasks t join lemma_life.drive_task_participants p on p.task_id=t.id where t.id=:'tid' and p.id=:'mid' \gset
-select public.drive_owner_apply(:'owner',:'sid',:'current_scope')->>'grant' as exact_grant \gset
-select public.drive_owner_apply(:'owner',:'sid',:'current_scope'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),
- 'scope',jsonb_build_object('resource','site','resource_ref',:'browser','site','https://fixture.invalid','access','read_page')));
 select is(public.drive_owner_apply(:'owner',:'sid',:'statement')->>'outcome','approved','Phone signs one approval');
 select is(public.drive_owner_apply(:'owner',:'sid',:'statement'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),'action','deny'))->>'outcome','approved','Inbox and chat return same decision');
 set local role authenticated;
@@ -219,6 +297,21 @@ select is(:'open_cards'::int,0,'No stale action or Inbox history after a decisio
 select is((select count(*) from lemma_life.drive_task_decisions),1::bigint,'Second decision never inserted');
 select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'statement'::jsonb||jsonb_build_object('digest',repeat('f',64))),'42501',null,'Another digest refused');
 select (:'statement'::jsonb-'enrollment_id')||jsonb_build_object('domain','lemma.drive-device.v1','key_id',:'transport_key','action','claim') as claim_statement \gset
+savepoint changed_browser_policy;
+update public.life_policy set generation=generation+1 where user_id=:'owner';
+select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'claim_statement'),
+ '42501',null,'An old Drive cannot dispatch after the Life policy generation changes');
+rollback to changed_browser_policy;
+savepoint before_claim_removed_key;
+update public.app_device_approval_keys set retired_at=clock_timestamp() where id=:'enrollment';
+select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'claim_statement'),
+ '42501',null,'Rotating the approval key blocks a fresh claim');
+rollback to before_claim_removed_key;
+savepoint before_claim;
+update lemma_life.drive_task_grants set expires=now()-interval '1 second' where ref=:'request_site_grant';
+select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'claim_statement'),
+ '42501',null,'An expired site scope blocks dispatch after approval');
+rollback to before_claim;
 savepoint no_claim;
 delete from lemma_life.drive_device_capabilities where device_id=:'phone';
 select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'claim_statement'),
@@ -252,6 +345,11 @@ update lemma_life.drive_task_requests set expires=now()-interval '1 minute' wher
 select throws_ok(format('select public.drive_claim_file(%L,%L,%L,true)',:'owner',:'sid',:'read_claim'),
  '42501',null,'A past request deadline blocks release');
 rollback to expired_request;
+savepoint revoked_site;
+update lemma_life.drive_task_grants set revoked=clock_timestamp() where ref=:'request_site_grant';
+select throws_ok(format('select public.drive_claim_file(%L,%L,%L,true)',:'owner',:'sid',:'read_claim'),
+ '42501',null,'A revoked site scope blocks release even after claiming');
+rollback to revoked_site;
 savepoint revoked_grant;
 update lemma_life.drive_task_grants set revoked=clock_timestamp() where ref=:'exact_grant';
 select throws_ok(format('select public.drive_claim_file(%L,%L,%L,true)',:'owner',:'sid',:'read_claim'),
@@ -266,8 +364,8 @@ select is(public.drive_claim_file(:'owner',:'sid',:'read_claim',false)->>'sha256
 select is(public.drive_claim_file(:'owner',:'sid',:'read_claim',true)->>'path','admitted/one','Only one release after checking the live claim again');
 select throws_ok(format('select public.drive_claim_file(%L,%L,%L,true)',:'owner',:'sid',:'read_claim'),
  '42501',null,'A second release after a crash cannot cause a second upload');
-select ok((select lemma_life.drive_phone_status(t)#>>'{requests,0,claim}'=:'ticket' and
- lemma_life.drive_phone_status(t)#>>'{requests,0,released}'='true' from lemma_life.drive_tasks t where id=:'tid'),
+select ok((select lemma_life.drive_phone_status(t,:'phone',:'sid')#>>'{requests,0,claim}'=:'ticket' and
+ lemma_life.drive_phone_status(t,:'phone',:'sid')#>>'{requests,0,released}'='true' from lemma_life.drive_tasks t where id=:'tid'),
  'An enrolled phone recovers the original claim and release marker without storing local history');
 select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'read_claim'::jsonb||
  '{"action":"receipt","outcome":"confirmed","policy_facts":[]}'),'42501',null,'A signature alone cannot prove file assignment');
@@ -280,26 +378,58 @@ select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner'
 select :'claim_statement'::jsonb||jsonb_build_object('action','receipt','claim',:'ticket','outcome','uncertain') as receipt \gset
 select is(public.drive_phone_execution(:'owner',:'sid',:'receipt')->>'outcome','uncertain','Uncertain receipt recorded');
 select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'claim_statement'),'42501',null,'Never retry uncertain execution');
+savepoint reconcile_revoked;
+update lemma_life.drive_task_grants set revoked=clock_timestamp() where ref=:'request_site_grant';
+select ok((select not (lemma_life.drive_phone_status(t,:'phone',:'sid')#>'{requests,0}')?'claim'
+ from lemma_life.drive_tasks t where id=:'tid'),'A revoked assignment cannot be recovered as live authority');
+select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'receipt'::jsonb||
+ '{"action":"reconcile","outcome":"confirmed","policy_facts":[],"evidence":{"name":"transcript.pdf","size":100}}'),
+ '42501',null,'Reconciliation cannot confirm after site revocation');
+rollback to reconcile_revoked;
 select is(public.drive_phone_execution(:'owner',:'sid',:'receipt'::jsonb||'{"action":"reconcile","outcome":"confirmed","policy_facts":[],"evidence":{"name":"transcript.pdf","size":100,"acknowledgement":"Received"}}')->>'outcome','confirmed','Reconciliation on original claim');
 select is((select count(*) from lemma_life.drive_task_claims),1::bigint,'No second dispatch on reconciliation');
+-- The first assignment is complete. A second input on the same document
+-- can be proposed without a tab reset but cannot inherit the first proof.
+savepoint next_input;
+select :'binding'::jsonb||'{"frame":"https://forms.example.org","field":"photo"}' as next_binding \gset
+select public.drive_task_request(:'owner',:'task',:'main_client',:'next_binding','send','screen_lock',now()+interval '3 minutes') as next_request \gset
+select is((select state from lemma_life.drive_task_requests where ref=:'next_request'::jsonb->>'ref'),'classifying',
+ 'A different input on the same document starts inert');
+select throws_ok(format('select public.drive_task_tab(%L,%L,1,%L,%L)',:'owner',:'task','t1',:'snapshot'::jsonb||
+ jsonb_build_object('recipient',:'next_request'::jsonb->>'ref','policy_request',:'next_request'::jsonb,'policy_facts','[]'::jsonb)),
+ '42501',null,'The previous frame and field cannot authorize the second input');
+select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||'{"frame":"https://forms.example.org","field":"photo"}'||
+ jsonb_build_object('recipient',:'next_request'::jsonb->>'ref','policy_request',:'next_request'::jsonb,'policy_facts','[]'::jsonb));
+select is((select state from lemma_life.drive_task_requests where ref=:'next_request'::jsonb->>'ref'),'waiting',
+ 'Only a new signed classification of that exact target makes it actionable');
+rollback to next_input;
 select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes') as first \gset
 select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes',:'first'::jsonb->>'ref') as replaced \gset
+select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||
+ jsonb_build_object('recipient',:'replaced'::jsonb->>'ref','policy_request',:'replaced'::jsonb,'policy_facts','[]'::jsonb));
 select is((:'replaced'::jsonb->>'revision')::int,2,'Replacement has next revision');
 select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'auth'::jsonb||:'first'::jsonb),'42501',null,'Old signed revision refused');
-select public.drive_task_tab(:'owner',:'task',1,'t2',:'snapshot'::jsonb||'{"profile":"private","policy_facts":[]}');
-select public.drive_task_request(:'owner',:'task',:'main_client',:'binding'::jsonb||'{"tab_ref":"t2","profile":"private"}','send','screen_lock',now()+interval '3 minutes') as private_req \gset
-select public.drive_owner_apply(:'owner',:'sid',:'auth'::jsonb||:'private_req'::jsonb);
-select public.drive_phone_execution(:'owner',:'sid',:'claim_statement'::jsonb||:'private_req'::jsonb)->>'claim' as private_claim \gset
-select public.drive_phone_execution(:'owner',:'sid',:'receipt'::jsonb||:'private_req'::jsonb||jsonb_build_object('claim',:'private_claim'));
-select is((select count(*) from lemma_life.drive_task_transient where tab_ref='t2'),5::bigint,'Private tab, request, decision, claim and receipt are all transient');
-select public.drive_task_tab(:'owner',:'task',1,'t2',null);
-select ok(not exists(select 1 from lemma_life.drive_task_transient where tab_ref='t2')
- and not exists(select 1 from lemma_life.drive_task_requests where ref=:'private_req'::jsonb->>'ref')
- and not exists(select 1 from lemma_life.drive_task_receipts where claim=:'private_claim'),'Nothing private remains');
+savepoint admitted_new_version;
+select is((select state from lemma_life.drive_task_requests where ref=:'replaced'::jsonb->>'ref' and revision=2),'waiting','The classified replacement is still live before a file change');
 insert into lemma_life.drive_task_file_versions(task_id,file_id,version,sha256,size,mime,purpose,offered_by,generation,staging_path,object_path,staged,admitted,admitted_by,expires)
  values(:'tid',:'fid',2,repeat('b',64),100,'application/pdf','source',:'mid',1,'staging/two','admitted/two',now(),now(),:'mid',now()+interval '1 hour');
 select is((select state from lemma_life.drive_task_requests where ref=:'replaced'::jsonb->>'ref' and revision=2),'stale','New file version stales the pending request');
 select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'auth'::jsonb||:'replaced'::jsonb),'42501',null,'No approval or send after version change');
+rollback to admitted_new_version;
+select public.drive_task_tab(:'owner',:'task',1,'t2',:'snapshot'::jsonb||'{"profile":"private","policy_facts":[]}');
+select public.drive_owner_apply(:'owner',:'sid',:'current_scope'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),
+ 'scope',jsonb_build_object('resource','site','resource_ref',:'browser','site','https://fixture.invalid','access','read_page')));
+select public.drive_task_request(:'owner',:'task',:'main_client',:'binding'::jsonb||'{"tab_ref":"t2","profile":"private"}','send','screen_lock',now()+interval '3 minutes') as private_req \gset
+select public.drive_task_tab(:'owner',:'task',1,'t2',:'snapshot'::jsonb||'{"profile":"private"}'||
+ jsonb_build_object('recipient',:'private_req'::jsonb->>'ref','policy_request',:'private_req'::jsonb,'policy_facts','[]'::jsonb));
+select public.drive_owner_apply(:'owner',:'sid',:'auth'::jsonb||:'private_req'::jsonb);
+select public.drive_phone_execution(:'owner',:'sid',:'claim_statement'::jsonb||:'private_req'::jsonb)->>'claim' as private_claim \gset
+select public.drive_phone_execution(:'owner',:'sid',:'receipt'::jsonb||:'private_req'::jsonb||jsonb_build_object('claim',:'private_claim'));
+select is((select count(*) from lemma_life.drive_task_transient where tab_ref='t2'),6::bigint,'Private tab, site scope, request, decision, claim and receipt are all transient');
+select public.drive_task_tab(:'owner',:'task',1,'t2',null);
+select ok(not exists(select 1 from lemma_life.drive_task_transient where tab_ref='t2')
+ and not exists(select 1 from lemma_life.drive_task_requests where ref=:'private_req'::jsonb->>'ref')
+ and not exists(select 1 from lemma_life.drive_task_receipts where claim=:'private_claim'),'Nothing private remains');
 select is((select count(*) from lemma_life.drive_action_audit where task_id=:'tid' and kind='send'),7::bigint,'Each decision, claim, receipt or reconciliation writes one audit entry');
 select ok(not exists(select 1 from lemma_life.drive_action_audit a where a.registrable_domain is not null
  or to_jsonb(a)::text ~ 'fixture.invalid|transcript|admissions|private|https:'),

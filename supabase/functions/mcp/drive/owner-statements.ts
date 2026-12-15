@@ -96,7 +96,9 @@ function deviceArgs(op:string,args:JsonObject):JsonObject|null {
       if (!keys(args,['tab_ref','generation','snapshot']) || !integer(generation) ||
           typeof tab_ref!=='string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(tab_ref)) return null;
       if (snapshot===null) return args;
-      if (!isObject(snapshot) || !matchesInput(snapshotSchema as InputSchema,snapshot)) return null;
+      if (!isObject(snapshot) || !matchesInput(snapshotSchema as unknown as InputSchema,snapshot) ||
+          ('policy_request' in snapshot && (!isObject(snapshot.policy_request) || !Array.isArray(snapshot.policy_facts) ||
+            !validRevision({...snapshot.policy_request,generation})))) return null;
       const {profile,tab_version,site,frame,field,recipient,policy_facts}=snapshot;
       if (Array.isArray(policy_facts) && new Set(policy_facts).size!==policy_facts.length) return null;
       return validBinding({tab_ref,generation,profile,tab_version,site,frame,field,recipient}) ? args : null;
@@ -111,6 +113,8 @@ function deviceArgs(op:string,args:JsonObject):JsonObject|null {
       return {...context,to,body:eventBody(answer_to ? {kind:'answer',text,answer_to} : {kind:'message',text})};
     }
     case 'invite':
+      if (args.role==='main') return keys(args,['role','inputs','output','reports_to']) &&
+        Array.isArray(args.inputs) && !args.inputs.length && args.output===null && args.reports_to===null ? args : null;
       return keys(args,['role','inputs','output','reports_to']) && typeof args.role==='string' &&
         ['worker','reviewer','workspace'].includes(args.role) && Array.isArray(args.inputs) && args.inputs.length<=100 &&
         args.inputs.every(isDriveRef) && typeof args.output==='string' && ['derived','checkpoint','export'].includes(args.output) &&

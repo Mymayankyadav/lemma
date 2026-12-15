@@ -1,26 +1,36 @@
--- Resolve a device-confirmed field and a concrete admitted version. Never
+-- Bind an inert field proposal to an active tab and admitted version. Never
 -- accept profile, destination, recipient or a storage path from the caller.
 create function public.drive_chat_use_binding(p_owner uuid,p_client uuid,p_task text,p_generation integer,p_epoch integer,
- p_version text,p_tab text,p_field text) returns jsonb language plpgsql security definer set search_path='' as $$
+ p_version text,p_tab text,p_field text,p_frame text default 'top') returns jsonb language plpgsql security definer set search_path='' as $$
 declare t lemma_life.drive_tasks; actor lemma_life.drive_task_participants; binding jsonb;
 begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  actor:=lemma_life.drive_chat_actor(t,p_client,p_generation,p_epoch);
- if actor.role not in ('main','workspace') then return null; end if;
+ if actor.role not in ('main','workspace') or p_frame is null or length(p_frame)>128 then return null; end if;
+ -- Canonical URL equality is checked before this service-only RPC. Refuse
+ -- paths, credentials and non-HTTPS origins at the database boundary too.
+ if p_frame<>'top' and (p_frame!~'^https://([a-z0-9.-]+|\[[0-9a-f:]+\])(:[0-9]{1,5})?$'
+   or p_frame~':(443|0[0-9]+)$'
+   or substring(p_frame from ':([0-9]{1,5})$')::integer>65535) then return null; end if;
  select jsonb_build_object('tab_ref',x.ref,'profile',x.payload->'profile','tab_version',x.payload->'tab_version',
-   'site',x.payload->'site','frame',x.payload->'frame','field',x.payload->'field','recipient',x.payload->'recipient',
+   'site',x.payload->'site','frame',p_frame,'field',p_field,'recipient','pending',
    'file_ref',f.ref,'file_version',v.version,'generation',t.generation) into binding
  from lemma_life.drive_task_transient x
  join lemma_life.drive_task_file_versions v on v.task_id=t.id and v.ref=p_version
  join lemma_life.drive_task_files f on f.task_id=t.id and f.id=v.file_id
  where x.task_id=t.id and x.generation=t.generation and x.category='tab' and x.ref=p_tab
-  and x.expires>clock_timestamp() and x.payload->>'field'=p_field and v.admitted is not null;
- if binding is null or lemma_life.drive_binding_live(t,actor.ref,binding) is not true then return null; end if;
+  and x.expires>clock_timestamp() and v.admitted is not null and x.current_tab
+  and char_length(p_field) between 1 and 128;
+ -- Do not copy a previous operation's target or recipient into a new use.
+ -- drive_task_request stamps the new opaque recipient before hashing.
+ -- The exact field name or fallback id is an inert proposal. The phone
+ -- must classify this exact request revision before it becomes actionable.
+ if binding is null or lemma_life.drive_proposal_live(t,actor.ref,binding) is not true then return null; end if;
  return binding;
 end
 $$;
-revoke all on function public.drive_chat_use_binding(uuid,uuid,text,integer,integer,text,text,text) from public,anon,authenticated;
-grant execute on function public.drive_chat_use_binding(uuid,uuid,text,integer,integer,text,text,text) to service_role;
+revoke all on function public.drive_chat_use_binding(uuid,uuid,text,integer,integer,text,text,text,text) from public,anon,authenticated;
+grant execute on function public.drive_chat_use_binding(uuid,uuid,text,integer,integer,text,text,text,text) to service_role;
 
 -- A workspace manager admits staged bytes. A reviewer checks an already
 -- admitted version under a read grant. Neither stage is an owner decision.

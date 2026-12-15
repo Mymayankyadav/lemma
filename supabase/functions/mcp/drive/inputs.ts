@@ -38,12 +38,12 @@ export const driveTools = {
     ),
   },
   drive_workspace:{
-    description:'Offer one staged file, list versions, read one granted version or propose its use in a live field. Only the service admits a version. A proposal grants no access.',
+    description:'Offer one staged file, list versions, read one granted version or propose its use by the exact file input name (id only when unnamed). The optional frame is top or the exact HTTPS child origin. Only the service admits a version. A proposal grants no access.',
     inputSchema:operations(
       arm('offer',{...task,name:text(120),sha256:digest,size:integer(1,20*1024*1024),
         mime:choice('application/pdf','image/jpeg','image/png','image/webp','text/plain'),purpose,file:ref},['file']),
       arm('read',{...task,version:ref}),
-      arm('propose_use',{...task,version:ref,tab_ref:tab,field:text(128),replace:ref},['replace']),
+      arm('propose_use',{...task,version:ref,tab_ref:tab,field:text(128),frame:text(128),replace:ref},['frame','replace']),
       arm('versions',task),
     ),
   },
@@ -61,6 +61,13 @@ export type DriveTool=keyof typeof driveTools;
 export const isDriveTool=(name:string):name is DriveTool=>Object.hasOwn(driveTools,name);
 export function validDriveInput(name:DriveTool,value:unknown):value is JsonObject {
   if (!isObject(value) || !matchesInput(driveTools[name].inputSchema,value)) return false;
+  if (value.op==='propose_use' && value.frame!==undefined && value.frame!=='top') {
+    if (typeof value.frame!=='string') return false;
+    try {
+      const frame=new URL(value.frame);
+      return frame.protocol==='https:' && frame.origin===value.frame;
+    } catch {return false;}
+  }
   if (value.op==='assess') return (value.assessment==='need_fact')===Object.hasOwn(value,'fact');
   return true;
 }

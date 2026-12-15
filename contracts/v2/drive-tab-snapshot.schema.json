@@ -60,6 +60,31 @@
           "unverifiable_effect"
         ]
       }
+    },
+    "policy_request": {
+      "type": "object",
+      "title": "DrivePolicyRequest",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "ref",
+        "revision",
+        "digest"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [
