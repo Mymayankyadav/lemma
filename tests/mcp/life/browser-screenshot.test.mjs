@@ -141,3 +141,57 @@ test('a device signature covers the JPEG, release rechecks after download and MC
   assert.equal(denied.isError,true);assert.equal(denied.content.length,1);
   assert.equal(JSON.stringify(denied).includes(encoded),false);
 });
+
+test('the full 1 MB signed JPEG reaches Storage but an extra byte or a malformed signed envelope never does',async()=>{
+  // Keep a real complete scan, with legal APP2 segments to exercise the exact byte boundary.
+  const jpegAt=size=>{
+    const image=Buffer.alloc(size);
+    image.set(bytes.subarray(0,2));
+    let offset=2;
+    const end=size-bytes.length+2;
+    while (offset<end) {
+      const segment=Math.min(60_000,end-offset);
+      image.set([0xff,0xe2],offset);
+      image.writeUInt16BE(segment-2,offset+2);
+      offset+=segment;
+    }
+    image.set(bytes.subarray(2),offset);
+    return image;
+  };
+  const issued={kind:'screenshot',protocol_version:3,command_id:command,session_id:session,device_id:owner,
+    issued_at:'2026-12-03T10:00:00Z',expires_at:'2026-12-03T10:02:00Z',correlation_id:command,args:{marks:true}};
+  const {authority,signResult}=signDeviceResults(owner,issued);
+  const phone={p_owner:owner,p_auth_session:session};
+  const uploads=[];
+  let records=0;
+  const db={storage:{from:()=>({async upload(name,data,options){
+    assert.equal(name,browserScreenshotPath(owner,session,command));
+    assert.equal(options.upsert,false);
+    uploads.push(data.byteLength);
+    return {error:null};
+  }})},async rpc(name,params){
+    if(name==='life_phone_result_authority')return {data:authority};
+    assert.equal(name,'life_record_browser_v3_result');
+    assert.equal(params.p_payload.image.bytes,1_000_000);
+    assert.equal(Object.hasOwn(params.p_payload,'image_base64'),false);
+    records++;
+    return {data:true};
+  }};
+  const envelope=size=>({protocol_version:3,command_id:command,completed_at:'2026-12-03T10:01:00Z',outcome:'done',
+    payload:{...payload,image:{...payload.image,bytes:size}},image_base64:jpegAt(size).toString('base64')});
+  const send=body=>{
+    const exact=JSON.stringify(body);
+    return storeSignedPhoneResult(db,phone,exact,signResult(exact),signal);
+  };
+  const largest=envelope(1_000_000);
+  assert.ok(Buffer.byteLength(JSON.stringify(largest))>1024*1024);
+  for (const invalid of [envelope(1_000_001),{...largest,image_base64:largest.image_base64.slice(4)},
+    {...largest,extra:true},{...largest,image_base64:largest.image_base64.slice(0,-4)+'!!!!'}]) {
+    assert.equal(await send(invalid),400);
+  }
+  assert.deepEqual(uploads,[]);
+  assert.equal(records,0);
+  assert.equal(await send(largest),204);
+  assert.deepEqual(uploads,[1_000_000]);
+  assert.equal(records,1);
+});

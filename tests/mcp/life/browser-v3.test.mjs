@@ -360,3 +360,44 @@ test('pagination must advance and an act that names a target must carry its map'
   assert.equal(validDeviceCommand({...v1Act,protocol_version:3,args:{steps}}),false);
   assert.ok(validDeviceCommand({...v1Act,protocol_version:3,args:{steps,snapshot_ref:'live-map'}}));
 });
+
+test('released v3 batches record each safe action once, without typing or navigation secrets',async()=>{
+  const request=act([{go:'https://site.example/path?private#fragment'},tap,{key:'Tab'}, {type_focused:'private text'}]);
+  const command={...v1Act,session_id:session,correlation_id:key,protocol_version:3,
+    args:{steps:phoneBrowserArgs('act',request).steps}};
+  const payload={kind:'steps',page:{url:'https://site.example/',title:'Page',tab:'t1'},
+    results:command.args.steps.map((_,step_index)=>({step_index,outcome:'applied',
+      changed:{url:false,title:false,content:true},settled:true}))};
+  const result={protocol_version:3,command_id:command.command_id,completed_at:'2026-12-03T10:01:00Z',outcome:'done',payload};
+  const path='browser-screens/'+caller.owner+'/'+session+'/'+key+'.jpg';
+  for (const unavailable of [false,true]) {
+    const recorded=[];
+    let released=false;
+    const db={async rpc(name,params){
+      if (name==='life_browser_begin_v3') {
+        assert.deepEqual(params.p_families,['navigate','click','fill_text','fill_text']);
+        return {data:{command}};
+      }
+      if (name==='life_browser_poll') return {data:{state:'result',result}};
+      if (name==='life_browser_release') {
+        assert.equal(params.p_valid,true);
+        released=true;
+        return {data:{record_steps:true,screenshot_path:path,value:{session,status:'done',payload}}};
+      }
+      assert.equal(name,'life_browser_record_step_details');
+      assert.equal(released,true);
+      assert.equal(params.p_owner,caller.owner);
+      assert.equal(params.p_request_key,key);
+      if (unavailable) return {error:{code:'PGRST202'}};
+      recorded.push([params.p_position,params.p_kind,params.p_detail,params.p_screenshot_path]);
+      return {data:true};
+    }};
+    const response=await relayBrowser(db,caller,key,'browser_act',request,new AbortController().signal);
+    assert.equal(response.value.status,'done');
+    assert.deepEqual(recorded,unavailable?[]:[
+      [1,'go',{url:'https://site.example'},null],[2,'tap',tap.tap,path],
+      [3,'key',{key:'Tab',repeat:1},null],[4,'type_focused',{},null],
+    ]);
+    assert.doesNotMatch(JSON.stringify(recorded),/private|fragment/);
+  }
+});
