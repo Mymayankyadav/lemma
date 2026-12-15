@@ -20,3 +20,11 @@ Added `supabase/tests/os_l66_private_companion.sql` pgTAP assertions using synth
 - Tests: the new regressions and retained earlier assertions are present. Local checkout unavailable (GitHub DNS resolution failed); npm ci, Node, Vitest and disposable PostgreSQL/pgTAP could not run here. CI on the pushed head is the executable verification gate. Nothing left in the specified implementation findings.
 
 - CI follow-up: the first SQL fast-gate run also exposed an unrelated N94 parity fixture race: the queue's current item need not be its newly inserted card. The parity regression now selects and versions the actual current pending item while retaining the same replay/undo checks; the OS-L66 synthetic Personal rows now retain a valid `tab_ref` in their wire shape.
+
+### Verification and permanent SQL coverage — chat-414486#ixrs
+
+The signed ingress, live-only routing, Personal fallback and mixed-page reads passed 36 Node co-browse tests. The two Vitest contract tests passed. Generating the contracts again left the generated index unchanged, and TypeScript and the contract drift check passed.
+
+A fresh PostgreSQL 17.11 instance with pgTAP and synthetic Life owners applied all 326 branch migrations and passed all 63 assertions in `supabase/tests/os_l66_private_companion.sql`. The empty-page audit assertion now counts the audit rows independently of the saved baseline. The claimed hand-off closes explicitly before the ordinary attached list starts, and Stop begins with a separate live tab. Added assertions verify both preconditions. The retained assertions check table privileges, mixed Personal and Private pages, empty-page audit, expiration, close, Stop and immediate sibling-tab cleanup on grant revocation.
+
+The SQL CI gate discovers `tests/mcp/sql/os-l66-private-companion.mjs`. It applies the full migration chain in a disposable PostgreSQL 17 container and checks the plan and every numbered assertion, rejecting skipped or failed tests. Local verification exercised the same fixtures and result checks using native PostgreSQL. Docker itself is unavailable here, so CI verifies container setup. Nothing remains in the four requested rework findings. Control still owns deployment logging and backup review and cross-device verification.

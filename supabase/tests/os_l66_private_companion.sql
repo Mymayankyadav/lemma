@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap;
 set local search_path = public, extensions, pg_temp;
-select plan(61);
+select plan(63);
 
 select is((select relpersistence::text from pg_class where oid='lemma_life.private_companion_items'::regclass),'u','private table is unlogged');
 select ok((select relrowsecurity from pg_class where oid='lemma_life.private_companion_items'::regclass),'RLS enabled');
@@ -168,9 +168,9 @@ update os_l66_empty f set empty_page=public.private_companion_read(f.owner_id,f.
 reset role;
 select ok((select empty_page#>'{value,captures}'='[]'::jsonb
   and empty_page#>>'{value,has_more}'='false' from os_l66_empty),'zero-capture Private page succeeds');
-select is((select count(*)::integer-f.audit_before from lemma_life.private_companion_audit a
-  cross join os_l66_empty f where a.owner_id=f.owner_id and a.kind='captures'
-    and a.operation='read' and a.outcome='done'),1,'empty page writes exactly one categorical read audit');
+select is((select (select count(*)::integer from lemma_life.private_companion_audit a
+   where a.owner_id=f.owner_id and a.kind='captures' and a.operation='read' and a.outcome='done')
+   - f.audit_before from os_l66_empty f),1,'empty page writes exactly one categorical read audit');
 
 -- Mixed hand-off: three durable Personal slots and two live Private slots,
 -- with the page break falling immediately before the second Private capture.
@@ -248,6 +248,16 @@ select is((select result#>>'{details,gone}' from os_l66_mixed),'true','expired d
 select ok(not exists(select 1 from public.life_owner_captures c join os_l66_mixed f
   on c.id in (f.private_a,f.private_b)),'no Private capture in durable capture table');
 
+-- The preceding hand-off still owns one readable Private capture. Retire
+-- this tab through the same close path before counting the next fixture.
+set local role service_role;
+update os_l66_mixed f set removed=public.private_companion_close(f.owner_id,f.owner_session,f.session_id,
+  f.device_id,f.generation,null,f.key_id,decode(repeat('17',32),'hex'),'tab1');
+reset role;
+select ok((select removed>0 and not exists (
+  select 1 from lemma_life.private_companion_items i where i.owner_id=f.owner_id and i.id=f.private_a
+) from os_l66_mixed f),'previously claimed Private slot is retired before the next list');
+
 -- Ordinary attached capture list: 52 total items (51 Personal, one Private)
 -- require a merged first page and a coherent Personal-only second page.
 create temp table os_l66_attached as select f.*,gen_random_uuid() as attached_session,
@@ -319,8 +329,12 @@ select ok((select private_second->>'miss'='true'
 
 set local role service_role;
 update os_l66_test f set allowed=public.private_companion_put(f.owner_id,f.owner_session,f.session_id,f.device_id,f.generation,null,
-  f.key_id,decode(repeat('01',32),'hex'),'tab1',f.capture_id,'capture',f.capture,null);
+  f.key_id,decode(repeat('01',32),'hex'),'tab3',f.capture_id,'capture',
+  jsonb_set(f.capture,'{content,tab_ref}','"tab3"'),null);
 reset role;
+select ok((select allowed and exists (
+  select 1 from lemma_life.private_companion_items i where i.owner_id=f.owner_id and i.id=f.capture_id
+) from os_l66_test f),'Stop fixture starts with a live Private capture');
 update public.life_policy p set enabled=false,generation=p.generation+1 from os_l66_test f where p.user_id=f.owner_id;
 select is((select count(*)::integer from lemma_life.private_companion_items i join os_l66_test f on (i.owner_id,i.session_id)=(f.owner_id,f.session_id)),0,'Stop deletes items in the same transaction');
 select ok(not exists(select 1 from lemma_life.private_companion_audit a join os_l66_test f on a.owner_id=f.owner_id
