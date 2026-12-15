@@ -789,6 +789,12 @@ export type DriveParticipantState = "requested" | "active" | "revoked" | "closed
 
 export type DrivePolicyFact = "prohibited_destination" | "revoked_grant" | "raw_secrets" | "off_task_disclosure" | "untrusted_only" | "payment" | "order" | "final_declaration" | "submission" | "human_check" | "unsupported_sign_in" | "unverifiable_effect"
 
+export interface DrivePolicyRequest {
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+}
+
 export interface DriveQuestionEvent {
   readonly kind: "question"
   readonly id: string
@@ -853,6 +859,7 @@ export interface DriveTabSnapshot {
   readonly field: string
   readonly recipient: string
   readonly policy_facts?: ReadonlyArray<DrivePolicyFact>
+  readonly policy_request?: DrivePolicyRequest
 }
 
 export interface DriveTaskFileVersionRecord {

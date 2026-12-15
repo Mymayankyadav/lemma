@@ -157,7 +157,7 @@ test('a signed tab classification reaches live admission and a chat cannot repla
     const [result]=await rows('select public.'+name+'('+params.join(',')+') as data',...Object.values(args));
     return result;
   }};
-  const snapshot={profile:'private',tab_version:1,site:'https://example.org',frame:'top',field:'file',recipient:'admissions'};
+  const snapshot={profile:'private',tab_version:1,site:'https://example.org',frame:'top',field:'page',recipient:'https://example.org'};
   const urls=[];
   const storage={from(bucket){
     assert.equal(bucket,'drive-workspace');
@@ -174,7 +174,7 @@ test('a signed tab classification reaches live admission and a chat cannot repla
     const signature=sign('sha256',frame,privateKey).toString('base64');
     return applyDriveStatement({db,storage,caller:{p_owner:owner,p_auth_session:session},json,signature,signal},false,{baseUrl:'https://core.example.org',secret:''});
   };
-  const tab=policy_facts=>phone('tab',{tab_ref:'t1',generation:1,snapshot:{...snapshot,policy_facts}});
+  const tab=(policy_facts,policy_request)=>phone('tab',{tab_ref:'t1',generation:1,snapshot:{...snapshot,policy_facts,policy_request}});
   const sessionArgs={browser_session_ref:browser,generation:0};
   await assert.rejects(phone('session_start',{...sessionArgs,generation:2}));
   assert.deepEqual(await phone('session_start',sessionArgs),{generation:1,state:'active'});
@@ -220,8 +220,22 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   assert.equal((await rows("select public.drive_file_admit($1,$2,$3,$4,$5,100) ok",owner,task,manager,file.version,'a'.repeat(64)))[0].ok,true);
   assert.equal(await tab([]),true);
   const [{upload}]=await rows("select public.drive_task_request($1,$2,$3,$4,'send','screen_lock',now()+interval '4 minutes') as upload",
-    owner,task,client,{...snapshot,generation:1,tab_ref:'t1',file_ref:file.file,file_version:1});
+    owner,task,client,{...snapshot,generation:1,tab_ref:'t1',field:'transcript',frame:'https://apply.example.org',file_ref:file.file,file_version:1});
+  snapshot.frame='https://apply.example.org';
+  snapshot.field='transcript';
   const signedUpload={...upload,generation:1};
+  const pending=await phone('status',{});
+  assert.equal(pending.requests.length,0);
+  const projection=pending.pending_classifications[0];
+  assert.ok(Date.parse(projection.expires_at)>Date.now());
+  assert.deepEqual(projection,{...upload,expires_at:projection.expires_at,effect:'send',file:'application.pdf',size:100,sha256:'a'.repeat(64),mime:'application/pdf',
+    binding:{...snapshot,recipient:upload.ref,generation:1,tab_ref:'t1',file_ref:file.file,file_version:1}});
+  await assert.rejects(tab([],upload));
+  snapshot.recipient=upload.ref;
+  await assert.rejects(approve('drive-decision-v1',{...upload,action:'approve'}));
+  await assert.rejects(tab([],{...upload,revision:2}));
+  await assert.rejects(tab([],{...upload,digest:'f'.repeat(64)}));
+  assert.equal(await tab([],upload),true);
   assert.equal((await approve('drive-decision-v1',{...upload,action:'approve'})).outcome,'approved');
   const {claim}=await phone('claim',signedUpload);
   const claimed={...signedUpload,claim};
@@ -234,6 +248,7 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   assert.equal(read.url,'https://core.example.org/storage/v1/object/sign/drive-workspace/'+object_path+'?token=fixture');
   assert.deepEqual(urls,[object_path]);
   const fresh=(await phone('status',{})).requests.find(row=>row.ref===upload.ref);
+  for(const [key,value] of Object.entries(projection)) assert.deepEqual(fresh[key],value);
   assert.equal(fresh.claim,claim);
   assert.equal(fresh.released,true);
   assert.equal(fresh.state,'claimed');
@@ -255,13 +270,16 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   const security=driveSecurity(db,caller,signal);
   assert.equal(await tab([]),true);
   const before=await propose();
-  assert.equal(await tab(['payment']),true);
+  await assert.rejects(security.request(task,before));
+  const tuple=({ref,revision,digest})=>({ref,revision,digest});
+  assert.equal(await tab(['payment'],tuple(before)),true);
   await assert.rejects(security.request(task,before));
   await assert.rejects(security.request(task,{...before,policy_facts:[]}));
   assert.deepEqual(await rows('select ref from lemma_life.drive_security_nominations'),[]);
   snapshot.tab_version++;
   assert.equal(await tab([]),true);
   const live=await propose();
+  assert.equal(await tab([],tuple(live)),true);
   assert.equal((await security.request(task,live)).state,'invited');
   assert.deepEqual((await phone('status',{})).security_request,{ref:live.ref,revision:live.revision,digest:live.digest});
   assert.deepEqual(await phone('session_end',{...sessionArgs,generation:1}),{generation:2,state:'paused'});

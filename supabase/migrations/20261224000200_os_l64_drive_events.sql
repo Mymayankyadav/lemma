@@ -60,6 +60,9 @@ begin
   or (p_snapshot->>'tab_version' ~ '^[1-9][0-9]{0,8}$') is not true
   or (previous->>'tab_version')::int>(p_snapshot->>'tab_version')::int
  then raise exception 'Invalid tab'; end if;
+ if p_snapshot?'policy_request' then
+  perform lemma_life.drive_classify(t,p_tab,p_snapshot);
+ end if;
  -- Non-null observations come only from the phone's guarded current tab.
  -- Closing a tab never promotes a background tab without a new observation.
  update lemma_life.drive_task_transient set current_tab=false

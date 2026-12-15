@@ -78,6 +78,23 @@ test('phone carrier operations use a separate device key and reject unknown fiel
   assert.deepEqual(await applyDriveStatement(input,false),{ref:'planning_task'});
   assert.equal(await applyDriveStatement(signed({...packet,args:{...packet.args,grant:'all'}},'lemma.drive-device.v1'),false),null);
 });
+test('Main invitation is signed phone-only and grants no input, output or delegation',async()=>{
+  const empty={role:'main',inputs:[],output:null,reports_to:null};
+  const packet={device_id:device,statement_id:uuid(),expires_at:new Date(Date.now()+60000).toISOString(),
+    op:'invite',task:'task_fixture',args:empty};
+  const input=signed(packet,'lemma.drive-device.v1'),rpc=input.db.rpc;
+  const issued={invitation:'invite_fixture',expires_at:new Date(Date.now()+300000).toISOString()};
+  input.db.rpc=async(name,args)=>{
+    if(name==='drive_device_authority') return rpc(name,args);
+    assert.equal(name,'drive_phone_workers');
+    assert.deepEqual(args.p_statement.args,empty);
+    return {data:issued};
+  };
+  assert.deepEqual(await applyDriveStatement(input,false),issued);
+  assert.equal(await applyDriveStatement({...input,signature:''},false),null);
+  for(const change of [{inputs:['file_ref']},{output:'derived'},{reports_to:'agent_ref'},{grant:'read'},{inputs:undefined}])
+    assert.equal(await applyDriveStatement(signed({...packet,args:{...empty,...change}},'lemma.drive-device.v1'),false),null);
+});
 test('MCP exposes only proposal and returns no URL, owner operation or storage capability',async()=>{
   const task='task_fixture', client={owner:caller.p_owner,client:uuid(),session:uuid(),expiresAt:Math.floor(Date.now()/1000)+60};
   const db={async rpc(name,args){
@@ -125,6 +142,8 @@ test('signed device tab classifications reach live policy while altered, unsigne
     assert.equal(validate(snapshot),false);
     assert.equal(await applyDriveStatement(signed(packet(snapshot),'lemma.drive-device.v1'),false),null);
   }
+  for(const frame of ['http://example.org','https://example.org/path','https://Example.org','another'])
+    assert.equal(await applyDriveStatement(signed(packet({...snapshots.valid[0],frame}),'lemma.drive-device.v1'),false),null);
   const duplicate={...snapshots.valid[0],policy_facts:['order','order']};
   assert.equal(await applyDriveStatement(signed(packet(duplicate),'lemma.drive-device.v1'),false),null);
 });

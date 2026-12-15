@@ -8,7 +8,11 @@ import {driveRef} from './refs.ts';
 export function validBinding(value: unknown): value is JsonObject {
   if (!isObject(value) || !matchesInput(schema.$defs.Binding as InputSchema,value) ||
       (('file_ref' in value) !== ('file_version' in value))) return false;
-  try {return new URL(String(value.site)).origin === value.site;} catch {return false;}
+  try {
+    const frame=String(value.frame);
+    return new URL(String(value.site)).origin===value.site &&
+      (frame==='top' || (frame.startsWith('https://') && new URL(frame).origin===frame));
+  } catch {return false;}
 }
 
 /** No decision, signature, claim or receipt can be submitted by the MCP

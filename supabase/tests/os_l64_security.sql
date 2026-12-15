@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(62);
+select plan(64);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -25,7 +25,6 @@ insert into public.life_device_keys(user_id,app_device_id,label,purpose,public_k
 insert into public.life_policy(user_id,enabled,generation) values(:'owner',true,0);
 insert into public.life_browser_sessions(user_id,device_id,device_key_id,generation,mode,client_id,task,state,expires_at)
  values(:'owner',:'phone',:'device_key',0,'drive',:'main_registered','Fixture session','active',clock_timestamp()+interval '10 minutes') returning id as browser \gset
-select public.drive_task_session_start(:'owner',:'task',:'main_client',:'browser');
 insert into auth.sessions(id,user_id) values(gen_random_uuid(),:'owner') returning id as sid \gset
 insert into public.app_device_approval_keys(user_id,device_id,approval_key,revision) values
  (:'owner',:'phone','p256v1:A2sX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKW',1) returning id as enrollment \gset
@@ -36,19 +35,6 @@ select public.drive_device_authority(:'owner',:'sid',:'phone',null)->>'keyId' as
 select isnt(:'transport_key'::text,:'approval_key'::text,'Distinct approval and transport keys');
 select ok(not has_function_privilege('authenticated','public.drive_owner_apply(uuid,uuid,jsonb)','EXECUTE')
  and not has_function_privilege('anon','public.drive_phone_execution(uuid,uuid,jsonb)','EXECUTE'),'No client decision RPC');
-select id as tid from lemma_life.drive_tasks where ref=:'task' \gset
-select id as mid from lemma_life.drive_task_participants where ref=:'member' \gset
-insert into lemma_life.drive_task_files(task_id,name,state) values(:'tid','transcript.pdf','admitted') returning ref as file_ref,id as fid \gset
-insert into lemma_life.drive_task_file_versions(task_id,file_id,version,sha256,size,mime,purpose,offered_by,generation,staging_path,object_path,staged,admitted,admitted_by,expires)
- values(:'tid',:'fid',1,repeat('a',64),100,'application/pdf','source',:'mid',1,'staging/one','admitted/one',now(),now(),:'mid',now()+interval '1 hour');
-select public.drive_task_grant(:'owner',:'task',:'member',1,'file',:'file_ref','upload',now()+interval '10 minutes');
-select '{"profile":"personal","tab_version":1,"site":"https://fixture.invalid","frame":"top","recipient":"admissions","field":"transcript"}'::jsonb as snapshot \gset
-select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||'{"policy_facts":[]}');
-select :'snapshot'::jsonb||jsonb_build_object('tab_ref','t1','generation',1,'file_ref',:'file_ref','file_version',1) as binding \gset
-select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes') as req \gset
-select jsonb_build_object('task',:'task','domain','drive-decision-v1','action','approve','statement_id',gen_random_uuid(),
- 'device_id',:'phone','key_id',:'approval_key','enrollment_id',:'enrollment','generation',1,'expires_at',now()+interval '2 minutes') as auth \gset
-select :'req'::jsonb||'{"kind":"request_security","trigger":"owner_request"}' as review \gset
 -- OS-L65 supplies this table. The fixture follows the actual capability
 -- interface when the branch is stacked without OS-L65.
 do $$begin
@@ -60,8 +46,41 @@ do $$begin
 end$$;
 insert into lemma_life.drive_device_capabilities(user_id,device_id,device_key_id,reported_at,request_id,capabilities)
  values(:'owner',:'phone',:'device_key',clock_timestamp(),gen_random_uuid(),array['tab_profiles_v1','drive_task_v1']);
+select public.drive_phone_action(:'owner',:'sid',jsonb_build_object('task',:'task','domain','lemma.drive-device.v1',
+ 'action','session_start','statement_id',gen_random_uuid(),'device_id',:'phone','key_id',:'transport_key',
+ 'expires_at',now()+interval '2 minutes','args',jsonb_build_object('generation',0,'browser_session_ref',:'browser')));
+select id as tid from lemma_life.drive_tasks where ref=:'task' \gset
+select id as mid from lemma_life.drive_task_participants where ref=:'member' \gset
+insert into lemma_life.drive_task_files(task_id,name,state) values(:'tid','transcript.pdf','admitted') returning ref as file_ref,id as fid \gset
+insert into lemma_life.drive_task_file_versions(task_id,file_id,version,sha256,size,mime,purpose,offered_by,generation,staging_path,object_path,staged,admitted,admitted_by,expires)
+ values(:'tid',:'fid',1,repeat('a',64),100,'application/pdf','source',:'mid',1,'staging/one','admitted/one',now(),now(),:'mid',now()+interval '1 hour');
+select public.drive_task_grant(:'owner',:'task',:'member',1,'file',:'file_ref','upload',now()+interval '10 minutes');
+select '{"profile":"personal","tab_version":1,"site":"https://fixture.invalid","frame":"top","recipient":"admissions","field":"transcript"}'::jsonb as snapshot \gset
+select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||'{"policy_facts":[]}');
+select :'snapshot'::jsonb||jsonb_build_object('tab_ref','t1','generation',1,'file_ref',:'file_ref','file_version',1) as binding \gset
+select jsonb_build_object('task',:'task','domain','drive-decision-v1','action','approve','statement_id',gen_random_uuid(),
+ 'device_id',:'phone','key_id',:'approval_key','enrollment_id',:'enrollment','generation',1,'expires_at',now()+interval '2 minutes') as auth \gset
+select jsonb_build_object('resource','file','resource_ref',:'file_ref','file_version',1,'access','upload') as scope \gset
+select :'auth'::jsonb||jsonb_build_object('domain','drive-participant-v1','action','grant_scope',
+ 'ref',p.ref,'revision',p.epoch,'digest',lemma_life.drive_participant_digest(t,p),'scope',:'scope'::jsonb,'statement_id',gen_random_uuid()) as current_scope
+ from lemma_life.drive_tasks t join lemma_life.drive_task_participants p on p.task_id=t.id where t.id=:'tid' and p.id=:'mid' \gset
+select public.drive_owner_apply(:'owner',:'sid',:'current_scope')->>'grant' as exact_grant \gset
+select public.drive_owner_apply(:'owner',:'sid',:'current_scope'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),
+ 'scope',jsonb_build_object('resource','site','resource_ref',:'browser','site','https://fixture.invalid','access','read_page')))->>'grant' as request_site_grant \gset
+select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes') as req \gset
+select :'snapshot'::jsonb||jsonb_build_object('recipient',:'req'::jsonb->>'ref') as snapshot \gset
+select :'req'::jsonb||'{"kind":"request_security","trigger":"owner_request"}' as review \gset
+select throws_ok(format('select public.drive_security_nominate(%L,%L,%L,%L)',:'owner',:'task',:'main_client',:'review'),
+ '42501',null,'An inert proposal does not invite Security');
+select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||
+ jsonb_build_object('policy_request',:'req'::jsonb,'policy_facts','[]'::jsonb));
 select is(public.drive_security_policy(:'owner',:'task',:'main_client',:'review')->'policy_facts','[]'::jsonb,'Explicit native classification on the exact live snapshot');
 select throws_ok(format('select public.drive_security_nominate(%L,%L,%L,%L)',:'owner',:'task',:'main_client',:'review'::jsonb||'{"policy_facts":[]}'),'42501',null,'Chat cannot supply trusted facts');
+savepoint no_site;
+update lemma_life.drive_task_grants set expires=now()-interval '1 second' where ref=:'request_site_grant';
+select throws_ok(format('select public.drive_security_nominate(%L,%L,%L,%L)',:'owner',:'task',:'main_client',:'review'),
+ '42501',null,'An expired site scope cannot invite Security');
+rollback to no_site;
 savepoint deny;
 select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||'{"policy_facts":["raw_secrets","payment"]}');
 select throws_ok(format('select public.drive_security_nominate(%L,%L,%L,%L)',:'owner',:'task',:'main_client',:'review'),'42501',null,'Deny never invites Security');
