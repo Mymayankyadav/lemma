@@ -37,6 +37,10 @@ function noticeDatabase(): NoticeDb {
   const ok = <T>(result: {data: T | null; error: {message: string} | null}): T | null => {if (result.error) throw new Error(result.error.message); return result.data;};
   return {
     owners: async limit => (ok(await admin.rpc('notify_enabled_owners', {p_limit: limit})) ?? []) as string[],
+    markStarted: async userId => {
+      const result = await admin.rpc('notify_mark_owner_started', {p_user: userId});
+      if (result.error?.code !== 'PGRST202') ok(result);
+    },
     facts: async (userId, nowIso) => {
       const factsRpc = async () => {
         const result = await admin.rpc('money_notice_facts', {p_user:userId,p_now:nowIso});
@@ -49,10 +53,16 @@ function noticeDatabase(): NoticeDb {
     queue: async (userId, rows) => (ok(await admin.rpc('notify_queue', {p_user: userId, p_rows: rows})) ?? 0) as number,
     claim: async (userId, limit) => {
       const args = {p_user:userId,p_limit:limit};
+      const claim = await admin.rpc('notify_claim_delivery', args);
+      if (claim.error?.code !== 'PGRST202') return (ok(claim) ?? []) as NoticeRow[];
       const result = await admin.rpc('money_claim_notices', args);
       return (ok(result.error?.code === 'PGRST202' ? await admin.rpc('exam_claim_notices', args) : result) ?? []) as NoticeRow[];
     },
-    record: async (userId, id, reason) => {ok(await admin.rpc('notify_record', {p_user: userId, p_id: id, p_reason: reason}));},
+    record: async (userId, id, reason, attempt) => {
+      const args = {p_user: userId, p_id: id, p_reason: reason};
+      if (attempt === undefined) ok(await admin.rpc('notify_record', args));
+      else ok(await admin.rpc('notify_record_attempt', {...args, p_attempt: attempt}));
+    },
     tokens: async userId => ok(await admin.from('device_push_tokens').select('id,token').eq('user_id', userId)) ?? [],
     deleteToken: async id => {ok(await admin.from('device_push_tokens').delete().eq('id', id));},
     webDevices: async userId => ((ok(await admin.from('push_devices').select('id,endpoint,p256dh,auth,failures').eq('user_id', userId).is('disabled_at', null).limit(5)) ?? []) as {id: string; endpoint: string; p256dh: string; auth: string; failures: number}[])

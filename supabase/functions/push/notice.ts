@@ -22,7 +22,8 @@ export interface NoticeFacts {
   tutor?: {pending?: {card?: number; card_edit?: number; plan?: number; plan_change?: number}; newestAt?: string | null; cardIds?: string[];
     origins?: string[]; projects?: string[]; answeredNotes?: number; endedSession?: {number?: number | string; summary?: string; endedAt?: string} | null};
   week?: {daysStudied?: number; reviews?: number; demonstrated?: string[]; next?: {code: string; title: string; dueOn?: string} | null};
-  history?: {sentToday?: number; lastSentAt?: string | null; lastByKey?: Record<string, string>; dismissStreak?: Record<string, number>};
+  history?: {sentToday?: number; lastSentAt?: string | null; lastByKey?: Record<string, string>; dismissStreak?: Record<string, number>; dueLaterAt?: string;
+    behindOccurrences?: Record<string, {id: string; key: string; status: 'queued' | 'failed'; createdAt: string}>};
 }
 export interface NoticePrefs {
   enabled?: boolean; mode?: string; studyTime?: string; quiet?: {start?: string; end?: string}; maxPerDay?: number;
@@ -31,7 +32,7 @@ export interface NoticePrefs {
 }
 /** A button on the notification. `open` needs only a link; every other action carries a signed token made at delivery. */
 export interface ActionSpec {action: 'open' | 'later' | 'not_today' | 'approve_cards' | 'undo'; title: string; url?: string; x?: {ids?: string[]; scope?: string; action?: number}}
-export interface Display {kind: ReminderKind; title: string; body: string; url: string; actions: ActionSpec[]}
+export interface Display {kind: ReminderKind; title: string; body: string; url: string; actions: ActionSpec[]; scope?: string}
 export interface NoticePlan {candidates: ReminderCandidate[]; context: ReminderContext; display: Map<string, Display>}
 
 const CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -73,6 +74,15 @@ export function noticePlan(facts: NoticeFacts, prefs: NoticePrefs, now: number):
   const mode: ReminderContext['mode'] = prefs.mode === 'daily' ? 'daily' : prefs.mode === 'weekly' ? 'weekly' : prefs.mode === 'off' ? 'off' : 'as-happens';
   const studyTime = clock(prefs.studyTime, '09:00');
   const sentOn = (key: string) => ms(lastByKey[key]);
+  const latestSend = (scope: string) => {
+    let latest: number | undefined;
+    for (const [key, value] of Object.entries(lastByKey)) {
+      if (key !== scope && !key.startsWith(scope + ':')) continue;
+      const at = ms(value);
+      if (at !== undefined && (latest === undefined || at > latest)) latest = at;
+    }
+    return latest;
+  };
   const sentToday = (prefix: string) => Object.entries(lastByKey).some(([key, at]) => key.startsWith(prefix) && ms(at) !== undefined && localDate(ms(at) as number, zone) === today);
   const context: ReminderContext = {
     now, timeZone: zone, quietStart: clock(prefs.quiet?.start, '22:00'), quietEnd: clock(prefs.quiet?.end, '07:00'), mode, dailyCap: cap,
@@ -82,8 +92,12 @@ export function noticePlan(facts: NoticeFacts, prefs: NoticePrefs, now: number):
   if (context.lastSendAt === undefined) delete context.lastSendAt;
   const candidates: ReminderCandidate[] = [], display = new Map<string, Display>();
   const add = (candidate: ReminderCandidate, shown: Display) => {
-    const held=['all',candidate.kind,candidate.key].some(scope=>(ms(facts.holds?.[scope])??0)>now);
-    if(held)return;candidates.push(candidate);display.set(candidate.key,shown);
+    const held = ['all', candidate.kind, candidate.key, shown.scope].some(
+      scope => scope !== undefined && (ms(facts.holds?.[scope]) ?? 0) > now
+    );
+    if (held) return;
+    candidates.push(candidate);
+    display.set(candidate.key, shown);
   };
   const dueAt = zonedInstant(today, studyTime, zone);
   const withSent = (candidate: ReminderCandidate, key: string): ReminderCandidate => {const at = sentOn(key); if (at !== undefined) candidate.lastSentAt = at; return candidate;};
@@ -114,14 +128,19 @@ export function noticePlan(facts: NoticeFacts, prefs: NoticePrefs, now: number):
       {kind:'deadline',title:notifyTitle(exam.title),body:notifyBody(morning?'Your exam starts at '+time+'. Open exam prep for a warm-up.':'How did the exam go? Open the sitting to finish or reschedule it.'),
         url,actions:[open(url,morning?'Open prep':'Open exam')]});
   }
-  // K1 due: only when the owner switched it on (as the phone's own reminder is), once a day at their study time.
+  // K1 due: once at study time, with one optional repeat after the owner's Later action.
   const due = facts.due;
   if (due && Number.isFinite(due.count)) {
-    const key = 'due:' + today, count = due.count as number;
-    add(withSent({kind: 'due', key, enabled: kinds.due === true, cardsDue: count, threshold: Number.isSafeInteger(prefs.dueThreshold) ? prefs.dueThreshold : 10,
-      studiedToday: facts.studiedToday === true, sentToday: sentOn(key) === undefined ? 0 : 1, dismissals: history.dismissStreak?.due ?? 0, dueAt}, key),
+    const scope = 'due:' + today, repeatKey = scope + ':later', count = due.count as number;
+    const originalSentAt = sentOn(scope), laterRequestedAt = ms(history.dueLaterAt);
+    const repeat = originalSentAt !== undefined && laterRequestedAt !== undefined;
+    const sends = Number(originalSentAt !== undefined) + Number(sentOn(repeatKey) !== undefined);
+    add({kind: 'due', key: repeat ? repeatKey : scope, enabled: kinds.due === true, cardsDue: count,
+      threshold: Number.isSafeInteger(prefs.dueThreshold) ? prefs.dueThreshold : 10, lastSentAt: originalSentAt,
+      studiedToday: facts.studiedToday === true, sentToday: sends, dismissals: history.dismissStreak?.due ?? 0, dueAt,
+      ...(repeat && {laterRequested: true, laterRequestedAt})},
     {kind: 'due', ...pick(notificationCopy({kind: 'due', count, backlog: Math.max(count, due.backlog ?? count), minutes: due.minutes ?? 0})), url: '#/review',
-      actions: [open('#/review', 'Start review'), {action: 'later', title: 'Later'}]});
+      ...(repeat && {scope}), actions: repeat ? [open('#/review', 'Start review')] : [open('#/review', 'Start review'), {action: 'later', title: 'Later'}]});
   }
 
   // K2 deadline: tomorrow's checkpoints, once a day at the study time.
@@ -135,11 +154,20 @@ export function noticePlan(facts: NoticeFacts, prefs: NoticePrefs, now: number):
 
   // K3 behind: one per late checkpoint (three days past its date), repeated after 7 days (14 after three dismissals).
   for (const item of (facts.late ?? []).slice(0, 5)) {
-    const key = 'behind:' + item.slug + ':' + item.code;
-    const candidate: ReminderCandidate = {kind: 'behind', key, enabled: kinds.behind !== false, dismissals: history.dismissStreak?.behind ?? 0,
+    const scope = 'behind:' + item.slug + ':' + item.code;
+    const lastSentAt = latestSend(scope), occurrence = history.behindOccurrences?.[scope];
+    const dismissals = history.dismissStreak?.behind ?? 0;
+    // Preserve pending work across tick days. A terminal failure permits a new
+    // occurrence only after its 7/14-day interval, without reusing its spent key.
+    const key = occurrence?.status === 'queued' ? occurrence.key
+      : occurrence?.status === 'failed' ? scope + ':after-failure:' + occurrence.id
+      : lastSentAt === undefined ? scope : scope + ':after:' + lastSentAt;
+    const failedAt = occurrence?.status === 'failed' ? ms(occurrence.createdAt) : undefined;
+    const candidate: ReminderCandidate = {kind: 'behind', key, lastSentAt, enabled: kinds.behind !== false, dismissals,
+      ...(failedAt !== undefined && {dueAt: failedAt + (dismissals >= 3 ? 14 : 7) * DAY}),
       behindTransitionAt: zonedInstant(addDays(item.dueOn, 3), studyTime, zone), lateDueOn: ms(item.dueOn), projectSentToday: sentToday('behind:' + item.slug + ':')};
     const targetDate = ms(item.targetDate); if (targetDate !== undefined) candidate.targetDate = targetDate;
-    add(withSent(candidate, key), {kind: 'behind', ...pick(notificationCopy({kind: 'behind', project: item.project, code: item.code, dueDate: shortDate(item.dueOn)})),
+    add(candidate, {kind: 'behind', ...(key !== scope && {scope}), ...pick(notificationCopy({kind: 'behind', project: item.project, code: item.code, dueDate: shortDate(item.dueOn)})),
       url: link(item.slug), actions: [open(link(item.slug), 'Open'), {action: 'not_today', title: 'Not today'}]});
   }
 
@@ -209,7 +237,7 @@ export function noticePlan(facts: NoticeFacts, prefs: NoticePrefs, now: number):
   const next = facts.tomorrow?.[0] ?? (facts.late?.[0] && {project: facts.late[0].project, code: facts.late[0].code});
   if (kinds.rhythm === true && (facts.quietDays ?? 0) >= 2 && due && (due.count ?? 0) > 0 && next) {
     const key = 'rhythm:' + today;
-    add(withSent({kind: 'rhythm', key, enabled: true, dismissals: history.dismissStreak?.rhythm ?? 0, dueAt}, key),
+    add({kind: 'rhythm', key, enabled: true, lastSentAt: latestSend('rhythm'), dismissals: history.dismissStreak?.rhythm ?? 0, dueAt},
       {kind: 'rhythm', ...pick(notificationCopy({kind: 'rhythm', count: due.count as number, minutes: due.minutes ?? 0, code: next.code, project: next.project})),
         url: '#/review', actions: [open('#/review', 'Start review'), {action: 'not_today', title: 'Not today'}]});
   }
