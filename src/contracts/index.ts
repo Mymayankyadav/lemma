@@ -699,10 +699,29 @@ export interface DriveAnswerEvent {
   readonly text: string
 }
 
+export type DriveApprovalTier = "tap_once" | "screen_lock"
+
 export interface DriveAssessmentEvent {
   readonly kind: "assessment"
   readonly assessment: DriveEventAssessmentKind
 }
+
+export interface DriveDecisionBinding {
+  readonly tab_ref: string
+  readonly profile: DriveTabProfile
+  readonly tab_version: number
+  readonly site: string
+  readonly frame: string
+  readonly field: string
+  readonly recipient: string
+  readonly generation: number
+  readonly file_ref?: string
+  readonly file_version?: number
+}
+
+export type DriveDecisionOutcome = "approved" | "denied"
+
+export type DriveDecisionRecords = DriveRequestCard | DriveSignedDecision | DriveExecutionClaim | DriveExecutionReceipt
 
 export type DriveEventAssessmentKind = "no_objection" | "need_fact" | "concern" | "owner_only"
 
@@ -711,6 +730,23 @@ export type DriveEventBody = DriveMessageEvent | DriveQuestionEvent | DriveAnswe
 export type DriveEventMemberState = "requested" | "active" | "revoked" | "closed" | "expired"
 
 export type DriveEventReviewState = "invited" | "pending" | "active" | "ended" | "expired" | "revoked"
+
+export interface DriveExecutionClaim {
+  readonly kind: "claim"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly claim: string
+}
+
+export interface DriveExecutionReceipt {
+  readonly kind: "receipt"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly claim: string
+  readonly outcome: DriveReceiptOutcome
+}
 
 export type DriveFilePurpose = "source" | "derived" | "checkpoint" | "export"
 
@@ -753,6 +789,8 @@ export interface DriveQuestionEvent {
   readonly expires_in: number
 }
 
+export type DriveReceiptOutcome = "confirmed" | "failed" | "uncertain"
+
 export interface DriveReportEvent {
   readonly kind: "report"
   readonly provider: string
@@ -762,10 +800,39 @@ export interface DriveReportEvent {
   readonly trust: "reported_by_chat"
 }
 
+export interface DriveRequestCard {
+  readonly kind: "request"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly task: string
+  readonly binding: DriveDecisionBinding
+  readonly tier: DriveApprovalTier
+  readonly effect: DriveRequestEffect
+  readonly consequence: string
+  readonly expires_at: string
+  readonly state: DriveRequestState
+}
+
+export type DriveRequestEffect = "send" | "save" | "read_access" | "add" | "export"
+
+export type DriveRequestState = "waiting" | "approved" | "denied" | "cancelled" | "replaced" | "expired" | "stale" | "claimed" | "done" | "uncertain"
+
 export interface DriveSecurityStatusEvent {
   readonly kind: "security_status"
   readonly status: DriveEventReviewState
 }
+
+export interface DriveSignedDecision {
+  readonly kind: "decision"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly statement_id: string
+  readonly outcome: DriveDecisionOutcome
+}
+
+export type DriveTabProfile = "private" | "personal"
 
 export interface DriveTaskFileVersionRecord {
   readonly kind: "file_version"

@@ -1,4 +1,131 @@
-/** Fail closed until the four device domains are wired. */
-export function verifyOwnerStatement(_domain: string, _statement: unknown) {
-  return false;
+import {verifyEnrolledP256} from '../../../../src/features/security/rules/signature.ts';
+import {deviceStatementFrame,hasUniqueJsonMembers} from '../life-device-signature.ts';
+import type {LifeDatabase} from '../life-gateway.ts';
+import {isObject,matchesInput,uuid,type JsonObject} from '../life-schema.ts';
+import {validBinding} from './decisions.ts';
+import {eventBody} from './events.ts';
+import {driveRpc} from './records.ts';
+import {driveRef,isDriveRef} from './refs.ts';
+import {mintWorkspaceUpload,type WorkspaceUploadConfig} from './workspace-upload.ts';
+
+const operations:Record<string,string[]>={
+  'drive-decision-v1':['approve','deny'],
+  'drive-participant-v1':['confirm','decline','revoke'],
+  'security-appointment-v1':['confirm','decline','revoke','replace'],
+  'security-case-release-v1':['release','handle_myself'],
+};
+const transport='lemma.drive-device.v1';
+const hex=/^[0-9a-f]{64}$/;
+const id=(v:unknown):v is string=>typeof v==='string' && uuid.test(v) && v===v.toLowerCase();
+const integer=(v:unknown,min=1,max=2147483647)=>typeof v==='number' && Number.isSafeInteger(v) && v>=min && v<=max;
+const bounded=(v:unknown,max:number)=>typeof v==='string' && v.trim().length>0 && v.length<=max;
+const keys=(o:JsonObject,required:string[],optional:string[]=[])=>required.every(k=>Object.hasOwn(o,k)) &&
+  Object.keys(o).every(k=>required.includes(k)||optional.includes(k));
+const revisionFields=['ref','revision','digest','generation'];
+const validRevision=(v:JsonObject)=>isDriveRef(v.ref) && integer(v.revision) && integer(v.generation,0) &&
+  typeof v.digest==='string' && hex.test(v.digest);
+
+type Owner={p_owner:string;p_auth_session:string};
+type SignedInput={db:LifeDatabase;caller:Owner;json:string;signature:string;signal:AbortSignal};
+
+function parse(json:string) {
+  if (json.length>16384 || !json.isWellFormed()) return null;
+  let v:unknown;
+  try {v=JSON.parse(json);} catch {return null;}
+  if (!isObject(v) || !hasUniqueJsonMembers(json,true) || !matchesInput({type:'object'},v) ||
+    !id(v.device_id) || !id(v.statement_id) || typeof v.expires_at!=='string' ||
+    !matchesInput({type:'string',format:'date-time'},v.expires_at) || !v.expires_at.endsWith('Z') ||
+    Date.parse(v.expires_at)<=Date.now() || Date.parse(v.expires_at)>Date.now()+30*60_000) return null;
+  return v;
+}
+
+async function authenticate(domain:string,input:SignedInput,body:JsonObject,approval:boolean) {
+  const {caller,db,json,signature,signal}=input;
+  if (!id(caller.p_owner) || !id(caller.p_auth_session) || !id(body.device_id) || !id(body.statement_id)) return null;
+  const authority=await driveRpc(db,'drive_device_authority',{...caller,p_device:body.device_id,
+    p_enrollment:approval ? body.enrollment_id : null},signal);
+  if (!isObject(authority) || typeof authority.publicKey!=='string' || typeof authority.keyId!=='string' ||
+      (approval && authority.keyId!==body.key_id)) return null;
+  const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(json)));
+  const bytes=deviceStatementFrame(domain+'\0',caller.p_owner,body.device_id,body.statement_id,null,hash);
+  return await verifyEnrolledP256(authority.publicKey,authority.keyId,signature,bytes) ? authority.keyId : null;
+}
+
+export async function verifyOwnerStatement(domain:string,statement:SignedInput) {
+  const body=parse(statement.json);
+  if (!body || !Object.hasOwn(operations,domain) || body.domain!==domain ||
+    !keys(body,['domain','device_id','enrollment_id','key_id','statement_id','task','expires_at','action',...revisionFields]) ||
+    typeof body.action!=='string' || !operations[domain].includes(body.action) ||
+    !id(body.enrollment_id) || !isDriveRef(body.task) || !validRevision(body)) return null;
+  return await authenticate(domain,statement,body,true) ? body : null;
+}
+
+function deviceArgs(op:string,args:JsonObject):JsonObject|null {
+  switch(op) {
+    case 'create':
+      return keys(args,['title','goal'],['brief']) && bounded(args.title,80) && bounded(args.goal,500) &&
+        (!('brief' in args) || bounded(args.brief,500)) ? args : null;
+    case 'status': case 'stop': return keys(args,[]) ? args : null;
+    case 'events': return keys(args,[],['after']) && (!('after' in args) || integer(args.after,0,Number.MAX_SAFE_INTEGER)) ? args : null;
+    case 'tab': {
+      const {tab_ref,generation,snapshot}=args;
+      if (!keys(args,['tab_ref','generation','snapshot']) || !integer(generation) ||
+          typeof tab_ref!=='string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(tab_ref)) return null;
+      return snapshot===null || (isObject(snapshot) && keys(snapshot,['profile','tab_version','site','frame','field','recipient']) &&
+        validBinding({tab_ref,generation,...snapshot})) ? args : null;
+    }
+    case 'say': {
+      const {text,to,answer_to,...context}=args;
+      if (!Array.isArray(to) || to.length>32 || !to.every(isDriveRef) || !bounded(text,2000) ||
+         !keys(args,['text','to'],['answer_to','tab_ref','profile','generation']) ||
+         ('answer_to' in args && !id(answer_to)) || (Object.keys(context).length &&
+          (!bounded(context.tab_ref,128) || !['personal','private'].includes(String(context.profile)) ||
+           !integer(context.generation)))) return null;
+      return {...context,to,body:eventBody(answer_to ? {kind:'answer',text,answer_to} : {kind:'message',text})};
+    }
+    case 'offer':
+      return keys(args,['name','sha256','size','mime','purpose']) && args.purpose==='source' && bounded(args.name,120) &&
+        integer(args.size,1,20*1024*1024) && typeof args.sha256==='string' && hex.test(args.sha256) &&
+        typeof args.mime==='string' && ['application/pdf','image/png','image/jpeg','image/webp','text/plain'].includes(args.mime)
+        ? args : null;
+    case 'claim': return keys(args,revisionFields) && validRevision(args) ? args : null;
+    case 'receipt': case 'reconcile':
+      return keys(args,[...revisionFields,'claim','outcome']) && validRevision(args) && id(args.claim) &&
+        typeof args.outcome==='string' && ['confirmed','failed','uncertain'].includes(args.outcome) ? args : null;
+    default: return null;
+  }
+}
+
+export async function applyDriveStatement(input:SignedInput,approval:boolean,config?:WorkspaceUploadConfig) {
+  const body=parse(input.json);
+  if (!body) return null;
+  const {caller,db,signal}=input;
+  if (approval) {
+    if (typeof body.domain!=='string') return null;
+    const statement=await verifyOwnerStatement(body.domain,input);
+    if (!statement) return null;
+    return driveRpc(db,body.domain.startsWith('security-')?'drive_security_apply':'drive_owner_apply',
+      {...caller,p_statement:statement},signal);
+  }
+  if (typeof body.op!=='string' || !isObject(body.args) ||
+    !keys(body,['device_id','statement_id','expires_at','op','args',...(body.op==='create'?[]:['task'])]) ||
+    (body.op!=='create' && !isDriveRef(body.task))) return null;
+  const args=deviceArgs(body.op,body.args);
+  if (!args) return null;
+  const key=await authenticate(transport,input,body,false);
+  if (!key) return null;
+  const execution=['claim','receipt','reconcile'].includes(body.op);
+  const result=await driveRpc(db,execution?'drive_phone_execution':'drive_phone_action',{...caller,p_statement:{
+    domain:transport,device_id:body.device_id,key_id:key,statement_id:body.statement_id,expires_at:body.expires_at,
+    action:body.op,task:body.task,...(execution?args:{args}),
+  }},signal);
+  if (body.op!=='offer') return result;
+  if (!config || !isObject(result) || typeof result.expires!=='string') return null;
+  const version=driveRef(result.version);
+  const upload=await mintWorkspaceUpload(config,version,Date.parse(result.expires));
+  const target=await driveRpc(db,'drive_file_upload_target',{p_version:version},signal);
+  if (!isObject(target) || typeof target.expires!=='string' || !(Date.parse(target.expires)>=upload.deadline*1000) ||
+     target.mime!==args.mime || target.size!==args.size) return null;
+  return {file:driveRef(result.file),version,expires:result.expires,upload_url:upload.url,
+    expires_in:Math.floor((upload.deadline*1000-Date.now())/1000)};
 }

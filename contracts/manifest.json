@@ -146,6 +146,10 @@
         {
           "schema": "v2/drive-event.schema.json",
           "fixtures": "v2/drive-event.fixtures.json"
+        },
+        {
+          "schema": "v2/drive-decision.schema.json",
+          "fixtures": "v2/drive-decision.fixtures.json"
         }
       ]
     }
