@@ -36,7 +36,7 @@ const dataSchemas: Record<AiIntakeOperation,InputSchema> = {
     tagged:{type:'integer',minimum:0,maximum:999999999},proposed:{type:'integer',minimum:0,maximum:999999999},
     auto_applied:{type:'integer',minimum:0,maximum:999999999}}),status:{enum:['completed','failed','cancelled']},
     error:{type:'string',maxLength:500}},['counts','status']),
-  decide: object({request_id:{type:'string',pattern:'^(ai|life):[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'}}),
+  decide: object({request_id:{type:'string',pattern:'^(ai|life|money):[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'}}),
 };
 
 export const aiIntakeInstructions =

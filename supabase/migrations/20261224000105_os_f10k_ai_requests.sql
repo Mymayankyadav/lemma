@@ -564,7 +564,9 @@ grant execute on function public.ai_tags_suggest(uuid,uuid,text,text,text,text,n
 -- "Just do it" in chat: the AI approves its own pending request, recorded as ai_on_request, inside the same exclusions.
 create function public.ai_decide_on_request(p_owner uuid,p_run_id uuid,p_request_id text,p_oauth_client uuid default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare r public.ai_runs;
+declare
+  r public.ai_runs;
+  until_at timestamptz;
 begin
   if current_setting('role',true) is distinct from 'service_role' then
     perform set_config('lemma.source','app',true);
@@ -572,18 +574,23 @@ begin
     perform set_config('lemma.summary','Approve an AI request on request',true);
     raise exception 'Trusted dispatcher required' using errcode = '42501';
   end if;
-  if p_request_id is null or p_request_id !~ '^(ai|life):[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then
+  if p_request_id is null or p_request_id !~ '^(ai|life|money):[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then
     raise exception 'Invalid request id' using errcode = '22023';
   end if;
   r := lemma_life.ai_lock_intake_run(p_owner,p_run_id,p_oauth_client);
+  perform set_config('lemma.source',r.client,true);
+  perform set_config('lemma.tool','decide',true);
+  perform set_config('lemma.summary','Approve an AI request on request',true);
+  -- The category helper locks this run's own proposal and rechecks its separate Money grant.
+  if split_part(p_request_id,':',1)='money' then
+    until_at := lemma_life.ai_apply_category(r,split_part(p_request_id,':',2)::uuid,'ai_on_request');
+    return jsonb_build_object('request_id',p_request_id,'status','approved','decided_by','ai_on_request','undo_until',until_at);
+  end if;
   -- Only a request this run made. The owner's other requests stay the owner's.
   if not exists(select 1 from public.ai_requests q where p_request_id = 'ai:' || q.id and (q.user_id,q.run_id) = (p_owner,p_run_id))
     and not exists(select 1 from public.life_proposals l where p_request_id = 'life:' || l.id and (l.user_id,l.run_id) = (p_owner,p_run_id)) then
     raise exception 'Not a request of this run' using errcode = '42501';
   end if;
-  perform set_config('lemma.source',r.client,true);
-  perform set_config('lemma.tool','decide',true);
-  perform set_config('lemma.summary','Approve an AI request on request',true);
   return lemma_life.ai_decide_own(p_owner,p_request_id,'approve',null,'ai_on_request');
 end
 $$;
@@ -627,6 +634,28 @@ begin
     select * into life from public.life_proposals where (user_id,id) = (u,rid);
     if not found then raise exception 'Request not found' using errcode = 'P0002'; end if;
     if life.kind = 'task' then return lemma_life.ai_decide_own(u,p_request_id,p_decision,p_edits,'owner'); end if;
+    if life.kind in ('collection','capture') then
+      if p_edits is not null or life.status<>'pending' then
+        raise exception 'Expected an unedited pending Life request' using errcode='22023';
+      end if;
+      if life.kind='capture' then
+        if p_decision<>'reject' then raise exception 'A capture can only be discarded' using errcode='22023'; end if;
+        if not public.life_discard_capture(rid) then raise exception 'Capture unavailable' using errcode='P0002'; end if;
+      else
+        -- Save validates the full collection schema and writes the rows atomically.
+        select * into life from public.life_proposals where (user_id,id,kind,status)=(u,rid,'collection','pending') for update;
+        if not found then raise exception 'Collection already decided' using errcode='22023'; end if;
+        if p_decision='approve' then
+          perform public.life_save_collection(rid);
+          update public.life_proposals set decided_by='owner' where (user_id,id)=(u,rid);
+        else
+          update public.life_proposals set status='rejected',decided_at=clock_timestamp(),decided_by='owner'
+            where (user_id,id)=(u,rid);
+        end if;
+      end if;
+      return jsonb_build_object('request_id',p_request_id,'status',case p_decision when 'approve' then 'approved' else 'rejected' end,
+        'decided_by','owner');
+    end if;
     if life.kind = 'memory' then
       perform public.life_decide_memory_proposal(rid,p_decision = 'approve',p_edits->>'title',p_edits->>'body');
       update public.life_proposals set decided_by = 'owner' where (user_id,id) = (u,rid) and decided_by is null;
@@ -644,10 +673,13 @@ begin
   else
     select * into money from public.money_proposals where (user_id,id) = (u,rid);
     if not found then raise exception 'Request not found' using errcode = 'P0002'; end if;
-    perform lemma_money.command(u,jsonb_build_object('operationId',gen_random_uuid(),'schemaVersion',1,
+    result := lemma_money.command(u,jsonb_build_object('operationId',gen_random_uuid(),'schemaVersion',1,
       'resource','money_proposals','operation',case p_decision when 'approve' then 'approve' else 'reject' end,
       'target',jsonb_build_object('id',rid),'expectedVersion',money.version,
       'patch',coalesce(p_edits,'{}'::jsonb)),'app',null);
+    if result->>'status' is distinct from 'applied' then
+      raise exception 'Money decision was not applied' using errcode='22023';
+    end if;
     update public.money_proposals set decided_by = 'owner' where (user_id,id) = (u,rid) and decided_by is null;
     return jsonb_build_object('request_id',p_request_id,'status',case p_decision when 'approve' then 'approved' else 'rejected' end,
       'decided_by','owner');

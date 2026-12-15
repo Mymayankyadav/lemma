@@ -1,4 +1,70 @@
 -- Fail closed on Money command conflict/rejection; a returned receipt is not necessarily an applied change.
+-- Both paths start with ai_lock_intake_run. Rebuild the inverse from the
+-- locked ledger at decision time, even when the proposal has waited for chat.
+create function lemma_life.ai_apply_category(p_run public.ai_runs,p_id uuid,p_decided_by text)
+returns timestamptz language plpgsql set search_path = '' as $$
+declare
+  p public.money_proposals;
+  item jsonb;
+  original public.money_classifications;
+  merchant text;
+  accounts uuid[];
+  seen bigint[] := '{}';
+  n bigint;
+  undo_effects jsonb := '[]';
+  until_at timestamptz;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('lemma-money:'||p_run.user_id,0));
+  select * into p from public.money_proposals where (user_id,id,run_id,kind)=(p_run.user_id,p_id,p_run.run_id,'categorise')
+    for update;
+  if not found then raise exception 'Not a request of this run' using errcode='42501'; end if;
+  if p.status<>'pending' or p.decided_by is not null or p.expires_at<=clock_timestamp() then
+    raise exception 'Category already decided or expired' using errcode='22023';
+  end if;
+  perform 1 from public.money_grants g where (g.user_id,g.id,g.oauth_client_id)=(p_run.user_id,p.grant_id,p_run.oauth_client_id::text)
+    and g.revoked_at is null and g.expires_at>clock_timestamp()
+    and 'money.propose'=any(g.scopes) and 'review'=any(g.purposes) for update;
+  if not found then raise exception 'Category proposals require a Money review/propose grant' using errcode='42501'; end if;
+  if lemma_life.ai_never_auto('money','categorise') then raise exception 'Category needs owner review' using errcode='42501'; end if;
+  perform lemma_money.proposal_patch('categorise',p.patch);
+  for item in select value from jsonb_array_elements(p.patch->'items') loop
+    n := (item->>'entryNo')::bigint;
+    if n is null or n=any(seen) then raise exception 'Invalid or repeated entry' using errcode='22023'; end if;
+    seen := array_append(seen,n);
+    select c.* into original from public.money_classifications c join public.money_entries e
+      on (e.user_id,e.id)=(c.user_id,c.entry_id)
+      where e.user_id=p_run.user_id and e.entry_no=n for update of c;
+    -- The proposal builder normalizes category keys to one complete split.
+    -- No other part of the posting may change on either AI decision path.
+    if not found or jsonb_array_length(original.splits)<>1
+      or item->'splits' is distinct from jsonb_set(original.splits,'{0,categoryId}',item#>'{splits,0,categoryId}')
+      or not exists(select 1 from public.money_categories k where k.user_id=p_run.user_id
+        and k.id::text=item#>>'{splits,0,categoryId}' and not k.archived) then
+      raise exception 'Category needs owner review' using errcode='42501';
+    end if;
+    select e.merchant_text,array(select x.account_id from public.money_postings x
+      where (x.user_id,x.entry_id)=(e.user_id,e.id) and x.account_id is not null)
+      into strict merchant,accounts from public.money_entries e
+      where (e.user_id,e.id)=(p_run.user_id,original.entry_id);
+    if lemma_life.ai_money_excluded(p_run.user_id,merchant,accounts) then
+      raise exception 'Category needs owner review' using errcode='42501';
+    end if;
+    undo_effects := undo_effects||jsonb_build_array(jsonb_build_object(
+      'id',original.id,'splits',original.splits,'version',original.version+1));
+  end loop;
+  if lemma_money.command(p_run.user_id,jsonb_build_object('operationId',gen_random_uuid(),'schemaVersion',1,
+    'resource','money_proposals','operation','approve','target',jsonb_build_object('id',p.id),
+    'expectedVersion',p.version,'patch','{}'::jsonb),'app',p_run.client)->>'status' is distinct from 'applied' then
+    raise exception 'Money decision was not applied' using errcode='22023';
+  end if;
+  until_at := clock_timestamp()+interval '7 days';
+  update public.money_proposals set decided_by=p_decided_by,ai_category_undo_until=until_at,ai_category_undo=undo_effects
+    where (user_id,id)=(p_run.user_id,p.id);
+  return until_at;
+end
+$$;
+revoke all on function lemma_life.ai_apply_category(public.ai_runs,uuid,text) from public,anon,authenticated,service_role;
+
 create or replace function lemma_life.ai_propose_category(p_owner uuid,p_oauth_client uuid,p_args jsonb)
 returns jsonb language plpgsql set search_path = '' as $$
 declare
@@ -16,7 +82,6 @@ declare
   original public.money_classifications;
   category uuid;
   normalized jsonb := '[]';
-  undo_effects jsonb := '[]';
   seen bigint[] := '{}';
   n bigint;
   can_auto boolean := true;
@@ -70,7 +135,6 @@ begin
       else
         normalized := normalized||jsonb_build_array(jsonb_build_object('entryNo',n,'splits',
           jsonb_build_array(jsonb_set(original.splits->0,'{categoryId}',to_jsonb(category)))));
-        undo_effects := undo_effects||jsonb_build_array(jsonb_build_object('id',original.id,'splits',original.splits,'version',original.version+1));
       end if;
     end if;
   end loop;
@@ -86,31 +150,12 @@ begin
   end if;
   perform 1 from public.approval_policies a where a.user_id=p_owner for share;
   policy := lemma_life.ai_matching_policy(p_owner,'money','categorise',origin_ref);
-  -- Check every entry and every posting in the owner ledger. A single
-  -- excluded item leaves the entire proposal for the owner's review.
-  if can_auto and exists (
-    select 1 from public.money_entries e where e.user_id=p_owner and e.entry_no=any(seen)
-      and lemma_life.ai_money_excluded(p_owner,e.merchant_text,array(
-        select posting.account_id from public.money_postings posting
-        where posting.user_id=p_owner and posting.entry_id=e.id and posting.account_id is not null
-      ))
-  ) then
-    can_auto := false;
-  end if;
   if can_auto and v_confidence>=0.9 and policy.mode in ('auto','auto_and_tell')
     and (policy.daily_cap is null or (select count(*) from public.money_proposals m where m.user_id=p_owner
       and m.decided_by='policy:'||policy.id and m.decided_at >= date_trunc('day',clock_timestamp() at time zone 'UTC') at time zone 'UTC')<policy.daily_cap)
     and not lemma_life.ai_never_auto('money','categorise') then
     begin
-      -- Same owner command as manual approval: checks proposal version, snapshot and expiry.
-      if lemma_money.command(p_owner,jsonb_build_object('operationId',gen_random_uuid(),'schemaVersion',1,
-        'resource','money_proposals','operation','approve','target',jsonb_build_object('id',p.id),
-        'expectedVersion',p.version,'patch','{}'::jsonb),'app',r.client)->>'status' is distinct from 'applied' then
-        raise exception 'Category approval failed' using errcode='22023';
-      end if;
-      until_at := clock_timestamp()+interval '7 days';
-      update public.money_proposals m set decided_by='policy:'||policy.id,ai_category_undo_until=until_at,ai_category_undo=undo_effects
-        where (m.user_id,m.id)=(p_owner,p.id);
+      until_at := lemma_life.ai_apply_category(r,p.id,'policy:'||policy.id);
     exception when others then
       until_at := null; -- entire approval subtransaction rolls back; proposal stays pending
     end;

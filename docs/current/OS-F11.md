@@ -146,3 +146,13 @@ Local verification used npm ci and contracts generation with a clean second chec
 The capability registry now classifies the three category undo fields on Money proposals and the signed tab lists on handoff turns and owner captures. The Inbox badges use existing v12 day and night tokens. The static UI scan matches the previous limits for raw colors, z-index and hover rules. No thresholds changed.
 
 After merging the main parity fix, local verification passed 49 focused unit tests, 185 Node tests, the five affected SQL runners including N94 parity across 42 resource families, and the fresh PostgreSQL 17.11 replay of 337 migrations with five AI and Today SQL files. The typecheck and contract generation and drift checks passed.
+
+### Rework R-OS-F11-8f7d85d-1
+
+Waiting Life collections now offer Save collection and Dismiss. Save uses the existing collection checks and writes the collection rows. Dismiss marks the pending proposal rejected. A Life capture can only be discarded through its existing owner RPC. The row, the decision handler and bulk approvals all enforce that distinction. The Life Inbox and collections caches refresh after a decision.
+
+The connector accepts a Money request ID for the active AI run's own pending category proposal. Both explicit and policy decisions lock the proposal and check the original Money grant, owner ledger, every merchant and posting account, and an undoable single-split category change. The Money command still enforces the snapshot, version and expiry. An applied explicit decision records `ai_on_request` and the seven-day inverse. A refused manual Money command raises an error before any owner attribution or success response.
+
+The old code reproduced three failures in the new checks. The collection action was missing, Money request IDs failed connector admission and stale manual approval reported success. Local verification passed 50 focused Vitest cases, 185 Node tests, five SQL runners and all five native AI and Today SQL files after replaying 337 migrations on disposable PostgreSQL 17.11. The public connector test checks both exclusions at decision time, a different run, pause, grant revocation, repeat approval and an actual owner undo. The SQL tests verify collection and capture effects, invalid rows and unchanged ledger and provenance on a stale manual decision. The clean install, typecheck, contract generation and drift checks passed.
+
+The two public decisions remain in the PR's own unmerged migration 105. The private category helper is new in migration 111. Existing replacement signatures and the list of functions replaced on main are unchanged.

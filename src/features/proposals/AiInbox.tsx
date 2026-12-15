@@ -76,10 +76,13 @@ export function ApprovalRow({row,now,busy,hidden,onDecision,onUndo,onBrowser}:{r
   {!hidden&&pending&&clarify&&<fieldset><legend>Answer</legend>{choices.map(item=><label key={String(item.id)}><input type="radio" name={row.request_id} checked={choice===item.id} onChange={()=>{setChoice(String(item.id));setText('');}}/>{field(item.label)}</label>)}
    {payload.allow_text===true&&<label>Your answer<input value={text} maxLength={500} onChange={event=>{setText(event.target.value);setChoice('');}}/></label>}</fieldset>}
   {!hidden&&canDecide(row,now)&&editable.length>0&&<>{draft?<fieldset className="ai-inbox-edit"><legend>Edit proposal</legend>{editable.map(key=><label key={key}>{key.replaceAll('_',' ')}<textarea value={draft[key]} onChange={event=>setDraft({...draft,[key]:event.target.value})}/></label>)}<Button disabled={busy} onClick={()=>setDraft(null)}>Cancel edits</Button></fieldset>:<Button disabled={busy} onClick={()=>setDraft(Object.fromEntries(editable.map(key=>[key,initial(key)])))}>Edit fields</Button>}</>}
-  {!hidden&&canDecide(row,now)&&<div className="ai-inbox-actions"><Button disabled={busy} onClick={()=>onDecision(row,'reject')}>Dismiss</Button><Button variant="primary" disabled={busy||invalid||(clarify&&!edits)} onClick={()=>onDecision(row,'approve',edits)}>Approve</Button></div>}
+  {!hidden&&canDecide(row,now,'reject')&&<div className="ai-inbox-actions">
+   <Button disabled={busy} onClick={()=>onDecision(row,'reject')}>{row.family==='life'&&row.kind==='capture'?'Discard capture':'Dismiss'}</Button>
+   {canDecide(row,now)&&<Button variant="primary" disabled={busy||invalid||(clarify&&!edits)} onClick={()=>onDecision(row,'approve',edits)}>{row.family==='life'&&row.kind==='collection'?'Save collection':'Approve'}</Button>}
+  </div>}
   {!hidden&&pending&&row.family==='browser'&&browserRequestId(row,now)&&onBrowser&&<div className="ai-inbox-actions"><Button disabled={busy} onClick={()=>onBrowser(row,'deny')}>Deny</Button><Button variant="primary" disabled={busy} onClick={()=>onBrowser(row,'allow')}>Allow once on phone</Button></div>}
   {!hidden&&pending&&(row.family==='access'||row.family==='browser')&&<p>{row.family==='browser'?'Allow once must be confirmed on the enrolled phone.':'Decide on the authorized device.'} <Link to="/settings?section=security">Open Security</Link></p>}
-  {!hidden&&pending&&row.family==='life'&&!canDecide(row,now)&&<Link to="/life">Review in Life</Link>}
+  {!hidden&&pending&&row.family==='life'&&!canDecide(row,now,'reject')&&<Link to="/life">Review in Life</Link>}
   {!hidden&&canUndo(row,now)&&<Button disabled={busy} onClick={()=>onUndo(row)}>Undo</Button>}
   {!pending&&row.status!=='approved'&&<small>{row.status==='pending'?'Expired':row.status}</small>}
  </li>;
@@ -102,10 +105,10 @@ function AiInboxPage(){
  const setRules=(value:boolean)=>{const next=new URLSearchParams(params);if(value)next.set('view','approval-rules');else next.delete('view');setParams(next);};
  const groups=splitInbox(query.data??[],now);
  async function decide(rows:ApprovalInboxRow[],decision:'approve'|'reject',edits?:Json){
-  if(workingRef.current||rows.some(row=>!canDecide(row,Date.now())||(row.family==='money'&&(!includeMoney||hidden))))return;
+  if(workingRef.current||rows.some(row=>!canDecide(row,Date.now(),decision)||(row.family==='money'&&(!includeMoney||hidden))))return;
   workingRef.current=true;setWorking(true);setError('');setNotice('');
   const scope=captureSettingsOwner();
-  try{for(const row of rows){assertSettingsOwner(scope);if(!canDecide(row,Date.now())||(row.family==='money'&&!moneyVisible.current))throw new Error('Request changed');await command.mutateAsync({name:'approval_decide',args:{p_request_id:row.request_id,p_decision:decision,...(edits!==undefined?{p_edits:edits}:{})}});}}
+  try{for(const row of rows){assertSettingsOwner(scope);if(!canDecide(row,Date.now(),decision)||(row.family==='money'&&!moneyVisible.current))throw new Error('Request changed');await command.mutateAsync({name:'approval_decide',args:{p_request_id:row.request_id,p_decision:decision,...(edits!==undefined?{p_edits:edits}:{})}});}}
   catch{setError('A decision could not be confirmed. Review the remaining requests before trying again.');}
   finally{await query.refetch();workingRef.current=false;setWorking(false);}
  }

@@ -1,7 +1,11 @@
 import type {ApprovalInboxRow} from '../../data/approval-inbox';
 export const appliedByAi=(row:ApprovalInboxRow)=>row.status==='approved'&&(row.decided_by==='ai_on_request'||row.decided_by?.startsWith('policy:')===true);
 export const pendingRequest=(row:ApprovalInboxRow,now:number)=>row.status==='pending'&&(!row.expires_at||Date.parse(row.expires_at)>now);
-export const canDecide=(row:ApprovalInboxRow,now:number)=>pendingRequest(row,now)&&row.family!=='access'&&row.family!=='browser'&&(row.request_id.startsWith('ai:')||row.family!=='life'||['task','memory'].includes(row.kind));
+export function canDecide(row:ApprovalInboxRow,now:number,decision:'approve'|'reject'='approve'){
+ if(!pendingRequest(row,now)||row.family==='access'||row.family==='browser')return false;
+ if(row.family!=='life'||row.request_id.startsWith('ai:'))return true;
+ return ['task','memory','collection'].includes(row.kind)||(row.kind==='capture'&&decision==='reject');
+}
 export const canUndo=(row:ApprovalInboxRow,now:number)=>appliedByAi(row)&&!!row.undo_until&&Date.parse(row.undo_until)>now;
 export function splitInbox(rows:readonly ApprovalInboxRow[],now:number){
  const live:ApprovalInboxRow[]=[],waiting:ApprovalInboxRow[]=[],applied:ApprovalInboxRow[]=[],history:ApprovalInboxRow[]=[];

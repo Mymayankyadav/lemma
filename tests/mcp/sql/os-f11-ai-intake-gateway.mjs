@@ -206,6 +206,8 @@ try{
  const catPayload={items:[{entryNo:Number(entry.entry_no),categoryKey:category.key}]};
  const low=await propose('categorise',catPayload,0.89,'category-low');
  assert.equal(low.value.status,'pending');
+ const decideCategory=async(request_id,run_id=run)=>(await viaTool({op:'decide',run_id,data:{request_id}})).structuredContent;
+ assert.equal((await decideCategory(low.value.request_id,secondRun)).code,'refused','a different run cannot approve a Money proposal');
  const classification=async()=>(await q('select splits,version from public.money_classifications where id=$1',[entry.id]))[0];
  const pendingCategory=async requestId=>(await q("select status,decided_by,ai_category_undo_until from public.money_proposals where user_id=$1 and id=$2",[owner,requestId.slice(6)]))[0];
  assert.deepEqual(await classification(),{splits:entry.splits,version:entry.version});
@@ -221,10 +223,38 @@ try{
   assert.deepEqual(await q('select id from public.money_entries where user_id=$1 order by id',[owner]),beforeEntries);
   const held=(await propose('categorise',catPayload,0.99,'category-'+why)).value;
   assert.equal(held.status,'pending',why+' excludes automatic categorisation');
+  assert.equal((await decideCategory(low.value.request_id)).code,'refused',why+' also protects a previously pending category');
+  assert.equal((await decideCategory(held.request_id)).code,'refused',why+' prevents explicit approval through the connector');
   assert.deepEqual(await pendingCategory(held.request_id),{status:'pending',decided_by:null,ai_category_undo_until:null});
   assert.deepEqual(await classification(),{splits:entry.splits,version:entry.version});
  }
  await q("update public.ai_processing_settings set excluded_merchants='{}',excluded_account_ids='{}' where user_id=$1",[owner]);
+ // Exercise an explicit low-confidence decision and its owner undo without
+ // changing the initial ledger version of the independent policy tests below.
+ await db.exec('begin');
+ try{
+  const applied=await decideCategory(low.value.request_id);
+  assert.equal(applied.status,'approved',JSON.stringify(applied));
+  assert.equal(applied.request_id,low.value.request_id);
+  assert.equal(applied.decided_by,'ai_on_request');
+  const saved=await pendingCategory(applied.request_id);
+  assert.equal(saved.status,'accepted');
+  assert.equal(saved.decided_by,'ai_on_request');
+  const seconds=(await q('select extract(epoch from ($1::timestamptz-clock_timestamp()))::int as seconds',[applied.undo_until]))[0].seconds;
+  assert.ok(seconds>=604740&&seconds<=604800,'explicit category approval has seven days of undo');
+  assert.equal((await q('select ai_category_undo_until=$2::timestamptz as exact from public.money_proposals where id=$1',
+   [applied.request_id.slice(6),applied.undo_until]))[0].exact,true);
+  assert.deepEqual(await classification(),{splits:[{...entry.splits[0],categoryId:category.id}],version:entry.version+1});
+  assert.equal((await decideCategory(applied.request_id)).code,'refused','no repeat approval');
+  const ownerSession=randomUUID();
+  await q('insert into auth.sessions(id,user_id) values ($1,$2)',[ownerSession,owner]);
+  await q("select set_config('request.jwt.claims',$1,true),set_config('test.uid',$2,true)",[
+   JSON.stringify({iss:issuer,aud:'authenticated',role:'authenticated',sub:owner,is_anonymous:false,session_id:ownerSession}),owner]);
+  await db.exec('set local role authenticated');
+  assert.equal((await q('select public.approval_undo($1) as result',[applied.request_id]))[0].result.undone,true);
+  await db.exec('reset role');
+  assert.deepEqual(await classification(),{splits:entry.splits,version:entry.version+2});
+ }finally{await db.exec('rollback');}
  const approved=await propose('categorise',catPayload,0.99,'category-high');
  assert.equal(approved.value.status,'approved',JSON.stringify(approved));
  assert.match(approved.value.decided_by,/^policy:/);
@@ -243,12 +273,15 @@ try{
  const beforeRefusal=await proposalCount();
  await q("update public.ai_processing_settings set paused=true where user_id=$1",[owner]);
  await refused(propose('categorise',catPayload,0.99,'category-paused'),/not active/);
+ assert.equal((await decideCategory(capped.value.request_id)).code,'refused','paused run cannot approve');
  assert.equal(await proposalCount(),beforeRefusal);
  assert.deepEqual(await classification(),appliedCategory);
  assert.deepEqual(await pendingCategory(low.value.request_id),{status:'pending',decided_by:null,ai_category_undo_until:null});
  await q("update public.ai_processing_settings set paused=false where user_id=$1",[owner]);
  await q("update public.money_grants set revoked_at=now() where user_id=$1 and oauth_client_id=$2",[owner,oauth]);
  await refused(propose('categorise',catPayload,0.99,'category-revoked'),/Money review\/propose grant/);
+ assert.equal((await decideCategory(capped.value.request_id)).code,'refused','the Money grant must still be live');
+ assert.deepEqual(await pendingCategory(capped.value.request_id),{status:'pending',decided_by:null,ai_category_undo_until:null});
  assert.equal(await proposalCount(),beforeRefusal);
  assert.deepEqual(await classification(),appliedCategory);
  assert.deepEqual(await pendingCategory(low.value.request_id),{status:'pending',decided_by:null,ai_category_undo_until:null});

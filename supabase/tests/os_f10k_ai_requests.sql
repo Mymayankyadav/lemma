@@ -380,6 +380,20 @@ begin
       or (select count(*) from public.money_action_history where user_id=u)<>history_before then
       raise exception 'Stale category snapshot did not wait: %',result;
     end if;
+    set local role authenticated;
+    begin
+      perform public.approval_decide(result->>'request_id','approve');
+      raise exception 'Owner approval reported success for a stale Money snapshot';
+    exception when sqlstate '22023' then
+      if sqlerrm<>'Money decision was not applied' then raise; end if;
+    end;
+    reset role;
+    if not exists(select 1 from public.money_proposals p where 'money:'||p.id=result->>'request_id'
+        and p.user_id=u and p.status='pending' and p.decided_by is null and p.decided_at is null)
+      or (select to_jsonb(c) from public.money_classifications c where c.id=class_id) is distinct from original
+      or (select count(*) from public.money_action_history where user_id=u)<>history_before then
+      raise exception 'Refused owner decision changed Money data or provenance';
+    end if;
 
     result:=lemma_life.ai_propose_category(u,oauth_a,args||'{"idempotency_key":"category-undo"}');
     approved_id:=result->>'request_id';
@@ -521,6 +535,48 @@ begin
   end;
 
   -- 8. The view: all sources, the new kinds, the rule and the undo window.
+  declare
+    keep uuid:=gen_random_uuid();
+    dismiss uuid:=gen_random_uuid();
+    discard uuid:=gen_random_uuid();
+    invalid uuid:=gen_random_uuid();
+  begin
+    insert into public.life_proposals(user_id,id,kind,title,payload) values
+      (u,keep,'collection','Reading list','{"rows":[{"title":"First reference","url":"https://example.invalid/ref"}]}'),
+      (u,dismiss,'collection','Dismiss list','{"rows":[{"title":"Another reference"}]}'),
+      (u,invalid,'collection','Malformed list','{"rows":[]}'),
+      (u,discard,'capture','Inbox note','{"type":"text","text":"Draft"}');
+    set local role authenticated;
+    if not exists(select 1 from public.approval_inbox where request_id='life:'||keep and kind='collection'
+      and status='pending' and preview#>>'{payload,rows,0,title}'='First reference') then
+      raise exception 'Pending collection not projected to the Inbox';
+    end if;
+    r:=public.approval_decide('life:'||keep,'approve');
+    if r->>'status' is distinct from 'approved' or r->>'decided_by' is distinct from 'owner' then
+      raise exception 'Collection approval did not report owner decision';
+    end if;
+    begin
+      perform public.approval_decide('life:'||invalid,'approve');
+      raise exception 'Invalid collection skipped the existing save checks';
+    exception when sqlstate '22023' then null; end;
+    perform public.approval_decide('life:'||dismiss,'reject');
+    begin
+      perform public.approval_decide('life:'||discard,'approve');
+      raise exception 'Captures cannot be approved';
+    exception when sqlstate '22023' then null; end;
+    perform public.approval_decide('life:'||discard,'reject');
+    reset role;
+    if not exists(select 1 from public.life_collections c join public.life_collection_rows d
+          on (d.user_id,d.collection_id)=(c.user_id,c.id)
+          where c.user_id=u and c.proposal_id=keep and d.title='First reference')
+      or not exists(select 1 from public.life_proposals where user_id=u and id=keep and status='approved' and decided_by='owner')
+      or not exists(select 1 from public.life_proposals where user_id=u and id=dismiss and status='rejected' and decided_by='owner')
+      or not exists(select 1 from public.life_proposals where user_id=u and id=invalid and status='pending' and decided_by is null)
+      or exists(select 1 from public.life_proposals where user_id=u and id=discard)
+      or exists(select 1 from public.life_collections where user_id=u and proposal_id in (dismiss,invalid)) then
+      raise exception 'Life collection and capture decisions did not reach their underlying stores';
+    end if;
+  end;
   claims:=jsonb_build_object('iss','https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1','role','authenticated',
     'aud','authenticated','is_anonymous',false,'sub',u,'session_id',sess);
   perform set_config('request.jwt.claims',claims::text,true);

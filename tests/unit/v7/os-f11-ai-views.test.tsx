@@ -32,6 +32,24 @@ const tag=(key:string,name:string,rule_kind:string|null=null,created_by:AiTag['c
 const data:AiMailData={settings:{tags:[tag('rule','Seminar','seminar'),tag('ai','Travel',null,'ai_suggested_and_approved'),tag('owner','Important')],watches:[],policies:[],runs:[],paused:false},tags:[{item_ref:'mail:'+id,tag_id:'rule',source:'owner',removed:true},{item_ref:'mail:'+id,tag_id:'ai',source:'ai',removed:false},{item_ref:'mail:'+id,tag_id:'owner',source:'owner',removed:false}],states:[]};
 
 describe('OS-F11 views',()=>{
+ it('saves or dismisses a waiting Life collection in its own row and exposes only discard on a capture',()=>{
+  const decide=vi.fn();
+  const collection={...base,request_id:'life:'+id,family:'life',kind:'collection',
+   preview:{family:'life',kind:'collection',id,payload:{rows:[{title:'First reference'}]}}} as ApprovalInboxRow;
+  const draw=(row:ApprovalInboxRow)=>render(<ApprovalRow row={row} now={now} hidden={false} busy={false} onDecision={decide} onUndo={vi.fn()}/>);
+  draw(collection);
+  flushSync(()=>buttons().find(button=>button.textContent==='Save collection')!.click());
+  expect(decide).toHaveBeenCalledWith(collection,'approve',undefined);
+  flushSync(()=>buttons().find(button=>button.textContent==='Dismiss')!.click());
+  expect(decide).toHaveBeenCalledWith(collection,'reject');
+  const capture={...collection,kind:'capture',preview:{family:'life',kind:'capture',id,payload:{type:'text',text:'A note'}}} as ApprovalInboxRow;
+  draw(capture);
+  expect(buttons().map(button=>button.textContent)).toEqual(['Discard capture']);
+  flushSync(()=>buttons()[0].click());
+  expect(decide).toHaveBeenCalledWith(capture,'reject');
+  draw({...collection,status:'approved'});
+  expect(buttons()).toHaveLength(0);
+ });
  it('never exposes a hidden Money title, amount, preview or action',()=>{
   render(<ApprovalRow row={moneyRow} now={now} hidden busy={false} onDecision={vi.fn()} onUndo={vi.fn()}/>);
   expect(host.textContent).toContain('amounts hidden');expect(host.textContent).not.toContain('1234');expect(host.textContent).not.toContain('Example');expect(buttons()).toHaveLength(0);

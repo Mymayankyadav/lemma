@@ -32,7 +32,7 @@ export function useAiCommand(){
  const cache=useQueryClient();
  return useSettingsOwnerMutation(async(command:AiCommand,scope)=>{
   const {db,verify}=await settingsOwnerClient(scope);const result=await aiCommand(db,command);verify();return result;
- },async()=>{await Promise.all(['ai-inbox','proposals','money','home','life-mail','life-needs-review','calendar'].map(key=>cache.invalidateQueries({queryKey:[key]})));});
+ },async()=>{await Promise.all(['ai-inbox','proposals','money','home','life-mail','life-needs-review','life-inbox','life-collections','calendar'].map(key=>cache.invalidateQueries({queryKey:[key]})));});
 }
 
 export function useCaptureCounts(id:string){
