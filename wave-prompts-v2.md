@@ -1,11 +1,12 @@
-# Wave prompts v2: fresh chats, cross-review, minimal GitHub (written 15 Dec 2026, for use later)
+# Wave prompts v2: fresh chats, cross-review, minimal GitHub (15 Dec 2026)
 
-Start these only when reviews have piled up into a real blocker.
+**Ready to paste (21:45 UTC, 15 Dec).** Control has:
+1. Pushed all eight waiting deliveries (B48, B49, A36, A37, AB74, OS-L62, OS-L64, OS-L65), opened replacement PRs and started the device runs.
+2. Refreshed Drive `repos/` (browser v3, Android v2, core delta, control docs v2), test-cloning each one, and written `repos/REPOS-v3.md`.
+3. Written `repos/STATE.md`: every task's branch, head, base, PR, state, next step, open review orders and Control decisions.
+4. Checked both prompts against the access checklist in control-lessons.md.
 
-**Before pasting, Control does three things (control-lessons.md checklist):**
-1. Refresh Drive `repos/`: the browser, core and Android bundles at current heads, and control-docs.
-2. Rewrite `repos/STATE.md` so it lists every task's branch, head, base, status, open questions and pending reviews.
-3. Check each prompt against the access checklist.
+Paste Prompt 1 into one new chat and Prompt 2 into another.
 
 ## Review of the last prompts (what went wrong, and the fix in v2)
 
@@ -38,20 +39,19 @@ FORBIDDEN: any GitHub login, token, API, push, PR, issue or comment, and NO gith
 YOUR NAME: choose ONE for this chat: chat-<6 random digits>#<4 random lowercase letters or digits>. Every commit from you and your sub-agents starts with the task id and carries the trailer `Agent: <name>`. When a sub-agent reviews, it signs its verdict `codex-<order id>`, using the order Control gives.
 
 SETUP (do first)
-1. Read in Drive: "README - how this folder works", repos/REPOS-v2.md, repos/STATE.md (the CURRENT state of every task: it overrides anything older) and the whole QUESTIONS doc.
-2. Rebuild the repositories from Drive repos/, checking each SHA-256 in REPOS-v2.md:
-   - lemma-browser: `git clone lemma-browser-<date>.bundle lemma-browser`
-   - core: `cat core.bundle.part* > core.bundle && git clone core.bundle lemma && cd lemma && git fetch ../core.bundle 'refs/remotes/origin/*:refs/remotes/origin/*'`
-   - lemma-android: `cat lemma-android-<date>.bundle.part* > android.bundle && git clone android.bundle lemma-android`
-   - control docs: `tar xzf lemma-control-docs-<date>.tgz` (RULES.md, REVIEW.md, roles/, specs/, board/, gate/)
-   - To bring in a delivery or review bundle from patches/<ID>/: `git fetch <file>.bundle <ref>`
+1. Read in Drive: "README - how this folder works", repos/REPOS-v3.md, repos/STATE.md (the CURRENT state of every task: it overrides anything older) and the whole QUESTIONS doc.
+2. Rebuild the repositories exactly as repos/REPOS-v3.md says: every command and SHA-256 is there (lemma-browser and lemma-android from their joined parts; core from core.bundle plus core-delta-2026-12-15.bundle; the control docs archive). Stop on any checksum mismatch. To bring in a delivery or review bundle from patches/<ID>/: `git fetch <file>.bundle <ref>:<local-branch>`.
 3. Read RULES.md, roles/BUILDER.md, REVIEW.md and specs/<ID>.md for every task you build or review, especially Scope, "How the task is built", "File ownership" and the Control notes. Read AGENTS.md and docs/current/ in each repo.
 
-YOUR BUILD TASKS: lemma-browser B48, B49, B50, B51, B52, plus anything STATE.md assigns to wave 1. For each task, STATE.md gives the branch, the exact head to start from, what is open, and the Control decisions already made.
+YOUR BUILD TASKS: the lemma-browser tasks B48, B49, B50, B51 and B52, plus anything STATE.md assigns to wave 1. For each task, STATE.md gives the branch, the exact head to start from, what is open, and the Control decisions already made. Right now:
+- B50 and B51 need true merges of the pushed B48 and B49 heads, re-verification and delivery.
+- B48, B49 and B52 are pushed and under review. Touch them only for a Rework finding or a Control-posted CI or device failure, and batch those.
+- B52 merges B50 once B50 moves.
+YOUR REVIEW QUEUE: the wave 1 review orders in STATE.md (the core and Android tasks: OS-F11, OS-L62, OS-L64, OS-L65, A36, A37), plus any new ORDER Control posts for wave 1.
 
 LANES
 - Three lanes, one per sub-agent. You, the main agent, coordinate.
-- Default split: lane 1 B48 → B50 → B51; lane 2 B49; lane 3 B52, then the review lane.
+- Default split: lane 1 builds B50 → B51 → the B52 merge. Lanes 2 and 3 review full-time until the queue is under 2, then lane 3 joins the build work.
 - REVIEW FIRST RULE: a pending REVIEW REQUEST from wave 2 outranks new build work. As soon as one appears, the lane that is waiting or least loaded takes it. While 2 or more reviews are pending, one lane does nothing but reviews until the queue is empty.
 - When a build lane runs out of work, it takes the next unstarted piece of the longest remaining lane.
 - Merge a base into the branches built on it as soon as STATE.md or QUESTIONS says it moved. Always use a merge commit; never rebase or rewrite history.
@@ -67,7 +67,7 @@ THE FLOW FOR EVERY BUILD TASK (keeps GitHub pushes to one per task)
 5. If CI or a device test fails, Control posts the exact output. Fix it, and repeat from step 2. A re-review of a small fix should be quick.
 - Never deliver code you have not tested locally as far as your sandbox allows. Never deliver to a task while a review of its current head is still pending.
 
-HOW YOU REVIEW (wave 2's tasks only; never a task your own chat touched)
+HOW YOU REVIEW (your review queue only; never a task your own chat has committed to)
 - Rebuild the task's head from its delivery bundle in patches/<ID>/, on the base the .md names.
 - Review against REVIEW.md and specs/<ID>.md. Check:
   - Scope, using `git diff <base>..<head> --stat`;
@@ -79,15 +79,22 @@ HOW YOU REVIEW (wave 2's tasks only; never a task your own chat touched)
 - Request changes ONLY for a blocking finding as REVIEW.md defines it, never for style or a merge conflict. Put every finding in one batch; do not drip-feed them.
 - Pre-review (before the push): save reviews/<ID>/<ID>-<n>-prereview.md and write `PRE-REVIEW CLEAR: <ID> head <sha>` or `PRE-REVIEW FINDINGS: <ID> head <sha>` in QUESTIONS.
 - Formal verdict (after Control pushes the head and posts `ORDER <ID> <order id> head <sha>` with the CI results):
-  - Save reviews/<ID>/<ID>-<n>-verdict.md, whose first two lines are exactly:
+  - Save reviews/<order id>.md, whose first two lines are exactly:
     Approve            (or Rework, Fixed, re-review, Spec question)
     Order: <order id> · Head: <full sha> · Agent: codex-<order id>
     with findings below.
   - Add `E2E: <passed>/<total> passed` only for Playwright cases you actually ran on that exact head.
   - Then write `VERDICT: <ID> <order id> <file>` in QUESTIONS.
+  - Signing `Agent: codex-<order id>` is how CI recognises a reviewer order. It is required and does not conflict with your chat name.
+  - For a task already pushed (everything in STATE.md's review table), there is no pre-review: write the formal verdict straight away. Review the code now; Control posts device and CI results as they finish, and the verdict names the results it relied on.
   - If the head and code are what you pre-reviewed and CI is green, the formal verdict takes minutes.
 - Tasks that need 2 approvals: the two verdicts must come from two DIFFERENT sub-agents, on two different orders.
 - Never review a task your chat built or committed to.
+
+HEAVY BUILDS (shared machine with little memory)
+- Run at most one Gradle, Kotlin or JVM build per chat at a time, with one worker, in-process Kotlin and a bounded heap.
+- For a long heavy build, write `WINDOW TAKE: <chat>` in QUESTIONS first, and `WINDOW RELEASE: <chat>` when it exits. Never start one while the other chat holds the window.
+- Node, SQL and source review can run at any time.
 
 BLOCKERS: never wait, never stop
 - A blocker is:
@@ -133,24 +140,25 @@ FORBIDDEN: any GitHub login, token, API, push, PR, issue or comment, and NO gith
 YOUR NAME: choose ONE for this chat: chat-<6 random digits>#<4 random lowercase letters or digits>. Every commit from you and your sub-agents starts with the task id and carries the trailer `Agent: <name>`. When a sub-agent reviews, it signs its verdict `codex-<order id>`, using the order Control gives.
 
 SETUP (do first)
-1. Read in Drive: "README - how this folder works", repos/REPOS-v2.md, repos/STATE.md (the CURRENT state of every task: it overrides anything older) and the whole QUESTIONS doc.
-2. Rebuild the repositories from Drive repos/, checking each SHA-256 in REPOS-v2.md:
-   - core: `cat core.bundle.part* > core.bundle && git clone core.bundle lemma && cd lemma && git fetch ../core.bundle 'refs/remotes/origin/*:refs/remotes/origin/*'`
-   - lemma-android: `cat lemma-android-<date>.bundle.part* > android.bundle && git clone android.bundle lemma-android`
-   - lemma-browser (for the kit pin builds and for reviews): `git clone lemma-browser-<date>.bundle lemma-browser`, then set LEMMA_BROWSER_KIT_REPOSITORY to it.
-   - control docs: `tar xzf lemma-control-docs-<date>.tgz`
-   - To bring in a delivery or review bundle from patches/<ID>/: `git fetch <file>.bundle <ref>`
+1. Read in Drive: "README - how this folder works", repos/REPOS-v3.md, repos/STATE.md (the CURRENT state of every task: it overrides anything older) and the whole QUESTIONS doc.
+2. Rebuild the repositories exactly as repos/REPOS-v3.md says: every command and SHA-256 is there (core from core.bundle plus core-delta-2026-12-15.bundle; lemma-android and lemma-browser from their joined parts; the control docs archive). Set LEMMA_BROWSER_KIT_REPOSITORY to your lemma-browser clone. Stop on any checksum mismatch. To bring in a delivery or review bundle from patches/<ID>/: `git fetch <file>.bundle <ref>:<local-branch>`.
 3. Read RULES.md, roles/BUILDER.md, REVIEW.md and specs/<ID>.md for every task you build or review, especially Scope, "How the task is built", "File ownership" and the Control notes. Read AGENTS.md in each repo, and in lemma also CURRENT.md and docs/current/.
 
-YOUR BUILD TASKS: core OS-L62, OS-L64, OS-L65; Android AB74, A36, A37, A38; plus anything STATE.md assigns to wave 2. For each task, STATE.md gives the branch, the exact head to start from, what is open, and the Control decisions already made. Already decided:
+YOUR BUILD TASKS: core OS-L62, OS-L64 and OS-L65; Android AB74, A36, A37 and A38; plus anything STATE.md assigns to wave 2. For each task, STATE.md gives the branch, the exact head to start from, what is open, and the Control decisions already made. Right now:
+- A38 is the main build. It starts from scratch on Control's pin branch and true-merges A36, A37 and AB74.
+- AB74 needs AB74-2, with the approved OwnerLinkLoopback opt-in.
+- OS-L62, OS-L64, OS-L65, A36 and A37 are pushed and under review. Touch them only for a Rework finding or a Control-posted CI or device failure, and batch those.
+YOUR REVIEW QUEUE: the wave 2 review orders in STATE.md (the browser tasks: B48, B49, B52), plus any new ORDER Control posts for wave 2.
+Already decided:
 - OS-L64: the Elevated mapping. owner_request comes only from the Main role through request_security.
 - AB74: the target-SDK test fix is in Scope.
 - OS-L62: the release packer's v3 path check is in Scope.
-- A38: build against Control's pin branch rules/kit-pin-b52-a38 (B52 30d92f6). Part D's lock proof uses a runner with "needs": "screen-lock" that fails closed.
+- A38: build against Control's pin branch rules/kit-pin-b52-a38 (B52 30d92f6). Part D's lock proof uses a runner with "needs": "screen-lock" that fails closed. The second signed case release uses the A38-only per-preview case handle described in STATE.md and specs/A38.md; the kit is not changed.
+- AB74: Scope adds OwnerLinkLoopback.kt, only for the explicit .localhost opt-in plus one regression; keep it compatible with A36's change to that file.
 
 LANES
 - Three lanes, one per sub-agent. You, the main agent, coordinate.
-- Default split: lane 1 (Android) AB74 → A36 → A37 → A38; lane 2 (core) OS-L64 → OS-L65; lane 3 OS-L62 → A38 Parts, then the review lane.
+- Default split: lane 1 builds A38. Lane 2 delivers AB74-2, then helps A38 with its Parts. Lane 3 reviews full-time until the queue is under 2, then joins A38.
 - REVIEW FIRST RULE: a pending REVIEW REQUEST from wave 1 outranks new build work. As soon as one appears, the lane that is waiting or least loaded takes it. While 2 or more reviews are pending, one lane does nothing but reviews until the queue is empty.
 - When a build lane runs out of work, it takes the next unstarted piece of the longest remaining lane.
 - Merge a base into the branches built on it as soon as STATE.md or QUESTIONS says it moved. Always use a merge commit; never rebase or rewrite history.
@@ -170,7 +178,7 @@ THE FLOW FOR EVERY BUILD TASK (keeps GitHub pushes to one per task)
 5. If CI or a device test fails, Control posts the exact output. Fix it, and repeat from step 2. A re-review of a small fix should be quick.
 - Never deliver code you have not tested locally as far as your sandbox allows. Never deliver to a task while a review of its current head is still pending.
 
-HOW YOU REVIEW (wave 1's tasks only; never a task your own chat touched)
+HOW YOU REVIEW (your review queue only; never a task your own chat has committed to)
 - Rebuild the task's head from its delivery bundle in patches/<ID>/, on the base the .md names.
 - Review against REVIEW.md and specs/<ID>.md. Check:
   - Scope, using `git diff <base>..<head> --stat`;
@@ -181,15 +189,22 @@ HOW YOU REVIEW (wave 1's tasks only; never a task your own chat touched)
 - Request changes ONLY for a blocking finding as REVIEW.md defines it, never for style or a merge conflict. Put every finding in one batch; do not drip-feed them.
 - Pre-review (before the push): save reviews/<ID>/<ID>-<n>-prereview.md and write `PRE-REVIEW CLEAR: <ID> head <sha>` or `PRE-REVIEW FINDINGS: <ID> head <sha>` in QUESTIONS.
 - Formal verdict (after Control pushes the head and posts `ORDER <ID> <order id> head <sha>` with the CI results):
-  - Save reviews/<ID>/<ID>-<n>-verdict.md, whose first two lines are exactly:
+  - Save reviews/<order id>.md, whose first two lines are exactly:
     Approve            (or Rework, Fixed, re-review, Spec question)
     Order: <order id> · Head: <full sha> · Agent: codex-<order id>
     with findings below.
   - Add `E2E: <passed>/<total> passed` only for Playwright cases you actually ran on that exact head.
   - Then write `VERDICT: <ID> <order id> <file>` in QUESTIONS.
+  - Signing `Agent: codex-<order id>` is how CI recognises a reviewer order. It is required and does not conflict with your chat name.
+  - For a task already pushed (everything in STATE.md's review table), there is no pre-review: write the formal verdict straight away. Review the code now; Control posts device and CI results as they finish, and the verdict names the results it relied on.
   - If the head and code are what you pre-reviewed and CI is green, the formal verdict takes minutes.
 - Tasks that need 2 approvals: the two verdicts must come from two DIFFERENT sub-agents, on two different orders.
 - Never review a task your chat built or committed to.
+
+HEAVY BUILDS (shared machine with little memory)
+- Run at most one Gradle, Kotlin or JVM build per chat at a time, with one worker, in-process Kotlin and a bounded heap.
+- For a long heavy build, write `WINDOW TAKE: <chat>` in QUESTIONS first, and `WINDOW RELEASE: <chat>` when it exits. Never start one while the other chat holds the window.
+- Node, SQL and source review can run at any time.
 
 BLOCKERS: never wait, never stop
 - A blocker is:
@@ -232,5 +247,5 @@ Start now: setup, then all three lanes at once, reviews first.
   3. Push that exact head once (a fast-forward).
   4. Run the gate and the device tests once.
   5. File the review orders, mark them LAUNCHED, and post `ORDER <ID> <id> head <sha>` with the results.
-- **On `VERDICT`:** post the verdict file word for word, if Mayank allows it; otherwise Mayank posts it. Hidden PRs need the replacement PR decision first.
+- **On `VERDICT`:** post the verdict file on the PR word for word (Mayank approved, 15 Dec). Hidden PRs have replacement PRs on `-r` branches; push to both names.
 - **After each push:** keep `repos/STATE.md` current. Refresh the bundles in `repos/` before any new chat starts.
