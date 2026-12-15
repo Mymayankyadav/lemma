@@ -2,6 +2,7 @@ import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-ga
 import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
 import {isObject, uuid, type JsonObject} from './life-schema.ts';
 import {projectMediaInfo} from './browser-cobrowse-wire.ts';
+import {browserV3Unsupported,unsupportedStepMessage} from './browser-v3.ts';
 import {isBrowserOwnerStepProjection, isOwnerMessageProjection, isBrowserStepProjection, isSecureFillStep, isStoredBrowserSafetyResult, phoneBrowserArgs,
   storedResultForBrowserCommand, validDeviceCommand, validSiteAccessResult, validBrowserViewStep} from './browser-wire.ts';
 
@@ -187,12 +188,45 @@ function releaseCobrowseResult(outcome: LifeCallResult, command: JsonObject, obs
   return 'value' in outcome ? {value:{status:'done',...details}} : {code:outcome.code,details};
 }
 
+// The database resolves ref targets against the bound snapshot. All other
+// v3 input must survive queueing unchanged; no legacy action substitution.
+function sameV3Arguments(requested: JsonObject,command: JsonObject): boolean {
+  if (command.protocol_version !== 3 || !isObject(command.args)) return false;
+  const {protocol_version: _version,...args} = requested;
+  if (command.kind !== 'act') return sameJson(args,command.args);
+  const steps = command.args.steps;
+  if (!Array.isArray(args.steps) || !Array.isArray(steps) || args.steps.length !== steps.length) return false;
+  return args.steps.every((step,index) => {
+    const queued = steps[index];
+    if (!isObject(step) || !isObject(queued)) return false;
+    if ('target_ref' in step) {
+      if (typeof command.args !== 'object' || !isObject(command.args) ||
+          typeof command.args.snapshot_ref !== 'string' || typeof queued.target_ref !== 'string') return false;
+      const {target_ref: _requested,...expected} = step;
+      const {target_ref: _resolved,rule_ref: _rule,...actual} = queued;
+      return sameJson(expected,actual);
+    }
+    return sameJson(step,queued);
+  });
+}
+
+function releaseV3Result(outcome: LifeCallResult,command: JsonObject,observed: JsonObject): LifeCallResult {
+  const released = releaseCobrowseResult(outcome,command,observed);
+  const reply = 'value' in released ? released.value : released.details;
+  if (!reply || !browserV3Unsupported(reply.payload)) return released;
+  // Error rendering owns its generic message; keep the phone-update hint in
+  // a separate field so it reaches Claude unchanged on either outcome.
+  return 'value' in released ? {value:{...released.value,message:unsupportedStepMessage}} :
+    {...released,details:{...released.details,update_hint:unsupportedStepMessage}};
+}
+
 export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: string, tool: 'browser_read' | 'browser_act',
   args: JsonObject, signal: AbortSignal, clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
   const op = tool === 'browser_act' ? 'act' : String(args.op);
   const phoneArgs = phoneBrowserArgs(op,args);
   if (!phoneArgs) return {code:'refused'};
-  const requestedSteps = phoneArgs?.steps;
+  const v3 = phoneArgs.protocol_version === 3;
+  const requestedSteps = phoneArgs.steps;
   const secure = Array.isArray(requestedSteps) && requestedSteps.some(isSecureFillStep);
   const cobrowse = op === 'media_info' || Array.isArray(requestedSteps) && requestedSteps.every(validBrowserViewStep);
   const beginRpc = op === 'next' ? 'life_browser_next' : cobrowse ? 'life_cobrowse_begin' : 'life_browser_begin';
@@ -210,18 +244,20 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
     if (!isObject(begin.command)) {
       const outcome = lifeOutcome(begin);
       if (op === 'next') return releasedOwnerResult(outcome,requestedSession);
-      return tool === 'browser_act' ? browserCode(outcome) : outcome;
+      return tool === 'browser_act' || v3 ? browserCode(outcome) : outcome;
     }
     const command = begin.command;
     const queuedSteps = isObject(command.args) ? command.args.steps : undefined;
-    if (command.kind !== op || !validDeviceCommand(command) || (cobrowse && ((requestedSession === null
+    if (command.kind !== op || !validDeviceCommand(command) ||
+        (v3 && (command.session_id !== requestedSession || command.correlation_id !== key || !sameV3Arguments(phoneArgs,command))) ||
+        (!v3 && command.protocol_version === 3) || (cobrowse && ((requestedSession === null
         ? op !== 'media_info' : command.session_id !== requestedSession) ||
         command.correlation_id !== key || !sameJson(command.args,phoneArgs))) || (secure && (command.session_id !== requestedSession ||
         command.correlation_id !== key || !Array.isArray(queuedSteps) || queuedSteps.length !== requestedSteps.length ||
         requestedSteps.some((step,index) => isSecureFillStep(step) &&
           (!isSecureFillStep(queuedSteps[index]) || queuedSteps[index].fill_kind !== step.fill_kind))))) {
       const refused = lifeOutcome(await lifeRpc(db,releaseRpc,{...rpc,p_completed_at:null,p_valid:false},signal));
-      return secure ? browserCode(refused) : refused;
+      return secure || v3 ? browserCode(refused) : refused;
     }
     const poll = async (observation: AbortSignal) => {
       const next = await lifeRpc(db,pollRpc,{p_owner:caller.owner,p_request_key:key},observation);
@@ -245,6 +281,7 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
       p_valid:result === undefined || result.state === 'closed' || verified,
     },signal);
     const outcome = lifeOutcome(final);
+    if (v3) return verified ? releaseV3Result(outcome,command,observed) : browserCode(outcome);
     if (cobrowse) return verified ? releaseCobrowseResult(outcome,command,observed) : browserCode(outcome);
     if (verified && (secure || isStoredBrowserSafetyResult(observed))) return releaseSafetyResult(outcome,command,observed);
     if (secure || (tool === 'browser_act' && !verified)) return browserCode(outcome);

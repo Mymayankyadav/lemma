@@ -1,5 +1,5 @@
 import {inputs,lookupInput,lookupRequest} from './life-inputs.ts';
-import {browserRequest, browserTools, browserDiscoveryInputs} from './browser-tools.ts';
+import {browserRequest, browserTools, browserCatalog, browserDiscoveryInputs} from './browser-tools.ts';
 import {phoneBrowserArgs} from './browser-wire.ts';
 import {compactToolSchema, type ToolInputSchema} from './browser-tool-schema.ts';
 import {isObject, matchesInput, uuid, type InputSchema, type JsonObject} from './life-schema.ts';
@@ -81,12 +81,15 @@ function browserActDiscovery(schema: ToolInputSchema): ToolInputSchema {
   return {...schema,properties:{...schema.properties,steps:{...steps,items:{...items,oneOf:variants}}}};
 }
 
-function listedTool(name: LifeTool) {
+const originalCatalog = browserCatalog(false);
+function listedTool(name: LifeTool, v3:boolean) {
   const tool = lifeTools[name];
-  const schema = browserDiscoveryInputs[name] ?? tool.inputSchema;
+  const schema = (v3 ? browserDiscoveryInputs : originalCatalog)[name] ?? tool.inputSchema;
   const inputSchema = name === 'browser_act' ? browserActDiscovery(schema) :
     basicTools.has(name) ? basicDiscovery(schema) : schema;
-  return {name,...tool,inputSchema:compactToolSchema(inputSchema)};
+  const description = !v3 && (name === 'browser_read' || name === 'browser_act')
+    ? tool.description.split(name === 'browser_read' ? ' Snapshot first:' : ' Act by ref')[0] : tool.description;
+  return {name,...tool,description,inputSchema:compactToolSchema(inputSchema)};
 }
 
 export type OAuthCaller = {owner: string; client: string; session: string; expiresAt: number};
@@ -117,6 +120,7 @@ export interface LifeProfile {
   allowedOrigins?: readonly string[];
   verify(token: string): Promise<unknown>;
   registered(caller: OAuthCaller, signal: AbortSignal): Promise<boolean>;
+  browserV3Enabled?(caller: OAuthCaller, signal: AbortSignal): Promise<boolean>;
   researchEnabled?(caller: OAuthCaller, signal: AbortSignal): Promise<boolean>;
   admit(caller: OAuthCaller, key: string, operation: LifeAuditOperation, validArguments: boolean, stop: boolean,
     signal: AbortSignal): Promise<LifeAdmission>;
@@ -294,14 +298,18 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   }
   if (method === 'ping' && !modern) return result({});
   if (method === 'tools/list') {
-    if (params.cursor !== undefined) return fail(-32602, 'No further tools');
+    const v3 = await profile.browserV3Enabled?.(caller,req.signal).catch(() => false) === true;
+    if (params.cursor !== undefined && (!v3 || params.cursor !== 'after-browser-read')) return fail(-32602, 'No further tools');
     const research = await canResearch();
     const tools = (Object.keys(lifeTools) as LifeTool[]).sort().filter(name => research || name !== 'research')
-      .map(listedTool);
+      // Keep the original catalog byte-for-byte for older owners. Paginate
+      // the larger catalog at a stable tool boundary, never inside a schema.
+      .filter(name => !v3 || (params.cursor === undefined ? name <= 'browser_read' : name > 'browser_read'))
+      .map(name => listedTool(name,v3));
     // The owner can enable Research immediately before returning to the same
     // chat authorization. There is no listChanged transport to invalidate an
     // older list, so a flag-filtered discovery result must be immediately stale.
-    const response = result({tools, ...(modern ? {...cache,ttlMs:profile.researchEnabled ? 0 : cache.ttlMs} : {})});
+    const response = result({tools,...(v3 && params.cursor === undefined && {nextCursor:'after-browser-read'}), ...(modern ? {...cache,ttlMs:profile.researchEnabled || profile.browserV3Enabled ? 0 : cache.ttlMs} : {})});
     const size = (await response.clone().arrayBuffer()).byteLength;
     if (size <= toolListLimit) return response;
     if (typeof id === 'string') {
@@ -344,9 +352,12 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   const name = params.name as LifeTool;
   const args = params.arguments === undefined ? {} : params.arguments;
   if (!isObject(args)) return fail(-32602, 'Invalid tool call parameters');
+  const browserArgs = name === 'browser_act' || name === 'browser_read'
+    ? phoneBrowserArgs(name === 'browser_act' ? 'act' : String(args.op),args) : undefined;
   const validArguments = !impreciseNumbers &&
+    (browserArgs?.protocol_version !== 3 || await profile.browserV3Enabled?.(caller,req.signal).catch(() => false) === true) &&
     (name === 'research' ? validResearchInput(args) : matchesInput(lifeTools[name].inputSchema,args)) &&
-    (name !== 'browser_act' || phoneBrowserArgs('act',args) !== null);
+    (name !== 'browser_act' || browserArgs !== null);
   const key = crypto.randomUUID();
   const auditOperation = toolAuditOperation(name,validArguments ? args : undefined);
 

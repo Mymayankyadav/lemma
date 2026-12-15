@@ -144,6 +144,19 @@
           "fixtures": "v2/drive-task.fixtures.json"
         }
       ]
+    },
+    {
+      "protocolVersion": 3,
+      "schemas": [
+        {
+          "schema": "v3/browser-step.schema.json",
+          "fixtures": "v3/browser-step.fixtures.json"
+        },
+        {
+          "schema": "v3/browser-snapshot.schema.json",
+          "fixtures": "v3/browser-snapshot.fixtures.json"
+        }
+      ]
     }
   ]
 }

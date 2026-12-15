@@ -72,12 +72,12 @@ function readManifest(directory) {
     fail('Unsupported contracts manifest')
   }
   const extensions = manifest.extensions ?? []
-  if (!Array.isArray(extensions) || extensions.length > 1 ||
-      extensions.some(entry => entry?.protocolVersion !== 2 ||
+  if (!Array.isArray(extensions) || extensions.length > 2 ||
+      extensions.some((entry, index) => entry?.protocolVersion !== index + 2 ||
         !Array.isArray(entry.schemas) || entry.schemas.length === 0)) {
     fail('Unsupported contracts manifest extension')
   }
-  const schemaPath = /^v([12])\/[a-z-]+\.schema\.json$/
+  const schemaPath = /^v([123])\/[a-z-]+\.schema\.json$/
   return [manifest, ...extensions].flatMap(({ protocolVersion, schemas }) => schemas.map(entry => {
     if (schemaPath.exec(entry.schema)?.[1] !== String(protocolVersion)) fail('Invalid schema path in contracts manifest')
     const schema = readJson(resolve(directory, entry.schema))
@@ -149,7 +149,14 @@ export function generateContracts(directory = contractDir) {
       return { kind: 'union', variants: names }
     }
     if (schema.type === 'object') {
-      checkKeys(schema, 'type', 'properties', 'required', 'additionalProperties')
+      checkKeys(schema, 'type', 'properties', 'required', 'additionalProperties', 'not')
+      if (has(schema, 'not')) {
+        checkKeys(schema.not, 'type', 'properties', 'required')
+        for (const [name, restriction] of Object.entries(schema.not.properties ?? {})) {
+          if (!has(schema.properties, name) || !has(restriction, 'const')) fail('Invalid object restriction')
+          checkKeys(restriction, 'const')
+        }
+      }
       const properties = schema.properties ?? {}
       const required = new Set(schema.required ?? [])
       if (schema.additionalProperties !== false || !identifier.test(schema.title ?? '') ||
@@ -163,7 +170,15 @@ export function generateContracts(directory = contractDir) {
       return { kind: 'object', fields }
     }
     if (schema.type === 'array') {
-      checkKeys(schema, 'type', 'items', 'minItems', 'maxItems')
+      // A v3 batch constrains positions using allOf/not/prefixItems. These
+      // checks narrow legal arrays without changing their generated item type.
+      checkKeys(schema, 'type', 'items', 'minItems', 'maxItems', 'allOf', 'uniqueItems')
+      for (const constraint of schema.allOf ?? []) {
+        checkKeys(constraint, 'not')
+        checkKeys(constraint.not, 'minItems', 'prefixItems')
+        if (!Array.isArray(constraint.not.prefixItems) ||
+            constraint.not.minItems !== constraint.not.prefixItems.length) fail('Invalid tuple restriction')
+      }
       return { kind: 'array', item: inspect(schema.items, id) }
     }
     if (has(schema, 'enum')) {
@@ -181,6 +196,10 @@ export function generateContracts(directory = contractDir) {
       checkKeys(schema, 'type', 'minLength', 'maxLength', 'pattern', 'format', 'not')
       if (has(schema, 'not')) checkKeys(schema.not, 'pattern')
       if (has(schema, 'format') && schema.format !== 'date-time') fail('Unsupported string format')
+    } else if (schema.type === 'number') {
+      checkKeys(schema, 'type', 'exclusiveMinimum', 'maximum')
+      if (!Number.isFinite(schema.exclusiveMinimum) || !Number.isFinite(schema.maximum) ||
+          schema.exclusiveMinimum >= schema.maximum) fail('Expected a bounded number')
     } else if (schema.type === 'integer') {
       checkKeys(schema, 'type', 'minimum', 'maximum')
       if (!Number.isInteger(schema.minimum) || !Number.isInteger(schema.maximum) ||
@@ -212,8 +231,8 @@ export function generateContracts(directory = contractDir) {
         ? ({ string: 'String', boolean: 'Boolean', number: 'Int' })[typeof type.value]
         : quote(type.value)
       case 'scalar': return (kotlin
-        ? { string: 'String', integer: 'Int', boolean: 'Boolean' }
-        : { string: 'string', integer: 'number', boolean: 'boolean' })[type.scalar]
+        ? { string: 'String', integer: 'Int', number: 'Double', boolean: 'Boolean' }
+        : { string: 'string', integer: 'number', number: 'number', boolean: 'boolean' })[type.scalar]
       case 'array': return kotlin ? `List<${rendered(type.item, language)}>` : `ReadonlyArray<${rendered(type.item, language)}>`
       case 'nullable': return kotlin ? `${rendered(type.member, language)}?` : `${rendered(type.member, language)} | null`
       default: fail('Schema variant must have a named declaration: ' + type.kind)
