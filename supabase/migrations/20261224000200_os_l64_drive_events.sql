@@ -7,7 +7,7 @@ create table lemma_life.drive_task_events (
  sender text not null, recipients text[] not null,
  kind text not null check(kind in ('message','question','answer','report','participant','security_status','assessment','handover')),
  body jsonb not null check(jsonb_typeof(body)='object' and body->>'kind'=kind),
- carrier jsonb, carrier_generation integer, carrier_version bigint,
+ carrier jsonb, carrier_generation integer, carrier_version bigint, carrier_tab uuid,
  tab_ref text, profile text check(profile='personal'),
  created_at timestamptz not null default clock_timestamp(), expires timestamptz not null,
  primary key(task_id,sequence), check((tab_ref is null)=(profile is null))
@@ -22,6 +22,8 @@ create unlogged table lemma_life.drive_task_transient (
  generation integer not null, tab_ref text not null check(tab_ref ~ '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$'),
  category text not null check(category in ('tab','event','request','decision','claim','receipt','case','scope')),
  ref text not null, revision integer not null default 1,
+ -- A new row denotes a new tab lifetime, even if the phone reuses a short ref and version.
+ instance_id uuid not null default gen_random_uuid(),
  current_tab boolean not null default false check(not current_tab or category='tab'),
  payload jsonb not null check(jsonb_typeof(payload)='object'),
  created_at timestamptz not null default clock_timestamp(),
@@ -119,7 +121,7 @@ create view lemma_life.drive_event_feed with (security_invoker=true) as
   select 1 from lemma_life.drive_tasks task join lemma_life.drive_task_transient tab
    on tab.task_id=task.id and tab.generation=task.generation and tab.category='tab'
   where task.id=e.task_id and task.generation=e.carrier_generation and lemma_life.drive_live_session(task)
-   and tab.ref=e.tab_ref and tab.payload->>'profile'='personal' and tab.expires>clock_timestamp()
+   and tab.ref=e.tab_ref and tab.instance_id=e.carrier_tab and tab.payload->>'profile'='personal' and tab.expires>clock_timestamp()
    and (tab.payload->>'tab_version')::bigint=e.carrier_version))
  union all
  select x.task_id,x.ref::bigint,x.payload->>'sender',array(select jsonb_array_elements_text(x.payload->'recipients')),
@@ -167,7 +169,7 @@ returns jsonb language plpgsql security definer set search_path='' as $$
 declare
  t lemma_life.drive_tasks; actor lemma_life.drive_task_participants; question record;
  targets text[]:='{}'; candidates text[]; mention text; source text:='owner';
- seq bigint; deadline timestamptz; k text:=p_body->>'kind'; snapshot jsonb; delivery jsonb;
+ seq bigint; deadline timestamptz; k text:=p_body->>'kind'; snapshot jsonb; tab_instance uuid; delivery jsonb;
 begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  -- Part M delivers one ask_owner step to the Owner. A Drive worker
@@ -198,7 +200,7 @@ begin
  deadline:=t.retention_until;
  if p_tab is not null then
   if p_generation is distinct from t.generation or not lemma_life.drive_live_session(t) then raise exception 'Stale session'; end if;
-  select payload into snapshot from lemma_life.drive_task_transient where task_id=t.id and category='tab'
+  select payload,instance_id into snapshot,tab_instance from lemma_life.drive_task_transient where task_id=t.id and category='tab'
    and ref=p_tab and generation=p_generation and expires>clock_timestamp();
   if not found or snapshot->>'profile' is distinct from p_profile then raise exception 'Stale tab'; end if;
  elsif p_profile is not null or p_generation is not null then raise exception 'Missing tab';
@@ -247,10 +249,11 @@ begin
     'carrier',delivery,'carrier_version',snapshot->'tab_version'),deadline);
  else
   insert into lemma_life.drive_task_events(task_id,sequence,sender,recipients,kind,body,tab_ref,profile,expires,carrier,
-    carrier_generation,carrier_version)
+    carrier_generation,carrier_version,carrier_tab)
    values(t.id,seq,source,targets,k,p_body,p_tab,p_profile,deadline,delivery,
     case when delivery is not null then p_generation end,
-    case when delivery is not null then (snapshot->>'tab_version')::bigint end);
+    case when delivery is not null then (snapshot->>'tab_version')::bigint end,
+    case when delivery is not null then tab_instance end);
  end if;
  return jsonb_build_object('task',t.ref,'sequence',seq,'from',source,'to',targets,'kind',k,'body',p_body,
   'tab_ref',p_tab,'profile',p_profile,'transient',coalesce(p_profile='private',false),'expires',deadline);
