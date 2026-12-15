@@ -12,10 +12,19 @@ export type ApprovalRequestId = `${'study' | 'money' | 'life' | 'ai' | 'access' 
 /** Where an applied request came from: the owner, a rule (policy:<id>) or the AI on the owner's word. */
 export type ApprovalDecidedBy = 'owner' | 'ai_on_request' | `policy:${string}`;
 type AiPreview<F extends 'study' | 'money' | 'life'> = F extends F ? Preview<F, AiRequestKind> & {payload: Json; answer: Json | null} : never;
+/** Owner-scoped ledger facts and the proposed category labels, resolved by approval_inbox. */
+export type MoneyCategoryTransaction = {
+  entry_no: number | null;
+  merchant: string;
+  value_on: string | null;
+  amount_minor: number | null;
+  currency: string | null;
+  categories: {label: string | null; amount_minor: number | null}[];
+};
 export type ApprovalInboxPreview =
   | AiPreview<'study' | 'money' | 'life'>
   | (Preview<'study'> & {project_id: string; payload: Json})
-  | (Preview<'money'> & {patch: Json; effects: string[]; citations: Json; version: number})
+  | (Preview<'money'> & {patch: Json; effects: string[]; citations: Json; version: number; transactions?: MoneyCategoryTransaction[]})
   | (Preview<'life'> & {payload: Json})
   | (Preview<'access'> & {scope: string; client_label: string; requested_seconds: number})
   | (Preview<'drive_request', 'drive_request'> & {

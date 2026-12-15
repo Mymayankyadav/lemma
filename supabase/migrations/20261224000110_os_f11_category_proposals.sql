@@ -262,7 +262,34 @@ select 'money:'||p.id,'money',p.kind,p.title,p.reason,p.origin_item_ref,
     else p.status end,
   false,p.expires_at,p.decided_by,case when p.ai_category_undone_at is null and p.ai_category_undo_until>statement_timestamp() then p.ai_category_undo_until end,p.created_at,
   jsonb_build_object('family','money','kind',p.kind,'id',p.id,'patch',p.patch,'effects',p.effects,'citations',p.citations,
-    'version',p.version)
+    'version',p.version) || case when p.kind='categorise' then jsonb_build_object('transactions',coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'entry_no',e.entry_no,'merchant',coalesce(e.merchant_text,cp.name_text,''),'value_on',e.value_on,
+        'amount_minor',posting.amount_minor,'currency',posting.currency,
+        'categories',case when item.value ? 'splits' then coalesce((
+          select jsonb_agg(jsonb_build_object('label',category.label_text,
+            'amount_minor',split.value->'amountBaseMinor') order by split.ordinal)
+          from jsonb_array_elements(case when jsonb_typeof(item.value->'splits')='array'
+            then item.value->'splits' else '[]'::jsonb end) with ordinality split(value,ordinal)
+          left join public.money_categories category on category.user_id=p.user_id
+            and category.id::text=split.value->>'categoryId'
+        ),'[]'::jsonb) else jsonb_build_array(jsonb_build_object('label',(
+          select category.label_text from public.money_categories category
+            where category.user_id=p.user_id and category.key=item.value->>'categoryKey'
+        ),'amount_minor',null)) end
+      ) order by item.ordinal)
+      from jsonb_array_elements(case when jsonb_typeof(p.patch->'items')='array'
+        then p.patch->'items' else '[]'::jsonb end) with ordinality item(value,ordinal)
+      -- Preserve an unresolved item as null facts. Never cast untrusted references
+      -- or silently omit one item and leave an apparently complete batch preview.
+      left join public.money_entries e on e.user_id=p.user_id and e.entry_no::text=item.value->>'entryNo'
+      left join public.money_counterparties cp on cp.user_id=p.user_id and cp.id=e.counterparty_id
+      -- Match the existing entry read model: the account posting is the amount;
+      -- the balanced sum of all ledger postings would hide the transaction as zero.
+      left join lateral (select amount_minor,currency from public.money_postings posting
+        where posting.user_id=p.user_id and posting.entry_id=e.id and posting.account_id is not null
+        order by posting.amount_minor,posting.id limit 1) posting on true
+    ),'[]'::jsonb)) else '{}'::jsonb end
 from public.money_proposals p
 join owner o on o.id=p.user_id
 left join public.ai_runs r on (r.user_id,r.run_id)=(p.user_id,p.run_id)

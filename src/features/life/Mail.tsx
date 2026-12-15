@@ -205,11 +205,20 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
 
 function MailDetailV8({id, demo, zone, offline, actions, information, onBack}: ViewProps & {id: string; onBack: () => void}) {
   const message = useLifeMailMessage(demo, id);
+  const loaded = message.data?.id === id ? message.data : null;
+  const aiEnabled = isFlagOn('aiInbox') && !demo && loaded !== null;
+  const ai = useAiMail(aiEnabled, ['mail:' + id]);
+  const failed = message.isError || (aiEnabled && ai.isError);
+  const loading = message.isPending || (aiEnabled && ai.isPending);
+  // The message and its metadata settle together. Offline may reuse both cached
+  // parts, but a ready message never mounts a separately loading child panel.
+  const settled = loaded && (!aiEnabled || ai.isSuccess || (offline && ai.data)) && (offline || !failed);
+  const item = settled ? {kind: 'mail' as const, row: loaded} : null;
   const client = useQueryClient();
   const {show} = useSnackbar();
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {heading.current?.focus({preventScroll: true});}, [message.data?.id]);
-  const unread = message.data?.id === id && message.data.unread;
+  useEffect(() => {heading.current?.focus({preventScroll: true});}, [item?.row.id]);
+  const unread = item?.row.unread;
   useEffect(() => {
     if (offline || !unread) return;
     let viewing = true;
@@ -218,7 +227,10 @@ function MailDetailV8({id, demo, zone, offline, actions, information, onBack}: V
     });
     return () => {viewing = false;};
   }, [client, demo, id, offline, show, unread]);
-  const item = message.data ? {kind: 'mail' as const, row: message.data} : null;
+  const retry = () => {
+    if (message.isError) void message.refetch();
+    if (aiEnabled && ai.isError) void ai.refetch();
+  };
   return <LifePanel page="mail" label="Indexed message" onBack={onBack} title={v12On() ? 'Message' : undefined}
     parent={v12On() ? 'Mail' : undefined} actions={v12On() ? [] : undefined} menuLabel="Mail actions" menu={item ? [
       {label: 'Add as task', icon: <ListPlus/>, disabled: offline, onClick: () => actions.choose(item, 'task')},
@@ -228,15 +240,14 @@ function MailDetailV8({id, demo, zone, offline, actions, information, onBack}: V
     ] : [information]}>
     {offline && <Banner kind="offline" detail={item
       ? 'Showing the message already loaded on this device.' : 'Reconnect to load this message.'}/>}
-    {!offline && message.isPending && <Skeleton label="Loading message" rows={2}/>}
-    {!offline && message.isError && <Banner kind="error" title="Message could not be loaded"
-      onRetry={() => void message.refetch()}/>}
-    {!offline && message.isSuccess && !item && <LifeEmpty title="Message unavailable"
+    {!offline && !failed && loading && <Skeleton label="Loading message" rows={2}/>}
+    {!offline && failed && <Banner kind="error" title="Message could not be loaded" onRetry={retry}/>}
+    {!offline && message.isSuccess && !loaded && <LifeEmpty title="Message unavailable"
       action={{label: 'Back to mail', onClick: onBack}}/>}
     {item && <>
       <h2 className="life-v8-title" tabIndex={-1} ref={heading}>{item.row.subject}</h2>
       <LifeItemDetail item={item} zone={zone} offline={offline} actions={actions}/>
-      {isFlagOn('aiInbox')&&!demo&&<MailAiDetail key={item.row.id} row={item.row} offline={offline}/>}
+      {aiEnabled && ai.data && <MailAiDetail key={item.row.id} row={item.row} data={ai.data} offline={offline}/>}
       <Link className="v8-control v8-action-button" to="/life?calendar=1">View saved calendar details</Link>
     </>}
     <LifeActionSheets actions={actions} zone={zone} offline={offline}/>

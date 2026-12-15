@@ -1,11 +1,10 @@
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {authOwner,onAccountChange} from '../../data/authBoundary';
-import {Skeleton} from '../../ui/v7/components';
 import {Link} from 'react-router';
 import {mailRuleKind,type MailMessage} from '../../data/life/feed';
 import type {AiMailData,AiItemTag,AiTag} from '../../data/ai-inbox';
 import '../proposals/aiInbox.css';
-import {useAiCommand,useAiMail} from '../proposals/useAiInbox';
+import {useAiCommand} from '../proposals/useAiInbox';
 
 export type MailAiFilter={tag:string;state:'all'|'unprocessed'|'needs_owner';source:'all'|AiItemTag['source']};
 export const emptyMailAiFilter:MailAiFilter={tag:'',state:'all',source:'all'};
@@ -82,12 +81,10 @@ export function MailAiFilters({data,filter,onChange}:{data:AiMailData;filter:Mai
   <fieldset><legend>Tagged by</legend><select aria-label="Tagged by" value={filter.source} onChange={event=>onChange({...filter,source:event.target.value as MailAiFilter['source']})}><option value="all">Everyone</option><option value="ai">AI</option><option value="rule">Rules</option><option value="owner">You</option></select></fieldset>
  </>;
 }
-export function MailAiDetail({row,offline}:{row:MailMessage;offline:boolean}){
- const query=useAiMail(true,['mail:'+row.id]),command=useAiCommand();
+export function MailAiDetail({row,data,offline}:{row:MailMessage;data:AiMailData;offline:boolean}){
+ const command=useAiCommand();
  const [error,setError]=useState('');
- if(query.isPending)return <section role="status" aria-label="Loading AI tags"><h3>Tags and analysis</h3><Skeleton/><fieldset><legend>Add or remove tags</legend><Skeleton/></fieldset></section>;
- if(query.isError||!query.data)return <p role="alert">AI tags could not load. <button type="button" onClick={()=>void query.refetch()}>Try again</button></p>;
- const data=query.data,chips=mailAiChips(row,data);
+ const chips=mailAiChips(row,data);
  function setTag(tagId:string,present:boolean){
   if(offline||command.isPending)return;
   setError('');
