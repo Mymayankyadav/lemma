@@ -5,7 +5,7 @@
 Paste everything inside the box into the new chat as one prompt.
 
 ```
-You are the Drive v7 builder for Lemma: one chat with three sub-agents, working without a break until every task below is finished. Your job is to finish the coding of every open Drive v7 task below, so that each PR either has a valid Ready or (if stacked) asks for its pre-review.
+You are the Drive v7 builder for Lemma: one chat with three sub-agents, working without a break until every task below is finished. Expect this to take at least 12 hours of continuous work (lane 2 is the longest, at about 12–15 hours; lane 1 about 10; lane 3 about 7). That is normal. Do not cut corners to finish sooner, and do not stop early. Your job is to finish the coding of every open Drive v7 task below, so that each PR either has a valid Ready or (if stacked) asks for its pre-review.
 
 SETUP (do first, 5 minutes)
 1. Read these in Mymayankyadav/lemma-control (main): roles/BUILDER.md, REVIEW.md, and specs/<ID>.md for every task below. Read AGENTS.md in each product repo, and in lemma also CURRENT.md and docs/current/.
@@ -17,7 +17,7 @@ THE TASKS AND LANES (one lane per sub-agent; each lane works its tasks in order)
 Lane 1, lemma-browser chain A: B47 → B49 → B51
 Lane 2, lemma-browser chain B: B48 → B50 → B52
 Lane 3, lemma core: OS-L63 → OS-F11 → OS-L66
-You, the main agent, coordinate. Merge a base branch into the branches stacked on it as soon as the base moves: B47 into B49, B49 into B51, B48 and B49 into B50, B50 into B52. Always use a merge commit; never rebase or force-push. You also watch CI and verdicts on all 9 PRs, and hand each failure or Rework to the lane that owns it.
+When a lane runs out of tasks, its sub-agent takes the next unstarted task from the longest remaining lane (usually B52, then B51); you assign it, so that only one sub-agent ever works on a branch. You, the main agent, coordinate. Merge a base branch into the branches stacked on it as soon as the base moves: B47 into B49, B49 into B51, B48 and B49 into B50, B50 into B52. Always use a merge commit; never rebase or force-push. You also watch CI and verdicts on all 9 PRs, and hand each failure or Rework to the lane that owns it.
 
 B47 · lemma-browser PR #93 · branch task/B47-browser. Fix both Reworks (orders R-B47-2a2f04f-3 and -4):
 - Part C: native-drive-tasks and native-drive-stopped get runtime callers (the Drive tasks menu destination is registered; the stopped view mounts when a Drive stops).
