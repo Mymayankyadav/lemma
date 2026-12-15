@@ -3,20 +3,22 @@ import { useQuery } from '@tanstack/react-query';
 import { Globe } from 'lucide-react';
 import { Link } from 'react-router';
 import { Banner, Sheet, Skeleton, UniversalBarProvider, UniversalBarSlot } from '../../../ui/v8';
+import { BarSlot } from '../../../ui/v12/AppBar';
 import { sectionPath } from '../shared/readingModel';
 import { isGeneratedSearchHit, SEARCH_QUERY_LIMIT } from '../tools/search';
 import type { LibraryBook } from './model';
 
-export default function V8LibrarySearch({ books, owner, hrefFor }: {
+export default function V8LibrarySearch({ books, owner, hrefFor, header = false }: {
+  header?: boolean;
   books: readonly LibraryBook[];
   owner: string | null;
   hrefFor: (book: LibraryBook) => string;
 }) {
   const [open, setOpen] = useState(false);
   return <>
-    <UniversalBarProvider onOpen={() => setOpen(true)}>
+    {header ? <BarSlot icon="search" label="Search the Library" onClick={() => setOpen(true)}/> : <UniversalBarProvider onOpen={() => setOpen(true)}>
       <UniversalBarSlot placeholder="Search the Library" command={null}/>
-    </UniversalBarProvider>
+    </UniversalBarProvider>}
     <Sheet open={open} onClose={() => setOpen(false)} title="Search the Library" cancelLabel="Close">
       <SearchResults books={books} owner={owner} hrefFor={hrefFor} onPick={() => setOpen(false)}/>
     </Sheet>

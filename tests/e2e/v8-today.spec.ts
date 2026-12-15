@@ -106,7 +106,8 @@ for (const v8 of [true,false]) for (const viewport of [{width:390,height:844},{w
  test(`OS-L52 live Today budgets with v8Look ${v8?'on':'off'} at ${viewport.width}px`,async({page})=>{
   await page.setViewportSize(viewport);
   const {requests}=await openToday(page,{v8,family:'today-connected'});
-  await expect(next(page).getByRole('heading',{name:'Review 20 cards',exact:true})).toBeVisible();
+  // OS-F10 "one count": the round (20) is capped below the cards due (23), so the hero says both.
+  await expect(next(page).getByRole('heading',{name:'Review 20 of 23 cards',exact:true})).toBeVisible();
   if (v8) await expect(needs(page).getByText(approvalHost,{exact:true})).toBeVisible();
   else await expect(top(page)).toHaveCount(0);
   await page.waitForLoadState('networkidle');
@@ -118,7 +119,7 @@ for (const v8 of [true,false]) for (const viewport of [{width:390,height:844},{w
 
 test('OS-L51 refreshes More attention after the live Today boot', async ({page}) => {
  const {requests}=await openToday(page,{family:'today-connected'});
- await expect(next(page).getByRole('heading',{name:'Review 20 cards',exact:true})).toBeVisible();
+ await expect(next(page).getByRole('heading',{name:'Review 20 of 23 cards',exact:true})).toBeVisible();
  await page.waitForLoadState('networkidle');
  expect(requests).not.toContain('rpc/life_sync_status');
 
@@ -162,18 +163,18 @@ test('OS-L52 initial loading shows shared skeleton rows, then Today',async({page
   releaseBoot();
  }
  await expect(top(page).getByRole('button',{name:lemmaBar,exact:true})).toBeVisible();
- await expect(next(page).getByRole('heading',{name:'Review 20 cards',exact:true})).toBeVisible();
+ await expect(next(page).getByRole('heading',{name:'Review 20 of 23 cards',exact:true})).toBeVisible();
  await expect(top(page).getByText('Loading Today',{exact:true})).toHaveCount(0);
 });
 
 test('OS-L52 Retry refreshes a failed request while retaining cached Today',async({page})=>{
  const fixture=await openToday(page,{family:'today-error'});
  await expect(needs(page).getByText(deadline,{exact:true})).toBeVisible();
- await expect(next(page).getByRole('heading',{name:'Review 20 cards',exact:true})).toBeVisible();
+ await expect(next(page).getByRole('heading',{name:'Review 20 of 23 cards',exact:true})).toBeVisible();
  await fixture.failNextRefresh();
  await expect(top(page).getByText('Last updated 13:43',{exact:true})).toBeVisible();
  await expect(needs(page).getByText(deadline,{exact:true})).toBeVisible();
- await expect(next(page).getByRole('heading',{name:'Review 20 cards',exact:true})).toBeVisible();
+ await expect(next(page).getByRole('heading',{name:'Review 20 of 23 cards',exact:true})).toBeVisible();
  fixture.recover('Problem set 7');
  const retry=page.waitForRequest(request=>request.url().endsWith('/rpc/life_workspace_home'));
  await top(page).getByRole('button',{name:'Retry',exact:true}).click();
@@ -214,7 +215,7 @@ for (const family of families) for (const viewport of [{width:390,height:844},{w
     if (family==='today-loading') await expect(top(page).getByRole('status')).toHaveText('Loading Today');
     else {
      await expect(top(page).getByRole('button',{name:lemmaBar,exact:true})).toBeVisible();
-     await expect(next(page).getByRole('heading',{name:family==='today-empty'?'Plan your day':'Review 20 cards',exact:true})).toBeVisible();
+     await expect(next(page).getByRole('heading',{name:family==='today-empty'?'Plan your day':'Review 20 of 23 cards',exact:true})).toBeVisible();
      if (family==='today-connected') await expect(needs(page).getByText(approvalHost,{exact:true})).toBeVisible();
      if (family==='today-after'||family==='today-error') await expect(needs(page).getByText(deadline,{exact:true})).toBeVisible();
      if (family==='life-today-hidden') await expect(needs(page).getByText(deadline,{exact:true})).toHaveCount(0);

@@ -25,3 +25,12 @@ export function v12StepLine(minutes: number | undefined, before?: {clock: string
 export function v12BlockLine(block: {startsAt: string; endsAt: string; kind: 'study' | 'busy'}): string {
   return formatDuration((Date.parse(block.endsAt) - Date.parse(block.startsAt)) / 60_000) + ' · ' + (block.kind === 'busy' ? 'Busy' : 'Planned study');
 }
+
+/** The round may be smaller than the due queue; never present the cap as the total. */
+export function reviewRoundTitle(round: number, due: number): string {
+  return round < due ? `Review ${round} of ${due} cards` : `Review ${round} ${round === 1 ? 'card' : 'cards'}`;
+}
+
+export function wrapUpLine(logged: number): string {
+  return formatDuration(logged)+' studied · look back, set up tomorrow';
+}

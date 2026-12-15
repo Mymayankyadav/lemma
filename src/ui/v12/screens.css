@@ -797,3 +797,25 @@ html[data-v8][data-v12] .v12-today-ready-tiles a {
 }
 html[data-v8][data-v12] .v12-today-ready-tiles svg { inline-size: 22px; block-size: 22px; }
 html[data-v8][data-v12] .v12-today-loading { display: grid; gap: 14px; margin-block-start: 14px; }
+
+/* OS-F10B: name the secondary action and keep each Needs you row to two lines. */
+html[data-v8][data-v12] .v12-today-quiet-icon {
+  flex: 0 0 auto;
+  inline-size: auto;
+  min-inline-size: 44px;
+  padding-inline: 8px;
+  gap: 6px;
+  font: 600 14px/1.25 var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v8-today-needs-list .v8-today-needs-title {
+  display: block;
+  position: relative;
+  min-inline-size: 0;
+}
+html[data-v8][data-v12] .v8-today-needs-list :is(.v8-list-title, .v8-list-subtitle, .v8-today-needs-title > span:first-child) {
+  display: block;
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

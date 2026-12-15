@@ -188,10 +188,10 @@ function OpenSheet({title, onClose, initialDetent = 'half', primary, cancelLabel
       <h2 id={id} ref={headingRef} className="v8-sheet-title" tabIndex={-1}>{title}</h2>
     </header>}
     <div className="v8-sheet-body">{ready && children}</div>
-    <footer className="v8-sheet-footer">
-      <button type="button" className="v8-control v8-action-button" onClick={() => close('close')}>{cancelLabel}</button>
+    {(!v12On() || cancelLabel !== 'Cancel' || primary) && <footer className="v8-sheet-footer">
+      {(!v12On() || cancelLabel !== 'Cancel') && <button type="button" className="v8-control v8-action-button" onClick={() => close('close')}>{cancelLabel}</button>}
       {primary && <button type="button" className="v8-control v8-action-button v8-primary"
         onClick={primary.onClick} disabled={primary.disabled}>{primary.label}</button>}
-    </footer>
+    </footer>}
   </dialog>;
 }

@@ -639,6 +639,79 @@ export interface DeviceWaitingPayload {
   readonly results?: BrowserInterruptedStepResults
 }
 
+export type DriveFilePurpose = "source" | "derived" | "checkpoint" | "export"
+
+export type DriveGrantAccess = "read" | "upload" | "offer" | "read_page"
+
+export type DriveGrantResource = "file" | "site" | "case"
+
+export type DriveParticipantRole = "main" | "reviewer" | "workspace" | "security" | "worker"
+
+export type DriveParticipantState = "requested" | "active" | "revoked" | "closed" | "expired"
+
+export interface DriveTaskFileVersionRecord {
+  readonly kind: "file_version"
+  readonly ref: string
+  readonly task: string
+  readonly file: string
+  readonly name: string
+  readonly version: number
+  readonly sha256: string
+  readonly size: number
+  readonly mime: string
+  readonly purpose: DriveFilePurpose
+  readonly staged: string
+  readonly admitted?: string
+  readonly admitted_by?: string
+  readonly expires: string
+  readonly deleted?: string
+  readonly delete_attempts: number
+}
+
+export interface DriveTaskGrantRecord {
+  readonly kind: "grant"
+  readonly ref: string
+  readonly task: string
+  readonly participant: string
+  readonly resource: DriveGrantResource
+  readonly resource_ref: string
+  readonly access: DriveGrantAccess
+  readonly expires: string
+  readonly revoked?: string
+  readonly generation: number
+}
+
+export interface DriveTaskParticipantRecord {
+  readonly kind: "participant"
+  readonly ref: string
+  readonly task: string
+  readonly role: DriveParticipantRole
+  readonly display_name: string
+  readonly reports_to?: string
+  readonly host_capabilities: ReadonlyArray<string>
+  readonly state: DriveParticipantState
+  readonly epoch: number
+  readonly joined?: string
+  readonly ended?: string
+}
+
+export interface DriveTaskRecord {
+  readonly kind: "task"
+  readonly ref: string
+  readonly title: string
+  readonly goal: string
+  readonly public_brief?: string
+  readonly goal_revision: number
+  readonly state: DriveTaskState
+  readonly generation: number
+  readonly retention_until: string
+  readonly closed_reason?: string
+}
+
+export type DriveTaskRecords = DriveTaskRecord | DriveTaskParticipantRecord | DriveTaskGrantRecord | DriveTaskFileVersionRecord
+
+export type DriveTaskState = "planning" | "active" | "paused" | "closed"
+
 export type ExactOrigin = string
 
 export type FixedActionClass = "sensitive.input" | "send" | "account.create" | "order" | "payment"

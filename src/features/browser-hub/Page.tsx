@@ -1,7 +1,8 @@
 import {useInfiniteQuery, useQueryClient} from '@tanstack/react-query';
 import {Bookmark, ChevronDown, Download, ExternalLink, FolderOpen, Globe, History, NotebookPen, Pin, Smartphone, Workflow} from 'lucide-react';
 import {useDeferredValue, useEffect, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
-import {Link, useSearchParams} from 'react-router';
+import {Link, useNavigate, useSearchParams} from 'react-router';
+import {v12On} from '../../ui/v12/flag';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
@@ -161,10 +162,11 @@ function SectionContent({section}: {section: Section}): ReactNode {
 export default function BrowserHubPage() {
   useSurfaceBeta();
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const selected = params.get('section');
   const section = selected && Object.hasOwn(sections, selected) ? selected as Section : 'recent';
   return <main id="main-content" className="v7-page browser-hub">
-    <AppBar title="Browser"/>
+    <AppBar title="Browser" eyebrow={v12On()?'Life':undefined} onBack={v12On()?()=>{void navigate('/life');}:undefined}/>
     <UniversalBarSlot placeholder="Search Lemma or the web…"/>
     <div className="browser-hub-workspace">
       <nav className="browser-hub-nav" aria-label="Browser sections">

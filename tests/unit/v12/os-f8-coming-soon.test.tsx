@@ -84,12 +84,12 @@ describe('Mindful practice preview (VP22, Q16: "Coming soon", no data, no writes
   });
 });
 
-describe('Progress tabs (frames add Goals & habits under v12 only)', () => {
-  it('ends the row with Goals & habits under v12', () => {
+describe('Progress tabs (OS-F10H removes the row under v12)', () => {
+  it('has no Progress tab row or Goals preview entry under v12', () => {
     show(<ProgressTabs current="overview"/>);
     const links = [...host.querySelectorAll('nav.v7-hub-tabs a')];
-    expect(links.at(-1)?.textContent).toBe('Goals & habits');
-    expect(links.at(-1)?.getAttribute('href')).toBe('/goals');
+    expect(links).toHaveLength(0);
+    expect(host.querySelector('nav.v7-hub-tabs')).toBeNull();
   });
 
   it('leaves the row as it was without v12Look', () => {

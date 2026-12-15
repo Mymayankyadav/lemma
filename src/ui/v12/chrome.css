@@ -208,6 +208,10 @@ html[data-v8][data-v12] .v12-appbar :is(.v7-page-actions, [data-v12-lead]) > :is
 }
 html[data-v8][data-v12] .v12-appbar :is(.v7-page-actions, [data-v12-lead]) > :is(a, button) svg { inline-size: var(--v12-icon); block-size: var(--v12-icon); }
 html[data-v8][data-v12] .v12-appbar .v7-page-actions :is(.v7-shortcut-hint, kbd) { display: none; }
+/* OS-F10 Part I: no ⌘K hint on a phone; a touch screen has no shortcut to show. */
+@media (max-width: 599.98px) {
+  html[data-v8][data-v12] .v8-universal-command { display: none; }
+}
 html[data-v8][data-v12] .v12-appbar .v7-count-badge {
   position: absolute; inset-block-start: 3px; inset-inline-start: 24px; inline-size: auto; min-inline-size: 18px; block-size: 18px;
   padding: 0 5px; border-radius: var(--v12-r-pill); background: var(--v12-accent); color: var(--v12-on-accent);
@@ -276,3 +280,25 @@ html[data-v8][data-v12] .lemma-popout-window { --v12-vw: 100vw; }
 }
 /* The tutor page pads its top by the inset itself; with the v12 focus bar (which now owns the inset) it must not twice. */
 html[data-v8][data-v12] .lemma-tutor.v7-page:has(> .v12-appbar) { padding-top: 0; }
+
+/* OS-F10B: the hub bar must not be limited by a short header wrapper (Today has two).
+   Reserve its normal-flow height separately; paint the whole top inset while scrolling. */
+html[data-v8][data-v12] .v12-hub-bar-space {
+  block-size: calc(var(--v12-bar-h) + var(--v7-safe-top, 0px));
+  min-block-size: calc(var(--v12-bar-h) + var(--v7-safe-top, 0px));
+  flex: none;
+}
+html[data-v8][data-v12] .v12-appbar[data-tier="hub"]:not(.v12-kit-tiers *) {
+  position: fixed;
+  inset: 0 0 auto var(--v7-rail-width, 0px);
+  margin: 0;
+  z-index: var(--v7-z-modal);
+}
+html[data-v8][data-v12] .v12-kit-tiers .v12-hub-bar-space { display: none; }
+html[data-v8][data-v12] .v7-cal > .v12-hub-bar-space { grid-column: 1 / -1; }
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .v12-hub-bar-space {
+    block-size: calc(var(--v12-bar-h-lg) + var(--v7-safe-top, 0px));
+    min-block-size: calc(var(--v12-bar-h-lg) + var(--v7-safe-top, 0px));
+  }
+}

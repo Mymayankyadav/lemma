@@ -4,7 +4,7 @@ import {MemoryRouter} from 'react-router';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import FirstCardPanel from '../../../src/features/cards/v7/FirstCardPanel';
 
-const fx=vi.hoisted(()=>({save:vi.fn(),paths:[
+const fx=vi.hoisted(()=>({save:vi.fn(),library:vi.fn(),paths:[
  {id:'11111111-1111-4111-8111-111111111111',slug:'22222222-2222-4222-8222-222222222222',title:'Foundations',subject:{id:'math',name:'Maths'},status:'active'},
  {id:'22222222-2222-4222-8222-222222222222',slug:'foundations',title:'Foundations',subject:{id:'math',name:'Maths'},status:'active'},
 ]}));
@@ -15,7 +15,7 @@ vi.mock('../../../src/data/authBoundary',()=>({
  authOwner:()=>'synthetic-owner',authGeneration:()=>1,onAccountChange:()=>()=>{},
 }));
 vi.mock('@tanstack/react-query',()=>({
- useQuery:()=>({isSuccess:true,isFetching:false,data:{rows:[],nextOffset:null}}),
+ useQuery:()=>{fx.library();return {isSuccess:true,isFetching:false,data:{rows:[],nextOffset:null}};},
  useQueryClient:()=>({invalidateQueries:vi.fn()}),
 }));
 vi.mock('../../../src/data',()=>({getApi:()=>({
@@ -44,4 +44,13 @@ it('uses the selected live path when its ID equals another path’s slug',async(
  expect(fx.save).toHaveBeenCalledWith(expect.objectContaining({
   path:{kind:'existing',id:fx.paths[1].id,slug:fx.paths[1].slug},
  }));
+});
+
+it('uses the owning screen’s empty decision without starting another library query',async()=>{
+ fx.library.mockClear();
+ await act(async()=>root.render(<MemoryRouter><FirstCardPanel libraryEmpty={false} hasPaths/></MemoryRouter>));
+ expect(host.textContent).not.toContain('Create your first card');
+ await act(async()=>root.render(<MemoryRouter><FirstCardPanel libraryEmpty hasPaths/></MemoryRouter>));
+ expect(host.textContent).toContain('Create your first card');
+ expect(fx.library).not.toHaveBeenCalled();
 });

@@ -37,8 +37,11 @@ describe('N171 browser/MCP parity on local demo rows',()=>{
    .toMatchObject({planState:'skipped',deferredReason:'prune',deferredAt:'2026-11-16',stepMeta:[{state:'deferred'}]});
  });
  it('invalidates after fact edits, connector writes and undo; unknown derived resources reset queries',async()=>{
-  const invalidateQueries=vi.fn(async()=>{}),client={invalidateQueries} as any;
-  await invalidateOwnerChanges(client,['checkpoints','study_intervals']);expect(invalidateQueries).toHaveBeenCalledWith({queryKey:['adaptive']});
+  // OS-F10 Part D: every dependency is marked stale first, then the active reads refetch together.
+  const invalidateQueries=vi.fn(async()=>{}),refetchQueries=vi.fn(async(_filters:{type:string;predicate:(query:{queryKey:readonly unknown[]})=>boolean})=>{}),client={invalidateQueries,refetchQueries} as any;
+  await invalidateOwnerChanges(client,['checkpoints','study_intervals']);expect(invalidateQueries).toHaveBeenCalledWith({queryKey:['adaptive'],refetchType:'none'});
+  expect(refetchQueries).toHaveBeenCalledTimes(1);expect(refetchQueries.mock.calls[0][0].type).toBe('active');
+  expect(refetchQueries.mock.calls[0][0].predicate({queryKey:['adaptive']})).toBe(true);expect(refetchQueries.mock.calls[0][0].predicate({queryKey:['unrelated']})).toBe(false);
   invalidateQueries.mockClear();await invalidateOwnerChanges(client,['rechecks']);expect(invalidateQueries).toHaveBeenCalledWith();
  });
 });

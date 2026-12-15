@@ -5,8 +5,10 @@ import {MemoryRouter} from 'react-router';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {setSurfaceBeta} from '../../../src/app/surfaceBetaPreference';
 import V7Today from '../../../src/features/home/v7/V7Today';
-import {v12BlockLine,v12Minutes,v12StepLine,v12TodayDate} from '../../../src/features/home/v7/v12Today';
+import {reviewRoundTitle,v12BlockLine,v12Minutes,v12StepLine,v12TodayDate,wrapUpLine} from '../../../src/features/home/v7/v12Today';
 import {SnackbarProvider,UniversalBarProvider} from '../../../src/ui/v8';
+import {DemoAdapter} from '../../../src/data/demo/adapter';
+import {createDemoStudyApi} from '../../../src/data/study/demo';
 
 // OS-F8 VP10 (Q20): Today's body follows the frame today-after under v12 (Beta on), and stays as it was without v12.
 let previousUrl:string,previousDemo:string|null,previousBeta:string|null,host:HTMLDivElement,root:Root,client:QueryClient;
@@ -58,6 +60,52 @@ async function settle(assert:()=>void) {
 }
 
 describe('the words of the v12 Today body',()=>{
+ it('distinguishes a capped review round from its due badge',()=>{
+  expect(reviewRoundTitle(20,23)).toBe('Review 20 of 23 cards');
+  expect(reviewRoundTitle(23,23)).toBe('Review 23 cards');
+  expect(reviewRoundTitle(1,1)).toBe('Review 1 card');
+ });
+ it('wraps up the day with a duration rather than a repeated action label',()=>{
+  expect(wrapUpLine(65)).toBe('1 h 5 min studied · look back, set up tomorrow');
+ });
+ for (const flags of ['v8Look,v12Look','v8Look,-v12Look']) it('wraps up today in '+flags,async()=>{
+  vi.setSystemTime(new Date('2026-11-09T22:00:00+05:30'));
+  // Today falls back to the device zone; pin it so 22:00 is evening on a UTC runner (CI) as on a phone in India.
+  const resolved=Intl.DateTimeFormat.prototype.resolvedOptions;
+  const zone=vi.spyOn(Intl.DateTimeFormat.prototype,'resolvedOptions').mockImplementation(function(this:Intl.DateTimeFormat){
+   return {...resolved.call(this),timeZone:'Asia/Kolkata'};
+  });
+  // OS-F10 Now card priority: cards due (4) come before the evening wrap-up (7), so wrap up with nothing due.
+  const home=DemoAdapter.prototype.getHome;
+  vi.spyOn(DemoAdapter.prototype,'getHome').mockImplementation(async function(this:DemoAdapter){return {...await home.call(this),due:0};});
+  try {
+   // "Evening with study done": 50 minutes logged tonight (21:00-21:50 in Asia/Kolkata).
+   window.history.replaceState(null,'','?demo=1');
+   await createDemoStudyApi().createManualStudyEntry({intent:'Evening proofs',intervals:[{kind:'focus',start:'2026-11-09T15:30:00.000Z',end:'2026-11-09T16:20:00.000Z'}]});
+   await renderToday(flags+',life,reader,-money');
+   await settle(()=>{
+    const hero=host.querySelector('[aria-label="Your next step"]')!;
+    expect(hero.querySelector('h2')?.textContent).toBe('Wrap up today');
+    expect(hero.textContent).toContain('studied · look back, set up tomorrow');
+    expect([...hero.querySelectorAll('a')].find(a=>a.textContent==='Close the day')?.getAttribute('href')).toBe('/today/close');
+   });
+  } finally { zone.mockRestore(); }
+ });
+ it('puts due cards before the evening wrap-up (OS-F10 Now priority 4 before 7)',async()=>{
+  vi.setSystemTime(new Date('2026-11-09T22:00:00+05:30'));
+  const resolved=Intl.DateTimeFormat.prototype.resolvedOptions;
+  const zone=vi.spyOn(Intl.DateTimeFormat.prototype,'resolvedOptions').mockImplementation(function(this:Intl.DateTimeFormat){
+   return {...resolved.call(this),timeZone:'Asia/Kolkata'};
+  });
+  try {
+   await renderToday('v8Look,v12Look,life,reader,-money');
+   await settle(()=>{
+    const hero=host.querySelector('[aria-label="Your next step"]')!;
+    expect(hero.querySelector('h2')?.textContent).toMatch(/^Review \d+ (of \d+ )?cards?$/);
+    expect(hero.textContent).not.toContain('Wrap up today');
+   });
+  } finally { zone.mockRestore(); }
+ });
  it('writes the dateline, the next step line and the next block line as the frame does',()=>{
   expect(v12TodayDate(new Date('2026-11-09T08:13:00Z'),'Asia/Kolkata')).toBe('Monday, 9 November');
   expect(v12TodayDate(new Date('2026-11-09T20:00:00Z'),'Asia/Kolkata')).toBe('Tuesday, 10 November');
@@ -78,6 +126,7 @@ describe('v12 Today (frame today-after)',()=>{
   await settle(()=>expect(host.querySelector('.v12-today-grid')).not.toBeNull());
   const main=host.querySelector('main')!;
   expect(main.hasAttribute('data-v12-today')).toBe(true);
+  expect(host.textContent).not.toContain('Study details');
   const dateline=host.querySelector('.v12-today-dateline')!;
   expect(dateline.querySelector('span')?.textContent).toMatch(/^[A-Z][a-z]+day, \d{1,2} [A-Z][a-z]+$/);
   expect(dateline.querySelector('a')?.textContent).toBe('Schedule');
@@ -88,7 +137,7 @@ describe('v12 Today (frame today-after)',()=>{
   const cards=[...grid.children].filter(card=>card.tagName!=='DIALOG');
   const focus=cards[0];
   expect(focus.getAttribute('aria-label')).toBe('Your next step');
-  expect(focus.querySelector('.v12-today-eyebrow')?.textContent).toBe('Your next small step');
+  expect(focus.querySelector('.v12-today-eyebrow')?.textContent).toBe('Now');
   expect(focus.querySelector('h2')?.textContent).not.toBe('');
   expect(focus.querySelector('.v12-today-primary')).not.toBeNull();
   // Needs you comes straight after the next step, with View all beside its heading.
@@ -96,20 +145,14 @@ describe('v12 Today (frame today-after)',()=>{
   const needs=grid.querySelector('.v12-today-needs')!;
   expect([...grid.children].indexOf(needs)).toBeGreaterThan([...grid.children].indexOf(focus));
   expect(needs.querySelector('.v12-today-card-top h2')?.textContent).toBe('Needs you');
-  expect(needs.querySelector('.v12-today-card-top button')?.textContent).toBe('View all');
+  expect(needs.querySelector('.v12-today-card-top button')?.textContent).toBe('See all');
   expect(needs.querySelector('.v8-list-leading')).not.toBeNull();
   expect(needs.querySelector('.v8-today-needs-status')).toBeNull();
 
-  const goals=grid.querySelector<HTMLAnchorElement>('.v12-today-goals a')!;
-  expect(goals.getAttribute('href')).toBe('/goals');
-  expect(goals.textContent).toBe('Your goals & habitsComing soon');
-  const spaces=grid.querySelector('[aria-label="Your spaces"]')!;
-  expect(spaces.querySelector('h2')?.textContent).toBe('Your spaces');
-  expect(spaces.querySelector('.v12-today-card-top button')?.textContent).toBe('Morning brief');
-  expect([...spaces.querySelectorAll('.v12-today-shortcuts a')].map(link=>[link.textContent,link.getAttribute('href')])).toEqual([
-   ['Study','/review'],['Reader','/read'],['Mindful','/mindful'],['Life','/life'],
-  ]);
-  expect([...grid.children].indexOf(spaces)).toBeGreaterThan([...grid.children].indexOf(goals.parentElement!));
+  expect(grid.querySelector('.v12-today-goals')).toBeNull();
+  expect(grid.querySelector('[aria-label="Your spaces"]')).toBeNull();
+  expect(grid.querySelector('[aria-label="Your day"]')).not.toBeNull();
+  expect(grid.querySelector('[aria-label="Your paths"]')).not.toBeNull();
 
   // The strip, the targets, Continue, the Life card and the desktop day grid are not in the frame.
   expect(host.querySelector('.v7-ruler-card, .v7-today-strip-card')).toBeNull();
@@ -119,12 +162,11 @@ describe('v12 Today (frame today-after)',()=>{
   expect(host.querySelector('.v7-today-desktop-grid')).toBeNull();
  });
 
- it('offers All spaces instead of the Morning brief when the brief is off',async()=>{
+ it('does not offer Morning brief when the brief is off',async()=>{
   await renderToday('v8Look,v12Look,life,reader,-lifeBriefing,-money');
-  await settle(()=>expect(host.querySelector('[aria-label="Your spaces"]')).not.toBeNull());
-  const link=host.querySelector('[aria-label="Your spaces"] .v12-today-card-top a');
-  expect(link?.textContent).toBe('All spaces');
-  expect(link?.getAttribute('href')).toBe('/more');
+  await settle(()=>expect(host.querySelector('[aria-label="Your day"]')).not.toBeNull());
+  expect([...host.querySelectorAll('button')].some(button=>button.textContent?.includes('Morning brief'))).toBe(false);
+  expect(host.querySelector('[aria-label="Your spaces"]')).toBeNull();
  });
 
  it('leaves the v8 body as it was without v12',async()=>{
@@ -135,6 +177,7 @@ describe('v12 Today (frame today-after)',()=>{
   expect(host.querySelector('.v12-today-dateline')).toBeNull();
   expect(host.querySelector('[data-today-lemma-bar] .v8-universal-placeholder')?.textContent).toBe('Search or ask Lemma…');
   expect(host.querySelector('.v7-loop-ribbon')).not.toBeNull();
+  expect(host.textContent).not.toContain('Study details');
   expect([...host.querySelectorAll('button')].some(button=>button.textContent==='Morning brief')).toBe(true);
  });
 });
