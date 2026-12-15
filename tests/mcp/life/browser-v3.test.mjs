@@ -256,3 +256,31 @@ test('a mixed secure fill never reaches the device queue and a lone fill keeps i
   assert.equal((await call([fill])).code,'waiting_for_owner');
   assert.deepEqual(queued,['{"steps":[{"kind":"secure_fill","target_ref":"e2","fill_kind":"code"}]}']);
 });
+
+test('five maximum waits can finish every settle interval before the supervised relay deadline', async () => {
+  const steps = Array.from({length:5},()=>({wait:5000}));
+  const command = {...v1Act,session_id:session,correlation_id:key,protocol_version:3,
+    args:{steps:steps.map(({wait})=>({kind:'wait',ms:wait}))}};
+  const payload = {kind:'steps',page:{url:'https://example.invalid/',title:'Example',tab:'t1'},
+    results:steps.map((_,step_index)=>({step_index,outcome:'applied',
+      changed:{url:false,title:false,content:false},settled:false}))};
+  const result = {protocol_version:3,command_id:command.command_id,completed_at:'2026-12-03T10:01:06Z',
+    outcome:'done',payload};
+  let now=0;
+  const db={async rpc(name,args) {
+    if (name==='life_browser_begin_v3') {
+      assert.equal(args.p_wait_ms,85_000);
+      assert.deepEqual(args.p_families,Array(5).fill('scroll'));
+      return {data:{command}};
+    }
+    if (name==='life_browser_poll') return {data:now>=66_000?{state:'result',result}:{state:'pending'}};
+    assert.equal(name,'life_browser_release');
+    assert.equal(args.p_valid,true);
+    assert.equal(args.p_completed_at,result.completed_at);
+    return {data:{value:{session,status:'done',payload}}};
+  }};
+  const response=await relayBrowser(db,caller,key,'browser_act',act(steps),new AbortController().signal,
+    {now:()=>now,wait:async ms=>{now+=ms;}});
+  assert.equal(now,66_000);
+  assert.deepEqual(response.value.payload,payload);
+});

@@ -283,7 +283,12 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
   const pollRpc = cobrowse ? 'life_cobrowse_poll' : 'life_browser_poll';
   const releaseRpc = cobrowse ? 'life_cobrowse_release' : 'life_browser_release';
   const requestedSession = typeof args.session === 'string' ? args.session.toLowerCase() : null;
-  const wait = op === 'next' && typeof args.waitSec === 'number' ? args.waitSec * 1000 : op === 'next' ? 25_000 : 20_000;
+  // B48 waits for each requested sleep, then settles every step for up to
+  // eight seconds. Preserve the original transport budget around that work.
+  const execution = v3 && Array.isArray(requestedSteps) ? requestedSteps.reduce((ms,step) =>
+    ms + 8_000 + (step.kind === 'wait' ? step.ms : 0),0) : 0;
+  const wait = op === 'next' && typeof args.waitSec === 'number' ? args.waitSec * 1000 :
+    op === 'next' ? 25_000 : 20_000 + execution;
   const rpc = {...lifeCallerArgs(caller),p_request_key:key};
   try {
     const begin = await lifeRpc(db,beginRpc,{...rpc,p_session:requestedSession,p_wait_ms:wait,

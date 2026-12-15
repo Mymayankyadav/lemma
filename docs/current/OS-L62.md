@@ -14,6 +14,8 @@ This section supersedes the pre-integration hand-offs below. Main, Part A and Pa
 | B4 | A service-only recorder stores safe arguments after the batch receipt. SQL validates fields and screenshot identity. Origins exclude paths and query strings. Release erases the transient map and arguments. The hourly cleanup worker covers browser images older than 24 hours while preserving capture cleanup. |
 | B5 | Authenticated first-party owners can enrich their receipt IDs and sign matching screenshots. The thumbnail opens the full image in either appearance. |
 
+The v3 relay and queue budget 20 seconds for dispatch and the result, plus each wait's explicit duration and up to eight seconds of settling per step. Five maximum waits therefore have an 85-second ceiling. Stop, grant expiry, session expiry, attachment, OAuth and owner supervision still apply. The legacy relay deadlines stay unchanged.
+
 Local verification included npm ci from cache, contracts:gen, the app build typecheck, strict targeted edge typechecking, the contract and security Vitest suites, Node Life tests with the full migration chain, and PostgreSQL 17 pgTAP. The queue tests exercise a real claim, poll, release, stale points, aliases, both cleanup prefixes and Storage row policies for two authenticated owners. Screenshots use synthetic JPEG fixtures. No production data or device deployment was used.
 
 Waiting for base: lemma-android A36
