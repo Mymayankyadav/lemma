@@ -6,6 +6,8 @@ select plan(47);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
+insert into auth.oauth_clients(id) values (:'main_client'), (:'worker_client'),
+ (:'manager_client'), (:'other_client');
 insert into public.life_clients(user_id,oauth_client_id,label,status) values
  (:'owner',:'main_client','Main fixture','active'),
  (:'owner',:'worker_client','Worker fixture','active'),
@@ -55,18 +57,19 @@ update lemma_life.drive_task_invitations set expires=clock_timestamp()-interval 
  where reference_hash in (sha256(convert_to(:'old_review_invite','UTF8')),sha256(convert_to(:'old_main_invite','UTF8')),sha256(convert_to(:'old_unused_invite','UTF8')));
 select public.drive_task_invite(:'owner',:'expiry_task',null,'reviewer','{}',null,null) as fresh_review_invite \gset
 select coalesce(public.drive_task_join(:'owner',:'expiry_task',:'other_client',:'fresh_review_invite','Fresh reviewer','{}'),'unavailable') as fresh_review \gset
-select isnt(:'fresh_review','unavailable','Fresh reviewer reservation succeeds');
+select isnt(:'fresh_review'::text,'unavailable'::text,'Fresh reviewer reservation succeeds');
 select ok(public.drive_task_confirm_participant(:'owner',:'expiry_task',:'fresh_review',true),'Fresh reviewer confirmation succeeds');
 select ok((select count(*)=3 from lemma_life.drive_task_invitations where reference_hash in (sha256(convert_to(:'old_review_invite','UTF8')),sha256(convert_to(:'old_main_invite','UTF8')),sha256(convert_to(:'old_unused_invite','UTF8'))) and retired is not null),'Join retires all expired outstanding invitations');
 select ok((select count(*)=2 from lemma_life.drive_task_participants where ref in (:'old_review',:'old_main') and state='expired' and ended is not null and epoch=2),'Both old requested participants expire');
 select public.drive_task_invite(:'owner',:'expiry_task',null,'main','{}',null,null) as fresh_main_invite \gset
 select coalesce(public.drive_task_join(:'owner',:'expiry_task',:'main_client',:'fresh_main_invite','Fresh Main','{}'),'unavailable') as fresh_main \gset
-select isnt(:'fresh_main','unavailable','Fresh Main reservation succeeds');
+select isnt(:'fresh_main'::text,'unavailable'::text,'Fresh Main reservation succeeds');
 select ok(public.drive_task_confirm_participant(:'owner',:'expiry_task',:'fresh_main',true),'Fresh Main confirmation succeeds');
 insert into public.app_devices(user_id,device_key,label,platform) values(:'owner',gen_random_uuid()::text,'Fixture phone','android') returning id as phone \gset
 insert into public.life_device_keys(user_id,app_device_id,label,purpose,public_key,key_id)
  values(:'owner',:'phone','Fixture key','device',decode('0272018ba017553f5adb736cf3813311c3c18eb36d084c7839857b54069c6f4d0c','hex'),
  '4fe13802f8783a959aba73af3d7e5ce11d8136c5e055fd133e058f686e01d23a') returning id as device_key \gset
+insert into public.life_policy(user_id,enabled,generation) values(:'owner',true,0);
 insert into public.life_browser_sessions(user_id,device_id,device_key_id,generation,mode,client_id,task,state,expires_at)
  values(:'owner',:'phone',:'device_key',0,'drive',:'main_registered','Fixture session','active',clock_timestamp()+interval '10 minutes') returning id as browser \gset
 select public.drive_task_invite(:'owner',:'task',:'main_client','reviewer','{}',null,null) as pending_invite \gset

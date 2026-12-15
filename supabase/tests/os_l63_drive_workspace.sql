@@ -6,6 +6,8 @@ select plan(65);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
+insert into auth.oauth_clients(id) values (:'main_client'), (:'worker_client'),
+ (:'manager_client'), (:'other_client');
 insert into public.life_clients(user_id,oauth_client_id,label,status) values
  (:'owner',:'main_client','Main fixture','active'),
  (:'owner',:'worker_client','Worker fixture','active'),
@@ -60,7 +62,7 @@ select ok(not public.drive_file_admit(:'owner',:'task',:'manager_client',:'live_
 select staged::text as before_stage,expires::text as before_expiry from lemma_life.drive_task_file_versions where ref=:'live_version' \gset
 update lemma_life.drive_task_file_versions set staged=clock_timestamp()-interval '16 minutes',expires=clock_timestamp()-interval '1 minute' where ref=:'live_version';
 select coalesce((select c->>'path' from jsonb_array_elements(public.drive_workspace_cleanup_candidates()) c where c->>'version'=:'live_version' and c->>'kind'='object'),'missing') as stale_path \gset
-select isnt(:'stale_path','missing','Old staged expiry produced an object candidate');
+select isnt(:'stale_path'::text,'missing'::text,'Old staged expiry produced an object candidate');
 update lemma_life.drive_task_file_versions set staged=:'before_stage',expires=:'before_expiry' where ref=:'live_version';
 select ok(public.drive_file_admit(:'owner',:'task',:'manager_client',:'live_version',repeat('b',64),5),'Manager admits matching object');
 select ok(public.drive_workspace_cleanup_claim(:'live_version',:'stale_path') is null,'Stale object candidate cannot claim admitted version');
