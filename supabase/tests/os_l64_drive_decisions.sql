@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(115);
+select plan(118);
 select ok((select count(*)=4 and bool_and(has_function_privilege('service_role',p.oid,'EXECUTE')
  and not has_function_privilege('anon',p.oid,'EXECUTE') and not has_function_privilege('authenticated',p.oid,'EXECUTE'))
  from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in
@@ -82,6 +82,17 @@ select :'auth'::jsonb||jsonb_build_object('domain','drive-participant-v1','actio
 select public.drive_owner_apply(:'owner',:'sid',:'current_scope')->>'grant' as exact_grant \gset
 select public.drive_owner_apply(:'owner',:'sid',:'current_scope'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),
  'scope',jsonb_build_object('resource','site','resource_ref',:'browser','site','https://fixture.invalid','access','read_page')))->>'grant' as request_site_grant \gset
+select is((select lemma_life.drive_site_scope_ref(t,:'mid',:'browser','https://fixture.invalid')
+ from lemma_life.drive_tasks t where id=:'tid'),:'request_site_grant','The live scope identifies the exact site grant');
+savepoint second_site_grant;
+select public.drive_owner_apply(:'owner',:'sid',:'current_scope'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),
+ 'scope',jsonb_build_object('resource','site','resource_ref',:'browser','site','https://fixture.invalid','access','read_page')))->>'grant' as additional_site_grant \gset
+select is((select lemma_life.drive_site_scope_ref(t,:'mid',:'browser','https://fixture.invalid')
+ from lemma_life.drive_tasks t where id=:'tid'),:'request_site_grant','A parallel approval keeps the earlier live authorization stable');
+update lemma_life.drive_task_grants set revoked=clock_timestamp() where ref=:'request_site_grant';
+select is((select lemma_life.drive_site_scope_ref(t,:'mid',:'browser','https://fixture.invalid')
+ from lemma_life.drive_tasks t where id=:'tid'),:'additional_site_grant','Withdrawal changes which grant can authorize future work');
+rollback to second_site_grant;
 savepoint site_required;
 update lemma_life.drive_task_grants set revoked=clock_timestamp() where ref=:'request_site_grant';
 select throws_ok(format('select public.drive_task_request(%L,%L,%L,%L,%L,%L,now()+interval ''3 minutes'')',

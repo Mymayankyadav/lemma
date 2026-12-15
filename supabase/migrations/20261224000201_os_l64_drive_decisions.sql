@@ -140,10 +140,11 @@ revoke all on function lemma_life.drive_phone_session(lemma_life.drive_tasks,uui
 -- Never persist a Private origin in a grant or the audit. A grant's durable
 -- resource is a session UUID. The origin is held in that tab's transient
 -- state and dies on close, profile change, rotation, Stop or crash.
-create function lemma_life.drive_site_scope_live(t lemma_life.drive_tasks,p_actor uuid,p_session uuid,p_site text)
-returns boolean language sql security definer set search_path='' as $$
- select lemma_life.drive_live_session(t) and exists(
-  select 1 from lemma_life.drive_task_sessions s
+-- Return the oldest matching live authorization so a pending operation
+-- can bind to this specific grant. A fresh grant cannot stand in for it.
+create function lemma_life.drive_site_scope_ref(t lemma_life.drive_tasks,p_actor uuid,p_session uuid,p_site text)
+returns text language sql security definer set search_path='' as $$
+ select g.ref from lemma_life.drive_task_sessions s
   join public.life_browser_sessions b on b.user_id=t.user_id and b.id::text=s.browser_session_ref
    and b.state='active' and b.mode='drive' and b.ended_at is null and b.expires_at>clock_timestamp()
   join public.life_policy policy on policy.user_id=t.user_id and policy.enabled and policy.generation=b.generation
@@ -159,7 +160,16 @@ returns boolean language sql security definer set search_path='' as $$
   join lemma_life.drive_task_transient tab on tab.task_id=s.task_id and tab.category='tab'
    and tab.current_tab and tab.generation=s.generation and tab.tab_ref=scope.tab_ref and tab.expires>clock_timestamp()
   where s.task_id=t.id and s.generation=t.generation and s.browser_session_ref=p_session::text
-   and s.owner_signed and s.ended is null and scope.payload->>'site'=p_site and tab.payload->>'site'=p_site)
+   and s.owner_signed and s.ended is null and scope.payload->>'site'=p_site and tab.payload->>'site'=p_site
+   and lemma_life.drive_live_session(t)
+  order by scope.created_at,g.ref limit 1
+$$;
+revoke all on function lemma_life.drive_site_scope_ref(lemma_life.drive_tasks,uuid,uuid,text)
+ from public,anon,authenticated,service_role;
+
+create function lemma_life.drive_site_scope_live(t lemma_life.drive_tasks,p_actor uuid,p_session uuid,p_site text)
+returns boolean language sql security definer set search_path='' as $$
+ select lemma_life.drive_site_scope_ref(t,p_actor,p_session,p_site) is not null
 $$;
 revoke all on function lemma_life.drive_site_scope_live(lemma_life.drive_tasks,uuid,uuid,text)
  from public,anon,authenticated,service_role;
