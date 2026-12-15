@@ -83,6 +83,10 @@ function deviceArgs(op:string,args:JsonObject):JsonObject|null {
            !integer(context.generation)))) return null;
       return {...context,to,body:eventBody(answer_to ? {kind:'answer',text,answer_to} : {kind:'message',text})};
     }
+    case 'invite':
+      return keys(args,['role','inputs','output','reports_to']) && typeof args.role==='string' &&
+        ['worker','reviewer','workspace'].includes(args.role) && Array.isArray(args.inputs) && args.inputs.length<=100 &&
+        args.inputs.every(isDriveRef) && args.output==='derived' && isDriveRef(args.reports_to) ? args : null;
     case 'offer':
       return keys(args,['name','sha256','size','mime','purpose']) && args.purpose==='source' && bounded(args.name,120) &&
         integer(args.size,1,20*1024*1024) && typeof args.sha256==='string' && hex.test(args.sha256) &&
@@ -115,10 +119,17 @@ export async function applyDriveStatement(input:SignedInput,approval:boolean,con
   const key=await authenticate(transport,input,body,false);
   if (!key) return null;
   const execution=['claim','receipt','reconcile'].includes(body.op);
-  const result=await driveRpc(db,execution?'drive_phone_execution':'drive_phone_action',{...caller,p_statement:{
+  const request={...caller,p_statement:{
     domain:transport,device_id:body.device_id,key_id:key,statement_id:body.statement_id,expires_at:body.expires_at,
     action:body.op,task:body.task,...(execution?args:{args}),
-  }},signal);
+  }};
+  const operation=execution?'drive_phone_execution':body.op==='invite'?'drive_phone_workers':'drive_phone_action';
+  const result=await driveRpc(db,operation,request,signal);
+  if (body.op==='status' && isObject(result)) {
+    const security=await driveRpc(db,'drive_security_status',{p_owner:caller.p_owner,p_task:body.task,p_phone:body.device_id},signal);
+    const pending=await driveRpc(db,'drive_phone_workers',request,signal);
+    return {...result,security,pending_workers:pending};
+  }
   if (body.op!=='offer') return result;
   if (!config || !isObject(result) || typeof result.expires!=='string') return null;
   const version=driveRef(result.version);

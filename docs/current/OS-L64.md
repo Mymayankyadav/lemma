@@ -18,7 +18,11 @@ Native pgTAP passed all 20 decision tests including the Inbox projection, replay
 
 ## Part C · Security routes and the appointment
 
-In progress.
+Policy facts follow Deny, Owner only, Elevated, Routine in that order. Only five elevated reasons can start a review of a live, waiting revision. A five-minute invitation stores only a hash and reserves a separate verified connection atomically. A phone confirmation activates one epoch and one case. Phone release signs the exact preview digest. The assessment window lasts at most two minutes inside a fifteen-minute assignment. Account isolation, generation and the target binding are checked again before accepting an assessment.
+
+A matching assessment retry returns the original receipt. A different answer conflicts. The case body lives in the unlogged tab store and disappears on termination. Revocation, replacement, timeouts and Stop fail closed. Owner status includes the current case and optional pending worker proposals from OS-L65. Only a signed phone operation can exchange a pending worker proposal for an invitation reference.
+
+The route and appointment Node suite passed 19 cases. Native PostgreSQL passed 24 Security assertions including shared identity, expiry, a second reservation, replacement, revocation, late response, unchanged preview, retry conflict and a favorable review leaving the original decision open.
 
 ## Part D · The redacted case and assessment
 
