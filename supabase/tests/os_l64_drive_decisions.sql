@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(118);
+select plan(139);
 select ok((select count(*)=4 and bool_and(has_function_privilege('service_role',p.oid,'EXECUTE')
  and not has_function_privilege('anon',p.oid,'EXECUTE') and not has_function_privilege('authenticated',p.oid,'EXECUTE'))
  from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in
@@ -448,11 +448,105 @@ rollback to admitted_new_version;
 select public.drive_task_tab(:'owner',:'task',1,'t2',:'snapshot'::jsonb||'{"profile":"private","policy_facts":[]}');
 select public.drive_owner_apply(:'owner',:'sid',:'current_scope'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),
  'scope',jsonb_build_object('resource','site','resource_ref',:'browser','site','https://fixture.invalid','access','read_page')));
+-- Classify each supported operation on a real Private binding.
+savepoint private_routes;
+create function pg_temp.classified_route(owner_id uuid,task_ref text,client_id uuid,b jsonb,operation text)
+returns text language plpgsql as $$
+declare req jsonb;
+begin
+ req:=public.drive_task_request(owner_id,task_ref,client_id,b,operation,'screen_lock',now()+interval '3 minutes');
+ perform public.drive_task_tab(owner_id,task_ref,1,'t2',(b-array['tab_ref','generation','file_ref','file_version'])||
+   jsonb_build_object('policy_request',req,'policy_facts','[]'::jsonb));
+ return (select review from lemma_life.drive_requests_all where ref=req->>'ref');
+end
+$$;
+select is(pg_temp.classified_route(:'owner',:'task',:'main_client',
+ :'binding'::jsonb||'{"tab_ref":"t2","profile":"private"}',op),expected,
+ 'Private '||op||' has review state '||expected) from (values
+ ('save','held'),('add','held'),('export','held'),('read_access','unneeded')) expected_routes(op,expected);
+select jsonb_build_object('kind','request_security','ref',ref,'revision',revision,'digest',digest) as read_review
+ from lemma_life.drive_requests_all where task_id=:'tid' and effect='read_access' and state='waiting' \gset
+select throws_ok(format('select public.drive_security_nominate(%L,%L,%L,%L)',:'owner',:'task',:'main_client',
+ :'read_review'::jsonb||'{"trigger":"private_transfer"}'),'42501',null,'A caller cannot label a Private read as a transfer');
+savepoint explicit_request;
+select public.drive_security_nominate(:'owner',:'task',:'main_client',:'read_review'::jsonb||'{"trigger":"combined_disclosure"}');
+select is((select review from lemma_life.drive_requests_all where ref=:'read_review'::jsonb->>'ref'),
+ 'held','An explicit combined disclosure request raises a Routine read');
+rollback to explicit_request;
+select public.drive_security_nominate(:'owner',:'task',:'main_client',:'read_review'::jsonb||'{"trigger":"untrusted_influence"}');
+select is((select review from lemma_life.drive_requests_all where ref=:'read_review'::jsonb->>'ref'),
+ 'held','An explicit untrusted influence request raises a Routine read');
+rollback to explicit_request;
+select public.drive_security_nominate(:'owner',:'task',:'main_client',:'read_review'::jsonb||'{"trigger":"conflicting_evidence"}');
+select is((select review from lemma_life.drive_requests_all where ref=:'read_review'::jsonb->>'ref'),
+ 'held','An explicit conflicting evidence request raises a Routine read');
+rollback to private_routes;
 select public.drive_task_request(:'owner',:'task',:'main_client',:'binding'::jsonb||'{"tab_ref":"t2","profile":"private"}','send','screen_lock',now()+interval '3 minutes') as private_req \gset
 select public.drive_task_tab(:'owner',:'task',1,'t2',:'snapshot'::jsonb||'{"profile":"private"}'||
  jsonb_build_object('recipient',:'private_req'::jsonb->>'ref','policy_request',:'private_req'::jsonb,'policy_facts','[]'::jsonb));
+select is((select review from lemma_life.drive_requests_all where ref=:'private_req'::jsonb->>'ref'),
+ 'held','A Private send is held before any review request');
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'auth'::jsonb||:'private_req'::jsonb),
+ 'P0001','Review required','The Owner cannot approve a held transfer');
+select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'claim_statement'::jsonb||:'private_req'::jsonb),
+ '42501','Execution authority expired','A held transfer cannot be claimed');
+select :'snapshot'::jsonb||'{"profile":"private"}'||jsonb_build_object('recipient',:'private_req'::jsonb->>'ref',
+ 'policy_request',:'private_req'::jsonb,'policy_facts','[]'::jsonb) verified_private \gset
+select public.drive_task_tab(:'owner',:'task',1,'t2',:'verified_private');
+select is((select review from lemma_life.drive_requests_all where ref=:'private_req'::jsonb->>'ref'),
+ 'held','A signed classification retry cannot clear the hold');
+select :'private_req'::jsonb||'{"kind":"request_security","trigger":"untrusted_influence"}' private_review \gset
+select is(public.drive_security_policy(:'owner',:'task',:'main_client',:'private_review')->>'derived_trigger',
+ 'private_transfer','The exact signed profile and effect determine the transfer');
+savepoint private_blockers;
+select public.drive_task_tab(:'owner',:'task',1,'t2',:'verified_private'::jsonb||'{"policy_facts":["raw_secrets"]}');
+select throws_ok(format('select public.drive_security_nominate(%L,%L,%L,%L)',:'owner',:'task',:'main_client',:'private_review'),
+ '42501',null,'Deny takes precedence over a derived transfer');
+rollback to private_blockers;
+select public.drive_task_tab(:'owner',:'task',1,'t2',:'verified_private'::jsonb||'{"policy_facts":["payment"]}');
+select throws_ok(format('select public.drive_security_nominate(%L,%L,%L,%L)',:'owner',:'task',:'main_client',:'private_review'),
+ '42501',null,'Owner only takes precedence over a derived transfer');
+rollback to private_blockers;
+select public.drive_security_nominate(:'owner',:'task',:'main_client',:'private_review') private_invite \gset
+select is((select trigger_reason from lemma_life.drive_security_nominations where ref=:'private_invite'::jsonb->>'ref'),
+ 'private_transfer','Nomination cannot relabel a Private transfer');
+select public.drive_security_join(:'owner',:'task',:'other_client',:'private_invite'::jsonb->>'invitation');
+select public.drive_security_status(:'owner',:'task',:'phone') private_status \gset
+select public.drive_security_apply(:'owner',:'sid',:'auth'::jsonb||jsonb_build_object(
+ 'domain','security-appointment-v1','action','confirm','statement_id',gen_random_uuid(),
+ 'ref',:'private_status'::jsonb->>'ref','revision',:'private_status'::jsonb->'revision','digest',:'private_status'::jsonb->>'digest')) private_case \gset
+select public.drive_security_apply(:'owner',:'sid',:'auth'::jsonb||jsonb_build_object(
+ 'domain','security-case-release-v1','action','release','statement_id',gen_random_uuid(),
+ 'ref',:'private_case'::jsonb#>>'{case,ref}','revision',1,'digest',:'private_case'::jsonb#>>'{case,digest}'));
+select public.drive_security_review(:'owner',:'task',:'other_client',jsonb_build_object(
+ 'kind','assess','ref',:'private_case'::jsonb#>>'{case,ref}','revision',1,'assessment','no_objection'));
+select is((select review from lemma_life.drive_requests_all where ref=:'private_req'::jsonb->>'ref'),
+ 'satisfied','A verified assessment satisfies this exact Private revision');
+savepoint changed_review;
+update lemma_life.drive_tasks set goal_revision=goal_revision+1 where id=:'tid';
+select throws_ok(format('select public.drive_owner_apply(%L,%L,%L)',:'owner',:'sid',:'auth'::jsonb||:'private_req'::jsonb),
+ 'P0001','Review required','An earlier task revision cannot satisfy a new approval');
+rollback to changed_review;
+select public.drive_task_request(:'owner',:'task',:'main_client',:'binding'::jsonb||'{"tab_ref":"t2","profile":"private"}',
+ 'send','screen_lock',now()+interval '3 minutes',:'private_req'::jsonb->>'ref') private_replacement \gset
+select public.drive_task_tab(:'owner',:'task',1,'t2',:'verified_private'::jsonb||
+ jsonb_build_object('policy_request',:'private_replacement'::jsonb));
+select is((select review from lemma_life.drive_requests_all where ref=:'private_req'::jsonb->>'ref' and revision=2),
+ 'held','A replacement cannot reuse the first revision’s assessment');
+rollback to changed_review;
 select public.drive_owner_apply(:'owner',:'sid',:'auth'::jsonb||:'private_req'::jsonb);
+savepoint post_approval;
+update lemma_life.drive_tasks set goal_revision=goal_revision+1 where id=:'tid';
+select throws_ok(format('select public.drive_phone_execution(%L,%L,%L)',:'owner',:'sid',:'claim_statement'::jsonb||:'private_req'::jsonb),
+ '42501','Execution authority expired','A prior assessment cannot support a claim on a changed task revision');
+rollback to post_approval;
 select public.drive_phone_execution(:'owner',:'sid',:'claim_statement'::jsonb||:'private_req'::jsonb)->>'claim' as private_claim \gset
+savepoint post_claim;
+update lemma_life.drive_tasks set goal_revision=goal_revision+1 where id=:'tid';
+select throws_ok(format('select public.drive_claim_file(%L,%L,%L,false)',:'owner',:'sid',
+ :'read_claim'::jsonb||:'private_req'::jsonb||jsonb_build_object('claim',:'private_claim')),
+ '42501',null,'A previous assessment cannot release claim bytes after the task changes');
+rollback to post_claim;
 select public.drive_phone_execution(:'owner',:'sid',:'receipt'::jsonb||:'private_req'::jsonb||jsonb_build_object('claim',:'private_claim'));
 select is((select count(*) from lemma_life.drive_task_transient where tab_ref='t2'),6::bigint,'Private tab, site scope, request, decision, claim and receipt are all transient');
 select public.drive_task_tab(:'owner',:'task',1,'t2',null);

@@ -69,6 +69,30 @@ create function lemma_life.drive_security_hash(p jsonb) returns text
 language sql immutable set search_path='' as $$select encode(sha256(convert_to(p::text,'UTF8')),'hex')$$;
 revoke all on function lemma_life.drive_security_hash(jsonb) from public,anon,authenticated,service_role;
 
+-- After the transient case has gone, recheck the accepted outcome for
+-- this exact operation. Its digest includes the revision and all bindings.
+create function lemma_life.drive_security_satisfied(t lemma_life.drive_tasks,r lemma_life.drive_requests_all)
+returns boolean language sql security definer set search_path='' as $$
+ select exists(
+  select 1 from lemma_life.drive_security_nominations n
+  join lemma_life.drive_security_appointments a using(task_id,epoch)
+  join lemma_life.drive_security_cases k using(task_id,epoch)
+  join lemma_life.drive_security_claims x using(task_id,epoch,revision)
+  join lemma_life.drive_security_audit log on log.task_id=n.task_id and log.epoch=n.epoch
+   and log.actor_ref=n.candidate and log.receipt_ref=x.receipt_ref and log.goal_revision=t.goal_revision
+   and log.rule_version=1 and log.decision='no_objection'
+  join lemma_life.drive_task_participants p on p.task_id=t.id and p.ref=n.candidate
+   and p.principal=n.principal::text and p.role='security' and p.state='closed'
+  join public.life_clients l on l.user_id=t.user_id and l.oauth_client_id=n.principal and l.status='active'
+  where n.task_id=t.id and r.task_id=t.id and n.generation=t.generation and n.goal_revision=t.goal_revision
+   and n.binding_hash=lemma_life.drive_security_hash(to_jsonb(r.digest)) and n.purpose=r.effect
+   and (not lemma_life.drive_private_transfer(r) or n.trigger_reason='private_transfer')
+   and n.state='ended' and a.state='ended' and k.state='ended' and a.participant=n.candidate
+   and a.principal=n.principal and x.principal=n.principal)
+$$;
+revoke all on function lemma_life.drive_security_satisfied(lemma_life.drive_tasks,lemma_life.drive_requests_all)
+ from public,anon,authenticated,service_role;
+
 -- Materialize the live binding only in this transaction. Request references,
 -- revisions, recipients and targets for a Private case never enter a logged row.
 create function lemma_life.drive_security_binding(t lemma_life.drive_tasks,n lemma_life.drive_security_nominations,
@@ -145,7 +169,8 @@ begin
  if not found or actor.role not in ('main','workspace','reviewer') or r.state<>'waiting'
   or r.revision is distinct from (p_request->>'revision')::int or r.digest is distinct from p_request->>'digest'
   or r.expires<=clock_timestamp() then raise exception 'Review unavailable' using errcode='42501'; end if;
- return jsonb_build_object('policy_facts',lemma_life.drive_tab_policy(t,r));
+ return jsonb_build_object('policy_facts',lemma_life.drive_tab_policy(t,r),
+  'derived_trigger',case when lemma_life.drive_private_transfer(r) then 'private_transfer' end);
 end
 $$;
 revoke all on function public.drive_security_policy(uuid,text,uuid,jsonb) from public,anon,authenticated;
@@ -162,9 +187,15 @@ begin
  if not found or actor.role not in ('main','reviewer','workspace') or p_request->>'kind' is distinct from 'request_security'
   or r.revision is distinct from (p_request->>'revision')::int or r.digest is distinct from p_request->>'digest'
   or p_request-array['kind','ref','revision','digest','trigger']<>'{}'
+  or (trigger_name in ('private_transfer','combined_disclosure','untrusted_influence','conflicting_evidence','owner_request')) is not true
   or r.state<>'waiting' or r.expires<=clock_timestamp() or r.review='satisfied'
   or lemma_life.drive_request_live(t,r) is not true
  then raise exception 'Review unavailable' using errcode='42501'; end if;
+ -- Signed Deny and Owner-only facts already failed drive_request_live.
+ -- No validated request can relabel the server-derived transfer reason.
+ if lemma_life.drive_private_transfer(r) then trigger_name:='private_transfer';
+ elsif trigger_name='private_transfer' then raise exception 'Review unavailable' using errcode='42501';
+ end if;
  select * into n from lemma_life.drive_security_nominations where task_id=t.id and state in ('invited','reserved','confirmed');
  if found then
   if not lemma_life.drive_security_live(t,n) then perform lemma_life.drive_security_end(n,'expired');

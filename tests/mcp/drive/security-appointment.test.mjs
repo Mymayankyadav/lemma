@@ -65,3 +65,30 @@ test('admission uses only live classified device facts before any invitation',as
   assert.equal((await service.request(task,request)).state,'invited');
   assert.deepEqual(nominations,[request.ref]);
 });
+
+test('a classified Private transfer is server-derived and cannot be relabelled by the caller',async()=>{
+  const {driveSecurity}=await import('../../../supabase/functions/mcp/drive/security-appointment.ts');
+  const caller={owner:crypto.randomUUID(),client:crypto.randomUUID(),session:crypto.randomUUID(),expiresAt:Math.floor(Date.now()/1000)+60};
+  const task='task_fixture',request={kind:'request_security',ref:'request_123',revision:1,digest:'a'.repeat(64)};
+  const nominations=[];
+  let policy={policy_facts:[],derived_trigger:'private_transfer'};
+  const db={async rpc(name,args){
+    if(name==='drive_task_member')return {data:{kind:'participant',task,ref:'main_fixture',state:'active',
+      role:'main',display_name:'Main',host_capabilities:[],epoch:1,joined:new Date().toISOString()}};
+    if(name==='drive_security_policy')return {data:policy};
+    assert.equal(name,'drive_security_nominate');
+    nominations.push(args.p_request.trigger);
+    return {data:{ref:'nomination_fixture',epoch:1,state:'invited'}};
+  }};
+  const service=driveSecurity(db,caller,new AbortController().signal);
+  for(const trigger of ['combined_disclosure','untrusted_influence','conflicting_evidence','owner_request','private_transfer'])
+    assert.equal((await service.request(task,{...request,trigger})).state,'invited');
+  assert.deepEqual(nominations,Array(5).fill('private_transfer'));
+  for(const policy_facts of [['payment'],['raw_secrets'],['untrusted_only','payment']]){
+    policy={policy_facts,derived_trigger:'private_transfer'};
+    await assert.rejects(service.request(task,{...request,trigger:'private_transfer'}));
+  }
+  policy={policy_facts:[],derived_trigger:null};
+  await assert.rejects(service.request(task,{...request,trigger:'private_transfer'}));
+  assert.equal(nominations.length,5);
+});

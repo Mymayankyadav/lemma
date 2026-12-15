@@ -64,6 +64,14 @@ A matching assessment retry returns the original receipt. A different answer con
 
 The route and appointment Node suite passed 20 cases. Native PostgreSQL passed 64 Security assertions including shared identity, expiry, a second reservation, replacement, revocation, late response, unchanged preview, retry conflict and a favorable review leaving the original decision open.
 
+### Elevated mapping from Control · chat-511426#jr5c
+
+Signed Deny facts take precedence, followed by signed Owner-only facts. The server then derives `private_transfer` from the exact classified Private binding for `send`, `save`, `add` or `export`. Saving or adding content to a durable workspace counts as transfer. `read_access` alone remains Routine. Only a validated `request_security` may raise `combined_disclosure`, `untrusted_influence`, `conflicting_evidence` or `owner_request`. The Owner request must use the Owner’s own channel. These reasons can only add a hold. A caller cannot substitute another reason for a derived transfer or add signed facts. This changes no signed fields.
+
+The original request stores its own review state. Classification repeats preserve the hold. A replacement needs classification and a new assessment of its own. The service checks the accepted assessment, exact digest, goal revision, generation, verified assessor and audit receipt at approval, claim and byte release. A signed device journey now checks each refusal before confirmation, case release and assessment, and then exercises the separate Owner decision, single release and uncertain reconciliation.
+
+The native PostgreSQL 17.12 gate passed 388 assertions across six suites including 139 decision assertions. The 31 focused Node cases passed, including the signed upload and classification journey. The strict TypeScript Drive subset and the Deno 2.9.6 check of every Drive module and both Edge entry modules passed. Deno used verified local copies of the three packages pinned in `deps.ts` and the project's existing Node types. The Private Companion JSON union has the same compile-time assertion as OS-L62. Its runtime validator is unchanged.
+
 ### Assignment lifecycle checks · chat-511426#jr5c
 
 The native PostgreSQL 17.12 run applied all 344 migrations in order. pgTAP passed all 350 assertions across the six OS-L63 and OS-L64 suites. The 73 Security assertions include nine added checks for same-epoch reuse without new credentials, activation and release deadlines, loss of a verified connection, deletion of the transient preview, a changed goal revision and an audit record linked to the assessor's receipt. The runner also passed 18 related Node checks. The local runner used a disposable PostgreSQL instance on loopback with pgTAP installed, preserving the project's SQL, fixtures, assertion counts and psql options.
@@ -92,4 +100,4 @@ A case has one source (task), one observation (an elevated trigger, scope_unclea
 
 The assessment schema now restricts need_fact to revision 1 in both the standalone and combined documents. A final outcome remains valid on revision 2. Adding the invalid second clarification first produced one failure in the assessment contract test. With the corrected bound, all five contract tests pass and compare the complete payload bodies for equality. All 23 Security Node tests pass. Contract generation and the generated-TypeScript drift check pass. No generated TypeScript changed for this numeric bound.
 
-The branch remains stacked on OS-F11 #2180. Control still needs to confirm the source of the Elevated reasons in answer 7744472491. The available handoff describes twelve signed Deny or Owner-only facts and five possible review triggers. The exact mapping was absent from this snapshot.
+The branch remains stacked on OS-F11 #2180.
