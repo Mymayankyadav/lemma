@@ -160,6 +160,30 @@ describe('OS-F11 continuation',()=>{
   const receipt=host.querySelector('[aria-label="Receipt preview"]');
   expect(receipt?.textContent).toContain('Market');expect(receipt?.textContent).toContain('125.00');expect(receipt?.textContent).toContain('2026-12-14');
  });
+ it('requires an explicit active account and preserves it alongside edited spending fields',()=>{
+  const decide=vi.fn(),editing=vi.fn();
+  const row={...moneyRow,preview:{family:'money',kind:'spending',id,payload:{merchant:'Kiosk 3',amount_minor:1000,value_on:'2026-12-02'},answer:null}} as ApprovalInboxRow;
+  const accounts=[{id,label:'Owner wallet',archived:false},{id:'archived',label:'Archived account',archived:true}];
+  const draw=(hidden=false)=>render(<ApprovalRow row={row} now={now} hidden={hidden} busy={false} onDecision={decide} onUndo={vi.fn()}
+   accounts={accounts} accountsStatus="ready" onEditingChange={editing}/>);
+  draw();
+  const select=host.querySelector('select')!;
+  expect(select.value).toBe('');expect([...select.options].map(option=>option.text)).toEqual(['Choose an account','Owner wallet']);
+  expect(buttons().find(button=>button.textContent==='Approve')!.disabled).toBe(true);
+  expect(buttons().find(button=>button.textContent==='Dismiss')!.disabled).toBe(false);
+  select.value=id;flushSync(()=>select.dispatchEvent(new Event('change',{bubbles:true})));
+  flushSync(()=>buttons().find(button=>button.textContent==='Approve')!.click());
+  expect(decide).toHaveBeenLastCalledWith(row,'approve',{account_id:id});
+  expect(editing).toHaveBeenCalledWith(row.request_id,true);
+  flushSync(()=>buttons().find(button=>button.textContent==='Edit fields')!.click());
+  const merchant=host.querySelector('textarea')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(merchant,'Corner kiosk');
+  flushSync(()=>merchant.dispatchEvent(new Event('input',{bubbles:true})));
+  flushSync(()=>buttons().find(button=>button.textContent==='Approve')!.click());
+  expect(decide).toHaveBeenLastCalledWith(row,'approve',{account_id:id,merchant:'Corner kiosk'});
+  draw(true);expect(host.querySelector('select')).toBeNull();expect(host.textContent).not.toContain('Owner wallet');
+  expect(host.textContent).not.toContain('Kiosk 3');expect(buttons()).toHaveLength(0);
+ });
  it('renders every categorise transaction and proposed split before approval, then removes them under Hide',()=>{
   const row={...moneyRow,request_id:'money:'+id,kind:'categorise',title:'Categorise two purchases',
    preview:{family:'money',kind:'categorise',id,version:1,effects:[],citations:[],patch:{items:[
