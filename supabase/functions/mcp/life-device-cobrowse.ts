@@ -1,3 +1,4 @@
+import {sameCompanionTabs} from '../../../contracts/v2/companion-turn.validate.ts';
 import {verifyEnrolledP256} from '../../../src/features/security/rules/signature.ts';
 import {validHandoffTurn,validHandoffUpload,validOwnerCapture,validOwnerMessage,type HandoffUpload} from './browser-cobrowse-wire.ts';
 import {captureObjectPath,isCaptureObjectPath,matchesCaptureJpeg,ownerCaptureBucket,type CaptureStorageWrite} from './life-cobrowse.ts';
@@ -110,7 +111,7 @@ export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: Owne
       const result = await rpc(db,'life_cobrowse_create_turn',{...signed,p_payload:turn},signal);
       if (result === null) return {status:409};
       if (!validHandoffTurn(result) || result.state !== 'open' || result.question !== turn.question ||
-          result.url !== turn.url || result.title !== turn.title || result.capture_ids.length !== turn.capture_ids.length ||
+          result.url !== turn.url || result.title !== turn.title || !sameCompanionTabs(turn.tabs,result.tabs) || result.capture_ids.length !== turn.capture_ids.length ||
           !result.capture_ids.every((capture,index) => capture === turn.capture_ids[index])) return {status:503};
       return {status:200,turn:result};
     }
@@ -139,7 +140,8 @@ export async function cleanExpiredCaptureObjects(db: UploadDatabase, secret: str
       const receipt = await rpc(db,'life_cobrowse_cleanup',{p_secret:secret,p_finish:false},signal);
       if (receipt === null) return 401;
       if (!isObject(receipt) || !Array.isArray(receipt.paths) || receipt.paths.length > cleanupBatchLimit ||
-          !receipt.paths.every(isCaptureObjectPath) || new Set(receipt.paths).size !== receipt.paths.length) return 503;
+          !receipt.paths.every(path => isCaptureObjectPath(path) ||
+            typeof path === 'string' && /^browser-(?:screens|private)(?:\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}){3}\.jpg(?![\s\S])/u.test(path)) || new Set(receipt.paths).size !== receipt.paths.length) return 503;
       if (!receipt.paths.length) break;
       if (receipt.paths.some(path => removed.has(path))) return 503;
       signal.throwIfAborted();

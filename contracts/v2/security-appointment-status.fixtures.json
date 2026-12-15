@@ -1,0 +1,81 @@
+{
+  "valid": [
+    {
+      "kind": "appointment_status",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "epoch": 1,
+      "state": "reserved"
+    }
+  ],
+  "invalid": [
+    {
+      "kind": "appointment_status",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "epoch": 1,
+      "state": "reserved",
+      "extra": "refused"
+    },
+    {
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "epoch": 1,
+      "state": "reserved"
+    },
+    {
+      "kind": "invalid",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "epoch": 1,
+      "state": "reserved"
+    },
+    {
+      "kind": "appointment_status",
+      "epoch": 1,
+      "state": "reserved"
+    },
+    {
+      "kind": "appointment_status",
+      "ref": "aaaaaaa",
+      "epoch": 1,
+      "state": "reserved"
+    },
+    {
+      "kind": "appointment_status",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "epoch": 1,
+      "state": "reserved"
+    },
+    {
+      "kind": "appointment_status",
+      "ref": "aaaaaaaa!",
+      "epoch": 1,
+      "state": "reserved"
+    },
+    {
+      "kind": "appointment_status",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "state": "reserved"
+    },
+    {
+      "kind": "appointment_status",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "epoch": 0,
+      "state": "reserved"
+    },
+    {
+      "kind": "appointment_status",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "epoch": 2147483648,
+      "state": "reserved"
+    },
+    {
+      "kind": "appointment_status",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "epoch": 1
+    },
+    {
+      "kind": "appointment_status",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "epoch": 1,
+      "state": "invalid"
+    }
+  ]
+}

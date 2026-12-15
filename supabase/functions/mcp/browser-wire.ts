@@ -1,3 +1,4 @@
+import {bindBrowserContext,browserTaskFields,openingInput,validBrowserContext} from './drive/browser-task.ts';
 import command from '../../../contracts/v1/device-command.schema.json' with {type: 'json'};
 import result from '../../../contracts/v1/device-result.schema.json' with {type: 'json'};
 import steps from '../../../contracts/v1/browser-step.schema.json' with {type: 'json'};
@@ -14,11 +15,16 @@ import type {BrowserPaymentHandoverV2,DeviceBrowserPaymentCompletionV2,SiteAcces
 import {queuedApprovalFrame,browserPerformedAt,type BrowserApproval,type StoredBrowserApproval} from './browser-approval.ts';
 import {isObject, matchesInput, type InputSchema, type JsonObject} from './life-schema.ts';
 import {browserContractSchemas} from './browser-contract-schema.ts';
-import {validMediaInfo} from './browser-cobrowse-wire.ts';
+import {validMediaInfo,validOwnerMessage} from './browser-cobrowse-wire.ts';
+import ownerMessage from '../../../contracts/v2/owner-message.schema.json' with {type:'json'};
+import {companionStepSemantics,companionBatchSemantics} from '../../../contracts/v2/companion-turn.validate.ts';
+import type {OwnerMessageV2} from '../../../src/contracts/index.ts';
+import {browserV3ReadFields,browserV3Marks,browserV3TextInput,isNewBrowserStep,translateBrowserV3Step,validBrowserV3Batch,
+  validBrowserV3Result,resultForBrowserV3Command} from './browser-v3.ts';
 
 type Contract = InputSchema & {$id: string};
 const inline = browserContractSchemas([command,result,steps,common,lookup,secureFill,safetyStepResult,
-  siteAccessRequest,siteAccessRevoke,siteAccessList,viewSteps]);
+  siteAccessRequest,siteAccessRevoke,siteAccessList,viewSteps,ownerMessage]);
 
 const commandSchema = inline(command as unknown as Contract,command.$id);
 const resultSchema = inline(result as unknown as Contract,result.$id);
@@ -26,7 +32,7 @@ const stepSchema = inline(steps as unknown as Contract,steps.$id);
 export const browserSecureFillInput = inline(secureFill as unknown as Contract,secureFill.$id);
 const secureFillStepSchema = inline(secureFill.$defs.PhoneStep as unknown as InputSchema,secureFill.$id);
 export const browserViewStepInput = inline(viewSteps as unknown as Contract,viewSteps.$id);
-export const validBrowserViewStep = (wire: unknown) => matchesInput(browserViewStepInput,wire);
+export const validBrowserViewStep = (wire: unknown) => matchesInput(browserViewStepInput,wire) && companionStepSemantics(wire);
 
 const actSchema = commandSchema.oneOf?.find(arm => arm.properties?.kind?.const === 'act');
 const actArgs = actSchema?.properties?.args;
@@ -35,6 +41,22 @@ if (!actSchema || !actArgs || !actSteps) throw new Error('Missing browser action
 const extendedActSchema: InputSchema = {...actSchema,properties:{...actSchema.properties,args:{...actArgs,
   properties:{...actArgs.properties,steps:{...actSteps,items:{oneOf:[stepSchema,secureFillStepSchema]}}},
 }}};
+const v3ActSchema: InputSchema = {...actSchema,properties:{...actSchema.properties,protocol_version:{const:3},
+  args:{...actArgs,required:['steps'],properties:{...actArgs.properties,...browserTaskFields,opening:openingInput,steps:{type:'array',minItems:1,maxItems:5,items:{type:'object'}}}},
+}};
+const snapshotCommand = commandSchema.oneOf?.find(arm => arm.properties?.kind?.const === 'snapshot');
+if (!snapshotCommand) throw new Error('Missing browser snapshot schema');
+const v3SnapshotSchema: InputSchema = {...snapshotCommand,properties:{...snapshotCommand.properties,protocol_version:{const:3},
+  args:{type:'object',additionalProperties:false,required:['scope','from'],properties:{...browserV3ReadFields,...browserTaskFields}},
+}};
+const v3ScreenshotSchema: InputSchema = {...v3SnapshotSchema,properties:{...v3SnapshotSchema.properties,
+  kind:{const:'screenshot'},args:{type:'object',additionalProperties:false,required:['marks'],properties:{marks:browserV3Marks,...browserTaskFields}},
+}};
+const validV3DeviceCommand = (wire: unknown): boolean =>
+  isObject(wire) && isObject(wire.args) && validBrowserContext(wire.args) && (
+  matchesInput(v3SnapshotSchema,wire) || matchesInput(v3ScreenshotSchema,wire) ||
+  (matchesInput(v3ActSchema,wire) && isObject(wire) && isObject(wire.args) && validBrowserV3Batch(wire.args.steps) &&
+    !wire.args.steps.some(isSecureFillStep)));
 const viewActSchema: InputSchema = {...actSchema,properties:{...actSchema.properties,args:{
   type:'object',additionalProperties:false,required:['steps'],properties:{
     steps:{type:'array',minItems:1,maxItems:5,items:browserViewStepInput},
@@ -45,7 +67,9 @@ const mediaCommandSchema: InputSchema = {...actSchema,properties:{...actSchema.p
     type:'object',additionalProperties:false,properties:{tab_ref:{type:'string',minLength:1,maxLength:128}},
   },
 }};
-export const isBrowserViewCommand = (wire: unknown): boolean => matchesInput(viewActSchema,wire);
+export const isBrowserViewCommand = (wire: unknown): boolean => matchesInput(viewActSchema,wire) &&
+  isObject(wire) && isObject(wire.args) && Array.isArray(wire.args.steps) &&
+  wire.args.steps.every(validBrowserViewStep) && companionBatchSemantics(wire.args.steps);
 export const isBrowserMediaCommand = (wire: unknown): boolean => matchesInput(mediaCommandSchema,wire);
 
 const viewResultSchema: InputSchema = {type:'object',additionalProperties:false,
@@ -90,20 +114,23 @@ const safetySchemaId = safetyStepResult.$id;
 const paymentCompletionSchema = inline(safetyStepResult.$defs.PaymentCompletion as InputSchema,safetySchemaId);
 const wireUuid: InputSchema = {$ref:`${common.$id}#/$defs/WireUuid`};
 
-type OwnerMessage = {id:string;seq:number;text:string;capture_ids:string[];created_at:string};
+type OwnerMessage = OwnerMessageV2 & {id:string;seq:number;created_at:string};
 const ownerMessagesSchema = inline({type:'object',additionalProperties:false,required:['kind','messages'],properties:{
   kind:{const:'owner_messages'},messages:{type:'array',minItems:1,maxItems:20,items:{
     type:'object',additionalProperties:false,required:['id','seq','text','capture_ids','created_at'],properties:{
-      id:wireUuid,seq:{type:'integer',minimum:1},text:{type:'string',minLength:1,maxLength:2000},
-      capture_ids:{type:'array',maxItems:4,items:wireUuid},created_at:{type:'string',format:'date-time'},
+      ...ownerMessage.properties as Record<string,InputSchema>,
+      id:wireUuid,seq:{type:'integer',minimum:1},created_at:{type:'string',format:'date-time'},
     },
   }},
-}},common.$id);
+}},ownerMessage.$id);
 
 export function isOwnerMessageProjection(payload: unknown): payload is {kind:'owner_messages';messages:OwnerMessage[]} {
   if (!matchesInput(ownerMessagesSchema,payload) || !isObject(payload) || !Array.isArray(payload.messages)) return false;
   const messages = payload.messages;
-  return messages.every((message,index) => index === 0 || message.seq > messages[index-1].seq) &&
+  return messages.every((message,index) => {
+    const {id: _id,seq: _seq,created_at: _created,...body} = message;
+    return validOwnerMessage(body) && (index === 0 || message.seq > messages[index-1].seq);
+  }) &&
     new Set(messages.map(message => message.id)).size === messages.length;
 }
 
@@ -165,10 +192,10 @@ export function phonePayload(schema: unknown, document: string) {
 }
 export const validDeviceCommand = (wire: unknown) => matchesInput(commandSchema,wire) ||
   matchesInput(extendedActSchema,wire) || matchesInput(paymentAuthoritySchema,wire) ||
-  isBrowserViewCommand(wire) || isBrowserMediaCommand(wire);
+  isBrowserViewCommand(wire) || isBrowserMediaCommand(wire) || validV3DeviceCommand(wire);
 const validSiteRefusal = phonePayload(siteAccessRequest.$defs.BrowserRefused,siteAccessRequest.$id);
 export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wire) || validSiteRefusal(wire) ||
-  isBrowserSafetyResult(wire) || isBrowserPaymentCompletion(wire) || isViewResult(wire) || isMediaResult(wire);
+  isBrowserSafetyResult(wire) || isBrowserPaymentCompletion(wire) || isViewResult(wire) || isMediaResult(wire) || validBrowserV3Result(wire);
 export const siteAccessRequestInput = inline(siteAccessRequest as unknown as Contract,siteAccessRequest.$id);
 export const validSiteAccessResult = phonePayload(siteAccessRequest.$defs.Result,siteAccessRequest.$id);
 
@@ -302,6 +329,7 @@ export function storedResultForBrowserCommand(command: JsonObject,wire: unknown)
 function resultForCommand(command: JsonObject, wire: unknown, stored: boolean): wire is JsonObject {
   if (!isObject(wire) || wire.command_id !== command.command_id || wire.protocol_version !== command.protocol_version ||
       !isObject(wire.payload) || typeof command.kind !== 'string') return false;
+  if (command.protocol_version === 3) return validV3DeviceCommand(command) && resultForBrowserV3Command(command,wire);
   if (command.kind === 'payment_completion') return !stored && isBrowserPaymentCompletion(wire) &&
     wire.payload.step_index === command.step_index;
   if (isBrowserMediaCommand(command)) return isMediaResult(wire);
@@ -333,11 +361,26 @@ function resultForCommand(command: JsonObject, wire: unknown, stored: boolean): 
 
 /** Map only the browser operations the fixed phone contract can represent. */
 export function phoneBrowserArgs(op: string, args: JsonObject): JsonObject | null {
+  const wire=bindBrowserContext(op,args,translateBrowserArgs(op,args));
+  if (wire?.protocol_version===3 && op==='act' &&
+      (!validBrowserV3Batch(wire.steps) || wire.steps.some(isSecureFillStep))) return null;
+  return wire;
+}
+
+function translateBrowserArgs(op:string,args:JsonObject): JsonObject | null {
   switch (op) {
     case 'attach': return {attach_ref: args.code};
     case 'next':
-    case 'snapshot':
     case 'tabs': return {};
+    case 'snapshot': {
+      if (args.scope === undefined && args.from === undefined) return {};
+      const fields = {scope:args.scope ?? 'viewport',from:args.from ?? 0};
+      return matchesInput({type:'object',properties:{...browserV3ReadFields,...browserTaskFields}},fields) ? {protocol_version:3,...fields} : null;
+    }
+    case 'screenshot': {
+      const marks = args.marks === undefined ? false : args.marks;
+      return matchesInput(browserV3Marks,marks) ? {protocol_version:3,marks} : null;
+    }
     case 'history': return {limit:args.limit ?? 20};
     case 'media_info': return args.tab === undefined ? {} :
       typeof args.tab === 'string' && args.tab.length > 0 && args.tab.length <= 128 ? {tab_ref:args.tab} : null;
@@ -346,6 +389,8 @@ export function phoneBrowserArgs(op: string, args: JsonObject): JsonObject | nul
       const translatedSteps = [];
       for (const step of args.steps) {
         if (!isObject(step)) return null;
+        const newStep = translateBrowserV3Step(step);
+        if (newStep) {translatedSteps.push(newStep);continue;}
         let translated;
         if ('kind' in step) {
           if (!validBrowserViewStep(step)) return null;
@@ -357,19 +402,26 @@ export function phoneBrowserArgs(op: string, args: JsonObject): JsonObject | nul
           translatedSteps.push({kind:'secure_fill',target_ref:step.secure_fill.ref,fill_kind:step.secure_fill.kind});
           continue;
         }
-        if ('navigate' in step) translated = {kind:'navigate',target_ref:step.navigate};
-        else if ('click' in step) translated = {kind:'click',target_ref:step.click};
-        else if ('type' in step && !('submit' in step)) {
+        if ('navigate' in step && Object.keys(step).length === 1) translated = {kind:'navigate',target_ref:step.navigate};
+        else if ('click' in step && Object.keys(step).length === 1) translated = {kind:'click',target_ref:step.click};
+        else if ('type' in step && Object.keys(step).length === 2 && 'text' in step) {
+          if (!matchesInput(browserV3TextInput,step.text)) return null;
           translated = {kind:'fill_text',target_ref:step.type,text:step.text};
-        } else if ('select' in step) {
+        } else if ('select' in step && Object.keys(step).length === 2 && 'value' in step) {
           translated = {kind:'select',target_ref:step.select,option_ref:step.value};
-        } else if ('scroll' in step && (step.scroll === 'up' || step.scroll === 'down')) {
+        } else if ('scroll' in step && Object.keys(step).length === 1 && (step.scroll === 'up' || step.scroll === 'down')) {
           translated = {kind:'scroll',direction:step.scroll,viewport_steps:1};
         } else return null;
         if (!matchesInput(stepSchema,translated)) return null;
         translatedSteps.push(translated);
       }
       if (translatedSteps.some(validBrowserViewStep) && !translatedSteps.every(validBrowserViewStep)) return null;
+      if (!companionBatchSemantics(translatedSteps)) return null;
+      if (translatedSteps.some(isNewBrowserStep)) {
+        if (!validBrowserV3Batch(translatedSteps) || translatedSteps.some(isSecureFillStep)) return null;
+        // The queue must extract this marker into the signed command envelope.
+        return {protocol_version:3,steps:translatedSteps};
+      }
       return {steps:translatedSteps};
     }
     default: return null;

@@ -1,0 +1,67 @@
+# OS-L65 · Drive task tools for Claude
+
+Agent: chat-449707#js9r
+
+Waiting for base: OS-L62, OS-L64
+
+Task branch started at OS-L62 `7f9bc4b43f21a1bf68d8de488f5c45f1467c5899` and merged OS-L64 `b89b4435fb8cc17449008c3e9c0cce004c90b234`. The merge combines Companion question semantics with wire v3 and keeps both AI Intake and Research gated in discovery.
+
+The unmodified fixture `tests/mcp/fixtures/tab_open_examples.json` is copied from `tests/profiles/tab_open_examples.json` on lemma-browser at `5f98657115eef7e1a76c84f2d7445be528dbb002` (profiles-v1).
+
+## Part A · Task membership and tool discovery
+
+The default-off driveTasks flag is enabled in betaDefaults. Listing and calling the three tools recheck the owner flag. Discovery retains the existing page budget. Service admission checks the registered connection, Life policy and rate window and records a receipt without task content.
+
+Creation atomically makes the authenticated chat Main without a phone. A join can only reserve a pending invitation. All other operations resolve a live participant and check the task generation and participant epoch. The server returns the public brief, tracks events and mentions, attributes reports to the chat and keeps owner questions within Companion bounds. Only the signed device operation issues a worker invitation. Security appointment status is unavailable through MCP.
+
+Local checks cover the three-tool listing, closed fields, roles, generations, revoked participants, Stop and owner-only issuance. The Task SQL tests exercise a real admission and task creation without a phone.
+
+## Part B · Workspace and review
+
+The tool delegates one-file staging and short-lived reads to OS-L63, including its grant recheck after URL signing. Proposals resolve the admitted version and signed active tab, then return a request receipt alone.
+
+The server assigns admission to the verified Workspace Manager for staged offers and review to a granted Reviewer for an admitted version. The offer author cannot check their own file. A check never approves an owner request. Service admission rechecks the candidate, verifies the bytes and writes an immutable object. Security uses the released preview and assessment channel only. A conflicting assessment returns a conflict.
+
+Local checks cover withdrawn grants, direct admission refusal, stale roles, digest binding, conflicting decisions and the difference between accepting a check and admitting the verified bytes.
+
+### Integration with OS-L64
+
+The merge with OS-L64 `078b567dff803e3ee2c4fbb8ffb66b62b9d1519b` uses `drive_proposal_live` for staging and leaves authorization to the signed operation checks. The phone classifies each proposed use. The connector accepts the exact file input name (or id when unnamed) and resolves the admitted version and active tab. The optional frame defaults to `top` or names a canonical HTTPS child origin. Only the guarded phone can resolve a unique live route. The service sets the recipient to its own opaque request identifier before computing the digest. The phone checks the actual form action separately. The resulting receipt carries ref, revision and digest. Only the enrolled phone sees `pending_classifications`. Its signed `policy_request` must bind this revision and digest before Security, approval or execution can act. The chat cannot supply classification facts or request the file from a device claim.
+
+Control answer 7741234160 covers the optional frame. The workspace regression requires separate grants for the current site and exact admitted file version. It stages a use against a canonical HTTPS child origin, rejects a top-frame classification and accepts only the matching signed child-frame observation. Even after classification the proposal awaits approval. Another field or frame on the same document gets a fresh request identity and needs its own classification. Withdrawing the site grant stops the waiting use and prevents a new one. All four OS-L65 SQL suites run from `tests/mcp/sql/os-l63-drive.mjs` with their complete pgTAP plans.
+
+## Part C · Phone capabilities, tab opening and Private receipts
+
+The existing device-result endpoint verifies the enrolled device signature over the exact capabilities_json bytes, the request UUID, owner and device. It rejects duplicate members, unknown capabilities, a replaced key and older reports. A signed empty list withdraws support. The success reply returns the separate driveTasks owner flag, defaulting to false. A report never grants permission.
+
+An optional opening accompanies one tab_open in a v3 action batch. The phone resolves the profile. A task-bound open defaults to standalone with both opener fields null. The ten connector cases preserve the B49 fields unchanged. The four native choices cannot be requested by a chat, as confirmed in Control answers 7739547798 and 7739636568.
+
+| B49 case names | Connector handling |
+| --- | --- |
+| standalone from personal, standalone from private | Standalone, no opener |
+| popup from personal, popup from private | Forward the named opener and version |
+| link from personal, link from private, group link from personal, group link from private | Forward the named opener and version |
+| stale personal opener, missing opener | Forward for the phone's stale_opener or missing_opener check |
+| private override from personal, personal override from personal, private override from private, personal override from private | Refuse at MCP admission. The native UI owns these choices. |
+
+The task_ref and generation pair binds snapshot, screenshot or act to a live owner-linked seat. The existing supervised queue checks the Life grant, attachment, Stop and step budget. The task guard separately checks the current phone report, participant, signed active tab and exact approved HTTPS origin at enqueue and release. The unlogged binding covers participant epoch, session, task generation, tab version, profile and origin. A changed tab or sibling origin prevents release. Single-version file grants constrain both the review list and decisions. The chat cannot submit an approval or a task scope.
+
+For profile-aware phones, command arguments and page data are held in an unlogged handoff and cleared at release. A missing profile counts as Private. A Private image uses a service-only browser-private path. The read removes it through Storage before the final grant check. A once-per-minute job uses the existing authenticated capture worker for orphans at least three minutes old. The signed bytes are verified before upload. The SQL result retains the digest and signature, never image_base64. The transient handoff contains no JPEG. Only the point binding (image ID, bounds, tab) survives a successful image read. No Private thumbnail is available through the owner audit. Private step detail contains only the kind, outcome, time and a nullable domain, without a URL or values.
+
+**Needs.** B50 revision `c056a3f8135bef2edb49711a73f06cdb3900c89a` supplies the tab identity in `agent/tabs/DriveTabs.kt` line 9 and image metadata in `agent/visual/DriveScreenshot.kt` lines 15–30. The page map in `guard-extension/pagemap/lemma-page-map/page-map.js` lines 1779 and 2254 supplies a sanitized URL. None attests an eTLD+1. Following Control answer 7739372893 the audit domain remains null until a verified registrable-domain source exists. The signed origin is used only for matching a live grant.
+
+Local checks include regenerated contracts, production TypeScript, strict edge modules, the flag and contract suites, Node Life and Drive tests, and disposable PostgreSQL 17 regression tests. The integrated Main path starts with drive_chat_create and no invitation, exercises the signed device statement RPCs, uses an approved site grant, and verifies revocation, changed tab versions and stale generations. Synthetic keys and in-memory Storage exercise transport, deletion and the orphan sweep. Native-device execution and deployed cron timing remain external checks.
+
+## Review fixes for 9a3348d
+
+The service-only `drive_chat_perform` RPC locks the task and active participant. It compares the original generation, participant epoch, reference and role before calling the selected operation in the same transaction. Only named operations are allowed. The service derives identity from the verified caller and strips duplicate identity fields from nested arguments. An upload target must belong to this task, generation and offering participant. The same checks run after URL signing, around immutable file verification and at admission. The initial member lookup and task context remain separate so the server can validate the tool input and make role-specific projections.
+
+The phone reports a terminal page for an action batch. That page cannot establish the source profile of each step, even for one tab switch. The relay and database therefore minimize every action receipt on profile-aware phones. This covers an applied prefix before Pause and both directions of a profile change. Signed Personal snapshots and screenshots retain their existing handling. Older phones without profiles keep the original audit.
+
+The regressions advance generation or epoch after a successful context read, including during Storage operations, and verify that the old context cannot act or release data. The PostgreSQL tests also cover a replacement participant, cross-task upload paths, mismatched nested identity fields and a legacy recorder attempting to submit extra detail for a batch ending on Personal.
+
+Run `node tests/mcp/sql/os-l63-drive.mjs` with Docker to replay the migrations and the pgTAP suites, then exercise concurrent task changes. The test opens two psql sessions in the disposable PostgreSQL 17 instance. A third connection checks `pg_blocking_pids` and `pg_stat_activity` to confirm each operation is waiting for the writer. Committing the generation or epoch change must deny the waiting call with SQLSTATE 42501, no returned data and no late event. The checks have finite deadlines.
+
+Docker was unavailable in the local workspace. A temporary external process adapter ran that same entry point with a fresh local PostgreSQL 17 cluster and preinstalled pgTAP. The independent migration replay also ran directly against disposable PostgreSQL. Neither run used a deployed database.
+
+The joined OS-L64 repair at `cbc75d67f9d700bbf133360726498cee006631f3` delivers a bounded `ask_owner` step through the signed task channel. Added checks verify that the locked post preserves the exact Companion payload, the authenticated participant and the Owner as the sole recipient.

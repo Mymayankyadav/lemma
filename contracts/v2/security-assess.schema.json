@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/security-assess.schema.json",
+  "title": "SecurityAssess",
+  "oneOf": [
+    {
+      "title": "SecurityAssessmentOutcome",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "assess"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "assessment": {
+          "title": "SecurityOutcome",
+          "type": "string",
+          "enum": [
+            "no_objection",
+            "concern",
+            "owner_only"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "revision",
+        "assessment"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "SecurityFactRequest",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "assess"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "assessment": {
+          "const": "need_fact"
+        },
+        "fact": {
+          "title": "SecurityFact",
+          "type": "string",
+          "enum": [
+            "destination",
+            "scope",
+            "purpose"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "revision",
+        "assessment",
+        "fact"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

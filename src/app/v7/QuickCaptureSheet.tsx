@@ -3,6 +3,8 @@ import {Camera,FileText,ImagePlus,Paperclip,X} from 'lucide-react';
 import {getQuickCaptureApi,type QuickCapture,type QuickCaptureDraftFile} from '../../data/quick-captures';
 import {attachmentSummary,quickCaptureId,quickCaptureName,quickCaptureProblem,QUICK_CAPTURE_FILE_LIMIT} from '../../data/quick-captures/model';
 import {Button} from '../../ui/v7/Controls';
+import {isFlagOn} from '../../flags';
+import {CaptureOutcome} from '../../features/proposals/CaptureOutcome';
 import {useToast} from '../../ui/Toast';
 import {OverlayFrame} from './LazyOverlay';
 
@@ -95,7 +97,7 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice}:{o
    {waiting&&waiting.total>0&&<section className="v7-quick-capture-waiting" aria-label="Waiting to be sorted">
     <p className="v7-eyebrow">Waiting to be sorted · {waiting.total}</p>
     <ul>{waiting.items.map(capture=><li key={capture.id}>
-     <span>{capture.body.trim()||attachmentSummary(capture.attachments)}{capture.body.trim()&&capture.attachments.length>0&&<small> · {attachmentSummary(capture.attachments)}</small>}</span>
+     <span>{capture.body.trim()||attachmentSummary(capture.attachments)}{capture.body.trim()&&capture.attachments.length>0&&<small> · {attachmentSummary(capture.attachments)}</small>}{isFlagOn('aiInbox')&&<CaptureOutcome id={capture.id}/>}</span>
      <button type="button" aria-label="Remove this quick capture" onClick={()=>{void discard(capture);}}><X aria-hidden="true"/></button>
     </li>)}</ul>
    </section>}

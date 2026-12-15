@@ -1,4 +1,6 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
+import {authGeneration, authOwner} from '../../data/authBoundary';
+import {liveClient} from '../../data/live/client';
 import {useInfiniteQuery} from '@tanstack/react-query';
 import {isFlagOn} from '../../flags';
 import {canonicalZone} from '../../lib/format';
@@ -32,7 +34,7 @@ const access: Record<string, string> = {
 };
 const reads: Record<string, string> = {
   attach: 'Joined a browser session', next: 'Checked browser events', snapshot: 'Read a page',
-  tabs: 'Listed browser tabs', history: 'Read browser history',
+  tabs: 'Listed browser tabs', history: 'Read browser history', screenshot: 'Looked at the page',
 };
 const steps: Record<string, string> = {
   navigate: 'Opened a page', click: 'Clicked a target', fill_text: 'Entered text', select: 'Selected an option', scroll: 'Scrolled the page',
@@ -63,7 +65,78 @@ const siteLevels = {'read-only': 'Read only', everyday: 'Everyday', transaction:
 const siteDurations = {session: 'This session', 'until-revoked': 'Until revoked', installed: 'While installed'};
 const siteSources = {phone: 'Phone', ipad: 'iPad', web: 'Web', mcp: 'MCP', app: 'App'};
 
-export function auditText(row: AuditLine) {
+
+type StepDetail = {id:string;kind:string;detail:Record<string,unknown>;screenshot_path?:string | null};
+type DetailedAuditLine = AuditLine & {stepDetail?:StepDetail};
+
+const detailLabels: Record<string,string> = {
+  check:'Changed a checkbox', back:'Went back', forward:'Went forward', reload:'Reloaded the page',
+  tab_switch:'Switched tabs', tab_close:'Closed a tab', type_focused:'Entered text in the focused field',
+  wait:'Waited', drag:'Dragged on the page', scroll_at:'Scrolled part of the page', screenshot:'Looked at the page',
+};
+const point = (x:unknown,y:unknown) => typeof x === 'number' && typeof y === 'number' &&
+  Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x <= 4096 && y <= 4096 ? `${x}, ${y}` : null;
+const driveKeys = new Set(['Enter','Escape','Tab','Shift+Tab','Backspace','Delete','ArrowUp','ArrowDown',
+  'ArrowLeft','ArrowRight','Home','End','PageUp','PageDown','Space']);
+
+export function browserDetailTitle(row:StepDetail): string | undefined {
+  const {kind,detail} = row;
+  if (kind === 'tap') {
+    const where = point(detail.x,detail.y);
+    return where ? 'Tapped on the page at '+where : 'Tapped on the page';
+  }
+  if (kind === 'drag') {
+    const start = point(detail.from_x,detail.from_y);
+    const end = point(detail.to_x,detail.to_y);
+    return start && end ? `Dragged on the page from ${start} to ${end}` : 'Dragged on the page';
+  }
+  if (kind === 'scroll_at') {
+    const where = point(detail.x,detail.y);
+    return where ? 'Scrolled part of the page at '+where : 'Scrolled part of the page';
+  }
+  if (kind === 'key') return typeof detail.key === 'string' && driveKeys.has(detail.key) ? 'Pressed '+detail.key : 'Pressed a key';
+  if (kind === 'go' || kind === 'tab_open') {
+    const fallback = kind === 'go' ? 'Opened a page' : 'Opened a tab';
+    if (typeof detail.url !== 'string' || !exactOrigin(detail.url)) return fallback;
+    return 'Opened '+new URL(detail.url).host+(kind === 'tab_open' ? ' in a new tab' : '');
+  }
+  if (kind === 'check' && typeof detail.checked === 'boolean') return detail.checked ? 'Checked a checkbox' : 'Unchecked a checkbox';
+  return label(detailLabels,kind) ?? label(steps,kind);
+}
+
+function ScreenshotThumbnail({path,generation,v12}: {path:string;generation:number;v12:boolean}) {
+  const [signed,setSigned] = useState<string|null>(null);
+  const [expanded,setExpanded] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const owner = authOwner();
+    setSigned(null);
+    // The private Storage policy also checks the first-party owner and the
+    // committed screenshot receipt. Never use an arbitrary URL from a row.
+    if (owner && authGeneration() === generation && path.startsWith('browser-screens/'+owner.toLowerCase()+'/') &&
+        /^browser-screens\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.jpg$/u.test(path)) {
+      void (async () => {
+        try {
+          const {data,error} = await liveClient().storage.from('owner-captures').createSignedUrl(path,60);
+          if (active && authGeneration() === generation && authOwner() === owner && !error && data?.signedUrl) setSigned(data.signedUrl);
+        } catch { /* An unavailable image must not hide its audit receipt. */ }
+      })();
+    }
+    return () => {active = false;};
+  },[path,generation,expanded]);
+  return <div>
+    <button type="button" className={v12 ? 'v8-control' : undefined}
+      aria-expanded={expanded} aria-label={expanded ? 'Close screenshot' : 'Open screenshot'}
+      onClick={() => setExpanded(value => !value)}>
+      {signed && <img src={signed} alt="Drive screenshot" referrerPolicy="no-referrer"
+        style={{display:'block',width:expanded ? '100%' : 112,maxWidth:'100%',height:'auto',borderRadius:8}}/>}
+      {expanded ? 'Close screenshot' : 'Open screenshot'}
+    </button>
+    {!signed && <small>Screenshot unavailable</small>}
+  </div>;
+}
+
+export function auditText(row: DetailedAuditLine) {
   const site = row.site_access;
   const operation = row.operation ?? '';
   if ((row.tool === 'browser_request_site' || row.tool === 'site_access_revoke') && site && exactOrigin(site.origin)) {
@@ -75,9 +148,10 @@ export function auditText(row: AuditLine) {
     const title = label(browserEvents, row.event);
     if (title) return {title, site: new URL(row.origin).host};
   }
-  const title = row.tool === 'lookup' ? label(lookups, operation) :
+  const exact = row.stepDetail && (row.tool === 'browser_act' || row.tool === 'browser_read') ? browserDetailTitle(row.stepDetail) : undefined;
+  const title = exact ?? (row.tool === 'lookup' ? label(lookups, operation) :
     row.tool === 'access' ? label(access, operation) : row.tool === 'browser_read' ? label(reads, operation) :
-    row.tool === 'browser_act' ? label(steps, operation) : undefined;
+    row.tool === 'browser_act' ? label(steps, operation) : undefined);
   return {title: title ?? label(calls, row.tool) ?? 'Checked an AI permission', outcome: label(outcomes, row.outcome) ?? 'Recorded'};
 }
 
@@ -86,20 +160,33 @@ const timeZone = canonicalZone(timeLabel.resolvedOptions().timeZone);
 
 export function WhatItSaw({connections, generation, demo}: {connections: Connection[]; generation: number; demo: boolean}) {
   const v8 = isFlagOn('v8Look');
+  const v12 = v8 && isFlagOn('v12Look');
   const [filters, setFilters] = useState<AuditFilters>({day: '', client: '', kind: ''});
   const history = useInfiniteQuery({
     queryKey: ['life-security-audit', generation, timeZone, filters],
     initialPageParam: null as Pick<AuditLine, 'at' | 'id'> | null,
-    queryFn: ({signal, pageParam}) => demo ? [] : securityRpc<AuditLine[]>('life_security_audit', {
+    queryFn: async ({signal, pageParam}): Promise<DetailedAuditLine[]> => {
+      if (demo) return [];
+      const lines = await securityRpc<AuditLine[]>('life_security_audit', {
       p_day: filters.day || null, p_client: filters.client || null, p_kind: filters.kind || null,
       p_before_at: pageParam?.at ?? null, p_before_id: pageParam?.id ?? null,
       p_time_zone: timeZone,
-    }, signal),
+      }, signal);
+      const ids = lines.filter(line => (line.tool === 'browser_act' && !line.event) ||
+        (line.tool === 'browser_read' && line.operation === 'screenshot' && line.outcome === 'done')).map(line => line.id);
+      if (!ids.length) return lines;
+      // Older deployments lack this additive RPC. Keep existing audit rows visible.
+      const details = await securityRpc<StepDetail[]>('life_security_browser_details',{p_ids:ids},signal).catch(() => []);
+      signal.throwIfAborted();
+      const byId = new Map(details.filter(row => row && typeof row.kind === 'string' && row.detail &&
+        typeof row.detail === 'object' && !Array.isArray(row.detail)).map(row => [row.id,row]));
+      return lines.map(line => ({...line,stepDetail:byId.get(line.id)}));
+    },
     getNextPageParam: (page) => page.length === 100 ? {at: page[99].at, id: page[99].id} : undefined,
   });
   const update = (name: keyof AuditFilters, value: string) => setFilters(current => ({...current, [name]: value}));
   const labels = new Map(connections.map(client => [client.id, client.label]));
-  const groups = new Map<string, AuditLine[]>();
+  const groups = new Map<string, DetailedAuditLine[]>();
   for (const line of history.data?.pages.flat() ?? []) {
     const session = line.session ?? '';
     const group = groups.get(session);
@@ -132,6 +219,8 @@ export function WhatItSaw({connections, generation, demo}: {connections: Connect
             {site ? ' · ' + site : ''}
             {line.client && labels.get(line.client) ? ' · ' + labels.get(line.client) : ''}</small></div>
           {outcome && <span className="life-security-state">{outcome}</span>}
+          {line.stepDetail?.screenshot_path && <ScreenshotThumbnail key={line.stepDetail.screenshot_path}
+            path={line.stepDetail.screenshot_path} generation={generation} v12={v12}/>}
         </li>;
       })}</ol>
     </div>)}

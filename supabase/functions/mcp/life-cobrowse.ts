@@ -1,11 +1,11 @@
 import type {OwnerCaptureImageV2} from '../../../src/contracts/index.ts';
-import {completeCaptureJpeg} from './browser-capture-jpeg.ts';
+import {ownerCaptureBucket,completeCaptureJpeg} from './browser-capture-jpeg.ts';
 import {validCobrowseTimestamp,validHandoffTurn,validOwnerCapture} from './browser-cobrowse-wire.ts';
 import {lifeCallerArgs,lifeOutcome,lifeRpc,type LifeDatabase} from './life-gateway.ts';
 import type {LifeCallResult,OAuthCaller} from './life-profile.ts';
 import {isObject,uuid,type JsonObject} from './life-schema.ts';
 
-export const ownerCaptureBucket = 'owner-captures';
+export {ownerCaptureBucket};
 export const captureImageLimit = 1024*1024;
 const captureSideLimit = 1600;
 const capturePageLimit = 50;

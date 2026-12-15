@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v3/device-capabilities.schema.json",
+  "title": "DeviceCapabilities",
+  "type": "object",
+  "properties": {
+    "device_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![\\s\\S])"
+    },
+    "request_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![\\s\\S])"
+    },
+    "reported_at": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 32,
+      "pattern": "Z$"
+    },
+    "capabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "minItems": 0,
+      "maxItems": 2,
+      "items": {
+        "title": "DeviceCapability",
+        "type": "string",
+        "enum": [
+          "tab_profiles_v1",
+          "drive_task_v1"
+        ]
+      }
+    }
+  },
+  "required": [
+    "device_id",
+    "request_id",
+    "reported_at",
+    "capabilities"
+  ],
+  "additionalProperties": false
+}
