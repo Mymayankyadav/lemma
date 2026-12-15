@@ -87,6 +87,212 @@ revoke all on function lemma_life.drive_tab_policy(lemma_life.drive_tasks,jsonb)
 
 -- Check the live target before issue, approval AND dispatch. A later admitted
 -- artifact, a removed grant or a revoked caller invalidates the binding.
+-- The original participant scopes remain valid for OS-L63. A signed task
+-- attachment is separate from an agent opening a browser command channel.
+alter table lemma_life.drive_task_sessions add column owner_signed boolean not null default false;
+alter table lemma_life.drive_task_grants add column file_version integer
+ check(file_version is null or (resource='file' and access in ('read','upload') and file_version>0));
+
+create function lemma_life.drive_owner_browser(t lemma_life.drive_tasks,p_phone uuid,p_browser text)
+returns public.life_browser_sessions language plpgsql security definer set search_path='' as $$
+declare b public.life_browser_sessions;
+begin
+ select * into b from public.life_browser_sessions
+ where user_id=t.user_id and device_id=p_phone and id::text=p_browser and mode='drive'
+  and state='active' and ended_at is null and expires_at>clock_timestamp() for update;
+ if not found or b.device_key_id is distinct from lemma_life.require_active_device(t.user_id,p_phone,b.generation)
+ then raise exception 'Owner Drive unavailable' using errcode='42501'; end if;
+ return b;
+end
+$$;
+revoke all on function lemma_life.drive_owner_browser(lemma_life.drive_tasks,uuid,text)
+ from public,anon,authenticated,service_role;
+
+create function lemma_life.drive_phone_session(t lemma_life.drive_tasks,p_phone uuid,op text,a jsonb)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare b public.life_browser_sessions; next_generation integer;
+begin
+ if (a->>'generation')::int is distinct from t.generation then
+  raise exception 'Stale task generation' using errcode='42501';
+ end if;
+ b:=lemma_life.drive_owner_browser(t,p_phone,a->>'browser_session_ref');
+ if op='session_start' and t.state in ('planning','paused') and not exists(
+  select 1 from lemma_life.drive_task_sessions where browser_session_ref=b.id::text and ended is null)
+ then
+  next_generation:=public.drive_task_session_start(t.user_id,t.ref,null,b.id::text);
+  update lemma_life.drive_task_sessions set owner_signed=true where task_id=t.id and generation=next_generation;
+  return jsonb_build_object('generation',next_generation,'state','active');
+ elsif op='session_end' and t.state='active' and exists(
+  select 1 from lemma_life.drive_task_sessions where task_id=t.id and generation=t.generation
+   and browser_session_ref=b.id::text and owner_signed and ended is null)
+ then
+  if public.drive_task_session_end(t.user_id,t.ref,null,'Owner ended') then
+   return jsonb_build_object('generation',t.generation+1,'state','paused');
+  end if;
+ end if;
+ raise exception 'Owner Drive unavailable' using errcode='42501';
+end
+$$;
+revoke all on function lemma_life.drive_phone_session(lemma_life.drive_tasks,uuid,text,jsonb)
+ from public,anon,authenticated,service_role;
+
+-- Never persist a Private origin in a grant or the audit. A grant's durable
+-- resource is a session UUID. The origin is held in that tab's transient
+-- state and dies on close, profile change, rotation, Stop or crash.
+create function lemma_life.drive_site_scope_live(t lemma_life.drive_tasks,p_actor uuid,p_session uuid,p_site text)
+returns boolean language sql security definer set search_path='' as $$
+ select lemma_life.drive_live_session(t) and exists(
+  select 1 from lemma_life.drive_task_sessions s
+  join lemma_life.drive_task_participants m on m.task_id=s.task_id and m.state='active' and m.id=p_actor
+  join public.life_clients c on c.user_id=t.user_id and c.oauth_client_id::text=m.principal and c.status='active'
+  join lemma_life.drive_task_grants g on g.task_id=s.task_id and g.participant_id=m.id and g.resource='site'
+   and g.resource_ref=s.browser_session_ref and g.access='read_page' and g.generation=s.generation
+   and g.revoked is null and g.expires>clock_timestamp()
+  join lemma_life.drive_task_transient scope on scope.task_id=s.task_id and scope.category='scope'
+   and scope.ref=g.ref and scope.generation=s.generation and scope.expires>clock_timestamp()
+  join lemma_life.drive_task_transient tab on tab.task_id=s.task_id and tab.category='tab'
+   and tab.current_tab and tab.generation=s.generation and tab.tab_ref=scope.tab_ref and tab.expires>clock_timestamp()
+  where s.task_id=t.id and s.generation=t.generation and s.browser_session_ref=p_session::text
+   and s.owner_signed and s.ended is null and scope.payload->>'site'=p_site and tab.payload->>'site'=p_site)
+$$;
+revoke all on function lemma_life.drive_site_scope_live(lemma_life.drive_tasks,uuid,uuid,text)
+ from public,anon,authenticated,service_role;
+
+create function lemma_life.drive_file_scope_live(t lemma_life.drive_tasks,p_actor uuid,p_version uuid,p_access text)
+returns boolean language sql security definer set search_path='' as $$
+ select p_access in ('read','upload') and exists(
+  select 1 from lemma_life.drive_task_participants m
+  join public.life_clients c on c.user_id=t.user_id and c.oauth_client_id::text=m.principal and c.status='active'
+  join lemma_life.drive_task_grants g on g.task_id=t.id and g.participant_id=m.id and g.resource='file'
+   and g.generation=t.generation and g.access=p_access and g.revoked is null and g.expires>clock_timestamp()
+  join lemma_life.drive_task_files f on f.task_id=t.id and f.ref=g.resource_ref and f.state='admitted'
+  join lemma_life.drive_task_file_versions v on v.task_id=t.id and v.file_id=f.id and v.id=p_version
+   and v.admitted is not null and v.deleted is null and v.expires>clock_timestamp()
+  where m.task_id=t.id and m.id=p_actor and m.state='active' and t.retention_until>clock_timestamp()
+   and (g.file_version is null or (g.file_version=v.version and lemma_life.drive_live_session(t))))
+$$;
+revoke all on function lemma_life.drive_file_scope_live(lemma_life.drive_tasks,uuid,uuid,text)
+ from public,anon,authenticated,service_role;
+
+create function lemma_life.drive_owner_scope(t lemma_life.drive_tasks,m lemma_life.drive_task_participants,
+ p_phone uuid,s jsonb)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare a jsonb:=s->'scope'; b public.life_browser_sessions; ds lemma_life.drive_task_sessions;
+ tab lemma_life.drive_task_transient; target text:=a->>'resource_ref'; permission text:=a->>'access';
+ deadline timestamptz; receipt text; version_number integer;
+begin
+ select * into ds from lemma_life.drive_task_sessions where task_id=t.id and generation=t.generation
+  and owner_signed and ended is null;
+ if not found or m.task_id is distinct from t.id or m.state is distinct from 'active'
+  or m.role='security' or m.principal='owner' or t.state<>'active'
+ then raise exception 'Active participant required' using errcode='42501'; end if;
+ b:=lemma_life.drive_owner_browser(t,p_phone,ds.browser_session_ref);
+ deadline:=least(t.retention_until,b.expires_at);
+ if a->>'resource'='site' and permission='read_page' and target=b.id::text
+  and a-array['resource','resource_ref','access','site']='{}'::jsonb then
+  select * into tab from lemma_life.drive_task_transient x where x.task_id=t.id and x.generation=t.generation
+   and x.category='tab' and x.current_tab and x.expires>clock_timestamp()
+   and x.payload->>'site'=a->>'site' and x.payload->>'site' like 'https://%';
+  if not found then raise exception 'Live origin required' using errcode='42501'; end if;
+ elsif a->>'resource'='file' and permission in ('read','upload') and jsonb_typeof(a->'file_version')='number'
+  and a-array['resource','resource_ref','access','file_version']='{}'::jsonb then
+  version_number:=(a->>'file_version')::int;
+  -- stageFile can approve an Owner upload before the manager admits it.
+  -- No file operation can read or send a staged version.
+  if not exists(select 1 from lemma_life.drive_task_files f
+    join lemma_life.drive_task_file_versions v on v.file_id=f.id and v.task_id=t.id
+    join lemma_life.drive_task_participants author on author.id=v.offered_by and author.task_id=t.id
+    where f.task_id=t.id and f.ref=target and v.version=version_number
+     and v.deleted is null and v.cleanup_claim is null and v.expires>clock_timestamp()
+     and (v.admitted is not null or (author.principal='owner' and v.generation=t.generation))
+     and not exists(select 1 from lemma_life.drive_task_file_versions newer
+      where newer.file_id=f.id and newer.version>v.version and newer.admitted is not null)
+    for share of v)
+  then raise exception 'File version unavailable' using errcode='42501'; end if;
+ else raise exception 'Invalid participant scope' using errcode='42501';
+ end if;
+ insert into lemma_life.drive_transport_nonces(device_id,nonce,expires)
+  values(p_phone,(s->>'statement_id')::uuid,(s->>'expires_at')::timestamptz);
+ receipt:=public.drive_task_grant(t.user_id,t.ref,m.ref,t.generation,a->>'resource',target,permission,deadline);
+ if version_number is not null then
+  update lemma_life.drive_task_grants set file_version=version_number where ref=receipt;
+ else
+  insert into lemma_life.drive_task_transient(task_id,generation,tab_ref,category,ref,payload,expires)
+   values(t.id,t.generation,tab.tab_ref,'scope',receipt,jsonb_build_object('site',a->>'site'),deadline);
+ end if;
+ return jsonb_build_object('accepted',true,'ref',m.ref,'grant',receipt,'expires_at',deadline);
+end
+$$;
+revoke all on function lemma_life.drive_owner_scope(lemma_life.drive_tasks,lemma_life.drive_task_participants,uuid,jsonb)
+ from public,anon,authenticated,service_role;
+
+create or replace function public.drive_file_offer(p_owner uuid,p_task text,p_client uuid,p_name text,p_hash text,p_size integer,p_mime text,p_purpose text,p_file text default null) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare t lemma_life.drive_tasks; m lemma_life.drive_task_participants; f lemma_life.drive_task_files; v lemma_life.drive_task_file_versions; ts timestamptz; path text; next_version integer; grant_expiry timestamptz;
+begin
+ t:=lemma_life.drive_task_lock(p_owner,p_task);
+ m:=lemma_life.drive_task_actor(t.id,p_client);
+ if p_file is null then
+  if m.output_kind is distinct from p_purpose or m.output_generation is distinct from t.generation then raise exception 'Offer not approved' using errcode='42501'; end if;
+  insert into lemma_life.drive_task_files(task_id,name) values(t.id,p_name) returning * into f;
+  next_version:=1;
+  grant_expiry:=t.retention_until;
+ else
+  select * into f from lemma_life.drive_task_files where task_id=t.id and ref=p_file;
+  if not found then raise exception 'Offer not approved' using errcode='42501'; end if;
+  select max(g.expires) into grant_expiry from lemma_life.drive_task_grants g
+   where g.task_id=t.id and g.participant_id=m.id and g.resource='file' and g.resource_ref=f.ref
+   and g.file_version is null and g.access in ('upload','offer') and g.generation=t.generation and g.revoked is null and g.expires>clock_timestamp();
+  if grant_expiry is null then raise exception 'Offer not approved' using errcode='42501'; end if;
+  -- The task row lock serializes all offers, including simultaneous appends.
+  select coalesce(max(version),0)+1 into next_version from lemma_life.drive_task_file_versions where file_id=f.id;
+ end if;
+ ts:=clock_timestamp();
+ path:=t.ref||'/'||f.ref||'/'||replace(gen_random_uuid()::text,'-','');
+ insert into lemma_life.drive_task_file_versions(task_id,file_id,version,sha256,size,mime,purpose,offered_by,generation,staging_path,object_path,staged,expires)
+ values(t.id,f.id,next_version,p_hash,p_size,p_mime,p_purpose,m.id,t.generation,'staging/'||path,'admitted/'||path,ts,ts+interval '15 minutes') returning * into v;
+ return jsonb_build_object('file',f.ref,'version',v.ref,'path',v.staging_path,'expires',v.expires,'authorization_expires',least(v.expires,t.retention_until,grant_expiry));
+end
+$$;
+revoke all on function public.drive_file_offer(uuid,text,uuid,text,text,integer,text,text,text) from public, anon, authenticated, service_role;
+grant execute on function public.drive_file_offer(uuid,text,uuid,text,text,integer,text,text,text) to service_role;
+
+create or replace function public.drive_file_read(p_owner uuid,p_task text,p_client uuid,p_version text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare t lemma_life.drive_tasks; m lemma_life.drive_task_participants; result jsonb;
+begin
+ t:=lemma_life.drive_task_lock(p_owner,p_task);
+ m:=lemma_life.drive_task_actor(t.id,p_client);
+ select jsonb_build_object('path',v.object_path,'expires',least(v.expires,t.retention_until,max(g.expires))) into result
+ from lemma_life.drive_task_file_versions v join lemma_life.drive_task_files f on f.id=v.file_id
+ join lemma_life.drive_task_grants g on g.task_id=t.id and g.participant_id=m.id and g.resource='file' and g.resource_ref=f.ref and g.access='read' and g.generation=t.generation
+   and (g.file_version is null or (g.file_version=v.version and lemma_life.drive_live_session(t))) and g.revoked is null and g.expires>clock_timestamp()
+ where v.task_id=t.id and v.ref=p_version and v.admitted is not null and v.deleted is null and v.expires>clock_timestamp()
+ group by v.object_path,v.expires;
+ return result;
+end
+$$;
+revoke all on function public.drive_file_read(uuid,text,uuid,text) from public, anon, authenticated, service_role;
+grant execute on function public.drive_file_read(uuid,text,uuid,text) to service_role;
+
+create or replace function public.drive_file_list(p_owner uuid,p_task text,p_client uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare t lemma_life.drive_tasks; m lemma_life.drive_task_participants; result jsonb;
+begin
+ t:=lemma_life.drive_task_lock(p_owner,p_task);
+ m:=lemma_life.drive_task_actor(t.id,p_client);
+ select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('kind','file_version','ref',v.ref,'file',f.ref,'task',t.ref,'name',f.name,'version',v.version,'sha256',v.sha256,'size',v.size,'mime',v.mime,'purpose',v.purpose,'staged',v.staged,'admitted',v.admitted,'admitted_by',manager.ref,'expires',v.expires,'delete_attempts',v.delete_attempts)) order by v.staged),'[]'::jsonb) into result
+ from lemma_life.drive_task_file_versions v join lemma_life.drive_task_files f on f.id=v.file_id left join lemma_life.drive_task_participants manager on manager.id=v.admitted_by
+ where v.task_id=t.id and v.expires>clock_timestamp() and v.deleted is null and
+ ((v.admitted is null and v.generation=t.generation and (v.offered_by=m.id or m.role='workspace')) or
+ (v.admitted is not null and exists(select 1 from lemma_life.drive_task_grants g where g.task_id=t.id and g.participant_id=m.id and g.resource='file' and g.resource_ref=f.ref and g.access='read' and g.generation=t.generation
+   and (g.file_version is null or (g.file_version=v.version and lemma_life.drive_live_session(t))) and g.revoked is null and g.expires>clock_timestamp())));
+ return result;
+end
+$$;
+revoke all on function public.drive_file_list(uuid,text,uuid) from public, anon, authenticated, service_role;
+grant execute on function public.drive_file_list(uuid,text,uuid) to service_role;
+
 create function lemma_life.drive_binding_live(t lemma_life.drive_tasks,p_actor text,b jsonb)
 returns boolean language sql security definer set search_path='' as $$
  select lemma_life.drive_tab_policy(t,b) is not distinct from '[]'::jsonb
@@ -98,6 +304,7 @@ returns boolean language sql security definer set search_path='' as $$
     join lemma_life.drive_task_file_versions v on v.task_id=t.id and v.file_id=f.id
     join lemma_life.drive_task_grants g on g.task_id=t.id and g.participant_id=p.id
      and g.resource='file' and g.resource_ref=f.ref and g.access='upload' and g.generation=t.generation
+     and (g.file_version is null or g.file_version=v.version)
      and g.revoked is null and g.expires>clock_timestamp()
     where f.task_id=t.id and f.ref=b->>'file_ref' and f.state='admitted'
      and v.version=(b->>'file_version')::int and v.admitted is not null and v.deleted is null and v.expires>clock_timestamp()
@@ -342,11 +549,12 @@ begin
  if p_statement->>'domain'='drive-decision-v1' and act in ('approve','deny') then
   select * into r from lemma_life.drive_requests_all where task_id=t.id and ref=p_statement->>'ref' order by revision desc limit 1;
   return lemma_life.drive_record_action(t,r,phone,p_statement);
- elsif p_statement->>'domain'='drive-participant-v1' and act in ('confirm','decline','revoke') then
+ elsif p_statement->>'domain'='drive-participant-v1' and act in ('confirm','decline','revoke','grant_scope') then
   select * into actor from lemma_life.drive_task_participants where task_id=t.id and ref=p_statement->>'ref';
   if not found or actor.role='security' or actor.epoch is distinct from (p_statement->>'revision')::int
    or p_statement->>'digest' is null or p_statement->>'digest' is distinct from lemma_life.drive_participant_digest(t,actor)
   then raise exception 'Participant scope changed'; end if;
+  if act='grant_scope' then return lemma_life.drive_owner_scope(t,actor,phone,p_statement); end if;
   if act='revoke' then accepted:=public.drive_task_revoke(t.user_id,t.ref,actor.ref);
   else accepted:=public.drive_task_confirm_participant(t.user_id,t.ref,actor.ref,act='confirm'); end if;
   return jsonb_build_object('accepted',accepted,'ref',actor.ref);
@@ -397,7 +605,7 @@ begin
   select * into f from lemma_life.drive_task_files where id=v.file_id and task_id=t.id;
   select max(g.expires) into grant_expiry from lemma_life.drive_task_grants g
    where g.task_id=t.id and g.participant_id=m.id and g.resource='file' and g.resource_ref=f.ref
-   and g.access in ('upload','offer') and g.generation=t.generation and g.revoked is null and g.expires>clock_timestamp();
+   and g.file_version is null and g.access in ('upload','offer') and g.generation=t.generation and g.revoked is null and g.expires>clock_timestamp();
   if grant_expiry is null then return null; end if;
  end if;
  return jsonb_build_object('path',v.staging_path,'expires',least(v.expires,t.retention_until,grant_expiry),'size',v.size,'mime',v.mime);
@@ -485,6 +693,7 @@ begin
  if t.state='active' and not exists(select 1 from lemma_life.drive_task_sessions s join public.life_browser_sessions b
   on b.id::text=s.browser_session_ref and b.user_id=t.user_id and b.device_id=phone
   where s.task_id=t.id and s.ended is null and s.generation=t.generation) then raise exception 'Wrong phone'; end if;
+ if op in ('session_start','session_end') then return lemma_life.drive_phone_session(t,phone,op,a); end if;
  if op='offer' then return lemma_life.drive_owner_offer(t,a); end if;
  if op='tab' then
   return to_jsonb(public.drive_task_tab(p_owner,t.ref,(a->>'generation')::int,a->>'tab_ref',nullif(a->'snapshot','null'::jsonb)));

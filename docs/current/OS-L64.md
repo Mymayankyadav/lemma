@@ -14,7 +14,17 @@ A request digest binds its target, session, actor, effect, tier, deadline and re
 
 The Owner can prepare an offer without an OAuth connection. The compatible replacement of drive_file_upload_target permits the internal Owner participant to stage a source, keeping all non-Owner authorization checks and the existing short-lived signed PUT. Agent admission remains manager-only.
 
-Native pgTAP passed all 32 decision tests including the Inbox projection, replay, version change, Private teardown, claim and reconciliation. Seven Node tests passed including real P-256 signatures and tampering for every approval domain. Four Inbox tests cover the exact link, expiry, mismatched identities and unknown family refusal.
+### Native session and scope changes
+
+Control answers 7740060213 and 7740171080 authorize the Owner phone to link its existing active Drive using signed device operations `session_start` and `session_end`. Each takes `browser_session_ref` (a UUID) and `generation` (the current task generation) inside `args`. Both return the updated generation and state. The browser row must match the authenticated Owner, device, current device key and current Life policy generation. The phone sends start only on explicit Owner confirmation. This operation never creates a browser. A prior agent attachment does not receive the signed marker.
+
+The per-use approval action `grant_scope` exists only under `drive-participant-v1`. It binds the active participant ref, epoch and digest plus an exact signed `scope`. Site access requires `resource=site`, `access=read_page`, the browser session UUID in `resource_ref` and the canonical HTTPS `site` from the current signed guarded observation. The durable grant carries only the session UUID as its resource. The origin remains in transient storage and must match the guarded tab at use. A new observation moves the current marker. Closing a tab cannot promote an older observation. A sibling origin or a different port fails the match. This origin does not populate the audit domain.
+
+File access requires `resource=file`, the file ref in `resource_ref`, positive `file_version`, and either `upload` for UPLOAD_ONLY or `read` for MAIN_CAN_READ. A staged Owner version can be approved before admission. Reading and sending still require admission. Compatible replacements of drive_file_offer, drive_file_read, drive_file_list and drive_file_upload_target preserve existing unversioned grants and prevent an exact grant from authorizing another version or appending one. The earlier of session end and workspace expiry bounds both grants. Each use checks the live session, participant, generation, revocation and expiry.
+
+A signed-device test runs start, tab observation, separate P-256 approval signatures, sibling origin refusal, file and site grants, Security invitation and end against migrated PGlite. The phone also receives `security_request` with the original held request ref, revision and digest, so the device can find its exact guarded tab. A changed request suppresses the mismatched preview.
+
+Native pgTAP passed all 62 decision tests including the Inbox projection, replay, version change, Private teardown, claim and reconciliation. Nine decision Node tests passed including real P-256 signatures and tampering for every approval domain. Four Inbox tests cover the exact link, expiry, mismatched identities and unknown family refusal.
 
 ## Part C · Security routes and the appointment
 
