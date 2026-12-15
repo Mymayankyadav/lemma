@@ -165,7 +165,7 @@ describe('OS-F11 continuation',()=>{
   const row={...moneyRow,preview:{family:'money',kind:'spending',id,payload:{merchant:'Kiosk 3',amount_minor:1000,value_on:'2026-12-02'},answer:null}} as ApprovalInboxRow;
   const accounts=[{id,label:'Owner wallet',archived:false},{id:'archived',label:'Archived account',archived:true}];
   const draw=(hidden=false)=>render(<ApprovalRow row={row} now={now} hidden={hidden} busy={false} onDecision={decide} onUndo={vi.fn()}
-   accounts={accounts} accountsStatus="ready" onEditingChange={editing}/>);
+   accounts={accounts} onEditingChange={editing}/>);
   draw();
   const select=host.querySelector('select')!;
   expect(select.value).toBe('');expect([...select.options].map(option=>option.text)).toEqual(['Choose an account','Owner wallet']);

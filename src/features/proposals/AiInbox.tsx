@@ -81,13 +81,13 @@ function Preview({row,open}:{row:ApprovalInboxRow;open:boolean}){
   {preview.citations!=null&&<p>Evidence: {JSON.stringify(preview.citations)}</p>}
  </div>;
 }
-export function ApprovalRow({row,now,busy,hidden,onDecision,onUndo,onBrowser,accounts=[],accountsStatus='loading',onReloadAccounts,onEditingChange}:{row:ApprovalInboxRow;now:number;busy:boolean;hidden:boolean;onDecision:(row:ApprovalInboxRow,decision:'approve'|'reject',edits?:Json)=>void;onUndo:(row:ApprovalInboxRow)=>void;onBrowser?:(row:ApprovalInboxRow,action:'deny'|'allow')=>void;accounts?:readonly SpendingAccount[];accountsStatus?:'loading'|'error'|'ready';onReloadAccounts?:()=>void;onEditingChange?:(request:string,editing:boolean)=>void}){
+export function ApprovalRow({row,now,busy,hidden,onDecision,onUndo,onBrowser,accounts=[],onEditingChange}:{row:ApprovalInboxRow;now:number;busy:boolean;hidden:boolean;onDecision:(row:ApprovalInboxRow,decision:'approve'|'reject',edits?:Json)=>void;onUndo:(row:ApprovalInboxRow)=>void;onBrowser?:(row:ApprovalInboxRow,action:'deny'|'allow')=>void;accounts?:readonly SpendingAccount[];onEditingChange?:(request:string,editing:boolean)=>void}){
  const [choice,setChoice]=useState(''),[text,setText]=useState(''),[open,setOpen]=useState(false);
  const pending=pendingRequest(row,now),preview=object(row.preview),payload=object(preview.payload);
  const clarify=row.kind==='clarify',choices=Array.isArray(payload.options)?payload.options.map(object):[];
  const [draft,setDraft]=useState<Record<string,string>|null>(null);
  const [chosenAccount,setChosenAccount]=useState<string|null>(null);
- const spending=row.family==='money'&&row.kind==='spending',activeAccounts=accountsStatus==='ready'?accounts.filter(account=>!account.archived):[];
+ const spending=row.family==='money'&&row.kind==='spending',activeAccounts=accounts.filter(account=>!account.archived);
  const account=chosenAccount??(typeof payload.account_id==='string'?payload.account_id:'');
  const editing=draft!==null||(chosenAccount!==null&&chosenAccount!==(payload.account_id??''));
  useEffect(()=>{onEditingChange?.(row.request_id,editing);},[row.request_id,editing,onEditingChange]);
@@ -113,10 +113,10 @@ export function ApprovalRow({row,now,busy,hidden,onDecision,onUndo,onBrowser,acc
   {!hidden&&pending&&clarify&&<fieldset><legend>Answer</legend>{choices.map(item=><label key={String(item.id)}><input type="radio" name={row.request_id} checked={choice===item.id} onChange={()=>{setChoice(String(item.id));setText('');}}/>{field(item.label)}</label>)}
    {payload.allow_text===true&&<label>Your answer<input value={text} maxLength={500} onChange={event=>{setText(event.target.value);setChoice('');}}/></label>}</fieldset>}
   {!hidden&&spending&&canDecide(row,now,'reject')&&<div className="ai-inbox-edit">
-   <label>Account<select value={activeAccounts.some(item=>item.id===account)?account:''} disabled={busy||accountsStatus!=='ready'} onChange={event=>chooseAccount(event.target.value)}>
+   <label>Account<select value={activeAccounts.some(item=>item.id===account)?account:''} disabled={busy} onChange={event=>chooseAccount(event.target.value)}>
     <option value="">Choose an account</option>{activeAccounts.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}
    </select></label>
-   {accountsStatus==='loading'?<p role="status">Loading accounts…</p>:accountsStatus==='error'?<p role="alert">Accounts could not load. <Button disabled={busy} onClick={onReloadAccounts}>Try again</Button></p>:!activeAccounts.length?<p>Add an account in <Link to="/money/accounts">Money</Link> before approving.</p>:!activeAccounts.some(item=>item.id===account)&&<p>Choose the account for this spending.</p>}
+   {!activeAccounts.length?<p>Add an account in <Link to="/money/accounts">Money</Link> before approving.</p>:!activeAccounts.some(item=>item.id===account)&&<p>Choose the account for this spending.</p>}
   </div>}
   {!hidden&&(spending?canDecide(row,now,'reject'):canDecide(row,now))&&editable.length>0&&<>{draft?<fieldset className="ai-inbox-edit"><legend>Edit proposal</legend>{editable.map(key=><label key={key}>{key.replaceAll('_',' ')}<textarea value={draft[key]} onChange={event=>setDraft({...draft,[key]:event.target.value})}/></label>)}<Button disabled={busy} onClick={()=>editFields(null)}>Cancel edits</Button></fieldset>:<Button disabled={busy} onClick={()=>editFields(Object.fromEntries(editable.map(key=>[key,initial(key)])))}>Edit fields</Button>}</>}
   {!hidden&&canDecide(row,now,'reject')&&<div className="ai-inbox-actions">
@@ -137,12 +137,15 @@ export default function AiInbox(){
 function AiInboxPage(){
  const [params,setParams]=useSearchParams();
  const rules=params.get('view')==='approval-rules';
- const locked=useMoneyLocked(),revealed=useAmountsRevealed(),money=useMoneySnapshot(!locked);
+ const locked=useMoneyLocked(),revealed=useAmountsRevealed();
  const includeMoney=isFlagOn('money')&&!locked;
+ const money=useMoneySnapshot(includeMoney&&!rules);
  const hidden=!(revealed||money.data?.settings.blurAmounts===false);
- const accountsStatus=money.isError?'error':money.isSuccess?'ready':'loading';
- const accounts:readonly SpendingAccount[]=includeMoney&&accountsStatus==='ready'?money.data?.accounts??[]:[];
  const query=useApprovalInbox(!rules,includeMoney),command=useAiCommand(),browser=useBrowserInboxAction();
+ const inboxState=query.isError||(includeMoney&&money.isError)?'error'
+  :query.isPending||(includeMoney&&!money.isSuccess)?'loading':query.data?.length?'ready':'empty';
+ const inboxSettled=!rules&&(inboxState==='ready'||inboxState==='empty');
+ const accounts:readonly SpendingAccount[]=inboxSettled&&includeMoney?money.data?.accounts??[]:[];
  const [now,setNow]=useState(Date.now),[working,setWorking]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const workingRef=useRef(false),moneyVisible=useRef(false);
  const currentAccounts=useRef(accounts);currentAccounts.current=accounts;
@@ -152,12 +155,13 @@ function AiInboxPage(){
   const next=new Set(currentEditing.current);if(editing)next.add(request);else next.delete(request);
   currentEditing.current=next;setEditingRows(next);
  },[]);
- moneyVisible.current=includeMoney&&!hidden;
+ moneyVisible.current=inboxSettled&&includeMoney&&!hidden;
  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),1000);return()=>window.clearInterval(timer);},[]);
  const setRules=(value:boolean)=>{const next=new URLSearchParams(params);if(value)next.set('view','approval-rules');else next.delete('view');setParams(next);};
  const groups=splitInbox(query.data??[],now);
+ function retryInbox(){if(query.isError)void query.refetch();if(includeMoney&&money.isError)void money.refetch();}
  async function decide(rows:ApprovalInboxRow[],decision:'approve'|'reject',edits?:Json){
-  if(workingRef.current||rows.some(row=>!canDecide(row,Date.now(),decision,currentAccounts.current,edits)||(row.family==='money'&&(!includeMoney||hidden))||(rows.length>1&&currentEditing.current.has(row.request_id))))return;
+  if(workingRef.current||rows.some(row=>!canDecide(row,Date.now(),decision,currentAccounts.current,edits)||(row.family==='money'&&!moneyVisible.current)||(rows.length>1&&currentEditing.current.has(row.request_id))))return;
   workingRef.current=true;setWorking(true);setError('');setNotice('');
   const scope=captureSettingsOwner();
   try{for(const row of rows){assertSettingsOwner(scope);if(!canDecide(row,Date.now(),decision,currentAccounts.current,edits)||(row.family==='money'&&!moneyVisible.current)||(rows.length>1&&currentEditing.current.has(row.request_id)))throw new Error('Request changed');await command.mutateAsync({name:'approval_decide',args:{p_request_id:row.request_id,p_decision:decision,...(edits!==undefined?{p_edits:edits}:{})}});}}
@@ -165,7 +169,7 @@ function AiInboxPage(){
   finally{await query.refetch();workingRef.current=false;setWorking(false);}
  }
  async function undo(row:ApprovalInboxRow){
-  if(workingRef.current||!canUndo(row,Date.now())||(row.family==='money'&&(!includeMoney||hidden)))return;
+  if(workingRef.current||!canUndo(row,Date.now())||(row.family==='money'&&!moneyVisible.current))return;
   workingRef.current=true;setWorking(true);setError('');
   try{await command.mutateAsync({name:'approval_undo',args:{p_request_id:row.request_id}});}
   catch{setError('Undo could not be confirmed.');}finally{await query.refetch();workingRef.current=false;setWorking(false);}
@@ -177,20 +181,20 @@ function AiInboxPage(){
   catch{setError('The site request could not be confirmed. Check the enrolled phone.');}
   finally{await query.refetch();workingRef.current=false;setWorking(false);}
  }
- const list=(rows:ApprovalInboxRow[])=><ul className="ai-inbox-list">{rows.map(row=><ApprovalRow key={row.request_id} row={row} now={now} busy={working} hidden={row.family==='money'&&hidden} accounts={accounts} accountsStatus={accountsStatus} onReloadAccounts={()=>void money.refetch()} onEditingChange={markEditing} onDecision={(item,decision,edits)=>void decide([item],decision,edits)} onUndo={item=>void undo(item)} onBrowser={(item,action)=>void site(item,action)}/>)}</ul>;
+ const list=(rows:ApprovalInboxRow[])=><ul className="ai-inbox-list">{rows.map(row=><ApprovalRow key={row.request_id} row={row} now={now} busy={working} hidden={row.family==='money'&&hidden} accounts={accounts} onEditingChange={markEditing} onDecision={(item,decision,edits)=>void decide([item],decision,edits)} onUndo={item=>void undo(item)} onBrowser={(item,action)=>void site(item,action)}/>)}</ul>;
  const section=(title:string,rows:ApprovalInboxRow[])=>rows.length>0&&<section><h2>{title}</h2>{list(rows)}</section>;
  return <main id="main-content" className="v7-page v7-inbox ai-inbox" data-v12={v12On()} aria-label={rules?'Approval rules':'Inbox'}>
   <DetailHeader title={rules?'Approval rules':'Inbox'} back={rules?'/proposals':'/'} action={!rules?<ActionMenu label="Inbox options" items={[{label:'Approval rules',onClick:()=>setRules(true)}]}/>:undefined}/>
   {rules?<AiSettingsPanel rulesOnly/>:getMode()==='demo'?<p>AI processing requires a signed-in workspace.</p>:<>
-   {!includeMoney&&isFlagOn('money')&&<Link to="/money">Unlock Money to review its requests</Link>}
-   {includeMoney&&hidden&&<Link to="/money/to-review">Review hidden amounts in Money</Link>}
-   {query.isPending?<section role="status" aria-label="Loading Inbox"><h2><Skeleton/></h2><ul className="ai-inbox-list">{[0,1,2].map(i=><li className="ai-inbox-row" key={i}><Skeleton/><Skeleton/></li>)}</ul></section>:query.isError?<p role="alert">Inbox could not load. <Button onClick={()=>void query.refetch()}>Try again</Button></p>:<>
+   {inboxState==='error'?<p role="alert">Inbox could not load. <Button onClick={retryInbox}>Try again</Button></p>:inboxState==='loading'?<section role="status" aria-label="Loading Inbox"><div aria-hidden="true"><h2><Skeleton/></h2><ul className="ai-inbox-list">{[0,1,2].map(i=><li className="ai-inbox-row" key={i}><Skeleton/><Skeleton/></li>)}</ul></div></section>:<>
+    {!includeMoney&&isFlagOn('money')&&<Link to="/money">Unlock Money to review its requests</Link>}
+    {includeMoney&&hidden&&<Link to="/money/to-review">Review hidden amounts in Money</Link>}
     {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {section('Live',groups.live)}
     {[...groups.captures].map(([key,rows])=><section key={key}><h2>From your quick capture</h2><p>{rows[0].captureSource? <>{rows[0].captureSource.files.filter(file=>file.mime.startsWith('image/')).length===1?'1 photo':rows[0].captureSource.files.filter(file=>file.mime.startsWith('image/')).length+' photos'} · {new Date(rows[0].captureSource.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</>: 'Capture details unavailable'}</p>{list(rows)}
       {rows.length>1&&rows.every(row=>canDecide(row,now,'approve',accounts)&&row.kind!=='clarify'&&!editingRows.has(row.request_id)&&(row.family!=='money'||!hidden))&&<Button disabled={working} onClick={()=>{if(window.confirm('Approve all requests from this capture?'))void decide(rows,'approve');}}>{rows.length===2?'Approve both':'Approve all'}</Button>}</section>)}
     {section('Waiting for you',groups.waiting)}{section('Applied by AI',groups.applied)}{section('History',groups.history)}
-    {!query.data?.length&&<p>No requests yet.</p>}
+    {inboxState==='empty'&&<p>No requests yet.</p>}
    </>}
   </>}
  </main>;
