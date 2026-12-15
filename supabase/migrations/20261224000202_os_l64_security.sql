@@ -382,6 +382,9 @@ begin
   and x.principal=p_client and a.principal=p_client and n.principal=p_client and a.participant=p.ref
   and p.principal=p_client::text and p.role='security' and n.generation=t.generation and n.goal_revision=t.goal_revision
   and ((n.state='ended' and a.state='ended' and k.state='ended' and p.state='closed'
+    -- An Owner takeover or a negative answer can also end the case.
+    -- A need_fact claim is for the preceding revision, never the final one.
+    and x.revision=k.revision
     and not exists(select 1 from lemma_life.drive_task_participants other where other.task_id=t.id
      and other.principal=p.principal and other.id<>p.id and (other.state in ('requested','active') or other.ended>=p.ended)))
    or (not p_completed_only and n.state='confirmed' and p.state='active' and lemma_life.drive_security_live(t,n)))

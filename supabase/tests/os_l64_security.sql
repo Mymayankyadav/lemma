@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(97);
+select plan(103);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -239,6 +239,16 @@ rollback to changed;
 savepoint negative;
 select public.drive_phone_action(:'owner',:'sid',jsonb_set(:'reply','{args,body,text}','"No"'));
 select is((select state from lemma_life.drive_task_requests where ref=:'req'::jsonb->>'ref'),'cancelled','A negative answer blocks this version');
+select ok((select lemma_life.drive_security_receipt(t,:'other_client',:'ask_fact',true) is null
+ from lemma_life.drive_tasks t where id=:'tid'),'A negative Owner reply leaves no completed assessment to recover');
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',:'ask_fact'),
+ '42501',null,'The earlier clarification cannot be replayed after a negative answer');
+rollback to negative;
+select public.drive_security_apply(:'owner',:'sid',:'early_release'::jsonb||'{"action":"handle_myself"}');
+select ok((select lemma_life.drive_security_receipt(t,:'other_client',:'ask_fact',true) is null
+ from lemma_life.drive_tasks t where id=:'tid'),'Owner takeover leaves no completed assessment to recover');
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',:'ask_fact'),
+ '42501',null,'Taking over on the phone retires the clarification receipt');
 rollback to negative;
 select is(public.drive_phone_action(:'owner',:'sid',:'reply')->>'state','preview','An affirmative answer builds a second preview');
 select throws_ok(format('select public.drive_phone_action(%L,%L,%L)',:'owner',:'sid',
@@ -254,6 +264,13 @@ select public.drive_security_apply(:'owner',:'sid',:'release'::jsonb||jsonb_buil
 select is(public.drive_security_review(:'owner',:'task',:'other_client',null)->'case',:'updated'::jsonb#>'{case,preview}','Assessor sees exactly the clarified preview');
 select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',
  :'answer'::jsonb||'{"revision":2,"assessment":"need_fact","fact":"destination"}'),'P0001',null,'Second clarification refused');
+select :'answer'::jsonb||'{"revision":2}' as final_answer \gset
+select public.drive_security_review(:'owner',:'task',:'other_client',:'final_answer') as final_receipt \gset
+select is((select lemma_life.drive_security_receipt(t,:'other_client',:'final_answer',true)
+ from lemma_life.drive_tasks t where id=:'tid'),:'final_receipt'::jsonb,'A completed second revision has its own recoverable receipt');
+select ok((select lemma_life.drive_review_allows(t,r) from lemma_life.drive_tasks t
+ join lemma_life.drive_requests_all r on r.task_id=t.id where t.id=:'tid' and r.ref=:'req'::jsonb->>'ref'),
+ 'Only the separately released final assessment can satisfy the original action');
 rollback to fact;
 savepoint concern;
 select public.drive_security_review(:'owner',:'task',:'other_client',:'answer'::jsonb||'{"assessment":"concern"}');
