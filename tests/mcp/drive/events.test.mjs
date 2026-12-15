@@ -121,14 +121,28 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   await rows('insert into auth.sessions(id,user_id) values($1,$2)',session,owner);
   await rows('insert into auth.oauth_clients(id) values($1)',client);
   const [{id:registered}]=await rows("insert into public.life_clients(user_id,oauth_client_id,label,status) values($1,$2,'Main','active') returning id",owner,client);
-  const [{id}]=await rows("insert into lemma_life.drive_tasks(user_id,ref,title,goal,retention_until) values($1,$2,'Task','Plan',now()+interval '1 hour') returning id",owner,task);
-  const [{token}]=await rows("select public.drive_task_invite($1,$2,null,'main','{}','source',null) as token",owner,task);
-  const [{actor}]=await rows("select public.drive_task_join($1,$2,$3,$4,'Main','{}') as actor",owner,task,client,token);
-  await rows('select public.drive_task_confirm_participant($1,$2,$3,true)',owner,task,actor);
   await rows('insert into public.settings(user_id,flags) values($1,$2)',owner,{driveTasks:true});
+  await rows('insert into public.life_policy(user_id,enabled,generation) values($1,true,0)',owner);
+  const [{chat}]=await rows("select to_regprocedure('public.drive_chat_create(uuid,uuid,uuid,bigint,uuid,text,text,text)') as chat");
+  let task;
+  if(chat){
+    // Exercise the actual OS-L65 creator when both migrations are present.
+    const oauth=crypto.randomUUID(),request=crypto.randomUUID(),expiry=Math.floor(Date.now()/1000)+300;
+    await rows('insert into auth.sessions(id,user_id,oauth_client_id) values($1,$2,$3)',oauth,owner,client);
+    const [{grant}]=await rows("select public.drive_chat_admit($1,$2,$3,$4,$5,'drive_task','create',true) as grant",owner,client,oauth,expiry,request);
+    assert.equal(grant,'allowed');
+    const [created]=await rows("select public.drive_chat_create($1,$2,$3,$4,$5,null,'Plan',null)->>'task_ref' as task",owner,client,oauth,expiry,request);
+    task=created.task;
+  }else{
+    // Standalone L64 uses the same direct Main row, without any invitation.
+    const [created]=await rows("select public.drive_task_create($1,'Task','Plan',null,now()+interval '1 hour') as task",owner);
+    task=created.task;
+    await rows("insert into lemma_life.drive_task_participants(task_id,principal,role,display_name,state,joined) select id,$2,'main','Main','active',now() from lemma_life.drive_tasks where ref=$1",task,client);
+  }
+  const [{id,actor}]=await rows("select t.id,p.ref as actor from lemma_life.drive_tasks t join lemma_life.drive_task_participants p on p.task_id=t.id where t.ref=$1 and p.role='main'",task);
+  assert.deepEqual(await rows('select reserved_by from lemma_life.drive_task_invitations where task_id=$1',id),[]);
   const [{id:device}]=await rows("insert into public.app_devices(user_id,device_key,label,platform) values($1,$2,'Fixture','android') returning id",owner,crypto.randomUUID());
   const [{id:key}]=await rows("insert into public.life_device_keys(user_id,app_device_id,label,purpose,public_key,key_id) values($1,$2,'Fixture','device',decode($3,'hex'),$4) returning id",owner,device,point,keyId);
-  await rows('insert into public.life_policy(user_id,enabled,generation) values($1,true,0)',owner);
   const [{id:browser}]=await rows("insert into public.life_browser_sessions(user_id,device_id,device_key_id,generation,mode,client_id,task,state,expires_at) values($1,$2,$3,0,'drive',$4,'Fixture','active',now()+interval '10 minutes') returning id",owner,device,key,registered);
   const approval=generateKeyPairSync('ec',{namedCurve:'P-256'});
   const pub=approval.publicKey.export({format:'jwk'});
@@ -158,6 +172,8 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   const status=await phone('status',{});
   assert.equal(status.browser_session_ref,browser);
   const {ref,revision,digest}=status.participants[0];
+  assert.equal(ref,actor);
+  assert.match(digest,/^[0-9a-f]{64}$/);
   const grant=async scope=>{
     const domain='drive-participant-v1',statement_id=crypto.randomUUID();
     const key_id=createHash('sha256').update(approval.publicKey.export({type:'spki',format:'der'})).digest('hex');
