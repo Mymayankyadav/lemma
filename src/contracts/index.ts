@@ -57,6 +57,13 @@ export interface ActDeviceCommand {
   readonly args: ActDeviceArgs
 }
 
+export interface AppointmentStatus {
+  readonly kind: "appointment_status"
+  readonly ref: string
+  readonly epoch: number
+  readonly state: SecurityNominationState
+}
+
 export interface AttachDeviceArgs {
   readonly attach_ref: OpaqueRef
 }
@@ -369,6 +376,16 @@ export interface BrowserViewAnnotateV2 {
   readonly marks: ReadonlyArray<BrowserViewMarkV2>
 }
 
+export interface BrowserViewAskOwnerV2 {
+  readonly kind: "ask_owner"
+  readonly id: WireUuid
+  readonly question: string
+  readonly choices: ReadonlyArray<CompanionChoiceV2>
+  readonly allow_text: boolean
+  readonly expires_in: number
+  readonly tab_ref?: CompanionTabRefV2
+}
+
 export type BrowserViewBasicMarkTypeV2 = "box" | "underline" | "arrow"
 
 export interface BrowserViewBasicMarkV2 {
@@ -445,6 +462,7 @@ export interface BrowserViewSayV2 {
   readonly kind: "say"
   readonly text: string
   readonly refs?: ReadonlyArray<BrowserViewReferenceV2>
+  readonly links?: ReadonlyArray<CompanionLinkV2>
 }
 
 export interface BrowserViewScrollToV2 {
@@ -458,7 +476,7 @@ export interface BrowserViewSecureFieldRefusalV2 {
   readonly code: "secure_field"
 }
 
-export type BrowserViewStepV2 = BrowserViewSayV2 | BrowserViewAnnotateV2 | BrowserViewClearMarksV2 | BrowserViewOverlayV2 | BrowserViewScrollToV2
+export type BrowserViewStepV2 = BrowserViewSayV2 | BrowserViewAnnotateV2 | BrowserViewClearMarksV2 | BrowserViewOverlayV2 | BrowserViewScrollToV2 | BrowserViewAskOwnerV2
 
 export interface CloseBrowserTabV2 {
   readonly kind: "close_tab"
@@ -470,6 +488,49 @@ export type CobrowsePageUrlV2 = string
 export type CobrowseSecondsV2 = number
 
 export type CobrowseTimestampV2 = string
+
+export interface CompanionChoiceV2 {
+  readonly id: OpaqueRef
+  readonly label: CompanionPlainLabelV2
+}
+
+export type CompanionLinkUrlV2 = string
+
+export type CompanionLinkV2 = CompanionTabLinkV2 | CompanionUrlLinkV2
+
+export interface CompanionNoAnswerV2 {
+  readonly kind: "owner_question"
+  readonly answer_to: WireUuid
+  readonly answer: "no answer"
+  readonly tabs?: CompanionTabListV2
+}
+
+export type CompanionPlainLabelV2 = string
+
+export interface CompanionTabLinkV2 {
+  readonly tab_ref: CompanionTabRefV2
+  readonly label: CompanionPlainLabelV2
+  readonly seek_seconds?: number
+  readonly url?: never
+}
+
+export type CompanionTabListV2 = ReadonlyArray<CompanionTabV2>
+
+export type CompanionTabRefV2 = string
+
+export interface CompanionTabV2 {
+  readonly tab_ref: CompanionTabRefV2
+  readonly title: string
+  readonly origin: ExactOrigin
+  readonly active: boolean
+}
+
+export interface CompanionUrlLinkV2 {
+  readonly url: CompanionLinkUrlV2
+  readonly label: CompanionPlainLabelV2
+  readonly seek_seconds?: number
+  readonly tab_ref?: never
+}
 
 export type ContextSection = "agenda" | "deadlines" | "goals" | "notes"
 
@@ -639,15 +700,167 @@ export interface DeviceWaitingPayload {
   readonly results?: BrowserInterruptedStepResults
 }
 
+export interface DriveAnswerEvent {
+  readonly kind: "answer"
+  readonly answer_to: string
+  readonly text: string
+}
+
+export type DriveApprovalTier = "tap_once" | "screen_lock"
+
+export interface DriveAssessmentEvent {
+  readonly kind: "assessment"
+  readonly assessment: DriveEventAssessmentKind
+}
+
+export interface DriveDecisionBinding {
+  readonly tab_ref: string
+  readonly profile: DriveTabProfile
+  readonly tab_version: number
+  readonly site: string
+  readonly frame: string
+  readonly field: string
+  readonly recipient: string
+  readonly generation: number
+  readonly file_ref?: string
+  readonly file_version?: number
+}
+
+export type DriveDecisionOutcome = "approved" | "denied"
+
+export type DriveDecisionRecords = DriveRequestCard | DriveSignedDecision | DriveExecutionClaim | DriveExecutionReceipt
+
+export type DriveEventAssessmentKind = "no_objection" | "need_fact" | "concern" | "owner_only"
+
+export type DriveEventBody = DriveMessageEvent | DriveQuestionEvent | DriveAnswerEvent | DriveReportEvent | DriveParticipantEvent | DriveSecurityStatusEvent | DriveAssessmentEvent | DriveHandoverEvent
+
+export type DriveEventMemberState = "requested" | "active" | "revoked" | "closed" | "expired"
+
+export type DriveEventReviewState = "invited" | "pending" | "active" | "ended" | "expired" | "revoked"
+
+export interface DriveExecutionClaim {
+  readonly kind: "claim"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly claim: string
+}
+
+export interface DriveExecutionReceipt {
+  readonly kind: "receipt"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly claim: string
+  readonly outcome: DriveReceiptOutcome
+}
+
 export type DriveFilePurpose = "source" | "derived" | "checkpoint" | "export"
 
 export type DriveGrantAccess = "read" | "upload" | "offer" | "read_page"
 
 export type DriveGrantResource = "file" | "site" | "case"
 
+export interface DriveHandoverEvent {
+  readonly kind: "handover"
+  readonly detail: string
+  readonly checklist: ReadonlyArray<string>
+}
+
+export interface DriveMessageEvent {
+  readonly kind: "message"
+  readonly text: string
+}
+
+export interface DriveOwnerChoice {
+  readonly id: OpaqueRef
+  readonly label: CompanionPlainLabelV2
+}
+
+export interface DriveParticipantEvent {
+  readonly kind: "participant"
+  readonly participant: string
+  readonly state: DriveEventMemberState
+}
+
 export type DriveParticipantRole = "main" | "reviewer" | "workspace" | "security" | "worker"
 
 export type DriveParticipantState = "requested" | "active" | "revoked" | "closed" | "expired"
+
+export type DrivePolicyFact = "prohibited_destination" | "revoked_grant" | "raw_secrets" | "off_task_disclosure" | "untrusted_only" | "payment" | "order" | "final_declaration" | "submission" | "human_check" | "unsupported_sign_in" | "unverifiable_effect"
+
+export interface DrivePolicyRequest {
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+}
+
+export interface DriveQuestionEvent {
+  readonly kind: "question"
+  readonly id: string
+  readonly question: string
+  readonly choices: ReadonlyArray<DriveOwnerChoice>
+  readonly allow_text: boolean
+  readonly expires_in: number
+}
+
+export type DriveReceiptOutcome = "confirmed" | "failed" | "uncertain"
+
+export interface DriveReportEvent {
+  readonly kind: "report"
+  readonly provider: string
+  readonly claim: string
+  readonly source: string
+  readonly observed: string
+  readonly trust: "reported_by_chat"
+}
+
+export interface DriveRequestCard {
+  readonly kind: "request"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly task: string
+  readonly binding: DriveDecisionBinding
+  readonly tier: DriveApprovalTier
+  readonly effect: DriveRequestEffect
+  readonly consequence: string
+  readonly expires_at: string
+  readonly state: DriveRequestState
+}
+
+export type DriveRequestEffect = "send" | "save" | "read_access" | "add" | "export"
+
+export type DriveRequestState = "waiting" | "approved" | "denied" | "cancelled" | "replaced" | "expired" | "stale" | "claimed" | "done" | "uncertain"
+
+export interface DriveSecurityStatusEvent {
+  readonly kind: "security_status"
+  readonly status: DriveEventReviewState
+}
+
+export interface DriveSignedDecision {
+  readonly kind: "decision"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly statement_id: string
+  readonly outcome: DriveDecisionOutcome
+}
+
+export type DriveSnapshotProfile = "private" | "personal"
+
+export type DriveTabProfile = "private" | "personal"
+
+export interface DriveTabSnapshot {
+  readonly profile: DriveSnapshotProfile
+  readonly tab_version: number
+  readonly site: string
+  readonly frame: string
+  readonly field: string
+  readonly recipient: string
+  readonly policy_facts?: ReadonlyArray<DrivePolicyFact>
+  readonly policy_request?: DrivePolicyRequest
+}
 
 export interface DriveTaskFileVersionRecord {
   readonly kind: "file_version"
@@ -734,6 +947,7 @@ export interface HandoffTurnV2 {
   readonly title: string
   readonly state: HandoffTurnStateV2
   readonly expires_at: CobrowseTimestampV2
+  readonly tabs?: CompanionTabListV2
 }
 
 export interface HistoryDeviceArgs {
@@ -750,6 +964,11 @@ export interface HistoryDeviceCommand {
   readonly correlation_id: OpaqueRef
   readonly session_id: WireUuid
   readonly args: HistoryDeviceArgs
+}
+
+export interface JoinSecurity {
+  readonly kind: "join_security"
+  readonly ref: string
 }
 
 export interface LifeContextInput {
@@ -944,6 +1163,7 @@ export interface OwnerCaptureV2 {
   readonly session_id: WireUuid
   readonly tab_ref: OpaqueRef
   readonly kind: OwnerCaptureKindV2
+  readonly tabs?: CompanionTabListV2
   readonly url: CobrowsePageUrlV2
   readonly title: string
   readonly created_at: CobrowseTimestampV2
@@ -966,6 +1186,8 @@ export interface OwnerCaptureVideoV2 {
 export interface OwnerMessageV2 {
   readonly text: string
   readonly capture_ids: ReadonlyArray<WireUuid>
+  readonly answer_to?: WireUuid
+  readonly tabs?: CompanionTabListV2
 }
 
 export type PlainProjectionText = string
@@ -1198,6 +1420,14 @@ export type RecipeInputType = "text" | "integer" | "boolean"
 
 export type RecipeReadStep = OpenRecipePage | ReadRecipeField
 
+export interface RequestSecurity {
+  readonly kind: "request_security"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly trigger: SecurityRequestTrigger
+}
+
 export interface ResearchDeepBudget {
   readonly pages: 80
   readonly minutes: 45
@@ -1345,6 +1575,58 @@ export interface ScopedSiteRule {
 }
 
 export type ScrollDirection = "up" | "down"
+
+export type SecurityAssess = SecurityAssessmentOutcome | SecurityFactRequest
+
+export interface SecurityAssessmentOutcome {
+  readonly kind: "assess"
+  readonly ref: string
+  readonly revision: number
+  readonly assessment: SecurityOutcome
+}
+
+export interface SecurityCase {
+  readonly goal: SecurityCaseGoal
+  readonly operation: SecurityCaseOperation
+  readonly sources: ReadonlyArray<SecurityCaseSource>
+  readonly target_relation: SecurityTargetRelation
+  readonly data_class: SecurityDataClass
+  readonly scope_match: SecurityScopeMatch
+  readonly observations: ReadonlyArray<SecurityObservation>
+  readonly unknowns: ReadonlyArray<SecurityUnknown>
+}
+
+export type SecurityCaseGoal = "other" | "application"
+
+export type SecurityCaseOperation = "read" | "upload" | "save"
+
+export type SecurityCaseSource = "task"
+
+export type SecurityDataClass = "private" | "personal"
+
+export type SecurityFact = "destination" | "scope" | "purpose"
+
+export interface SecurityFactRequest {
+  readonly kind: "assess"
+  readonly ref: string
+  readonly revision: number
+  readonly assessment: "need_fact"
+  readonly fact: SecurityFact
+}
+
+export type SecurityNominationState = "invited" | "reserved" | "confirmed" | "ended" | "expired" | "replaced" | "revoked"
+
+export type SecurityObservation = "private_transfer" | "combined_disclosure" | "untrusted_influence" | "conflicting_evidence" | "owner_request" | "scope_unclear" | "matches_scope"
+
+export type SecurityOutcome = "no_objection" | "concern" | "owner_only"
+
+export type SecurityRequestTrigger = "private_transfer" | "combined_disclosure" | "untrusted_influence" | "conflicting_evidence" | "owner_request"
+
+export type SecurityScopeMatch = "unknown" | "matches_scope" | "purpose_confirmed"
+
+export type SecurityTargetRelation = "unknown" | "expected_site"
+
+export type SecurityUnknown = "destination" | "scope" | "purpose"
 
 export interface SelectBrowserTabV2 {
   readonly kind: "select_tab"
