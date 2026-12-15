@@ -68,6 +68,12 @@ The route and appointment Node suite passed 20 cases. Native PostgreSQL passed 6
 
 The native PostgreSQL 17.12 run applied all 344 migrations in order. pgTAP passed all 350 assertions across the six OS-L63 and OS-L64 suites. The 73 Security assertions include nine added checks for same-epoch reuse without new credentials, activation and release deadlines, loss of a verified connection, deletion of the transient preview, a changed goal revision and an audit record linked to the assessor's receipt. The runner also passed 18 related Node checks. The local runner used a disposable PostgreSQL instance on loopback with pgTAP installed, preserving the project's SQL, fixtures, assertion counts and psql options.
 
+### One-case completion and receipt recovery · chat-511426#jr5c
+
+Automatic completion places the Security participant in the existing closed state. Explicit withdrawal leaves it revoked. Both cease to qualify as members. The receipt lookup matches the original assessor, epoch, case revision and answer under the task lock, checks the active client, task revision and live generation, and returns only the original receipt reference. A conflict never changes the first answer. A revoked, replaced or disabled assessor cannot recover a receipt. OS-L65 can use the read-only completed-assignment lookup after active membership has ended.
+
+All 87 Security assertions passed on native PostgreSQL 17.12, including a lost clarification response, revocation during clarification, no access to a completed case, Stop and generation change. The full six plans passed 364 assertions and the runner passed 18 Node checks.
+
 ## Part D · The redacted case and assessment
 
 The protocol restatement and combined JSON Schema are under `docs/current/drive-v7/`. Each of the five closed payloads also has its own v2 schema. The device status wrapper adds the signed operation context separately. Security sees only the eight enumerated fields plus an opaque case ref and revision. The server keeps the binding digest and verifies the current task, principal, session, request, scope, deadline and preview under lock.

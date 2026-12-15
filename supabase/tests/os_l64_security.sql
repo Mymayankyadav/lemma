@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(73);
+select plan(87);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -177,6 +177,17 @@ select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'own
 rollback to reassess;
 savepoint fact;
 select public.drive_security_review(:'owner',:'task',:'other_client',:'answer'::jsonb||'{"assessment":"need_fact","fact":"destination"}');
+select :'answer'::jsonb||'{"assessment":"need_fact","fact":"destination"}'::jsonb as ask_fact \gset
+select is(public.drive_security_review(:'owner',:'task',:'other_client',:'ask_fact'),
+ (select jsonb_build_object('receipt_ref',receipt_ref) from lemma_life.drive_security_claims where task_id=:'tid'),
+ 'The active assessor recovers the original clarification receipt');
+select ok((select lemma_life.drive_security_receipt(t,:'other_client',:'ask_fact',true) is null
+ from lemma_life.drive_tasks t where id=:'tid'),'The completed-only path cannot access an active assignment');
+savepoint cancelled_fact;
+select public.drive_security_apply(:'owner',:'sid',:'fresh_confirm'::jsonb||'{"action":"revoke"}');
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',:'ask_fact'),
+ '42501',null,'Revoking the appointment blocks even its previously accepted clarification');
+rollback to cancelled_fact;
 select public.drive_security_status(:'owner',:'task',:'phone') as clarification \gset
 select is(:'clarification'::jsonb#>>'{case,state}','clarification','A missing fact asks the Owner for clarification');
 select is(:'clarification'::jsonb#>>'{case,preview,unknowns,0}','destination','Only the enumerated fact enters the next preview');
@@ -237,10 +248,41 @@ rollback to expire;
 savepoint revoked;
 select public.drive_security_apply(:'owner',:'sid',:'fresh_confirm'::jsonb||'{"action":"revoke"}');
 select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',:'answer'),'42501',null,'Revocation wins over pending claim');
+select is((select state from lemma_life.drive_task_participants where ref=:'next_status'::jsonb->>'candidate'),
+ 'revoked','Explicit revocation remains distinct from automatic completion');
 rollback to revoked;
 select public.drive_security_review(:'owner',:'task',:'other_client',:'answer') as first_receipt \gset
 select is(public.drive_security_review(:'owner',:'task',:'other_client',:'answer'),:'first_receipt'::jsonb,'Retry gets original receipt');
 select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',:'answer'::jsonb||'{"assessment":"concern"}'),'23505',null,'Different answer conflicts');
+select is((select state from lemma_life.drive_task_participants where ref=:'next_status'::jsonb->>'candidate'),
+ 'closed','Automatic completion closes the one-case participant');
+select ok(public.drive_task_member(:'owner',:'task',:'other_client') is null,'A receipt retry cannot revive membership');
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,null)',:'owner',:'task',:'other_client'),
+ '42501',null,'The closed participant cannot fetch a case');
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'main_client',:'answer'),
+ '42501',null,'The task Main cannot fetch another principal’s receipt');
+select is((select count(*) from lemma_life.drive_security_claims where task_id=:'tid'),1::bigint,'Replays never write another claim');
+savepoint retry_gate;
+update public.life_clients set status='disabled' where user_id=:'owner' and oauth_client_id=:'other_client';
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',:'answer'),
+ '42501',null,'Disabled assessor cannot recover a receipt');
+rollback to retry_gate;
+update lemma_life.drive_task_participants set state='revoked' where ref=:'next_status'::jsonb->>'candidate';
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',:'answer'),
+ '42501',null,'Revoked participant cannot recover a receipt');
+rollback to retry_gate;
+update lemma_life.drive_tasks set goal_revision=goal_revision+1 where id=:'tid';
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',:'answer'),
+ '42501',null,'Changed task revision blocks recovery');
+rollback to retry_gate;
+update lemma_life.drive_tasks set generation=generation+1 where id=:'tid';
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',:'answer'),
+ '42501',null,'Changed generation blocks recovery');
+rollback to retry_gate;
+select public.drive_task_stop(:'owner',:'task','Stop');
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',:'answer'),
+ '42501',null,'Stop blocks receipt recovery');
+rollback to retry_gate;
 select is((select state from lemma_life.drive_task_requests where ref=:'req'::jsonb->>'ref'),'waiting','No objection still waits for Owner');
 select is((select review from lemma_life.drive_task_requests where ref=:'req'::jsonb->>'ref'),'satisfied','Only the review is satisfied');
 select ok(not exists(select 1 from lemma_life.drive_task_claims),'No dispatch after favorable review');
