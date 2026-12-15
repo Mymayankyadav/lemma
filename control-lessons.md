@@ -26,3 +26,6 @@ Reviewer prompts get every repository from Drive repos/: the lemma-browser v2 bu
 
 ## Name the sandbox (16 Dec 2026)
 Fresh v2 chats stalled at setup, reporting that "no computer is attached", because nothing in the prompt said their own built-in sandbox is the build machine. Every builder prompt's ACCESS section now says so in its first lines: "Your own built-in sandbox (code execution / terminal) is your build machine; there is no other computer to attach."
+
+## Chats must never stop to ask the Owner (16 Dec 2026)
+Both fresh v2 chats ended their turn to ask Mayank to "attach a computer". Each restart costs a chat. Every prompt now says: never stop to ask Mayank in the chat; post a BLOCKER in QUESTIONS, switch lanes and keep working. When a chat must be resumed, give one paste-ready continuation message, never a new chat.

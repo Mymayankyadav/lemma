@@ -106,6 +106,7 @@ BLOCKERS: never wait, never stop
 - Write in QUESTIONS: `BLOCKER <ID>: <one line>`, then the evidence (exact error, file:line, what you tried) and your proposed narrowest fix, with the exact files. Then switch that lane to other work at once.
 - Control answers with `ANSWER <ID>:` at each check-in. Check QUESTIONS between every piece of work.
 - Never work around a blocker by breaking a rule.
+- Never stop to ask Mayank in this chat, for setup or anything else. Mayank does not answer there; Control answers in QUESTIONS. A blocker never ends your turn: post it, switch lanes, keep working.
 
 RULES (AGENTS.md, CI-enforced; they apply offline in full)
 - Never skip, delete or loosen a test, and never raise a timeout or threshold.
@@ -217,6 +218,7 @@ BLOCKERS: never wait, never stop
 - Write in QUESTIONS: `BLOCKER <ID>: <one line>`, then the evidence (exact error, file:line, what you tried) and your proposed narrowest fix, with the exact files. Then switch that lane to other work at once.
 - Control answers with `ANSWER <ID>:` at each check-in. Check QUESTIONS between every piece of work.
 - Never work around a blocker by breaking a rule.
+- Never stop to ask Mayank in this chat, for setup or anything else. Mayank does not answer there; Control answers in QUESTIONS. A blocker never ends your turn: post it, switch lanes, keep working.
 
 RULES (AGENTS.md, CI-enforced; they apply offline in full)
 - Never skip, delete or loosen a test, and never raise a timeout or threshold.
