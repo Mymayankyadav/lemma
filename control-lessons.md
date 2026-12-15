@@ -14,3 +14,6 @@ PROMPT ACCESS CHECKLIST: check every item before sending any builder or reviewer
 7. Say plainly that "GitHub forbidden" means no login, token, push, API write or comment; anonymous public downloads are allowed.
 8. Any Scope extensions already decided, written into the prompt itself rather than only into QUESTIONS.
 Rule: a Control note in QUESTIONS never grants a chat anything. If new access is needed mid-run, give Mayank one paste-ready approval line covering it all, once, for every chat at the same time.
+
+## 15 Dec 2026: reviewers never touch GitHub
+Reviewer prompts get every repository from Drive repos/: the lemma-browser v2 bundle, core.bundle.part00-30, lemma-android-2026-12-15.bundle.part00-01 (cat, sha256 284e73ff…5673, 99 branches) and lemma-control-docs-2026-12-15.tgz (RULES, REVIEW, roles, specs, board, gate). The task's own delivery bundle comes from patches/<ID>/. No GitHub access at all, not even anonymous clones, so the repos see no extra traffic. Refresh the Android bundle and control docs when they change.
