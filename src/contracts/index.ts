@@ -271,6 +271,13 @@ export interface BrowserReloadV3 {
   readonly kind: "reload"
 }
 
+export interface BrowserResultPageV3 {
+  readonly url: string
+  readonly title: string
+  readonly tab: string
+  readonly profile?: BrowserTabProfileV3
+}
+
 export type BrowserSafetyAuditEventV2 = "code_filled" | "password_filled"
 
 export type BrowserSafetyAuditRecordV2 = BrowserSafetyEventRecordV2 | BrowserPasskeyAuditRecordV2
@@ -311,6 +318,7 @@ export interface BrowserScreenshotResultV3 {
   readonly kind: "screenshot"
   readonly screenshot: BrowserScreenshotV3
   readonly image: BrowserScreenshotImageV3
+  readonly page?: BrowserResultPageV3
 }
 
 export type BrowserScreenshotSideV3 = number
@@ -425,6 +433,7 @@ export interface BrowserSnapshotTextV3 {
 export interface BrowserSnapshotV3 {
   readonly kind: "snapshot"
   readonly document: BrowserSnapshotDocumentV3
+  readonly page?: BrowserResultPageV3
 }
 
 export type BrowserStep = BrowserClick | BrowserFillText | BrowserSelect | BrowserNavigate | BrowserScroll
@@ -512,6 +521,8 @@ export interface BrowserTabPausedV2 {
   readonly outcome: "paused"
   readonly reason: PolicyError
 }
+
+export type BrowserTabProfileV3 = "personal" | "private"
 
 export type BrowserTabReceiptKindV2 = "opened" | "selected" | "already_selected" | "closed"
 
@@ -770,6 +781,15 @@ export interface DeviceBrowserPaymentCompletionV2 {
   readonly outcome: "done"
   readonly payload: DeviceBrowserPaymentCompletionPayloadV2
 }
+
+export interface DeviceCapabilities {
+  readonly device_id: string
+  readonly request_id: string
+  readonly reported_at: string
+  readonly capabilities: ReadonlyArray<DeviceCapability>
+}
+
+export type DeviceCapability = "tab_profiles_v1" | "drive_task_v1"
 
 export type DeviceCommand = AttachDeviceCommand | NextDeviceCommand | SnapshotDeviceCommand | TabsDeviceCommand | HistoryDeviceCommand | ActDeviceCommand
 
@@ -2141,6 +2161,14 @@ export interface SnapshotDeviceCommand {
   readonly session_id: WireUuid
   readonly args: SnapshotDeviceArgs
 }
+
+export interface TabOpening {
+  readonly source_kind: TabOpeningSource
+  readonly opener_ref: string | null
+  readonly opener_version: number | null
+}
+
+export type TabOpeningSource = "standalone" | "link" | "popup"
 
 export type TabsDeviceArgs = Readonly<Record<PropertyKey, never>>
 

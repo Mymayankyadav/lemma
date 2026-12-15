@@ -26,4 +26,22 @@ Local checks cover withdrawn grants, direct admission refusal, stale roles, dige
 
 ## Part C · Phone capabilities, tab opening and Private receipts
 
-Work in progress.
+The existing device-result endpoint verifies the enrolled device signature over the exact capabilities_json bytes, the request UUID, owner and device. It rejects duplicate members, unknown capabilities, a replaced key and older reports. A signed empty list withdraws support. The success reply returns the separate driveTasks owner flag, defaulting to false. A report never grants permission.
+
+An optional opening accompanies one tab_open in a v3 action batch. The phone resolves the profile. A task-bound open defaults to standalone with both opener fields null. The ten connector cases preserve the B49 fields unchanged. The four native choices cannot be requested by a chat, as confirmed in Control answers 7739547798 and 7739636568.
+
+| B49 case names | Connector handling |
+| --- | --- |
+| standalone from personal, standalone from private | Standalone, no opener |
+| popup from personal, popup from private | Forward the named opener and version |
+| link from personal, link from private, group link from personal, group link from private | Forward the named opener and version |
+| stale personal opener, missing opener | Forward for the phone's stale_opener or missing_opener check |
+| private override from personal, personal override from personal, private override from private, personal override from private | Refuse at MCP admission. The native UI owns these choices. |
+
+The task_ref and generation pair binds snapshot, screenshot or act to a live owner-linked seat. The existing supervised queue checks the Life grant, attachment, Stop and step budget. The task guard separately checks the current phone report, participant, signed active tab and exact approved HTTPS origin at enqueue and release. The unlogged binding covers participant epoch, session, task generation, tab version, profile and origin. A changed tab or sibling origin prevents release. Single-version file grants constrain both the review list and decisions. The chat cannot submit an approval or a task scope.
+
+For profile-aware phones, command arguments and page data are held in an unlogged handoff and cleared at release. A missing profile counts as Private. A Private image uses a service-only browser-private path. The read removes it through Storage before the final grant check. A once-per-minute job uses the existing authenticated capture worker for orphans at least three minutes old. The signed bytes are verified before upload. The SQL result retains the digest and signature, never image_base64. The transient handoff contains no JPEG. Only the point binding (image ID, bounds, tab) survives a successful image read. No Private thumbnail is available through the owner audit. Private step detail contains only the kind, outcome, time and a nullable domain, without a URL or values.
+
+**Needs.** B50 revision `6313cb3e2887f6bcda779ecfd1f744e6f616a07c` supplies the tab identity in `agent/tabs/DriveTabs.kt` line 9 and image metadata in `agent/visual/DriveScreenshot.kt` lines 15–30. The page map in `guard-extension/pagemap/lemma-page-map/page-map.js` lines 1779 and 2254 supplies a sanitized URL. None attests an eTLD+1. Following Control answer 7739372893 the audit domain remains null until a verified registrable-domain source exists. The signed origin is used only for matching a live grant.
+
+Local checks include regenerated contracts, production TypeScript, strict edge modules, the flag and contract suites, Node Life and Drive tests, and disposable PostgreSQL 17 regression tests. The integrated Main path starts with drive_chat_create and no invitation, exercises the signed device statement RPCs, uses an approved site grant, and verifies revocation, changed tab versions and stale generations. Synthetic keys and in-memory Storage exercise transport, deletion and the orphan sweep. Native-device execution and deployed cron timing remain external checks.

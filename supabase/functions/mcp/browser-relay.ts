@@ -1,3 +1,4 @@
+import {extendedBrowserArgs} from './drive/browser-task.ts';
 import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-gateway.ts';
 import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
 import {isObject, uuid, type JsonObject} from './life-schema.ts';
@@ -236,6 +237,8 @@ function sameV3Arguments(requested: JsonObject,command: JsonObject): boolean {
   if (command.protocol_version !== 3 || !isObject(command.args)) return false;
   const {protocol_version: _version,...args} = requested;
   if (command.kind !== 'act') return sameJson(args,command.args);
+  if (!sameJson(args.opening,command.args.opening) || args.task_ref!==command.args.task_ref ||
+      args.generation!==command.args.generation) return false;
   const steps = command.args.steps;
   if (!Array.isArray(args.steps) || !Array.isArray(steps) || args.steps.length !== steps.length) return false;
   return args.steps.every((step,index) => {
@@ -285,10 +288,11 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
   const requestedSteps = phoneArgs.steps;
   const secure = Array.isArray(requestedSteps) && requestedSteps.some(isSecureFillStep);
   const cobrowse = op === 'media_info' || Array.isArray(requestedSteps) && requestedSteps.every(validBrowserViewStep);
-  const beginRpc = op === 'next' ? 'life_browser_next' : cobrowse ? 'life_cobrowse_begin' :
+  const extended=extendedBrowserArgs(phoneArgs);
+  const beginRpc = extended ? 'drive_chat_browser_begin' : op === 'next' ? 'life_browser_next' : cobrowse ? 'life_cobrowse_begin' :
     v3 && op === 'act' ? 'life_browser_begin_v3' : 'life_browser_begin';
   const pollRpc = cobrowse ? 'life_cobrowse_poll' : 'life_browser_poll';
-  const releaseRpc = cobrowse ? 'life_cobrowse_release' : 'life_browser_release';
+  const releaseRpc = phoneArgs.task_ref!==undefined ? 'drive_chat_browser_release' : cobrowse ? 'life_cobrowse_release' : 'life_browser_release';
   const requestedSession = typeof args.session === 'string' ? args.session.toLowerCase() : null;
   // B48 waits for each requested sleep, then settles every step for up to
   // eight seconds. Preserve the original transport budget around that work.
@@ -301,6 +305,7 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
     const begin = await lifeRpc(db,beginRpc,{...rpc,p_session:requestedSession,p_wait_ms:wait,
       ...(v3 && Array.isArray(requestedSteps) && {p_families:requestedSteps.map(step => receiptFamily(step.kind))}),
       ...(op !== 'next' && {p_op:op,p_args:phoneArgs,...(cobrowse ? {} : {p_tool:tool})})},signal);
+    if (extended && begin.code==='unsupported_step') return {code:'refused',details:{update_hint:unsupportedStepMessage}};
     if (begin.code === 'waiting_for_owner' && typeof begin.requestId === 'string' && uuid.test(begin.requestId)) {
       await notify?.(caller.owner,begin.requestId,signal).catch(() => {});
     }
@@ -351,7 +356,7 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
     const screenshot = verified && op === 'screenshot' && observed.outcome === 'done';
     const image = screenshot && requestedSession && typeof command.command_id === 'string'
       ? await readBrowserScreenshot(db as Parameters<typeof readBrowserScreenshot>[0],caller.owner,requestedSession,
-        command.command_id,observed.payload,signal) : null;
+        command.command_id,observed.payload,signal,result?.private_step===true) : null;
     const final = await lifeRpc(db,releaseRpc,{...rpc,
       p_completed_at:verified ? observed.completed_at : null,
       p_valid:result === undefined || result.state === 'closed' || (verified && (!screenshot || !!image)),
@@ -359,7 +364,9 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
     // Only the service's release receipt can name an image from the same
     // attachment. The recorder rechecks both the binding and the safe fields.
     if (v3 && final.record_steps === true && Array.isArray(queuedSteps)) {
-      await recordStepDetails(db,caller.owner,key,queuedSteps,signal,final.screenshot_path);
+      const privateStep=final.private_step===true || result?.private_step===true;
+      const details=privateStep ? queuedSteps.map(step=>({kind:step.kind})) : queuedSteps;
+      await recordStepDetails(db,caller.owner,key,details,signal,privateStep?null:final.screenshot_path);
     }
     const outcome = lifeOutcome(final);
     if (v3) {

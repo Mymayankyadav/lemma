@@ -249,6 +249,39 @@
         "more"
       ],
       "additionalProperties": false
+    },
+    "page": {
+      "title": "BrowserResultPageV3",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "tab": {
+          "type": "string",
+          "pattern": "^t[1-5]$"
+        },
+        "profile": {
+          "title": "BrowserTabProfileV3",
+          "type": "string",
+          "enum": [
+            "personal",
+            "private"
+          ]
+        }
+      },
+      "required": [
+        "url",
+        "title",
+        "tab"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

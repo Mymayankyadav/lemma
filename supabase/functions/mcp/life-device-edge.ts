@@ -1,3 +1,4 @@
+import {applyCapabilities} from './drive/capabilities.ts';
 import {applyDriveStatement} from './drive/owner-statements.ts';
 import {adminClient} from './db.ts';
 import {storeSignedPhoneResult} from './browser-result-store.ts';
@@ -20,6 +21,12 @@ export async function serveLifeDeviceResult(req: Request) {
   const envelope = await readLifeRequest(req.body,2*1024*1024).catch(() => null);
   if (!isObject(envelope) || Object.keys(envelope).length !== 2 ||
       typeof envelope.signature_der_base64 !== 'string') return reply(400);
+  if (typeof envelope.capabilities_json === 'string') {
+    try {
+      const state=await applyCapabilities(db,caller,envelope.capabilities_json,envelope.signature_der_base64,req.signal);
+      return state ? Response.json(state,{headers}) : reply(400);
+    } catch {return reply(409);}
+  }
   const approval = typeof envelope.statement_json === 'string';
   const drive = approval ? envelope.statement_json : envelope.drive_json;
   if (typeof drive === 'string') {

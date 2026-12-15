@@ -57,9 +57,7 @@ begin
     and exists(select 1 from storage.objects o where o.bucket_id='drive-workspace' and o.name=v.staging_path
       and o.metadata->>'size'=v.size::text and o.metadata->>'mimetype'=v.mime))
    or (assigned='review' and v.admitted is not null and f.state='admitted'
-    and exists(select 1 from lemma_life.drive_task_grants g where g.task_id=t.id and g.participant_id=actor.id
-      and g.resource='file' and g.resource_ref=f.ref and g.access='read' and g.generation=t.generation
-      and g.revoked is null and g.expires>clock_timestamp())))
+    and lemma_life.drive_file_scope_live(t,actor.id,v.id,'read')))
  order by v.staged,v.ref limit 1 for update of v;
  if not found then return null; end if;
  select ref into strict file_ref from lemma_life.drive_task_files where id=item.file_id and task_id=t.id;

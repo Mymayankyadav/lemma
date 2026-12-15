@@ -1,3 +1,4 @@
+import {extendedBrowserArgs} from './drive/browser-task.ts';
 import {driveTools,isDriveTool,validDriveInput,type DriveTool} from './drive/inputs.ts';
 import {inputs,lookupInput,lookupRequest} from './life-inputs.ts';
 import {browserRequest, browserTools, browserCatalog, browserDiscoveryInputs} from './browser-tools.ts';
@@ -101,9 +102,10 @@ function browserActDiscovery(schema: ToolInputSchema): ToolInputSchema {
 }
 
 const originalCatalog = browserCatalog(false);
-function listedTool(name: BaseTool, v3:boolean) {
+const taskCatalog = browserCatalog(true,true);
+function listedTool(name: BaseTool, v3:boolean,drive=false) {
   const tool = lifeTools[name];
-  const schema = (v3 ? browserDiscoveryInputs : originalCatalog)[name] ?? tool.inputSchema;
+  const schema = (v3 ? drive ? taskCatalog : browserDiscoveryInputs : originalCatalog)[name] ?? tool.inputSchema;
   const inputSchema = name === 'browser_act' ? browserActDiscovery(schema) :
     basicTools.has(name) ? basicDiscovery(schema) : schema;
   const description = !v3 && (name === 'browser_read' || name === 'browser_act')
@@ -338,9 +340,9 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     // Keep old pages unchanged. Additional pages use explicit stable
     // cursors, and every page rechecks the owner's current flags.
     const pages: {cursor?:string; tools:unknown[]}[] = [
-      {tools:base.filter(name=>!v3 || name<='browser_read').map(name=>listedTool(name,v3))},
+      {tools:base.filter(name=>!v3 || (drive ? name==='browser_act' : name<='browser_read')).map(name=>listedTool(name,v3,drive))},
     ];
-    if (v3) pages.push({cursor:'after-browser-read',tools:base.filter(name=>name>'browser_read').map(name=>listedTool(name,true))});
+    if (v3) pages.push({cursor:'after-browser-read',tools:base.filter(name=>drive ? name!=='browser_act' : name>'browser_read').map(name=>listedTool(name,true,drive))});
     if (drive) {
       const tool = (name:DriveTool) => ({name,...driveTools[name]});
       pages.push({cursor:'drive-task',tools:[tool('drive_task')]},
@@ -402,7 +404,8 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   const validArguments = !impreciseNumbers && !mixedFill &&
     (browserArgs?.protocol_version !== 3 || await profile.browserV3Enabled?.(caller,req.signal).catch(() => false) === true) &&
     (isDriveTool(name) ? validDriveInput(name,args) : name === 'research' ? validResearchInput(args) : name === 'ai_intake' ? validAiIntakeInput(args) : matchesInput(lifeTools[name].inputSchema,args)) &&
-    (name !== 'browser_act' || browserArgs !== null);
+    (name !== 'browser_act' || browserArgs !== null) &&
+    (!['browser_act','browser_read'].includes(name) || !extendedBrowserArgs(args) || (browserArgs?.protocol_version===3 && await canDrive()));
   const key = crypto.randomUUID();
   const auditOperation = toolAuditOperation(name,validArguments ? args : undefined);
 

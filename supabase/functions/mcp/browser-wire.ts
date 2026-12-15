@@ -1,3 +1,4 @@
+import {bindBrowserContext,browserTaskFields,openingInput,validBrowserContext} from './drive/browser-task.ts';
 import command from '../../../contracts/v1/device-command.schema.json' with {type: 'json'};
 import result from '../../../contracts/v1/device-result.schema.json' with {type: 'json'};
 import steps from '../../../contracts/v1/browser-step.schema.json' with {type: 'json'};
@@ -41,20 +42,21 @@ const extendedActSchema: InputSchema = {...actSchema,properties:{...actSchema.pr
   properties:{...actArgs.properties,steps:{...actSteps,items:{oneOf:[stepSchema,secureFillStepSchema]}}},
 }}};
 const v3ActSchema: InputSchema = {...actSchema,properties:{...actSchema.properties,protocol_version:{const:3},
-  args:{...actArgs,required:['steps'],properties:{...actArgs.properties,steps:{type:'array',minItems:1,maxItems:5,items:{type:'object'}}}},
+  args:{...actArgs,required:['steps'],properties:{...actArgs.properties,...browserTaskFields,opening:openingInput,steps:{type:'array',minItems:1,maxItems:5,items:{type:'object'}}}},
 }};
 const snapshotCommand = commandSchema.oneOf?.find(arm => arm.properties?.kind?.const === 'snapshot');
 if (!snapshotCommand) throw new Error('Missing browser snapshot schema');
 const v3SnapshotSchema: InputSchema = {...snapshotCommand,properties:{...snapshotCommand.properties,protocol_version:{const:3},
-  args:{type:'object',additionalProperties:false,required:['scope','from'],properties:browserV3ReadFields},
+  args:{type:'object',additionalProperties:false,required:['scope','from'],properties:{...browserV3ReadFields,...browserTaskFields}},
 }};
 const v3ScreenshotSchema: InputSchema = {...v3SnapshotSchema,properties:{...v3SnapshotSchema.properties,
-  kind:{const:'screenshot'},args:{type:'object',additionalProperties:false,required:['marks'],properties:{marks:browserV3Marks}},
+  kind:{const:'screenshot'},args:{type:'object',additionalProperties:false,required:['marks'],properties:{marks:browserV3Marks,...browserTaskFields}},
 }};
 const validV3DeviceCommand = (wire: unknown): boolean =>
+  isObject(wire) && isObject(wire.args) && validBrowserContext(wire.args) && (
   matchesInput(v3SnapshotSchema,wire) || matchesInput(v3ScreenshotSchema,wire) ||
   (matchesInput(v3ActSchema,wire) && isObject(wire) && isObject(wire.args) && validBrowserV3Batch(wire.args.steps) &&
-    !wire.args.steps.some(isSecureFillStep));
+    !wire.args.steps.some(isSecureFillStep)));
 const viewActSchema: InputSchema = {...actSchema,properties:{...actSchema.properties,args:{
   type:'object',additionalProperties:false,required:['steps'],properties:{
     steps:{type:'array',minItems:1,maxItems:5,items:browserViewStepInput},
@@ -359,6 +361,13 @@ function resultForCommand(command: JsonObject, wire: unknown, stored: boolean): 
 
 /** Map only the browser operations the fixed phone contract can represent. */
 export function phoneBrowserArgs(op: string, args: JsonObject): JsonObject | null {
+  const wire=bindBrowserContext(op,args,translateBrowserArgs(op,args));
+  if (wire?.protocol_version===3 && op==='act' &&
+      (!validBrowserV3Batch(wire.steps) || wire.steps.some(isSecureFillStep))) return null;
+  return wire;
+}
+
+function translateBrowserArgs(op:string,args:JsonObject): JsonObject | null {
   switch (op) {
     case 'attach': return {attach_ref: args.code};
     case 'next':
@@ -366,7 +375,7 @@ export function phoneBrowserArgs(op: string, args: JsonObject): JsonObject | nul
     case 'snapshot': {
       if (args.scope === undefined && args.from === undefined) return {};
       const fields = {scope:args.scope ?? 'viewport',from:args.from ?? 0};
-      return matchesInput({type:'object',properties:browserV3ReadFields},fields) ? {protocol_version:3,...fields} : null;
+      return matchesInput({type:'object',properties:{...browserV3ReadFields,...browserTaskFields}},fields) ? {protocol_version:3,...fields} : null;
     }
     case 'screenshot': {
       const marks = args.marks === undefined ? false : args.marks;

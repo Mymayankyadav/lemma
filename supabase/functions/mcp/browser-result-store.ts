@@ -60,7 +60,8 @@ export async function storeSignedPhoneResult(db: LifeDatabase, caller: OwnerSess
       if (!isObject(authority.command) || typeof authority.command.session_id !== 'string' ||
           !validScreenshotPayload(payload) || !decodeScreenshot(payload,wire.image_base64)) return 400;
       if (!('storage' in db) || !await storeBrowserScreenshot(db as LifeDatabase & Parameters<typeof storeBrowserScreenshot>[0],
-        caller.p_owner,authority.command.session_id,wire.command_id,payload,wire.image_base64,signal)) return 503;
+        caller.p_owner,authority.command.session_id,wire.command_id,payload,wire.image_base64,signal,
+        authority.tab_profiles===true && payload.page?.profile!=='personal')) return 503;
     }
     if (!payment && isBrowserSafetyResult(wire)) {
       if (wire.payload.audit) {

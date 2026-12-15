@@ -11,10 +11,11 @@ const ref = /^e[1-9][0-9]{0,9}(?![\s\S])/u;
 type Mark = {n:number;target_ref:string};
 export type ScreenshotPayload = {
   kind:'screenshot';
+  page?:{url:string;title:string;tab:string;profile?:'private'|'personal'};
   screenshot:{id:string;width:number;height:number;scale:number;tab:string;url:string;title:string;marks:Mark[]};
   image:{mime:'image/jpeg';bytes:number};
 };
-type ReadDatabase = {storage?:{from(bucket:string):CaptureStorageRead}};
+type ReadDatabase = {storage?:{from(bucket:string):CaptureStorageRead & Partial<Pick<CaptureStorageWrite,'remove'>>}};
 type WriteDatabase = {storage:{from(bucket:string):CaptureStorageWrite}};
 
 function closed(value:unknown, keys:string[]): value is Record<string,unknown> {
@@ -35,10 +36,16 @@ function pageUrl(value:unknown): value is string {
 }
 
 export function validScreenshotPayload(value:unknown): value is ScreenshotPayload {
-  if (!closed(value,['kind','screenshot','image']) || value.kind !== 'screenshot' ||
+  if (!isObject(value) || !closed(value,value.page===undefined?['kind','screenshot','image']:['kind','screenshot','image','page']) || value.kind !== 'screenshot' ||
       !closed(value.screenshot,['id','width','height','scale','tab','url','title','marks']) ||
       !closed(value.image,['mime','bytes'])) return false;
   const {id,width,height,scale,tab,url,title,marks} = value.screenshot;
+  if (value.page!==undefined) {
+    const page=value.page;
+    if (!isObject(page) || !closed(page,page.profile===undefined?['url','title','tab']:['url','title','tab','profile']) ||
+        (page.profile!==undefined && page.profile!=='personal' && page.profile!=='private') ||
+        page.tab!==tab || page.url!==url || !text(page.title,500)) return false;
+  }
   const {mime,bytes} = value.image;
   if (typeof id !== 'string' || !screenshotId.test(id) || !integer(width,1,sideLimit) ||
       !integer(height,1,sideLimit) || width*height > pixelLimit || typeof scale !== 'number' ||
@@ -72,15 +79,15 @@ export function decodeScreenshot(payload:unknown, encoded:unknown): Uint8Array<A
   } catch {return null;}
 }
 
-export function browserScreenshotPath(owner:string,session:string,command:string): string | null {
+export function browserScreenshotPath(owner:string,session:string,command:string,privateTab=false): string | null {
   if (![owner,session,command].every(id => uuid.test(id))) return null;
-  return 'browser-screens/'+owner.toLowerCase()+'/'+session.toLowerCase()+'/'+command.toLowerCase()+'.jpg';
+  return (privateTab?'browser-private/':'browser-screens/')+owner.toLowerCase()+'/'+session.toLowerCase()+'/'+command.toLowerCase()+'.jpg';
 }
 
 /** Called only after the queued command's authority and signature have been checked. */
 export async function storeBrowserScreenshot(db:WriteDatabase,owner:string,session:string,command:string,
-  payload:ScreenshotPayload,encoded:unknown,signal:AbortSignal): Promise<boolean> {
-  const path = browserScreenshotPath(owner,session,command);
+  payload:ScreenshotPayload,encoded:unknown,signal:AbortSignal,privateTab=false): Promise<boolean> {
+  const path = browserScreenshotPath(owner,session,command,privateTab);
   const bytes = decodeScreenshot(payload,encoded);
   if (!path || !bytes) return false;
   signal.throwIfAborted();
@@ -98,11 +105,22 @@ export async function storeBrowserScreenshot(db:WriteDatabase,owner:string,sessi
 
 /** The caller must authorize release before and after downloading the image. */
 export async function readBrowserScreenshot(db:ReadDatabase,owner:string,session:string,command:string,
-  payload:unknown,signal:AbortSignal) {
-  const path = browserScreenshotPath(owner,session,command);
+  payload:unknown,signal:AbortSignal,privateTab=false) {
+  const path = browserScreenshotPath(owner,session,command,privateTab);
   if (!path || !validScreenshotPayload(payload) || !db.storage) return null;
   signal.throwIfAborted();
-  const {data,error} = await db.storage.from(ownerCaptureBucket).download(path);
+  const storage=db.storage.from(ownerCaptureBucket);
+  let response;
+  try {
+    response=await storage.download(path);
+  } finally {
+    // A cancelled read must still remove the object. A worker independently
+    // sweeps failed uploads, aborted requests and failed Storage deletes.
+    if (privateTab && (!storage.remove || (await storage.remove([path])).error)) {
+      throw new Error('Private screenshot cleanup unavailable');
+    }
+  }
+  const {data,error}=response;
   if (error || !data || data.size !== payload.image.bytes) return null;
   const bytes = new Uint8Array(await data.arrayBuffer());
   signal.throwIfAborted();
@@ -112,5 +130,5 @@ export async function readBrowserScreenshot(db:ReadDatabase,owner:string,session
     pieces.push(String.fromCharCode(...bytes.subarray(offset,offset+16384)));
   }
   const {id,...metadata} = payload.screenshot;
-  return {value:{screenshot:id,...metadata,untrusted:true},image:{mimeType:'image/jpeg' as const,data:btoa(pieces.join(''))}};
+  return {value:{screenshot:id,...metadata,...(payload.page&&{page:payload.page}),untrusted:true},image:{mimeType:'image/jpeg' as const,data:btoa(pieces.join(''))}};
 }

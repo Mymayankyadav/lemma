@@ -99,7 +99,11 @@ export function translateBrowserV3Step(step: unknown): JsonObject | null {
 }
 
 export function validBrowserV3Snapshot(payload: unknown): boolean {
-  if (!matchesInput(snapshotSchema,payload) || !isObject(payload) || !isObject(payload.document)) return false;
+  if (!isObject(payload) || !isObject(payload.document)) return false;
+  const {page:metadata,...snapshot}=payload;
+  if (!matchesInput(snapshotSchema,snapshot) || (metadata!==undefined &&
+      (!matchesInput(page,metadata) || !isObject(metadata) || metadata.tab!==payload.document.tab ||
+       metadata.url!==payload.document.url))) return false;
   const document = payload.document;
   if (!httpUrl(document.url) || !Array.isArray(document.text) || !Array.isArray(document.targets) ||
       document.text.reduce((sum,item) => sum + Array.from(item.s).length,0) > 8000 ||
@@ -117,10 +121,10 @@ export function validBrowserV3Snapshot(payload: unknown): boolean {
 }
 
 const code: InputSchema = {enum:[...common.$defs.PolicyError.enum,'secure_field','site_not_allowed',
-  'stale_screenshot','unavailable','unsupported_step','not_focused','human_check']};
+  'stale_screenshot','unavailable','unsupported_step','not_focused','human_check','missing_opener','stale_opener','stale_tab']};
 const outcome: InputSchema = {enum:['applied','refused','paused','stale_ref']};
 const changed = object({url:{type:'boolean'},title:{type:'boolean'},content:{type:'boolean'}});
-const page = object({url,title:string(0,500),tab});
+const page = object({url,title:string(0,500),tab,profile:{enum:['private','personal']}},['url','title','tab']);
 const stepResult = object({step_index:integer(0,4),outcome,code,changed,settled:{type:'boolean'},
   reason:code,target_ref:ref},['step_index','outcome']);
 const stepPayload = object({kind:{const:'steps'},results:{type:'array',minItems:1,maxItems:5,items:stepResult},page},
