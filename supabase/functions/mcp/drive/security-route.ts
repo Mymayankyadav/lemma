@@ -12,3 +12,11 @@ export function securityRoute(facts:RuleFacts) {
   for(const reason of securityTriggers) if(facts[reason]) return {route:'elevated' as const,reason};
   return {route:'routine' as const};
 }
+
+// Only the Owner's registered Main conversation can raise an Owner request.
+// Other participants may request review, never claim to speak for the Owner.
+export function canRequestSecurity(role:string,trigger:unknown):boolean {
+  return securityTriggers.some(reason=>reason===trigger) &&
+    (role==='main' || role==='workspace' || role==='reviewer' || role==='worker') &&
+    (role==='main' || trigger!=='owner_request');
+}
