@@ -57,6 +57,13 @@ export interface ActDeviceCommand {
   readonly args: ActDeviceArgs
 }
 
+export interface AppointmentStatus {
+  readonly kind: "appointment_status"
+  readonly ref: string
+  readonly epoch: number
+  readonly state: SecurityNominationState
+}
+
 export interface AttachDeviceArgs {
   readonly attach_ref: OpaqueRef
 }
@@ -938,6 +945,11 @@ export interface HistoryDeviceCommand {
   readonly args: HistoryDeviceArgs
 }
 
+export interface JoinSecurity {
+  readonly kind: "join_security"
+  readonly ref: string
+}
+
 export interface LifeContextInput {
   readonly sections?: ReadonlyArray<ContextSection>
 }
@@ -1387,6 +1399,14 @@ export type RecipeInputType = "text" | "integer" | "boolean"
 
 export type RecipeReadStep = OpenRecipePage | ReadRecipeField
 
+export interface RequestSecurity {
+  readonly kind: "request_security"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly trigger: SecurityRequestTrigger
+}
+
 export interface ResearchDeepBudget {
   readonly pages: 80
   readonly minutes: 45
@@ -1534,6 +1554,58 @@ export interface ScopedSiteRule {
 }
 
 export type ScrollDirection = "up" | "down"
+
+export type SecurityAssess = SecurityAssessmentOutcome | SecurityFactRequest
+
+export interface SecurityAssessmentOutcome {
+  readonly kind: "assess"
+  readonly ref: string
+  readonly revision: number
+  readonly assessment: SecurityOutcome
+}
+
+export interface SecurityCase {
+  readonly goal: SecurityCaseGoal
+  readonly operation: SecurityCaseOperation
+  readonly sources: ReadonlyArray<SecurityCaseSource>
+  readonly target_relation: SecurityTargetRelation
+  readonly data_class: SecurityDataClass
+  readonly scope_match: SecurityScopeMatch
+  readonly observations: ReadonlyArray<SecurityObservation>
+  readonly unknowns: ReadonlyArray<SecurityUnknown>
+}
+
+export type SecurityCaseGoal = "other" | "application"
+
+export type SecurityCaseOperation = "read" | "upload" | "save"
+
+export type SecurityCaseSource = "task"
+
+export type SecurityDataClass = "private" | "personal"
+
+export type SecurityFact = "destination" | "scope" | "purpose"
+
+export interface SecurityFactRequest {
+  readonly kind: "assess"
+  readonly ref: string
+  readonly revision: number
+  readonly assessment: "need_fact"
+  readonly fact: SecurityFact
+}
+
+export type SecurityNominationState = "invited" | "reserved" | "confirmed" | "ended" | "expired" | "replaced" | "revoked"
+
+export type SecurityObservation = "private_transfer" | "combined_disclosure" | "untrusted_influence" | "conflicting_evidence" | "owner_request" | "scope_unclear"
+
+export type SecurityOutcome = "no_objection" | "concern" | "owner_only"
+
+export type SecurityRequestTrigger = "private_transfer" | "combined_disclosure" | "untrusted_influence" | "conflicting_evidence" | "owner_request"
+
+export type SecurityScopeMatch = "unknown"
+
+export type SecurityTargetRelation = "unknown" | "expected_site"
+
+export type SecurityUnknown = "destination" | "scope" | "purpose"
 
 export interface SelectBrowserTabV2 {
   readonly kind: "select_tab"

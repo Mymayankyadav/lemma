@@ -26,4 +26,14 @@ The route and appointment Node suite passed 19 cases. Native PostgreSQL passed 2
 
 ## Part D · The redacted case and assessment
 
-Control authorized deriving the schemas from the spec. In progress.
+The protocol restatement and combined JSON Schema are under `docs/current/drive-v7/`. Each of the five closed payloads also has its own v2 schema. The device status wrapper adds the signed operation context separately. Security sees only the eight enumerated fields plus an opaque case ref and revision. The server keeps the binding digest and verifies the current task, principal, session, request, scope, deadline and preview under lock.
+
+The 32 assertions in os_l64_security.sql now include all four outcomes, a clarification requiring fresh release, refusal of a second clarification, invalid answers and unverified principals. Three security-case.test.mjs cases cover redaction, closed questions and operation validation. Five os-l64-security.test.ts cases validate the individual and combined documents and malformed fixtures.
+
+### Chosen without the attachment
+
+The missing Revision 7 attachment was replaced by the authorized restatement. References follow OS-L63's 8–96 character alphabet. Invitations use 32 random bytes represented as 64 lowercase hex characters. SHA-256 digests use 64 lowercase hex characters. Ordinary revision and epoch counters are positive signed 32-bit integers. A case has revisions 1 and 2 only.
+
+The four operation discriminators are request_security, join_security, appointment_status and assess. Status reports the nomination states invited, reserved, confirmed, ended, expired, replaced and revoked. One assignment uses the before_dispatch phase, a verified_chat connection, its operation as purpose and a single evidence class for the trigger. Policy version is 1. Pausing prevents execution and does not extend a deadline.
+
+A case has one source (task), one observation (an elevated trigger or scope_unclear) and one unknown (destination, scope or purpose). Goals are other or application, operations are read, upload or save, target relations are unknown or expected_site, and the data class is private or personal. The current projection reports other and unknown where no authoritative classification is available. Scope match remains unknown. The application and expected_site examples are fictional. The single clarification chooses destination, scope or purpose, with a fixed Owner-safe question.

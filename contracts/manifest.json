@@ -150,6 +150,26 @@
         {
           "schema": "v2/drive-decision.schema.json",
           "fixtures": "v2/drive-decision.fixtures.json"
+        },
+        {
+          "schema": "v2/security-request.schema.json",
+          "fixtures": "v2/security-request.fixtures.json"
+        },
+        {
+          "schema": "v2/security-join.schema.json",
+          "fixtures": "v2/security-join.fixtures.json"
+        },
+        {
+          "schema": "v2/security-appointment-status.schema.json",
+          "fixtures": "v2/security-appointment-status.fixtures.json"
+        },
+        {
+          "schema": "v2/security-case.schema.json",
+          "fixtures": "v2/security-case.fixtures.json"
+        },
+        {
+          "schema": "v2/security-assess.schema.json",
+          "fixtures": "v2/security-assess.fixtures.json"
         }
       ]
     }

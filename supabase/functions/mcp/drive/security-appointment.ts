@@ -3,7 +3,9 @@ import type {OAuthCaller} from '../life-profile.ts';
 import {isObject,type JsonObject} from '../life-schema.ts';
 import {driveCaller,driveRpc,requireDriveMember} from './records.ts';
 import {driveRef} from './refs.ts';
-import {securityRoute,securityTriggers,type SecurityTrigger} from './security-route.ts';
+import {securityRoute} from './security-route.ts';
+import {assessSecurity,validateSecurityOperation} from './security-assess.ts';
+import {releasedCase} from './security-case.ts';
 
 /** Invitation reservation is deliberately outside ordinary membership.
  * SQL locks the task and checks the verified connection, not a claimed role.
@@ -17,24 +19,20 @@ export function driveSecurity(db:LifeDatabase,caller:OAuthCaller,signal:AbortSig
   return {
     async request(task:string,input:JsonObject) {
       await requireDriveMember(db,caller,task,signal,['main','reviewer','workspace']);
-      if (input.kind!=='request_security' || Object.keys(input).length!==5 ||
-        !securityTriggers.includes(input.trigger as SecurityTrigger) || !Number.isSafeInteger(input.revision) ||
-        typeof input.digest!=='string' || !/^[a-f0-9]{64}$/.test(input.digest)) throw new Error('Invalid review');
-      driveRef(input.ref);
+      validateSecurityOperation('request_security',input);
       if (securityRoute({[String(input.trigger)]:true}).route!=='elevated') throw new Error('No review required');
       return rpc('drive_security_nominate',task,{p_request:input});
     },
     async join(task:string,input:JsonObject) {
-      if (input.kind!=='join_security' || Object.keys(input).length!==2) throw new Error('Invitation required');
+      validateSecurityOperation('join_security',input);
       return rpc('drive_security_join',task,{p_ref:driveRef(input.ref)});
     },
     async next(task:string) {
       await requireDriveMember(db,caller,task,signal,['security']);
-      return rpc('drive_security_review',task,{p_answer:null});
+      return releasedCase(await rpc('drive_security_review',task,{p_answer:null}));
     },
     async assess(task:string,input:JsonObject) {
-      if (input.kind!=='assess') throw new Error('Assessment required');
-      return rpc('drive_security_review',task,{p_answer:input});
+      return assessSecurity(input,answer=>rpc('drive_security_review',task,{p_answer:answer}));
     },
   };
 }

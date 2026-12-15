@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(24);
+select plan(32);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -81,6 +81,27 @@ select public.drive_security_review(:'owner',:'task',:'other_client',null) as re
 select ok(:'released'::jsonb->'case'=:'replacement'::jsonb#>'{case,preview}','Exact preview released');
 select ok(:'released'::text !~ 'fixture.invalid|transcript|admissions|https:','Case has no target, URL, name or file');
 select jsonb_build_object('kind','assess','ref',:'released'::jsonb->>'ref','revision',1,'assessment','no_objection') as answer \gset
+savepoint fact;
+select public.drive_security_review(:'owner',:'task',:'other_client',:'answer'::jsonb||'{"assessment":"need_fact","fact":"destination"}');
+select public.drive_security_status(:'owner',:'task',:'phone') as clarification \gset
+select is(:'clarification'::jsonb#>>'{case,state}','clarification','A missing fact asks the Owner for clarification');
+select is(:'clarification'::jsonb#>>'{case,preview,unknowns,0}','destination','Only the enumerated fact enters the next preview');
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,null)',:'owner',:'task',:'other_client'),'42501',null,'A clarification needs a new signed release');
+select public.drive_security_apply(:'owner',:'sid',:'release'::jsonb||jsonb_build_object('digest',:'clarification'::jsonb#>>'{case,digest}','revision',2));
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',
+ :'answer'::jsonb||'{"revision":2,"assessment":"need_fact","fact":"destination"}'),'P0001',null,'Second clarification refused');
+rollback to fact;
+savepoint concern;
+select public.drive_security_review(:'owner',:'task',:'other_client',:'answer'::jsonb||'{"assessment":"concern"}');
+select is((select state from lemma_life.drive_task_requests where ref=:'req'::jsonb->>'ref'),'cancelled','Concern stops the version');
+rollback to concern;
+savepoint owner_only;
+select public.drive_security_review(:'owner',:'task',:'other_client',:'answer'::jsonb||'{"assessment":"owner_only"}');
+select is((select review from lemma_life.drive_task_requests where ref=:'req'::jsonb->>'ref'),'blocked','Owner only ends automation');
+rollback to owner_only;
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',
+ :'answer'::jsonb||'{"extra":"ignored?"}'),'P0001',null,'Malformed response cannot clear review');
+select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'main_client',:'answer'),'42501',null,'Holding the case reference is insufficient');
 savepoint expire;
 update lemma_life.drive_security_cases set deadline=now()-interval '1 second' where state='released';
 select throws_ok(format('select public.drive_security_review(%L,%L,%L,%L)',:'owner',:'task',:'other_client',:'answer'),'42501',null,'Late assessment refused');

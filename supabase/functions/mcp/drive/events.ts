@@ -22,7 +22,7 @@ export function eventBody(input: JsonObject) {
     if (!matchesInput({type:'string',format:'date'},input.observed)) throw new Error('Invalid observation date');
   }
   if (input.kind === 'question' && !Object.hasOwn(input,'id')) body = {...input,id:crypto.randomUUID()};
-  if (!matchesInput(schema as InputSchema,body)) throw new Error('Invalid Drive event');
+  if (!matchesInput(schema as unknown as InputSchema,body)) throw new Error('Invalid Drive event');
   if (body.kind === 'question' && Array.isArray(body.choices)) {
     const labels = body.choices.map(c=>c.label);
     if ((!body.allow_text && !labels.length) || new Set(labels).size !== labels.length ||
@@ -43,7 +43,7 @@ export function ownerQuestion(event: JsonObject) {
 function checkedEvent(row: unknown, task: string) {
   if (!isObject(row) || row.task !== task || !Number.isSafeInteger(row.sequence) ||
       !isObject(row.body) || row.kind !== row.body.kind || typeof row.kind !== 'string' ||
-      !matchesInput(schema as InputSchema,row.body) || row.transient !== (row.profile === 'private')) {
+      !matchesInput(schema as unknown as InputSchema,row.body) || row.transient !== (row.profile === 'private')) {
     throw new Error('Invalid event receipt');
   }
   return row;

@@ -2,6 +2,8 @@ import {verifyEnrolledP256} from '../../../../src/features/security/rules/signat
 import {deviceStatementFrame,hasUniqueJsonMembers} from '../life-device-signature.ts';
 import type {LifeDatabase} from '../life-gateway.ts';
 import {isObject,matchesInput,uuid,type JsonObject} from '../life-schema.ts';
+import {appointmentStatus,checkedCase} from './security-case.ts';
+import {questionFor} from './security-assess.ts';
 import {validBinding} from './decisions.ts';
 import {eventBody} from './events.ts';
 import {driveRpc} from './records.ts';
@@ -86,7 +88,8 @@ function deviceArgs(op:string,args:JsonObject):JsonObject|null {
     case 'invite':
       return keys(args,['role','inputs','output','reports_to']) && typeof args.role==='string' &&
         ['worker','reviewer','workspace'].includes(args.role) && Array.isArray(args.inputs) && args.inputs.length<=100 &&
-        args.inputs.every(isDriveRef) && args.output==='derived' && isDriveRef(args.reports_to) ? args : null;
+        args.inputs.every(isDriveRef) && typeof args.output==='string' && ['derived','checkpoint','export'].includes(args.output) &&
+        isDriveRef(args.reports_to) ? args : null;
     case 'offer':
       return keys(args,['name','sha256','size','mime','purpose']) && args.purpose==='source' && bounded(args.name,120) &&
         integer(args.size,1,20*1024*1024) && typeof args.sha256==='string' && hex.test(args.sha256) &&
@@ -128,6 +131,13 @@ export async function applyDriveStatement(input:SignedInput,approval:boolean,con
   if (body.op==='status' && isObject(result)) {
     const security=await driveRpc(db,'drive_security_status',{p_owner:caller.p_owner,p_task:body.task,p_phone:body.device_id},signal);
     const pending=await driveRpc(db,'drive_phone_workers',request,signal);
+    if (isObject(security)) {
+      appointmentStatus(security);
+      if (isObject(security.case)) {
+        const preview=checkedCase(security.case.preview);
+        if (security.case.state==='clarification') security.case.question=questionFor(preview.unknowns[0]);
+      }
+    }
     return {...result,security,pending_workers:pending};
   }
   if (body.op!=='offer') return result;

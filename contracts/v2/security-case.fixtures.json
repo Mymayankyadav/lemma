@@ -1,0 +1,374 @@
+{
+  "valid": [
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ],
+      "extra": "refused"
+    },
+    {
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "invalid",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "invalid",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task",
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "forbidden"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "invalid",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "invalid",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "invalid",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer",
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "forbidden"
+      ],
+      "unknowns": [
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": []
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "scope",
+        "scope"
+      ]
+    },
+    {
+      "goal": "other",
+      "operation": "upload",
+      "sources": [
+        "task"
+      ],
+      "target_relation": "unknown",
+      "data_class": "private",
+      "scope_match": "unknown",
+      "observations": [
+        "private_transfer"
+      ],
+      "unknowns": [
+        "forbidden"
+      ]
+    }
+  ]
+}
