@@ -120,6 +120,7 @@ STOPPING
 - Do not stop while any build task has open coding work or an actionable failure, or any review request is unanswered. The only exception is Control or Mayank saying otherwise in QUESTIONS.
 - Your session can end without warning. So deliver often, and keep each .md Done table current.
 - When everything is finished, write `STOP REQUEST: wave 1` in QUESTIONS with one line per task. Keep handling results and review requests until `STOP APPROVED: wave 1` appears, or Mayank stops you in this chat.
+- Never end your turn before `STOP APPROVED: wave 1`, even when every lane is blocked or waiting. Then post each BLOCKER, re-read QUESTIONS every few minutes, and resume the moment an ANSWER, ORDER or RESULT appears. A blocked or idle chat waits; it never ends.
 
 Start now: setup, then all three lanes at once, reviews first.
 ```
@@ -236,6 +237,7 @@ STOPPING
 - Do not stop while any build task has open coding work or an actionable failure, or any review request is unanswered. The only exception is Control or Mayank saying otherwise in QUESTIONS.
 - Your session can end without warning. So deliver often, and keep each .md Done table current.
 - When everything is finished, write `STOP REQUEST: wave 2` in QUESTIONS with one line per task. Keep handling results and review requests until `STOP APPROVED: wave 2` appears, or Mayank stops you in this chat.
+- Never end your turn before `STOP APPROVED: wave 2`, even when every lane is blocked or waiting. Then post each BLOCKER, re-read QUESTIONS every few minutes, and resume the moment an ANSWER, ORDER or RESULT appears. A blocked or idle chat waits; it never ends.
 
 Start now: setup, then all three lanes at once, reviews first.
 ```
