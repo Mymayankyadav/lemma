@@ -4,17 +4,27 @@
 begin;
 create extension if not exists pgtap;
 set local search_path = public, extensions, pg_temp;
-select plan(47);
+select plan(61);
 
 select is((select relpersistence::text from pg_class where oid='lemma_life.private_companion_items'::regclass),'u','private table is unlogged');
 select ok((select relrowsecurity from pg_class where oid='lemma_life.private_companion_items'::regclass),'RLS enabled');
 select is((select count(*)::integer from pg_policies where schemaname='lemma_life' and tablename='private_companion_items'),0,'no RLS policy grants access');
-select ok(not exists(select 1 from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p
+select ok(not exists(select 1 from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
   where has_table_privilege('anon','lemma_life.private_companion_items',p)),'anon cannot touch private table');
-select ok(not exists(select 1 from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p
+select ok(not exists(select 1 from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
   where has_table_privilege('authenticated','lemma_life.private_companion_items',p)),'authenticated cannot touch private table');
-select ok(not exists(select 1 from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p
+select ok(not exists(select 1 from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
   where has_table_privilege('service_role','lemma_life.private_companion_items',p)),'service role must use RPCs');
+
+-- Verify effective table ACLs on the additional live-only tables as well.
+select ok(not exists(select 1 from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
+  where has_table_privilege('anon','lemma_life.private_companion_closures',p)),'anon cannot access the close barrier');
+select ok(not exists(select 1 from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
+  where has_table_privilege('authenticated','lemma_life.private_companion_closures',p)),'authenticated cannot access the close barrier');
+select ok(not exists(select 1 from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
+  where has_table_privilege('anon','lemma_life.private_companion_audit',p)),'anon cannot access audit');
+select ok(not exists(select 1 from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
+  where has_table_privilege('authenticated','lemma_life.private_companion_audit',p)),'authenticated cannot access audit');
 
 create temp table os_l66_test (
   owner_id uuid, other_id uuid, owner_session uuid, device_id uuid, device_key_id uuid, key_id text,
@@ -131,6 +141,37 @@ update lemma_life.private_companion_items i set created_at=statement_timestamp()
 select lemma_life.sweep_private_companion();
 select is((select count(*)::integer from lemma_life.private_companion_items i join os_l66_test f on (i.owner_id,i.session_id)=(f.owner_id,f.session_id)),0,'sweep removes expired rows');
 delete from lemma_life.private_companion_closures c using os_l66_test f where (c.owner_id,c.session_id)=(f.owner_id,f.session_id);
+
+-- A claimed Private turn may have no captures. The successful empty page
+-- still needs a categorical audit row without any content fields.
+create temp table os_l66_empty as select f.*,gen_random_uuid() as empty_turn,
+  null::jsonb as claim,null::jsonb as empty_page,0::integer as audit_before from os_l66_test f;
+grant select,update on os_l66_empty to service_role;
+set local role service_role;
+update os_l66_empty f set allowed=public.private_companion_put(f.owner_id,f.owner_session,f.session_id,f.device_id,f.generation,null,
+  f.key_id,decode(repeat('21',32),'hex'),'tab1',f.empty_turn,'handoff_turn',
+  jsonb_set(jsonb_set(jsonb_set(f.turn_payload,'{content,turn_id}',to_jsonb(f.empty_turn)),
+    '{content,capture_ids}','[]'::jsonb),'{code}','"OAB-AAA"'),null);
+reset role;
+select ok((select allowed from os_l66_empty),'zero-capture Private turn admitted');
+set local role service_role;
+update os_l66_empty f set claim=public.private_companion_read(f.owner_id,f.oauth_id,f.oauth_session,
+  extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,gen_random_uuid(),'turn','{"code":"OAB-AAA"}');
+reset role;
+select ok((select claim#>>'{value,turn,state}'='claimed' from os_l66_empty),'zero-capture Private turn claimed');
+update os_l66_empty f set audit_before=(select count(*)::integer from lemma_life.private_companion_audit a
+  where a.owner_id=f.owner_id and a.kind='captures' and a.operation='read' and a.outcome='done');
+set local role service_role;
+update os_l66_empty f set empty_page=public.private_companion_read(f.owner_id,f.oauth_id,f.oauth_session,
+  extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,gen_random_uuid(),'captures',
+  jsonb_build_object('since',f.claim#>>'{value,since}'));
+reset role;
+select ok((select empty_page#>'{value,captures}'='[]'::jsonb
+  and empty_page#>>'{value,has_more}'='false' from os_l66_empty),'zero-capture Private page succeeds');
+select is((select count(*)::integer-f.audit_before from lemma_life.private_companion_audit a
+  cross join os_l66_empty f where a.owner_id=f.owner_id and a.kind='captures'
+    and a.operation='read' and a.outcome='done'),1,'empty page writes exactly one categorical read audit');
+
 -- Mixed hand-off: three durable Personal slots and two live Private slots,
 -- with the page break falling immediately before the second Private capture.
 create temp table os_l66_mixed as select f.*,gen_random_uuid() as mixed_turn,
@@ -206,6 +247,74 @@ select is((select result->>'code' from os_l66_mixed),'refused','expired Private 
 select is((select result#>>'{details,gone}' from os_l66_mixed),'true','expired direct read reports gone');
 select ok(not exists(select 1 from public.life_owner_captures c join os_l66_mixed f
   on c.id in (f.private_a,f.private_b)),'no Private capture in durable capture table');
+
+-- Ordinary attached capture list: 52 total items (51 Personal, one Private)
+-- require a merged first page and a coherent Personal-only second page.
+create temp table os_l66_attached as select f.*,gen_random_uuid() as attached_session,
+  gen_random_uuid() as personal_capture,gen_random_uuid() as private_capture,
+  null::jsonb as first_list,null::jsonb as legacy_second,null::jsonb as private_second from os_l66_test f;
+grant select,update on os_l66_attached to service_role;
+insert into public.life_browser_sessions(user_id,id,device_id,device_key_id,generation,mode,client_id,task,state,expires_at)
+  select owner_id,attached_session,device_id,device_key_id,generation,'drive',client_id,
+    'OS-L66 attached list','active',clock_timestamp()+interval '20 minutes' from os_l66_attached;
+insert into lemma_life.browser_attachment_versions(user_id,session_id,version)
+  select owner_id,attached_session,1 from os_l66_attached;
+insert into lemma_life.browser_bindings(user_id,session_id,client_id,scope,grant_id,attachment_version)
+  select owner_id,attached_session,client_id,'life.browser',grant_id,1 from os_l66_attached;
+insert into lemma_life.cobrowse_access_requests(user_id,request_id,auth_session_id)
+  select f.owner_id,g.request_id,f.oauth_session from os_l66_attached f
+    join public.life_grants g on (g.user_id,g.id)=(f.owner_id,f.grant_id);
+insert into lemma_life.mcp_approval_devices(user_id,request_id,device_id,device_key_id)
+  select f.owner_id,g.request_id,f.device_id,f.device_key_id from os_l66_attached f
+    join public.life_grants g on (g.user_id,g.id)=(f.owner_id,f.grant_id);
+set local role service_role;
+update os_l66_attached f set allowed=public.life_cobrowse_record_capture(f.owner_id,f.owner_session,
+  f.attached_session,f.device_id,f.generation,1,f.key_id,
+  (f.capture->'content')||jsonb_build_object('capture_id',f.personal_capture,'session_id',f.attached_session,
+    'private',false),decode(repeat('31',32),'hex'));
+reset role;
+select ok((select allowed from os_l66_attached),'Personal capture admitted via attached RPC');
+set local role service_role;
+update os_l66_attached f set allowed=public.private_companion_put(f.owner_id,f.owner_session,f.attached_session,
+  f.device_id,f.generation,1,f.key_id,decode(repeat('32',32),'hex'),'tab1',f.private_capture,'capture',
+  jsonb_set(jsonb_set(f.capture,'{content,capture_id}',to_jsonb(f.private_capture)),
+    '{content,session_id}',to_jsonb(f.attached_session)),null);
+reset role;
+select ok((select allowed from os_l66_attached),'live Private capture admitted on same attachment');
+insert into public.life_owner_captures(id,owner_id,session_id,kind,url,title,meta,created_at,expires_at,attachment_version,upload_sha256)
+select gen_random_uuid(),f.owner_id,f.attached_session,'selection','https://example.invalid/list',
+  'Synthetic Personal list item','{}'::jsonb,i.created_at+n*interval '1 millisecond',
+  i.created_at+n*interval '1 millisecond'+interval '24 hours',1,decode(repeat('33',32),'hex')
+from os_l66_attached f join lemma_life.private_companion_items i
+  on (i.owner_id,i.id)=(f.owner_id,f.private_capture) cross join generate_series(1,50) n;
+set local role service_role;
+update os_l66_attached f set first_list=public.private_companion_read(f.owner_id,f.oauth_id,f.oauth_session,
+  extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,gen_random_uuid(),'captures','{}'::jsonb);
+reset role;
+select ok((select jsonb_array_length(first_list#>'{value,captures}')=50
+  and first_list#>>'{value,has_more}'='true'
+  and exists(select 1 from jsonb_array_elements(first_list#>'{value,captures}') c
+    where c->>'capture_id'=personal_capture::text and c->>'private'='false')
+  and exists(select 1 from jsonb_array_elements(first_list#>'{value,captures}') c
+    where c->>'capture_id'=private_capture::text and c->>'live_only'='true')
+  from os_l66_attached),'ordinary attached page contains Personal plus Private');
+set local role service_role;
+update os_l66_attached f set private_second=public.private_companion_read(f.owner_id,f.oauth_id,f.oauth_session,
+  extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,gen_random_uuid(),'captures',
+  jsonb_build_object('since',f.first_list#>>'{value,since}'));
+update os_l66_attached f set legacy_second=public.life_cobrowse_read(f.owner_id,f.oauth_id,f.oauth_session,
+  extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,gen_random_uuid(),'captures',
+  jsonb_build_object('since',f.first_list#>>'{value,since}'));
+reset role;
+select ok((select private_second->>'miss'='true'
+  and jsonb_array_length(legacy_second#>'{value,captures}')=2
+  and legacy_second#>>'{value,has_more}'='false'
+  and (legacy_second#>>'{value,since}')::timestamptz>(first_list#>>'{value,since}')::timestamptz
+  and not exists(select 1 from jsonb_array_elements(legacy_second#>'{value,captures}') c
+    join lateral jsonb_array_elements(first_list#>'{value,captures}') p
+      on c->>'capture_id'=p->>'capture_id')
+  from os_l66_attached),'next page preserves remaining Personal captures and cursor');
+
 set local role service_role;
 update os_l66_test f set allowed=public.private_companion_put(f.owner_id,f.owner_session,f.session_id,f.device_id,f.generation,null,
   f.key_id,decode(repeat('01',32),'hex'),'tab1',f.capture_id,'capture',f.capture,null);
@@ -216,6 +325,31 @@ select ok(not exists(select 1 from lemma_life.private_companion_audit a join os_
   where to_jsonb(a)::text like '%SYNTHETIC-PRIVATE-%' or to_jsonb(a)::text like '%private-path%'),'audit never contains private text, title or URL path');
 select ok(exists(select 1 from lemma_life.private_companion_audit a join os_l66_test f on a.owner_id=f.owner_id
   where a.kind='capture' and a.operation='put' and a.outcome='done' and a.site_domain='example.invalid'),'audit has only categorical metadata and domain');
+
+-- A revoked grant cleans every Private tab of that session synchronously,
+-- including a sibling tab not directly carrying the grant.
+create temp table os_l66_revoke as select f.*,gen_random_uuid() as revoked_session,
+  gen_random_uuid() as unrelated_session,gen_random_uuid() as linked_item,
+  gen_random_uuid() as sibling_item,gen_random_uuid() as unrelated_item from os_l66_test f;
+insert into lemma_life.private_companion_items(owner_id,session_id,device_id,device_key_id,generation,
+  attached_grant_id,tab_ref,id,kind,payload,upload_sha256,created_at,expires_at)
+select f.owner_id,case when n=3 then f.unrelated_session else f.revoked_session end,
+  f.device_id,f.device_key_id,f.generation,case when n=1 then f.grant_id else null end,
+  case when n=2 then 'tab2' else 'tab1' end,
+  case n when 1 then f.linked_item when 2 then f.sibling_item else f.unrelated_item end,
+  'capture','{}'::jsonb,decode(repeat('34',32),'hex'),
+  statement_timestamp(),statement_timestamp()+interval '30 minutes'
+from os_l66_revoke f cross join generate_series(1,3) n;
+select is((select count(*)::integer from lemma_life.private_companion_items i join os_l66_revoke f
+  on (i.owner_id,i.session_id)=(f.owner_id,f.revoked_session)),2,'two Private tabs staged for revocation');
+update public.life_grants g set revoked_at=clock_timestamp() from os_l66_revoke f
+  where (g.user_id,g.id)=(f.owner_id,f.grant_id);
+select ok((select not exists(select 1 from lemma_life.private_companion_items i
+    where (i.owner_id,i.session_id)=(f.owner_id,f.revoked_session))
+  and exists(select 1 from lemma_life.private_companion_items i
+    where (i.owner_id,i.session_id)=(f.owner_id,f.unrelated_session))
+  from os_l66_revoke f),'grant revocation deletes sibling tabs before transaction ends');
+
 -- Conservative audit-domain module: longest recognized suffix wins.
 select is(lemma_life.private_companion_audit_domain('courses.example.com'),'example.com','single-label suffix drops subdomains');
 select is(lemma_life.private_companion_audit_domain('example.org'),'example.org','already registrable domain is retained');

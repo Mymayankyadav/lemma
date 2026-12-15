@@ -25,6 +25,8 @@ create unlogged table lemma_life.private_companion_items (
   page_base timestamptz,
   primary key (owner_id,id)
 );
+revoke insert, update, delete, truncate on lemma_life.private_companion_items from anon, authenticated;
+revoke all on lemma_life.private_companion_items from anon, authenticated, service_role;
 alter table lemma_life.private_companion_items enable row level security;
 create index private_companion_items_session_idx on lemma_life.private_companion_items(owner_id,session_id,tab_ref);
 create index private_companion_items_expiry_idx on lemma_life.private_companion_items(expires_at);
@@ -41,6 +43,8 @@ create unlogged table lemma_life.private_companion_closures (
   cutoff timestamptz not null,
   primary key(owner_id,session_id,tab_ref)
 );
+revoke insert, update, delete, truncate on lemma_life.private_companion_closures from anon, authenticated;
+revoke all on lemma_life.private_companion_closures from anon, authenticated, service_role;
 alter table lemma_life.private_companion_closures enable row level security;
 
 -- Only categorical metadata. Do not copy request JSON, IDs, digests, URLs, or images.
@@ -53,6 +57,8 @@ create table lemma_life.private_companion_audit (
   site_domain text not null check (site_domain='omitted' or (length(site_domain) <= 253
     and site_domain ~ '^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'))
 );
+revoke insert, update, delete, truncate on lemma_life.private_companion_audit from anon, authenticated;
+revoke all on lemma_life.private_companion_audit from anon, authenticated, service_role;
 alter table lemma_life.private_companion_audit enable row level security;
 
 -- OS-L66 audit-domain module: one deliberately conservative suffix table.
@@ -354,6 +360,9 @@ declare
   entry jsonb;
   is_personal boolean := false;
   gone boolean := false;
+  listed record;
+  list_grant uuid;
+  has_private boolean := false;
 begin
   if current_setting('role',true) is distinct from 'service_role' then return '{"code":"denied"}'; end if;
   audit_kind := case when p_op='turn' then 'handoff_turn' else p_op end;
@@ -376,7 +385,10 @@ begin
     if p_args-'code'<>'{}'::jsonb or (p_args->>'code' ~ '^[A-Z0-9]{3}-[A-Z0-9]{3}$') is not true then
       perform lemma_life.private_companion_log(p_owner,audit_kind,'read','refused',null); return '{"code":"refused"}';
     end if;
-    if p_args->>'code' !~ '^[IO01]' then return '{"miss":true}'; end if;
+    if p_args->>'code' !~ '^[IO01]' then
+      perform lemma_life.private_companion_log(p_owner,audit_kind,'read','miss',null);
+      return '{"miss":true}';
+    end if;
     grant_id := lemma_life.mcp_grant(actor,'life.browser',p_auth_session);
     if grant_id is null then outcome := 'denied';
     elsif not lemma_life.cobrowse_take_turn_attempt(p_owner,clock_timestamp()) then outcome := 'budget_exceeded';
@@ -440,6 +452,7 @@ begin
           outcome:='done';
         end if;
       elsif exists(select 1 from public.life_owner_captures c where (c.owner_id,c.id)=(p_owner,(p_args->>'capture_id')::uuid)) then
+        perform lemma_life.private_companion_log(p_owner,audit_kind,'read','miss',null);
         return '{"miss":true}'; -- positively identified Personal capture only
       else
         -- Unknown and deleted IDs have the same response; never probe the
@@ -467,18 +480,14 @@ begin
         return '{"code":"refused","details":{"gone":true}}';
       end if;
       pos:=round(extract(epoch from since_at-handoff.page_base)*1000000)::integer;
-    elsif since_at is null then
-      select t.* into handoff from lemma_life.private_companion_items t
-        where t.owner_id=p_owner and t.kind='handoff_turn'
-          and (t.claimed_client_id,t.claimed_auth_session)=(actor.id,p_auth_session)
-          and lemma_life.private_companion_current(t)
-          and lemma_life.grant_allows(p_owner,actor.id,t.claimed_grant_id,'life.browser',actor.oauth_client_id,p_auth_session)
-        order by t.page_base desc limit 1;
     end if;
     if handoff.id is not null then
       grant_id:=handoff.claimed_grant_id;
       total:=jsonb_array_length(handoff.payload#>'{content,capture_ids}');
-      if pos>total then return '{"code":"refused"}'; end if;
+      if pos>total then
+        perform lemma_life.private_companion_log(p_owner,'captures','read','refused',null);
+        return '{"code":"refused"}';
+      end if;
       -- The ordinal, not the number of extant items, advances the page.
       -- Keep the missing item's original slot; no alternate-store lookup.
       for ordinal in pos+1..least(pos+4,total) loop
@@ -510,26 +519,58 @@ begin
         'since',lemma_life.cobrowse_wire_time(handoff.page_base+pos*interval '1 microsecond'),'has_more',pos<total);
       outcome:='done';
     else
-    for i in select c.* from lemma_life.private_companion_items c
-      where c.owner_id=p_owner and c.kind in ('capture','owner_message') and c.created_at>coalesce(since_at,'-infinity')
-        and lemma_life.private_companion_grant(c,actor,p_auth_session) is not null
-      order by c.created_at,c.id limit 51 loop
+    -- The ordinary capture list is a chronological union of authorized
+    -- durable Personal captures and live-only Private items, not a replacement.
+    select exists(select 1 from lemma_life.private_companion_items c
+      where c.owner_id=p_owner and c.kind in ('capture','owner_message')
+        and c.created_at>coalesce(since_at,'-infinity'::timestamptz)
+        and lemma_life.private_companion_grant(c,actor,p_auth_session) is not null) into has_private;
+    if not has_private then
+      perform lemma_life.private_companion_log(p_owner,'captures','read','miss',null);
+      return '{"miss":true}'; -- original Personal-only route
+    end if;
+    select g.grant_id into list_grant from lemma_life.cobrowse_list_grant(actor,p_auth_session) g;
+    for listed in
+      select r.created_at,r.kind,r.wire,r.site_domain,r.grant_id
+      from (
+        select c.created_at,c.id,c.kind,lemma_life.private_companion_wire(c,false) as wire,
+          c.payload->>'site_domain' as site_domain,
+          lemma_life.private_companion_grant(c,actor,p_auth_session) as grant_id
+        from lemma_life.private_companion_items c
+        where c.owner_id=p_owner and c.kind in ('capture','owner_message')
+          and c.created_at>coalesce(since_at,'-infinity'::timestamptz)
+        union all
+        select c.created_at,c.id,'personal'::text,lemma_life.cobrowse_capture_wire(c,false),
+          null::text,g.grant_id
+        from public.life_owner_captures c
+        cross join lateral lemma_life.cobrowse_capture_grant(c,actor,p_auth_session) g
+        where list_grant is not null and c.owner_id=p_owner
+          and (c.pinned or c.expires_at>clock_timestamp())
+          and c.created_at>coalesce(since_at,'-infinity'::timestamptz)
+      ) r where r.grant_id is not null
+      order by r.created_at,r.id limit 51
+    loop
       if n=50 then more:=true; exit; end if;
-      grant_id := lemma_life.private_companion_grant(i,actor,p_auth_session);
-      if grant_id is null then continue; end if;
-      n:=n+1; last_at:=i.created_at;
-      if i.kind='capture' then captures:=captures||jsonb_build_array(lemma_life.private_companion_wire(i,false));
-      else messages:=messages||jsonb_build_array(lemma_life.private_companion_wire(i,false)); end if;
-      perform lemma_life.private_companion_log(p_owner,i.kind,'read','done',i.payload->>'site_domain');
+      n:=n+1; last_at:=listed.created_at;
+      if listed.kind in ('capture','personal') then
+        captures:=captures||jsonb_build_array(listed.wire);
+      else
+        messages:=messages||jsonb_build_array(listed.wire);
+      end if;
+      if listed.kind<>'personal' then
+        grant_id:=listed.grant_id;
+        perform lemma_life.private_companion_log(p_owner,listed.kind,'read','done',listed.site_domain);
+      end if;
     end loop;
-    if n=0 then return '{"miss":true}'; end if;
-    projected := jsonb_build_object('captures',captures,'messages',messages,'since',lemma_life.cobrowse_wire_time(last_at),'has_more',more);
+    projected := jsonb_build_object('captures',captures,'messages',messages,
+      'since',lemma_life.cobrowse_wire_time(coalesce(last_at,since_at)),'has_more',more);
     outcome := 'done';
     end if;
   end if;
-  if p_op<>'captures' then
-    perform lemma_life.private_companion_log(p_owner,audit_kind,'read',outcome,case when outcome='done' then i.payload->>'site_domain' else null end);
-  end if;
+  -- Audit every Private page, including a successful zero-capture page.
+  perform lemma_life.private_companion_log(p_owner,audit_kind,'read',outcome,
+    case when outcome<>'done' then null when p_op='captures' then handoff.payload->>'site_domain'
+      else i.payload->>'site_domain' end);
   if original_use.request_key is not null then
     if not is_personal or grant_id is distinct from original_use.grant_id then return '{"code":"refused"}'; end if;
   else

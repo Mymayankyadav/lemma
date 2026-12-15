@@ -202,7 +202,7 @@ test('mixed turn pages retain the signed capture order across a Personal/Private
       : [personalCapture,privateCapture,secondPrivate,secondPersonal],
       messages:[],since:next ? end : cursor,has_more:!next}},error:null};
   },storage:{from(){assert.fail('Turn lists must never open Storage');}}};
-  const first = await readCobrowse(db,oauth,id,{op:'captures'},signal);
+  const first = await readCobrowse(db,oauth,id,{op:'captures',since:'9026-12-08T10:00:00.000000Z'},signal);
   assert.deepEqual(first.value.captures,[personalCapture,privateCapture,secondPrivate,secondPersonal]);
   assert.equal(first.value.since,cursor);
   assert.equal(first.value.has_more,true);
@@ -214,7 +214,7 @@ test('mixed turn pages retain the signed capture order across a Personal/Private
   assert.deepEqual(gone.value.captures,[{capture_id:lastPrivate.capture_id,private:true,live_only:true,gone:true}]);
   assert.equal(gone.value.since,end);
   assert.equal(gone.value.has_more,false);
-  assert.deepEqual(calls,[{},{since:cursor},{since:cursor}]);
+  assert.deepEqual(calls,[{since:'9026-12-08T10:00:00.000000Z'},{since:cursor},{since:cursor}]);
 });
 
 test('missing Private RPC fails closed without legacy read or Storage', async () => {
@@ -226,4 +226,34 @@ test('missing Private RPC fails closed without legacy read or Storage', async ()
     },storage:{from(){assert.fail('Missing RPC must not open Storage');}}};
     assert.deepEqual(await readCobrowse(db,oauth,id,args,signal),{code:'refused'});
   }
+});
+
+
+test('ordinary attached list combines Personal and live Private, then resumes Personal pagination', async () => {
+  const oauth = {owner,client,session:authSession,expiresAt:2_000_000_000};
+  const firstSince = '2026-12-08T10:00:01.000000Z';
+  const nextSince = '2026-12-08T10:00:02.000000Z';
+  const personal = {...textCapture,capture_id:id};
+  const live = {...textCapture,private:true,live_only:true};
+  const next = {...textCapture,capture_id:'60000000-0000-4000-8000-000000000006'};
+  const calls = [];
+  const db = {async rpc(name,args) {
+    calls.push([name,args.p_args]);
+    if (name === 'private_companion_read') return {data:args.p_args.since ? {miss:true}
+      : {value:{private:true,live_only:true,captures:[personal,live],messages:[],
+        since:firstSince,has_more:true}},error:null};
+    assert.equal(name,'life_cobrowse_read');
+    assert.deepEqual(args.p_args,{since:firstSince});
+    return {data:{value:{captures:[next],since:nextSince,has_more:false}},error:null};
+  },storage:{from(){assert.fail('Capture list must not open Storage');}}};
+  const first = await readCobrowse(db,oauth,id,{op:'captures'},signal);
+  assert.deepEqual(first.value.captures,[personal,live]);
+  assert.equal(first.value.since,firstSince);
+  assert.equal(first.value.has_more,true);
+  const second = await readCobrowse(db,oauth,id,{op:'captures',since:firstSince},signal);
+  assert.deepEqual(second.value.captures,[next]);
+  assert.equal(second.value.since,nextSince);
+  assert.equal(second.value.has_more,false);
+  assert.deepEqual(calls.map(([name])=>name),
+    ['private_companion_read','private_companion_read','life_cobrowse_read']);
 });
