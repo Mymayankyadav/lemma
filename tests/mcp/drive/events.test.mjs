@@ -7,7 +7,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import schema from '../../../contracts/v2/drive-event.schema.json' with {type:'json'};
 import fixtures from '../../../contracts/v2/drive-event.fixtures.json' with {type:'json'};
 import manifest from '../../../contracts/manifest.json' with {type:'json'};
-import {driveEvents,eventBody,ownerQuestion} from '../../../supabase/functions/mcp/drive/events.ts';
+import {driveEvents,eventBody,ownerQuestion,phoneEvents} from '../../../supabase/functions/mcp/drive/events.ts';
 
 const caller = {owner:crypto.randomUUID(),client:crypto.randomUUID(),session:crypto.randomUUID(),expiresAt:Date.now()/1000|0};
 caller.expiresAt+=120;
@@ -38,7 +38,10 @@ test('worker source survives ask_owner, private notifications contain only the k
     assert.equal(args.p_client,caller.client);
     assert.equal(args.p_profile,'private');
     if(args.p_mentions.includes('worker')) return {error:{code:'42501'}};
-    return {data:{task,sequence:10,from:worker,to:['owner'],kind:args.p_body.kind,body:args.p_body,
+    const {tab_ref,...step}=args.p_body;
+    if(step.kind==='ask_owner') assert.deepEqual(args.p_body,{...fixtures.valid[1],kind:'ask_owner',tab_ref:'t1'});
+    const body=step.kind==='ask_owner'?{...step,kind:'question'}:step;
+    return {data:{task,sequence:10,from:worker,to:['owner'],kind:body.kind,body,
       profile:'private',tab_ref:'t1',transient:true}};
   }};
   const service=driveEvents(db,caller,signal,async notice=>{notices.push(notice);});
@@ -48,6 +51,19 @@ test('worker source survives ask_owner, private notifications contain only the k
   await assert.rejects(service.post(task,fixtures.valid[0],['worker'],active));
   assert.deepEqual(calls,Array(3).fill(['drive_task_member','drive_task_event_post']).flat());
   assert.deepEqual(notices,[{kind:'question'},{kind:'message'}]);
+});
+test('the signed phone refuses a missing or mismatched Companion carrier',()=>{
+  const body=fixtures.valid[1];
+  const payload={...body,kind:'ask_owner',tab_ref:'t1'};
+  const carrier={kind:'waiting_for_owner',payload};
+  const row={task,sequence:1,from:worker,to:['owner'],kind:body.kind,body,carrier,
+    profile:'private',tab_ref:'t1',transient:true};
+  assert.deepEqual(phoneEvents([row],task),[row]);
+  for(const change of [{carrier:null},{to:['main']},{tab_ref:'t2'},{transient:false},
+    {carrier:{...carrier,payload:{...payload,id:crypto.randomUUID()}}},
+    {carrier:{...carrier,payload:{...payload,choices:[...payload.choices].reverse()}}}]) {
+    assert.throws(()=>phoneEvents([{...row,...change}],task));
+  }
 });
 test('a chat cannot emit a trusted answer or assessment and Security cannot use the thread',async()=>{
   for(const role of ['security','worker','main']){
@@ -152,7 +168,7 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   if(!registry)await pg.exec('create table lemma_life.drive_device_capabilities(user_id uuid,device_id uuid,device_key_id uuid,reported_at timestamptz,request_id uuid,capabilities text[]); revoke insert, update, delete, truncate on lemma_life.drive_device_capabilities from anon,authenticated;');
   await rows("insert into lemma_life.drive_device_capabilities(user_id,device_id,device_key_id,reported_at,request_id,capabilities) values($1,$2,$3,now(),gen_random_uuid(),array['tab_profiles_v1','drive_task_v1'])",owner,device,key);
   const db={async rpc(name,args){
-    assert.ok(['drive_device_authority','drive_phone_action','drive_owner_apply','drive_claim_file','drive_phone_execution','drive_phone_workers','drive_security_status','drive_task_member','drive_security_policy','drive_security_nominate'].includes(name));
+    assert.ok(['drive_device_authority','drive_phone_action','drive_owner_apply','drive_claim_file','drive_phone_execution','drive_phone_workers','drive_security_status','drive_task_member','drive_task_event_post','drive_task_events_read','drive_security_policy','drive_security_nominate'].includes(name));
     const params=Object.keys(args).map((key,i)=>key+'=> $'+(i+1));
     const [result]=await rows('select public.'+name+'('+params.join(',')+') as data',...Object.values(args));
     return result;
@@ -197,6 +213,45 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   assert.equal(await phone('grant_scope',site),null);
   await assert.rejects(grant(site));
   assert.equal(await tab([]),true);
+  await t.test('Part M asks on the signed phone feed and routes only the signed answer to the worker',async()=>{
+    const principal=crypto.randomUUID();
+    await rows('insert into auth.oauth_clients(id) values($1)',principal);
+    await rows("insert into public.life_clients(user_id,oauth_client_id,label,status) values($1,$2,'Worker','active')",owner,principal);
+    const [{ref:author}]=await rows("insert into lemma_life.drive_task_participants(task_id,principal,role,display_name,state,joined,reports_to) select $1,$2,'worker','Worker','active',now(),m.id from lemma_life.drive_task_participants m where m.ref=$3 returning ref",id,principal,actor);
+    const notifications=[];
+    const worker=driveEvents(db,{...caller,client:principal},signal,async notice=>{notifications.push(notice);});
+    const main=driveEvents(db,caller,signal);
+    const q={...fixtures.valid[1],allow_text:false};
+    await assert.rejects(worker.post(task,{...q,question:'   '},[],active));
+    const sent=await worker.post(task,q,[],active);
+    assert.deepEqual(notifications,[{kind:'question'}]);
+    const [row]=await phone('events',{after:sent.sequence-1});
+    assert.equal(row.from,author);
+    assert.deepEqual(row.to,['owner']);
+    assert.equal(row.transient,true);
+    assert.deepEqual(row.carrier,{kind:'waiting_for_owner',payload:{...q,kind:'ask_owner',tab_ref:'t1'}});
+    const reply={...active,text:'Two',to:[],answer_to:row.carrier.payload.id};
+    for(const change of [{text:'Unknown'},{answer_to:crypto.randomUUID()},{to:[actor]},{profile:'personal'},{generation:2}]) {
+      await assert.rejects(phone('say',{...reply,...change}));
+    }
+    await phone('say',reply);
+    await assert.rejects(phone('say',reply));
+    const [answer]=await worker.read(task,sent.sequence);
+    assert.deepEqual(answer.to,[author]);
+    assert.equal(answer.from,'owner');
+    assert.deepEqual(answer.body,fixtures.valid[2]);
+    assert.deepEqual(answer.carrier,{kind:'owner_message',payload:{text:'Two',capture_ids:[],answer_to:q.id}});
+    assert.deepEqual(await phone('events',{after:sent.sequence-1}),[answer]);
+    assert.deepEqual(await main.read(task,sent.sequence-1),[]);
+    assert.deepEqual(await rows("select * from lemma_life.drive_task_events where task_id=$1",id),[]);
+    for(const store of ['lemma_life.cobrowse_question_delivery','lemma_life.cobrowse_owner_questions','public.life_browser_events']) {
+      assert.deepEqual(await rows('select * from '+store+' where session_id=$1',browser),[]);
+    }
+    await phone('tab',{tab_ref:'t1',generation:1,snapshot:null});
+    assert.deepEqual(await phone('events',{after:sent.sequence-1}),[]);
+    assert.deepEqual(await worker.read(task,sent.sequence-1),[]);
+    assert.equal(await tab([]),true);
+  });
   await assert.rejects(grant({...site,site:'https://other.example.org'}));
   assert.equal((await grant(site)).accepted,true);
   const allowed=async origin=>(await rows('select lemma_life.drive_site_scope_live(t,m.id,$1,$2) ok from lemma_life.drive_tasks t join lemma_life.drive_task_participants m on m.task_id=t.id where m.ref=$3',browser,origin,actor))[0].ok;

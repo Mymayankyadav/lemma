@@ -7,6 +7,7 @@ create table lemma_life.drive_task_events (
  sender text not null, recipients text[] not null,
  kind text not null check(kind in ('message','question','answer','report','participant','security_status','assessment','handover')),
  body jsonb not null check(jsonb_typeof(body)='object' and body->>'kind'=kind),
+ carrier jsonb, carrier_generation integer, carrier_version bigint,
  tab_ref text, profile text check(profile='personal'),
  created_at timestamptz not null default clock_timestamp(), expires timestamptz not null,
  primary key(task_id,sequence), check((tab_ref is null)=(profile is null))
@@ -110,15 +111,25 @@ begin
 end $schedule$;
 
 create view lemma_life.drive_event_feed with (security_invoker=true) as
- select task_id,sequence,sender,recipients,kind,body,tab_ref,profile,created_at,expires
- from lemma_life.drive_task_events where expires>clock_timestamp()
+ select task_id,sequence,sender,recipients,kind,body,tab_ref,profile,created_at,expires,carrier
+ from lemma_life.drive_task_events e where expires>clock_timestamp()
+ -- Keep Personal history in its own store, but never deliver an earlier
+ -- document's question to a replacement tab reusing this short tab ref.
+ and (e.carrier_generation is null or exists(
+  select 1 from lemma_life.drive_tasks task join lemma_life.drive_task_transient tab
+   on tab.task_id=task.id and tab.generation=task.generation and tab.category='tab'
+  where task.id=e.task_id and task.generation=e.carrier_generation and lemma_life.drive_live_session(task)
+   and tab.ref=e.tab_ref and tab.payload->>'profile'='personal' and tab.expires>clock_timestamp()
+   and (tab.payload->>'tab_version')::bigint=e.carrier_version))
  union all
  select x.task_id,x.ref::bigint,x.payload->>'sender',array(select jsonb_array_elements_text(x.payload->'recipients')),
- x.payload#>>'{body,kind}',x.payload->'body',x.tab_ref,'private',x.created_at,x.expires
+ x.payload#>>'{body,kind}',x.payload->'body',x.tab_ref,'private',x.created_at,x.expires,x.payload->'carrier'
  from lemma_life.drive_task_transient x join lemma_life.drive_tasks t on t.id=x.task_id
  where x.category='event' and x.expires>clock_timestamp() and x.generation=t.generation and lemma_life.drive_live_session(t)
  and exists(select 1 from lemma_life.drive_task_transient tab where tab.task_id=t.id and tab.category='tab'
-  and tab.ref=x.tab_ref and tab.expires>clock_timestamp() and tab.payload->>'profile'='private');
+  and tab.ref=x.tab_ref and tab.expires>clock_timestamp() and tab.payload->>'profile'='private'
+  and (x.payload#>>'{body,kind}' not in ('question','answer')
+   or x.payload->>'carrier_version'=tab.payload->>'tab_version'));
 
 -- Empty recipients means task-wide for non-workers. A worker's own messages
 -- always belong to that worker's job and cannot be routed to another worker.
@@ -135,8 +146,13 @@ begin
  return (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
   'task',t.ref,'sequence',sequence,'from',sender,'to',recipients,'kind',kind,'body',body,
   'tab_ref',tab_ref,'profile',profile,'transient',coalesce(profile='private',false),
-  'created_at',created_at,'expires',expires)) order by sequence),'[]'::jsonb)
- from (select * from lemma_life.drive_event_feed where task_id=t.id and sequence>p_after
+  'created_at',created_at,'expires',expires,
+  'carrier',case when p_client is null or kind='answer' then carrier end)) order by sequence),'[]'::jsonb)
+ from (select * from lemma_life.drive_event_feed e where task_id=t.id and sequence>p_after
+  and (p_client is not null or kind<>'question' or (
+   exists(select 1 from lemma_life.drive_task_participants a where a.task_id=t.id and a.ref=e.sender and a.state='active')
+   and not exists(select 1 from lemma_life.drive_event_feed answer where answer.task_id=t.id and answer.kind='answer'
+    and answer.body->>'answer_to'=e.body->>'id')))
   and (p_client is null or actor.ref=any(recipients) or actor.ref=sender
    or (cardinality(recipients)=0 and actor.role<>'worker'))
   order by sequence limit 100) visible);
@@ -151,9 +167,26 @@ returns jsonb language plpgsql security definer set search_path='' as $$
 declare
  t lemma_life.drive_tasks; actor lemma_life.drive_task_participants; question record;
  targets text[]:='{}'; candidates text[]; mention text; source text:='owner';
- seq bigint; deadline timestamptz; k text:=p_body->>'kind'; snapshot jsonb;
+ seq bigint; deadline timestamptz; k text:=p_body->>'kind'; snapshot jsonb; delivery jsonb;
 begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
+ -- Part M delivers one ask_owner step to the Owner. A Drive worker
+ -- has no authority over Main's attachment. Use the task's signed
+ -- phone feed and keep its delivery in the same store as the event.
+ if k='ask_owner' then
+  if (p_body->>'tab_ref') is distinct from p_tab or
+   p_body-array['kind','id','question','choices','allow_text','expires_in','tab_ref']<>'{}' or
+   not (p_body ?& array['id','question','choices','allow_text','expires_in']) or
+   jsonb_typeof(p_body->'choices')<>'array' or jsonb_typeof(p_body->'allow_text')<>'boolean' or
+   jsonb_typeof(p_body->'question')<>'string' or btrim(p_body->>'question')='' or
+   (p_body->>'id')::uuid::text is distinct from (p_body->>'id') or p_body->>'id' is null
+  then raise exception 'Invalid Companion question'; end if;
+  delivery:=jsonb_build_object('kind','waiting_for_owner','payload',p_body);
+  k:='question';
+  p_body:=(p_body-'tab_ref')||jsonb_build_object('kind',k);
+ elsif k='question' then
+  raise exception 'Expected Companion step';
+ end if;
  if p_client is not null then
   actor:=lemma_life.drive_task_actor(t.id,p_client);
   source:=actor.ref;
@@ -187,26 +220,37 @@ begin
    or (p_body->>'expires_in')::integer not between 1 and 1800 or jsonb_array_length(p_body->'choices')>3
    or (jsonb_array_length(p_body->'choices')=0 and not (p_body->>'allow_text')::boolean)
    or exists(select 1 from lemma_life.drive_event_feed where task_id=t.id and kind='question' and body->>'id'=p_body->>'id')
+   or exists(select 1 from lemma_life.drive_task_events where task_id=t.id and kind='question' and body->>'id'=p_body->>'id')
   then raise exception 'Invalid question'; end if;
   targets:=array['owner'];
   deadline:=least(deadline,clock_timestamp()+make_interval(secs=>(p_body->>'expires_in')::int));
  elsif k='answer' then
   select * into question from lemma_life.drive_event_feed where task_id=t.id and kind='question'
    and body->>'id'=p_body->>'answer_to';
-  if not found or question.tab_ref is distinct from p_tab or question.profile is distinct from p_profile
+  if not found or p_client is not null or question.tab_ref is distinct from p_tab or question.profile is distinct from p_profile
+   or question.carrier->>'kind' is distinct from 'waiting_for_owner'
+   or question.carrier#>>'{payload,id}' is distinct from p_body->>'answer_to'
+   or not exists(select 1 from lemma_life.drive_task_participants a where a.task_id=t.id and a.ref=question.sender and a.state='active')
+   or (cardinality(targets)>0 and targets<>array[question.sender])
    or (not (question.body->>'allow_text')::boolean and not exists(select 1 from jsonb_array_elements(question.body->'choices') c where c->>'label'=p_body->>'text'))
    or exists(select 1 from lemma_life.drive_event_feed where task_id=t.id and kind='answer' and body->>'answer_to'=p_body->>'answer_to')
   then raise exception 'Question unavailable'; end if;
   targets:=array[question.sender];
+  delivery:=jsonb_build_object('kind','owner_message','payload',
+   jsonb_build_object('text',p_body->>'text','answer_to',p_body->>'answer_to','capture_ids','[]'::jsonb));
  end if;
  seq:=nextval('lemma_life.drive_event_cursor');
  if p_profile='private' then
   deadline:=least(deadline,clock_timestamp()+interval '30 minutes');
   insert into lemma_life.drive_task_transient(task_id,generation,tab_ref,category,ref,payload,expires)
-   values(t.id,t.generation,p_tab,'event',seq::text,jsonb_build_object('sender',source,'recipients',targets,'body',p_body),deadline);
+   values(t.id,t.generation,p_tab,'event',seq::text,jsonb_build_object('sender',source,'recipients',targets,'body',p_body,
+    'carrier',delivery,'carrier_version',snapshot->'tab_version'),deadline);
  else
-  insert into lemma_life.drive_task_events(task_id,sequence,sender,recipients,kind,body,tab_ref,profile,expires)
-   values(t.id,seq,source,targets,k,p_body,p_tab,p_profile,deadline);
+  insert into lemma_life.drive_task_events(task_id,sequence,sender,recipients,kind,body,tab_ref,profile,expires,carrier,
+    carrier_generation,carrier_version)
+   values(t.id,seq,source,targets,k,p_body,p_tab,p_profile,deadline,delivery,
+    case when delivery is not null then p_generation end,
+    case when delivery is not null then (snapshot->>'tab_version')::bigint end);
  end if;
  return jsonb_build_object('task',t.ref,'sequence',seq,'from',source,'to',targets,'kind',k,'body',p_body,
   'tab_ref',p_tab,'profile',p_profile,'transient',coalesce(p_profile='private',false),'expires',deadline);
