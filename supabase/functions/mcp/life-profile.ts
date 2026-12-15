@@ -354,7 +354,11 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   if (!isObject(args)) return fail(-32602, 'Invalid tool call parameters');
   const browserArgs = name === 'browser_act' || name === 'browser_read'
     ? phoneBrowserArgs(name === 'browser_act' ? 'act' : String(args.op),args) : undefined;
-  const validArguments = !impreciseNumbers &&
+  // Preserve the legacy proof parser for outstanding receipts. New requests
+  // can never combine a secure fill with any other action.
+  const mixedFill = name === 'browser_act' && Array.isArray(args.steps) && args.steps.length > 1 &&
+    args.steps.some(step => isObject(step) && Object.hasOwn(step,'secure_fill'));
+  const validArguments = !impreciseNumbers && !mixedFill &&
     (browserArgs?.protocol_version !== 3 || await profile.browserV3Enabled?.(caller,req.signal).catch(() => false) === true) &&
     (name === 'research' ? validResearchInput(args) : matchesInput(lifeTools[name].inputSchema,args)) &&
     (name !== 'browser_act' || browserArgs !== null);
@@ -370,6 +374,7 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     }
     if (admission === 'rate_limited') return result(toolContent({code:'budget_exceeded',
       message:'Too many Life tool calls. Try again in one minute.',retryAfterSec:60},true));
+    if (mixedFill) return result(toolContent({code:'refused',message:'Send secure_fill alone in a separate browser_act call.'},true));
     if (admission === 'invalid_arguments') return result(toolContent({code:'invalid_arguments',
       message:impreciseNumbers?.message ?? 'Invalid tool arguments. Check the tool input schema.'},true));
     if (!validArguments) throw new Error('Invalid Life admission receipt');

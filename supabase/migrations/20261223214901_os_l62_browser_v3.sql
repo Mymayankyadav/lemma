@@ -248,6 +248,8 @@ begin
       elsif p_op = 'act' then
         steps := jsonb_array_length(args->'steps');
         if session.mode <> 'drive' then outcome := 'denied';
+        elsif v3 and exists (select 1 from jsonb_array_elements(args->'steps') a(step)
+          where step->>'kind' = 'secure_fill') then outcome := 'refused';
         elsif exists (select 1 from lemma_life.browser_owner_waits w join lemma_life.browser_calls b using (user_id,request_key)
           left join lemma_life.browser_call_steps v2 using (user_id,request_key)
           join public.life_device_commands c on (c.user_id,c.id) = (b.user_id,b.command_id)
@@ -481,16 +483,33 @@ end
 $$;
 
 
--- The service derives these families from receiptFamily, never from tool input.
-create function public.life_browser_begin(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
+-- Distinct RPC avoids overload ambiguity in PostgREST. The service
+-- derives the six receipt families. Verify their correspondence here before
+-- invoking the common supervised path, without substituting device steps.
+create function public.life_browser_begin_v3(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
   p_request_key uuid,p_tool text,p_op text,p_session uuid,p_args jsonb,p_wait_ms integer,p_families text[])
-returns jsonb language sql security definer set search_path = '' as $$
-  select public.life_browser_begin(p_owner,p_oauth_client,p_auth_session,p_expires_at,p_request_key,p_tool,p_op,
-    p_session,p_args || jsonb_build_object('_families',p_families),p_wait_ms)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare expected text[];
+begin
+  if p_tool is distinct from 'browser_act' or p_op is distinct from 'act'
+    or p_args->'protocol_version' is distinct from '3'::jsonb or jsonb_typeof(p_args->'steps') is distinct from 'array'
+    then raise exception 'Invalid v3 batch' using errcode='22023'; end if;
+  select array_agg(case
+    when step->>'kind' in ('navigate','go','back','forward','reload','tab_open','tab_switch','tab_close') then 'navigate'
+    when step->>'kind' in ('click','tap','drag','check') then 'click'
+    when step->>'kind' in ('fill_text','type_focused','key') then 'fill_text'
+    when step->>'kind' in ('scroll','scroll_at','wait') then 'scroll'
+    when step->>'kind'='select' then 'select' end order by n)
+    into expected from jsonb_array_elements(p_args->'steps') with ordinality a(step,n);
+  if expected is null or array_position(expected,null) is not null or p_families is distinct from expected
+    then raise exception 'Invalid receipt family' using errcode='22023'; end if;
+  return public.life_browser_begin(p_owner,p_oauth_client,p_auth_session,p_expires_at,p_request_key,p_tool,p_op,
+    p_session,p_args || jsonb_build_object('_families',p_families),p_wait_ms);
+end
 $$;
-revoke all on function public.life_browser_begin(uuid,uuid,uuid,bigint,uuid,text,text,uuid,jsonb,integer,text[])
+revoke all on function public.life_browser_begin_v3(uuid,uuid,uuid,bigint,uuid,text,text,uuid,jsonb,integer,text[])
   from public,anon,authenticated,service_role;
-grant execute on function public.life_browser_begin(uuid,uuid,uuid,bigint,uuid,text,text,uuid,jsonb,integer,text[]) to service_role;
+grant execute on function public.life_browser_begin_v3(uuid,uuid,uuid,bigint,uuid,text,text,uuid,jsonb,integer,text[]) to service_role;
 
 create or replace function public.life_browser_poll(p_owner uuid,p_request_key uuid)
 returns jsonb language sql stable security definer set search_path = '' as $$

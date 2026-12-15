@@ -164,7 +164,8 @@ test('a signed and released unsupported_step carries the phone-update message', 
   const calls = [];
   const db = {async rpc(name,args) {
     calls.push(name);
-    if (name === 'life_browser_begin') {
+    if (name === 'life_browser_begin_v3') {
+      assert.deepEqual(args.p_families,['scroll']);
       assert.deepEqual(args.p_args,{protocol_version:3,steps:command.args.steps});
       return {data:{command},error:null};
     }
@@ -175,7 +176,7 @@ test('a signed and released unsupported_step carries the phone-update message', 
   }};
   const response = await relayBrowser(db,caller,key,'browser_act',act([{wait:100}]),new AbortController().signal,
     {now:()=>0,wait:async()=>assert.fail('completed result does not wait')});
-  assert.deepEqual(calls,['life_browser_begin','life_browser_poll','life_browser_release']);
+  assert.deepEqual(calls,['life_browser_begin_v3','life_browser_poll','life_browser_release']);
   assert.equal(response.code,'refused');
   assert.equal(response.details.update_hint,unsupportedStepMessage);
   assert.equal(response.details.update_hint,'Lemma on the phone needs an update for this step');
@@ -183,7 +184,7 @@ test('a signed and released unsupported_step carries the phone-update message', 
 
 test('a v3 request is not released as an older command', async () => {
   const db = {async rpc(name,args) {
-    if (name === 'life_browser_begin') return {data:{command:v1Act},error:null};
+    if (name === 'life_browser_begin_v3') return {data:{command:v1Act},error:null};
     assert.equal(name,'life_browser_release');
     assert.equal(args.p_valid,false);
     return {data:{code:'refused'},error:null};
@@ -223,4 +224,35 @@ test('the actual Android map accepts tri-state controls on the last page',()=>{
   const result = {protocol_version:3,command_id:command.command_id,completed_at:'2026-12-03T10:01:00Z',
     outcome:'done',payload:a36};
   assert.ok(resultForBrowserCommand(command,result));
+});
+
+import {serveLife} from '../../../supabase/functions/mcp/life-profile.ts';
+test('a mixed secure fill never reaches the device queue and a lone fill keeps its legacy bytes',async()=>{
+  const resource='https://example.invalid/mcp/life',issuer='https://example.invalid/auth/v1';
+  const fill={secure_fill:{ref:'e2',kind:'code'}};
+  const queued=[];
+  const profile={enabled:true,resource,issuer,browserV3Enabled:async()=>true,registered:async()=>true,
+    verify:async()=>({sub:caller.owner,client_id:caller.client,session_id:caller.session,exp:caller.expiresAt,
+      aud:'authenticated',role:'authenticated',is_anonymous:false,iss:issuer}),
+    admit:async(_caller,_key,_op,valid)=>valid?'allowed':'invalid_arguments',recordDenial:async()=>true,
+    call:async(caller,key,tool,args,signal)=>relayBrowser({async rpc(name,params){
+      assert.equal(name,'life_browser_begin');
+      queued.push(JSON.stringify(params.p_args));
+      return {data:{code:'waiting_for_owner'},error:null};
+    }},caller,key,tool,args,signal)};
+  const call=async steps=>{
+    const response=await serveLife(new Request(resource,{method:'POST',
+      headers:{Authorization:'Bearer fixture.example.token','Content-Type':'application/json','MCP-Protocol-Version':'2025-11-25'},
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'browser_act',arguments:act(steps)}})}),profile);
+    const body=await response.json();
+    return JSON.parse(body.result.content[0].text);
+  };
+  for(const steps of [[fill,{click:'e1'}],[{wait:100},fill],[fill,fill]]) {
+    const result=await call(steps);
+    assert.equal(result.code,'refused');
+    assert.match(result.message,/send secure_fill alone/i);
+    assert.deepEqual(queued,[]);
+  }
+  assert.equal((await call([fill])).code,'waiting_for_owner');
+  assert.deepEqual(queued,['{"steps":[{"kind":"secure_fill","target_ref":"e2","fill_kind":"code"}]}']);
 });

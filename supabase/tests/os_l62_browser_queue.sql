@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public,extensions,pg_catalog;
-select plan(19);
+select plan(23);
 -- Synthetic active Drive seat and first-party phone. Exercise real RPCs
 -- against the queue, including the legacy database carrier constraints.
 create temp table seat as select gen_random_uuid() owner_id,gen_random_uuid() client_id,
@@ -34,8 +34,10 @@ insert into lemma_life.browser_bindings(user_id,session_id,client_id,scope,grant
 
 create function pg_temp.open_v3(k uuid,op text,args jsonb,families text[] default '{}')
 returns jsonb language sql as $$
-  select public.life_browser_begin(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,k,
-    case when op = 'act' then 'browser_act' else 'browser_read' end,op,session_id,args || '{"protocol_version":3}',20000,families)
+  select case when op='act' then public.life_browser_begin_v3(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,k,
+    'browser_act',op,session_id,args || '{"protocol_version":3}',20000,families) else
+    public.life_browser_begin(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,k,
+    'browser_read',op,session_id,args || '{"protocol_version":3}',20000) end
     from seat
 $$;
 create function pg_temp.finish_v3(k uuid,result jsonb)
@@ -58,6 +60,14 @@ select is(pg_temp.open_v3(snap,'snapshot','{"scope":"page","from":0}')#>>'{comma
 select is(pg_temp.finish_v3(snap,jsonb_build_object('kind','snapshot','document',jsonb_build_object(
   'session_id',session_id,'snapshot_ref','live-map','tab','t1','targets','[{"target_ref":"e6"}]'::jsonb)))
   #>>'{value,payload,document,targets,0,target_ref}','e1','allocate a fresh chat ref') from calls,seat;
+select ok(not has_function_privilege('authenticated','public.life_browser_begin_v3(uuid,uuid,uuid,bigint,uuid,text,text,uuid,jsonb,integer,text[])','EXECUTE'),
+ 'only the service can start a v3 act');
+select throws_ok($test$select pg_temp.open_v3(gen_random_uuid(),'act','{"steps":[{"kind":"wait","ms":100}]}',array['click'])$test$,
+ '22023','Invalid receipt family','a mismatched receipt family cannot be queued');
+select is(public.life_browser_begin(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,gen_random_uuid(),
+ 'browser_act','act',session_id,'{"protocol_version":3,"steps":[{"kind":"secure_fill","target_ref":"e1","fill_kind":"code"},
+ {"kind":"click","target_ref":"e1"}]}',20000)->>'code','refused','refuse a v3 secure fill even through the underlying RPC') from seat;
+select is((select count(*) from public.life_device_commands where kind='act'),0::bigint,'no mixed fill reached the queue');
 select is(pg_temp.open_v3(shot,'screenshot','{"marks":true}')#>>'{command,kind}','screenshot','command sent as screenshot') from calls;
 create temp table released as select pg_temp.finish_v3(shot,
  '{"kind":"screenshot","screenshot":{"id":"s8","width":40,"height":20,"tab":"t1","marks":[{"n":6,"target_ref":"e6"}]}}') reply from calls;
