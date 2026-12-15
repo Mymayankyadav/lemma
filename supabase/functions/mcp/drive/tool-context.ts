@@ -20,5 +20,18 @@ export async function driveContext(db: LifeDatabase,caller: OAuthCaller,tool: Dr
   const context=await driveRpc(db,'drive_chat_context',{...base,p_tab:args.tab_ref??null},signal);
   if (!isObject(context) || context.ref!==member.ref || context.role!==member.role ||
       context.generation!==args.generation || context.epoch!==member.epoch) throw new Error('Stale participant');
-  return {task,member,base,context};
+  // Preserve each service's validation and Storage sequencing, including its
+  // release checks. No downstream service RPC can use a freshly advanced
+  // generation or a replacement participant after this context was read.
+  const service: LifeDatabase = {
+    ...('storage' in db && {storage:db.storage}),
+    rpc(operation,input) {
+      const {p_owner,p_client,p_task,p_epoch:_epoch,p_generation:_generation,...params}=input;
+      if (operation!=='drive_file_upload_target' &&
+          (p_owner!==caller.owner || p_client!==caller.client || p_task!==task)) throw new Error('Wrong participant');
+      return db.rpc('drive_chat_perform',{...base,p_participant:member.ref,p_role:member.role,
+        p_operation:operation,p_args:params});
+    },
+  };
+  return {task,member,base,context,service};
 }

@@ -364,7 +364,12 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
     // Only the service's release receipt can name an image from the same
     // attachment. The recorder rechecks both the binding and the safe fields.
     if (v3 && final.record_steps === true && Array.isArray(queuedSteps)) {
-      const privateStep=final.private_step===true || result?.private_step===true;
+      // A signed terminal page does not identify the source of any action.
+      // Even one tab switch can cross a profile boundary. Keep older phones'
+      // detail only when neither the queue nor the payload identifies profiles.
+      const page=verified && isObject(observed.payload) ? observed.payload.page : null;
+      const privateStep=final.private_step===true || result?.private_step===true ||
+        result?.tab_profiles===true || (isObject(page) && 'profile' in page);
       const details=privateStep ? queuedSteps.map(step=>({kind:step.kind})) : queuedSteps;
       await recordStepDetails(db,caller.owner,key,details,signal,privateStep?null:final.screenshot_path);
     }

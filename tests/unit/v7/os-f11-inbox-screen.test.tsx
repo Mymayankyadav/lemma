@@ -10,6 +10,7 @@ import * as moneyLock from '../../../src/features/money/appLock';
 import * as moneyReveal from '../../../src/features/money/amountReveal';
 import * as ownerWrites from '../../../src/features/settings/v8/settingsOwnerWrite';
 import AiInbox from '../../../src/features/proposals/AiInbox';
+import type {SpendingAccount} from '../../../src/features/proposals/aiInboxModel';
 
 const owner='11111111-1111-4111-8111-111111111111',id='22222222-2222-4222-8222-222222222222';
 const capture='33333333-3333-4333-8333-333333333333';
@@ -21,18 +22,29 @@ const category:ApprovalInboxRow={request_id:'money:'+id,family:'money',kind:'cat
   transactions:[{entry_no:17,merchant:'Private bookshop',value_on:'2026-12-14',amount_minor:-45000,currency:'INR',
    categories:[{label:'Books',amount_minor:null}]}]}};
 let host:HTMLDivElement,root:Root,queries:QueryClient,locked:boolean,revealed:boolean,rows:ApprovalInboxRow[];
+let accounts:SpendingAccount[],accountStatus:'loading'|'error'|'ready',rpc:ReturnType<typeof vi.fn>,reloadAccounts:ReturnType<typeof vi.fn>;
+const accountId='44444444-4444-4444-8444-444444444444',secondAccount='55555555-5555-4555-8555-555555555555';
+const spending=(account?:string,key=id):ApprovalInboxRow=>({...category,request_id:'ai:'+key,kind:'spending',title:'Receipt spending',origin_label:'Mail',
+ preview:{family:'money',kind:'spending',id:key,payload:{merchant:'Kiosk 3',value_on:'2026-12-02',amount_minor:1000,
+  evidence:{kind:'receipt',fields:['amount','date','merchant']},...(account?{account_id:account}:{})},answer:null}});
 const readFilters:unknown[][]=[];
 
 beforeEach(()=>{
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.useFakeTimers({now});publishAuth({id:owner});
  window.history.replaceState(null,'','/?demo=0&flags=aiInbox,money,v8Look,v12Look');
  locked=false;revealed=true;rows=[category];readFilters.length=0;
+ accounts=[{id:accountId,label:'Owner wallet',archived:false},{id:secondAccount,label:'Owner bank',archived:false}];accountStatus='ready';reloadAccounts=vi.fn();
+ rpc=vi.fn(async(_name:string,args:Record<string,unknown>)=>{
+  rows=rows.map(row=>row.request_id===args.p_request_id?{...row,status:args.p_decision==='approve'?'approved':'rejected',decided_by:'owner'}:row);
+  return {data:{status:args.p_decision==='approve'?'approved':'rejected'},error:null};
+ });
  host=document.createElement('div');document.body.append(host);root=createRoot(host);
  queries=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:Infinity,networkMode:'always'}}});
  vi.spyOn(moneyLock,'useMoneyLocked').mockImplementation(()=>locked);
  vi.spyOn(moneyReveal,'useAmountsRevealed').mockImplementation(()=>revealed);
- vi.spyOn(moneyQueries,'useMoneySnapshot').mockReturnValue({data:{settings:{blurAmounts:true}}} as never);
- const db={from:(table:string)=>{
+ vi.spyOn(moneyQueries,'useMoneySnapshot').mockImplementation(()=>({data:{settings:{blurAmounts:true},accounts},
+  isSuccess:accountStatus==='ready',isError:accountStatus==='error',refetch:reloadAccounts} as never));
+ const db={rpc,from:(table:string)=>{
   const filters:unknown[][]=[];let start=0,end=99;
   const query={select:()=>query,order:()=>query,eq:(key:string,value:unknown)=>{filters.push(['eq',key,value]);return query;},
    neq:(key:string,value:unknown)=>{filters.push(['neq',key,value]);return query;},in:()=>query,
@@ -54,6 +66,12 @@ afterEach(async()=>{
 async function render(){
  await act(async()=>root.render(<QueryClientProvider client={queries}><MemoryRouter><AiInbox/></MemoryRouter></QueryClientProvider>));
  await act(async()=>{await vi.advanceTimersByTimeAsync(20);});
+}
+const button=(label:string)=>[...host.querySelectorAll('button')].find(item=>item.textContent===label);
+async function click(label:string){await act(async()=>{button(label)!.click();await vi.advanceTimersByTimeAsync(20);});}
+async function choose(value:string,index=0){
+ const select=host.querySelectorAll('select')[index];
+ await act(async()=>{select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));});
 }
 
 describe('OS-F11 categorise preview screen boundaries',()=>{
@@ -88,5 +106,64 @@ describe('OS-F11 categorise preview screen boundaries',()=>{
   expect(labels.filter(label=>label==='Dismiss')).toHaveLength(2);
   expect(labels).not.toContain('Approve both');expect(labels).not.toContain('Approve all');
   expect(readFilters).toContainEqual(['quick_captures',['eq','user_id',owner]]);
+ });
+});
+
+describe('OS-F11 spending account approval',()=>{
+ it('completes the existing missing-account receipt through the owner decision RPC',async()=>{
+  rows=[spending()];accounts.push({id:'archived',label:'Old account',archived:true});
+  await render();
+  const select=host.querySelector('select')!;
+  expect(select.value).toBe('');expect([...select.options].map(option=>option.text)).toEqual(['Choose an account','Owner wallet','Owner bank']);
+  expect(button('Approve')?.disabled).toBe(true);expect(button('Dismiss')?.disabled).toBe(false);
+  await choose(accountId);expect(button('Approve')?.disabled).toBe(false);
+  await click('Approve');
+  expect(rpc).toHaveBeenCalledExactlyOnceWith('approval_decide',{p_request_id:'ai:'+id,p_decision:'approve',p_edits:{account_id:accountId}});
+  expect(rows[0].status).toBe('approved');
+  expect(ownerWrites.settingsOwnerClient).toHaveBeenCalledWith(expect.objectContaining({owner}));
+ });
+ it('keeps missing, stale and unavailable accounts out of row and capture bulk approval',async()=>{
+  rows=[{...spending(accountId),origin_item_ref:'capture:'+capture},{...spending(undefined,owner),origin_item_ref:'capture:'+capture}];
+  await render();expect(button('Approve both')).toBeUndefined();
+  expect([...host.querySelectorAll('button')].filter(item=>item.textContent==='Approve').map(item=>item.disabled)).toEqual([false,true]);
+  accounts=[];await render();expect(button('Approve')?.disabled).toBe(true);
+  expect(host.textContent).toContain('Add an account');expect(button('Dismiss')?.disabled).toBe(false);
+  accountStatus='loading';await render();expect(host.textContent).toContain('Loading accounts');
+  expect(host.querySelector('select')?.disabled).toBe(true);expect(button('Approve')?.disabled).toBe(true);
+  expect(button('Dismiss')?.disabled).toBe(false);
+  accountStatus='error';await render();expect(host.textContent).toContain('Accounts could not load');
+  expect(host.querySelector('select')?.disabled).toBe(true);expect(button('Approve both')).toBeUndefined();
+  await click('Try again');expect(reloadAccounts).toHaveBeenCalledOnce();
+  await click('Dismiss');expect(rpc).toHaveBeenCalledExactlyOnceWith('approval_decide',{p_request_id:'ai:'+id,p_decision:'reject'});
+ });
+ it('never bulk-approves an original account while the owner is changing a row',async()=>{
+  rows=[{...spending(accountId),origin_item_ref:'capture:'+capture},{...spending(accountId,owner),origin_item_ref:'capture:'+capture}];
+  await render();expect(button('Approve both')).toBeDefined();
+  await choose(secondAccount);expect(button('Approve both')).toBeUndefined();
+  await choose('');expect(button('Approve both')).toBeUndefined();expect(button('Approve')?.disabled).toBe(true);
+  await choose(accountId);expect(button('Approve both')).toBeDefined();
+  await click('Edit fields');expect(button('Approve both')).toBeUndefined();
+  await click('Cancel edits');expect(button('Approve both')).toBeDefined();expect(rpc).not.toHaveBeenCalled();
+ });
+ it('rechecks the current account list before the second command in a bulk decision',async()=>{
+  rows=[{...spending(accountId),origin_item_ref:'capture:'+capture},{...spending(accountId,owner),origin_item_ref:'capture:'+capture}];
+  let release!:(result:unknown)=>void;
+  rpc.mockImplementationOnce(()=>new Promise(resolve=>{release=resolve;}));
+  vi.spyOn(window,'confirm').mockReturnValue(true);
+  await render();await click('Approve both');expect(rpc).toHaveBeenCalledTimes(1);
+  accounts=[];await render();
+  await act(async()=>{release({data:{status:'approved'},error:null});await vi.advanceTimersByTimeAsync(50);});
+  expect(rpc).toHaveBeenCalledTimes(1);expect(host.textContent).toContain('A decision could not be confirmed');
+ });
+ it('removes account choices and approval actions on Hide, lock and owner change',async()=>{
+  rows=[spending()];await render();await choose(accountId);
+  revealed=false;await render();expect(host.querySelector('select')).toBeNull();expect(host.textContent).not.toContain('Owner wallet');
+  expect(button('Approve')).toBeUndefined();expect(button('Dismiss')).toBeUndefined();
+  revealed=true;await render();expect(host.querySelector('select')?.value).toBe(accountId);
+  locked=true;await render();expect(host.querySelector('select')).toBeNull();expect(host.textContent).not.toContain('Kiosk 3');
+  locked=false;accounts=[{id:secondAccount,label:'Second owner wallet',archived:false}];
+  await act(async()=>publishAuth({id:capture}));await render();
+  expect(host.querySelector('select')?.value).toBe('');expect(host.textContent).not.toContain('Owner wallet');
+  expect(button('Approve')?.disabled).toBe(true);expect(rpc).not.toHaveBeenCalled();
  });
 });

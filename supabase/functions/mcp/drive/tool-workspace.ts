@@ -17,7 +17,7 @@ export function taskFiles(db:LifeDatabase,caller:OAuthCaller,signal:AbortSignal)
 export async function driveWorkspace(db:LifeDatabase,caller:OAuthCaller,_key:string,args:JsonObject,
   signal:AbortSignal):Promise<LifeCallResult> {
   try {
-    const {member,task,base,context}=await driveContext(db,caller,'drive_workspace',args,signal,
+    const {member,task,base,context,service}=await driveContext(db,caller,'drive_workspace',args,signal,
       ['main','reviewer','workspace','worker']);
     if (args.op==='propose_use') {
       if (member.role!=='main' && member.role!=='workspace') return denied;
@@ -25,15 +25,15 @@ export async function driveWorkspace(db:LifeDatabase,caller:OAuthCaller,_key:str
       // Frame and field are candidates only. The phone must classify
       // this exact proposal before any review, approval or claim.
       const frame=args.frame??'top';
-      const binding=await driveRpc(db,'drive_chat_use_binding',{...base,p_version:args.version,
+      const binding=await driveRpc(service,'drive_chat_use_binding',{...base,p_version:args.version,
         p_tab:args.tab_ref,p_field:args.field,p_frame:frame},signal);
       if (!isObject(binding) || binding.generation!==args.generation || binding.tab_ref!==args.tab_ref ||
           binding.field!==args.field || binding.frame!==frame) return denied;
-      const request=await driveDecisions(db,caller,signal).proposeUse(task,binding,
+      const request=await driveDecisions(service,caller,signal).proposeUse(task,binding,
         args.replace===undefined?undefined:driveRef(args.replace));
       return {value:request};
     }
-    const files=taskFiles(db,caller,signal);
+    const files=taskFiles(service,caller,signal);
     if (args.op==='read') return {value:await files.read(task,driveRef(args.version))};
     if (args.op==='versions') return {value:{versions:await files.list(task),untrusted:true}};
     if (args.op==='offer') return {value:await files.offer(task,{

@@ -1,3 +1,4 @@
+import {guardedOperation,transitionAt} from './drive-context-fixture.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {serveLife} from '../../../supabase/functions/mcp/life-profile.ts';
@@ -10,6 +11,7 @@ const fixture=(role='main',blocked=false)=>{
   const calls=[],member={kind:'participant',ref:'actor_00001',task:base.task_ref,role,display_name:'Writer',
     host_capabilities:[],state:'active',epoch:2,joined:'2026-12-12T00:00:00Z'};
   return {calls,async rpc(name,args){
+    [name,args]=guardedOperation(name,args,caller,member);
     calls.push({name,args});
     if(name==='drive_chat_create')return {data:{role:'main',task_ref:base.task_ref,generation:0}};
     if(name==='drive_chat_join')return {data:!blocked};
@@ -19,6 +21,12 @@ const fixture=(role='main',blocked=false)=>{
     if(name==='drive_chat_context')return {data:{...member,generation:blocked==='old'?4:3,public_brief:'A public brief',
       state:'active',pending_classifications:[{ref:'private_ref'}],phone:blocked!=='old-phone',tab:{ref:'t1',profile:'private'}}};
     if(name==='drive_task_events_read')return {data:[]};
+    if(name==='drive_task_event_post' && args.p_body.kind==='ask_owner'){
+      const {tab_ref,...body}=args.p_body;
+      assert.equal(tab_ref??null,args.p_tab);
+      return {data:{sequence:5,kind:'question',body:{...body,kind:'question'},task:base.task_ref,
+        from:member.ref,to:['owner'],profile:args.p_profile,transient:args.p_profile==='private'}};
+    }
     if(name==='drive_task_event_post')return {data:{sequence:5,kind:args.p_body.kind,body:args.p_body,task:base.task_ref,
       from:member.ref,to:[],profile:args.p_profile,transient:args.p_profile==='private'}};
     if(name==='drive_chat_request_worker')return {data:true};
@@ -67,6 +75,12 @@ test('task ops follow their verified roles, questions are bounded and reports ar
     if(input.op==='report') {
       assert.equal(result.value.event.body.trust,'reported_by_chat');
       assert.equal(result.value.event.body.source,'https://example.org/path');
+    }
+    if(input.op==='ask_owner'){
+      const wire=db.calls.find(c=>c.name==='drive_task_event_post').args.p_body;
+      assert.equal(wire.kind,'ask_owner');
+      assert.equal(wire.id,result.value.event.body.id);
+      assert.deepEqual(result.value.event.to,['owner']);
     }
     if(input.op==='status')assert.ok(!('pending_classifications' in result.value));
     if(input.op==='request_worker')assert.deepEqual(result.value,{status:'pending'});
@@ -123,4 +137,15 @@ test('catalogue and calls recheck driveTasks and all flag combinations fit the e
   assert.equal(called,1);
   enabled=false;
   assert.ok((await request('tools/list',{cursor:'drive-task'})).error);
+});
+test('generation and epoch changes after context prevent task-wide events and Security requests',async()=>{
+  for(const field of ['p_generation','p_epoch'])for(const [operation,input] of [
+    ['drive_task_events_read',calls[1]],['drive_task_event_post',calls[2]],['drive_task_event_post',calls[3]],
+    ['drive_task_event_post',calls[4]],['drive_chat_request_worker',calls[5]],['drive_security_policy',calls[6]],['drive_security_nominate',calls[6]],
+  ]){
+    const db=fixture(),changed=transitionAt(db,operation,field);
+    assert.deepEqual(await run(db,{...base,...input}),{code:'denied'});
+    changed();
+    assert.ok(!db.calls.some(call=>call.name===operation));
+  }
 });

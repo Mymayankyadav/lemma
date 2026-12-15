@@ -7,7 +7,7 @@ import {appointmentStatus,checkedCase} from './security-case.ts';
 import {questionFor} from './security-assess.ts';
 import {denyReasons,ownerReasons} from './security-route.ts';
 import {validBinding} from './decisions.ts';
-import {eventBody} from './events.ts';
+import {eventBody,ownerAnswer,phoneEvents} from './events.ts';
 import {driveRpc} from './records.ts';
 import {driveRef,isDriveRef} from './refs.ts';
 import {mintWorkspaceUpload,type WorkspaceUploadConfig} from './workspace-upload.ts';
@@ -110,7 +110,7 @@ function deviceArgs(op:string,args:JsonObject):JsonObject|null {
          ('answer_to' in args && !id(answer_to)) || (Object.keys(context).length &&
           (!bounded(context.tab_ref,128) || !['personal','private'].includes(String(context.profile)) ||
            !integer(context.generation)))) return null;
-      return {...context,to,body:eventBody(answer_to ? {kind:'answer',text,answer_to} : {kind:'message',text})};
+      return {...context,to,body:answer_to ? ownerAnswer(text,answer_to) : eventBody({kind:'message',text})};
     }
     case 'invite':
       if (args.role==='main') return keys(args,['role','inputs','output','reports_to']) &&
@@ -195,6 +195,7 @@ export async function applyDriveStatement(input:SignedInput,approval:boolean,con
   if (body.op==='read_by_claim') return claimFile(input,request,config?.baseUrl);
   const operation=execution?'drive_phone_execution':body.op==='invite'?'drive_phone_workers':'drive_phone_action';
   const result=await driveRpc(db,operation,request,signal);
+  if (body.op==='events') return phoneEvents(result,body.task);
   if (body.op==='status' && isObject(result)) {
     const security=await driveRpc(db,'drive_security_status',{p_owner:caller.p_owner,p_task:body.task,p_phone:body.device_id},signal);
     const pending=await driveRpc(db,'drive_phone_workers',request,signal);

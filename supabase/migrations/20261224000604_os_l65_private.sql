@@ -36,7 +36,13 @@ begin
    update lemma_life.drive_browser_handoff set payload=new.payload
     where (user_id,command_id)=(old.user_id,old.command_id) and (payload is null or payload=new.payload);
    if not found then raise exception 'Handoff unavailable' using errcode='42501'; end if;
-   new.private_step:=new.payload#>>'{page,profile}' is distinct from 'personal';
+   -- A terminal page describes only that page. An action may switch
+   -- profiles even in a one-step batch. Until the phone attests the
+   -- source of each step, minimize every profile-aware action.
+   new.private_step:=not exists(select 1 from lemma_life.browser_calls b
+    where (b.user_id,b.request_key)=(old.user_id,old.request_key)
+     and b.operation in ('snapshot','screenshot') and b.operation=new.payload->>'kind'
+     and new.payload#>>'{page,profile}'='personal');
    new.payload:=null;
   end if;
  end if;
@@ -135,6 +141,7 @@ create or replace function public.life_browser_poll(p_owner uuid,p_request_key u
 returns jsonb language sql stable security definer set search_path = '' as $$
   select coalesce((
     select case when r.command_id is not null then
+      (case when v.tab_profiles then '{"tab_profiles":true}'::jsonb else '{}'::jsonb end) ||
       (case when v.private_step then '{"private_step":true}'::jsonb else '{}'::jsonb end) ||
       jsonb_build_object('state','result','result',jsonb_build_object('outcome',r.outcome,'protocol_version',case when v.command_id is null then 1 else 3 end,
         'command_id',r.command_id,'completed_at',to_char(r.completed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),'payload',coalesce(h.payload,v.payload,r.payload)))

@@ -2,7 +2,8 @@
 // with psql, not a transcription of their assertions into JS. A disposable
 // PostgreSQL 17 container has no published port or production credentials.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
+import {verifyDriveChatLocks} from './fixtures/drive-chat-concurrency.mjs';
 import {randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -13,7 +14,8 @@ const root=new URL('../../../',import.meta.url);
 const container='lemma-os-l63-'+randomUUID();
 const docker=(args,options={})=>execFileSync('docker',['--host=unix:///var/run/docker.sock',...args],
  {encoding:'utf8',timeout:180000,maxBuffer:32*1024*1024,...options});
-const psql=input=>docker(['exec','-i',container,'psql','-XqAtw','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input});
+const psqlArgs=['exec','-i',container,'psql','-XqAtw','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'];
+const psql=input=>docker(psqlArgs,{input});
 const fixture=`
 create role anon nologin;
 create role authenticated nologin;
@@ -52,13 +54,13 @@ const suites=[
  ['os_l63_drive_tasks.sql',47],
  ['os_l63_drive_workspace.sql',65],
  ['os_l63_account_delete.sql',12],
- ['os_l64_drive_events.sql',16],
+ ['os_l64_drive_events.sql',35],
  ['os_l64_drive_decisions.sql',111],
  ['os_l64_security.sql',64],
- ['os_l65_chat.sql',13],
+ ['os_l65_chat.sql',30],
  ['os_l65_device_capabilities.sql',11],
- ['os_l65_private.sql',33],
- ['os_l65_workspace_checks.sql',38],
+ ['os_l65_private.sql',38],
+ ['os_l65_workspace_checks.sql',46],
 ];
 let started=false;
 try{
@@ -97,6 +99,8 @@ try{
   assert.ok(!assertions.some(line=>/#\s*(?:SKIP|TODO)\b/i.test(line)),file+' has no skipped assertions');
   console.log('PASS '+file+' '+expected+'/'+expected);
  }
+ await verifyDriveChatLocks(input=>docker(psqlArgs,{input,timeout:15_000}),
+  ()=>spawn('docker',['--host=unix:///var/run/docker.sock',...psqlArgs],{timeout:35_000}));
 }finally{
  if(started)docker(['stop',container]);
 }

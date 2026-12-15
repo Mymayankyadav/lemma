@@ -90,3 +90,28 @@ test('a Private action never submits URL, domain or typed values to the detail r
   assert.deepEqual(details,steps.map((step,index)=>({p_owner:owner,p_request_key:command,p_position:index+1,
     p_kind:step.kind,p_detail:{},p_screenshot_path:null})));
 });
+test('a final page never declassifies a profile-aware step or the applied prefix of a paused batch',async()=>{
+  for(const [source,target,paused] of [
+    ['private','personal',false],['personal','private',false],['private',undefined,true],
+  ]) {
+    const steps=[{kind:'go',url:'https://nested.site.example/'+source},{kind:'tab_switch',tab:'t2'}];
+    const details=[],act={...issued,kind:'act',args:{steps}};
+    const receipt={kind:'steps',...(target && {page:{...page,tab:'t2',profile:target}}),
+      results:steps.slice(0,paused?1:2).map((_,step_index)=>({step_index,outcome:'applied',
+        changed:{url:true,title:true,content:true},settled:true}))};
+    const outcome=paused?'paused':'done';
+    const db={async rpc(name,args){
+      if(name==='life_browser_begin_v3')return {data:{command:act}};
+      if(name==='life_browser_poll')return {data:{state:'result',tab_profiles:true,
+        result:{protocol_version:3,command_id:command,completed_at,outcome,payload:receipt}}};
+      if(name==='life_browser_release')return {data:{record_steps:true,screenshot_path:'not-for-audit',
+        ...(paused?{code:'paused'}:{value:{session,status:'done',payload:receipt}})}};
+      assert.equal(name,'life_browser_record_step_details');details.push(args);return {data:true};
+    }};
+    const reply=await relayBrowser(db,caller,command,'browser_act',{session,
+      steps:[{go:steps[0].url},{tab_switch:'t2'}]},signal);
+    assert.equal(paused?reply.code:reply.value.status,outcome);
+    assert.deepEqual(details,steps.map((step,index)=>({p_owner:owner,p_request_key:command,p_position:index+1,
+      p_kind:step.kind,p_detail:{},p_screenshot_path:null})));
+  }
+});

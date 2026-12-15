@@ -1,4 +1,6 @@
 import schema from '../../../../contracts/v2/drive-event.schema.json' with {type:'json'};
+import {phoneBrowserArgs,validBrowserViewStep} from '../browser-wire.ts';
+import {validOwnerMessage} from '../browser-cobrowse-wire.ts';
 import type {LifeDatabase} from '../life-gateway.ts';
 import type {OAuthCaller} from '../life-profile.ts';
 import {isObject, matchesInput, type InputSchema, type JsonObject} from '../life-schema.ts';
@@ -36,8 +38,49 @@ export function eventBody(input: JsonObject) {
 export function ownerQuestion(event: JsonObject) {
   if (!isObject(event.body) || event.body.kind !== 'question') throw new Error('Expected a question');
   const body = eventBody(event.body);
-  return {from:driveRef(event.from),step:{...body,kind:'ask_owner',
-    ...(event.tab_ref ? {tab_ref:event.tab_ref} : {})}};
+  const args = phoneBrowserArgs('act',{steps:[{...body,kind:'ask_owner',
+    ...(event.tab_ref !== undefined && event.tab_ref !== null ? {tab_ref:event.tab_ref} : {})}]});
+  if (!Array.isArray(args?.steps) || args.steps.length !== 1 || !isObject(args.steps[0]) ||
+      args.steps[0].kind !== 'ask_owner') throw new Error('Invalid Companion question');
+  return {from:driveRef(event.from),step:args.steps[0]};
+}
+
+export function ownerAnswer(text: unknown, answer_to: unknown) {
+  const message = {text,answer_to,capture_ids:[]};
+  if (!validOwnerMessage(message)) throw new Error('Invalid Companion answer');
+  return eventBody({kind:'answer',text:message.text,answer_to:message.answer_to});
+}
+
+// The signed phone consumes the registered Companion envelope. The task
+// body is a projection checked against the stored step. Never route
+// the step through a different participant's browser attachment.
+export function phoneEvents(rows:unknown, task:unknown) {
+  if (!Array.isArray(rows) || typeof task !== 'string') throw new Error('Invalid phone thread');
+  return rows.map(row=>{
+    if (!isObject(row) || row.task!==task) throw new Error('Invalid task delivery');
+    if (row.kind!=='question' && row.kind!=='answer') return row;
+    checkedEvent(row,task);
+    const carrier=row.carrier;
+    if (!isObject(carrier) || !isObject(carrier.payload) || !isObject(row.body) ||
+        Object.keys(carrier).length!==2) throw new Error('Invalid Companion delivery');
+    const payload=carrier.payload;
+    if (row.kind==='question') {
+      const {step,from}=ownerQuestion(row);
+      // The Part M schema closes all objects. Compare in wire-key order so
+      // database object ordering cannot affect the identity of a choice.
+      const keys=['kind','id','question','choices','label','allow_text','expires_in','tab_ref'];
+      if (carrier.kind!=='waiting_for_owner' || !Array.isArray(row.to) ||
+          row.to.length!==1 || row.to[0]!=='owner' || !validBrowserViewStep(payload) ||
+          JSON.stringify(step,keys)!==JSON.stringify(payload,keys)) {
+        throw new Error('Question delivery changed');
+      }
+      return {...row,from,carrier:{kind:'waiting_for_owner',payload}};
+    }
+    if (carrier.kind!=='owner_message' || row.from!=='owner' || !validOwnerMessage(payload) ||
+        payload.capture_ids.length || payload.tabs!==undefined || !payload.answer_to ||
+        payload.answer_to!==row.body.answer_to || payload.text!==row.body.text) throw new Error('Answer delivery changed');
+    return {...row,body:ownerAnswer(payload.text,payload.answer_to)};
+  });
 }
 
 function checkedEvent(row: unknown, task: string) {
@@ -65,11 +108,18 @@ export function driveEvents(db: LifeDatabase, caller: OAuthCaller, signal: Abort
         throw new Error('Drive post refused');
       }
       const body = eventBody(input);
+      // Send the actual single-step Part M wire to the task's Owner channel.
+      // The transaction binds the worker from live membership, registers and
+      // delivers this UUID, and keeps Private payloads in the unlogged store.
+      const wire=body.kind==='question'
+        ? ownerQuestion({from:member.ref,body,tab_ref:tab?.tab_ref}).step : body;
       // SQL resolves mentions to one active participant under the task lock.
       const row = checkedEvent(await driveRpc(db,'drive_task_event_post',{...driveCaller(caller,task),
-        p_body:body,p_mentions:mentions,p_tab:tab?.tab_ref ?? null,p_profile:tab?.profile ?? null,
+        p_body:wire,p_mentions:mentions,p_tab:tab?.tab_ref ?? null,p_profile:tab?.profile ?? null,
         p_generation:tab?.generation ?? null},signal),task);
-      if (row.from !== member.ref || !Array.isArray(row.to) || row.profile !== (tab?.profile ?? null)) {
+      if (row.from !== member.ref || !Array.isArray(row.to) || row.profile !== (tab?.profile ?? null) ||
+          (body.kind==='question' && (!isObject(row.body) || row.kind!=='question' ||
+            row.body.id!==wire.id || row.to.length!==1 || row.to[0]!=='owner'))) {
         throw new Error('Invalid event scope');
       }
       // Delivery is advisory. A transport outage must not cause a second post.

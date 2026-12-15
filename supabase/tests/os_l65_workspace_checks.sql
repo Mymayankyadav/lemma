@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions,pg_catalog;
-select plan(38);
+select plan(46);
 select gen_random_uuid() owner_id,gen_random_uuid() main_client,gen_random_uuid() workspace_client,
  gen_random_uuid() reviewer_client \gset
 insert into auth.users(id) values(:'owner_id');
@@ -20,9 +20,28 @@ update lemma_life.drive_task_participants set output_kind='derived',output_gener
 select public.drive_file_offer(:'owner_id',:'task_ref',:'main_client','notes',repeat('a',64),4,'text/plain','derived');
 select v.ref version_ref,v.staging_path,v.object_path,f.ref file_ref from lemma_life.drive_task_file_versions v
  join lemma_life.drive_task_files f on f.id=v.file_id where v.task_id=:'task_id' \gset
+select ref main_ref from lemma_life.drive_task_participants where task_id=:'task_id' and role='main' \gset
+select ref manager_ref from lemma_life.drive_task_participants where task_id=:'task_id' and role='workspace' \gset
+select is(public.drive_chat_perform(:'owner_id',:'main_client',:'task_ref',0,1,:'main_ref','main',
+ 'drive_file_upload_target',jsonb_build_object('p_version',:'version_ref'))->>'path',:'staging_path',
+ 'only the offering participant can release the current upload path');
+select throws_ok(format($q$select public.drive_chat_perform(%L,%L,%L,0,1,%L,'workspace','drive_file_upload_target',
+ jsonb_build_object('p_version',%L,'p_client',%L))$q$,:'owner_id',:'workspace_client',:'task_ref',:'manager_ref',:'version_ref',:'main_client'),
+ '42501','Unavailable upload','a manager cannot release another participant’s upload');
+select public.drive_task_create(:'owner_id','Other','Other task','Public',now()+interval '2 days') other_task \gset
+insert into lemma_life.drive_task_participants(task_id,principal,role,display_name,state,joined)
+ select id,:'main_client','main','Main','active',now() from lemma_life.drive_tasks where ref=:'other_task' returning ref other_ref \gset
+select throws_ok(format($q$select public.drive_chat_perform(%L,%L,%L,0,1,%L,'main','drive_file_upload_target',
+ jsonb_build_object('p_version',%L,'p_task',%L))$q$,:'owner_id',:'main_client',:'other_task',:'other_ref',:'version_ref',:'task_ref'),
+ '42501','Unavailable upload','the same client in another task cannot override its task inside arguments');
+select is(public.drive_chat_perform(:'owner_id',:'workspace_client',:'task_ref',0,1,:'manager_ref','workspace',
+ 'drive_file_admission_candidate',jsonb_build_object('p_version',:'version_ref'))->>'sha256',repeat('a',64),
+ 'the manager rechecks the same admission candidate');
 select is(public.drive_chat_file_check(:'owner_id',:'workspace_client',:'task_ref',0,1,null,null,null,null),null::jsonb,
  'unstaged offer stays hidden');
 insert into storage.objects(bucket_id,name,metadata) values('drive-workspace',:'staging_path','{"size":4,"mimetype":"text/plain"}');
+select is(public.drive_chat_perform(:'owner_id',:'workspace_client',:'task_ref',0,1,:'manager_ref','workspace',
+ 'drive_chat_file_check','{}')->>'ref',:'version_ref','successive checks bind the assigned workspace manager');
 select is(public.drive_chat_file_check(:'owner_id',:'workspace_client',:'task_ref',0,1,null,null,null,null)->>'stage','admission',
  'verified Workspace Manager receives admission');
 select is(public.drive_chat_file_check(:'owner_id',:'workspace_client',:'task_ref',0,1,:'version_ref',1,repeat('b',64),'accept'),null::jsonb,
@@ -33,6 +52,9 @@ select is((select admitted from lemma_life.drive_task_file_versions where ref=:'
  'the decision cannot write a version');
 insert into storage.objects(bucket_id,name,metadata) values('drive-workspace',:'object_path','{"size":4,"mimetype":"text/plain"}');
 select ok(public.drive_file_admit(:'owner_id',:'task_ref',:'workspace_client',:'version_ref',repeat('a',64),4),'service admits verified bytes');
+select is(public.drive_chat_perform(:'owner_id',:'workspace_client',:'task_ref',0,1,:'manager_ref','workspace',
+ 'drive_file_admit',jsonb_build_object('p_version',:'version_ref','p_hash',repeat('a',64),'p_size',4)),'true'::jsonb,
+ 'the final admission call rechecks the manager and remains idempotent');
 select is(public.drive_chat_file_check(:'owner_id',:'reviewer_client',:'task_ref',0,1,null,null,null,null),null::jsonb,
  'no item without a file read grant');
 insert into lemma_life.drive_task_grants(task_id,participant_id,resource,resource_ref,access,expires,generation)
@@ -117,6 +139,9 @@ select is(public.drive_chat_use_binding(:'owner_id',:'main_client',:'task_ref',1
  'https://child.example.org/path'),null::jsonb,'paths are not origins');
 select public.drive_chat_use_binding(:'owner_id',:'main_client',:'task_ref',1,1,:'second_ref','t1','transcript',
  'https://child.example.org') binding \gset
+select is(public.drive_chat_perform(:'owner_id',:'main_client',:'task_ref',1,1,:'main_ref','main',
+ 'drive_chat_use_binding',jsonb_build_object('p_version',:'second_ref','p_tab','t1','p_field','transcript',
+ 'p_frame','https://child.example.org')),:'binding'::jsonb,'the locked actor receives the exact inert use candidate');
 select is(:'binding'::jsonb,:'page'::jsonb||jsonb_build_object('frame','https://child.example.org','field','transcript','recipient','pending','tab_ref','t1','generation',1,
  'file_ref',:'file_ref','file_version',2),'the current signed page anchors the proposed file input');
 select clock_timestamp()+interval '2 minutes' proposal_expiry \gset
@@ -158,6 +183,12 @@ select ok(r.state='classifying' and not lemma_life.drive_request_live(t,r)
  and r.binding->>'recipient'=r.ref,'the previous field classification gives the next proposal no authority')
  from lemma_life.drive_tasks t join lemma_life.drive_requests_all r on t.id=r.task_id
  where t.id=:'task_id' and r.ref=:'next_proposal'::jsonb->>'ref';
+select public.drive_chat_perform(:'owner_id',:'main_client',:'task_ref',1,1,:'main_ref','main',
+ 'drive_task_request',jsonb_build_object('p_binding',:'binding'::jsonb,'p_expires',:'proposal_expiry')) chat_receipt \gset
+select ok(exists(select 1 from lemma_life.drive_requests_all r
+ where r.ref=:'chat_receipt'::jsonb->>'ref' and r.digest=:'chat_receipt'::jsonb->>'digest' and r.task_id=:'task_id'
+ and r.actor=:'main_ref' and r.binding->>'generation'='1' and r.state='classifying'),
+ 'the chat request receipt stays bound to the actor and exact generation without reusing classification');
 update lemma_life.drive_task_grants set revoked=clock_timestamp()
  where task_id=:'task_id' and resource='site' and generation=1;
 select ok(not lemma_life.drive_request_live(t,r),'site withdrawal blocks the previously classified file use')

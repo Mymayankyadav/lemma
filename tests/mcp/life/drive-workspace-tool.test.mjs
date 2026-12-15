@@ -1,3 +1,4 @@
+import {guardedOperation,transitionAt} from './drive-context-fixture.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {driveWorkspace} from '../../../supabase/functions/mcp/drive/tool-workspace.ts';
@@ -20,6 +21,7 @@ function fixture(role='worker',failure,frame='top') {
       calls.push('sign');return {data:{signedUrl:'https://example.org/granted'}};},
   };}};
   return {storage,calls,async rpc(name,args) {
+    [name,args]=guardedOperation(name,args,caller,member);
     calls.push(name);
     if(name==='drive_task_member')return {data:failure==='missing'||failure==='stop'?null:member};
     if(name==='drive_chat_context')return {data:{...member,generation:failure==='old'?4:3,phone:failure!=='phone'}};
@@ -96,5 +98,22 @@ test('revocation, stop and stale participants prevent every Workspace operation 
     const db=fixture('main',failure);
     assert.equal((await run(db,op)).code,'denied');
     assert.ok(db.calls.every(n=>['drive_task_member','drive_chat_context'].includes(n)));
+  }
+});
+test('generation and epoch transitions deny file operations, including URL and proposal release',async t=>{
+  const original=globalThis.Deno;
+  globalThis.Deno={env:{get:key=>key==='SUPABASE_URL'?'https://test.invalid':'f'.repeat(64)}};
+  t.after(()=>{globalThis.Deno=original;});
+  for(const field of ['p_generation','p_epoch'])for(const [operation,input,at] of [
+    ['drive_file_list',{op:'versions'},1],['drive_file_offer',offer,1],
+    ['drive_file_read',{op:'read',version},1],['drive_file_read',{op:'read',version},2],
+    ['drive_file_upload_target',offer,1],['drive_file_upload_target',offer,2],
+    ['drive_chat_use_binding',proposal,1],['drive_task_request',proposal,1],
+  ]){
+    const db=fixture('main'),changed=transitionAt(db,operation,field,at);
+    assert.deepEqual(await run(db,input),{code:'denied'});
+    changed();
+    assert.equal(db.calls.filter(n=>n===operation).length,at-1);
+    if(operation==='drive_file_read')assert.equal(db.calls.includes('sign'),at===2);
   }
 });

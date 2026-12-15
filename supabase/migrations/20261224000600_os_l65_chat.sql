@@ -103,7 +103,10 @@ returns lemma_life.drive_task_participants language plpgsql security definer set
 declare actor lemma_life.drive_task_participants;
 begin
  actor:=lemma_life.drive_task_actor(t.id,p_client);
- if actor.epoch is distinct from p_epoch or t.generation is distinct from p_generation or not lemma_life.drive_chat_enabled(t.user_id)
+ -- Keep the exact participant row stable alongside the already locked task.
+ select m.* into actor from lemma_life.drive_task_participants m
+   where m.task_id=t.id and m.id=actor.id and m.principal=p_client::text and m.state='active' for update;
+ if not found or actor.epoch is distinct from p_epoch or t.generation is distinct from p_generation or not lemma_life.drive_chat_enabled(t.user_id)
  then raise exception 'Stale participant' using errcode='42501'; end if;
  return actor;
 end
@@ -193,3 +196,69 @@ begin
 end
 $$;
 revoke all on function public.drive_issue_worker(uuid,text,jsonb) from public,anon,authenticated,service_role;
+
+-- Every call made by an admitted chat service, including the checks after
+-- Storage reads and signing, acquires this lock before running the existing
+-- operation in the same transaction. Identity never comes from p_args.
+create function public.drive_chat_perform(p_owner uuid,p_client uuid,p_task text,p_generation integer,p_epoch integer,
+ p_participant text,p_role text,p_operation text,p_args jsonb)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare t lemma_life.drive_tasks; actor lemma_life.drive_task_participants;
+begin
+ t:=lemma_life.drive_task_lock(p_owner,p_task);
+ actor:=lemma_life.drive_chat_actor(t,p_client,p_generation,p_epoch);
+ if actor.ref is distinct from p_participant or actor.role is distinct from p_role
+   or jsonb_typeof(p_args) is distinct from 'object'
+ then raise exception 'Stale participant' using errcode='42501'; end if;
+ case p_operation
+  when 'drive_chat_request_worker' then
+   return to_jsonb(public.drive_chat_request_worker(p_owner,p_client,p_task,p_generation,p_epoch,p_args->>'p_role',
+    array(select jsonb_array_elements_text(p_args->'p_inputs')),p_args->>'p_output'));
+  when 'drive_chat_use_binding' then
+   return public.drive_chat_use_binding(p_owner,p_client,p_task,p_generation,p_epoch,p_args->>'p_version',
+    p_args->>'p_tab',p_args->>'p_field',p_args->>'p_frame');
+  when 'drive_chat_file_check' then
+   return public.drive_chat_file_check(p_owner,p_client,p_task,p_generation,p_epoch,p_args->>'p_ref',
+    (p_args->>'p_revision')::integer,p_args->>'p_digest',p_args->>'p_decision');
+  when 'drive_task_member' then
+   return public.drive_task_member(p_owner,p_task,p_client);
+  when 'drive_task_events_read' then
+   return public.drive_task_events_read(p_owner,p_task,p_client,(p_args->>'p_after')::bigint);
+  when 'drive_task_event_post' then
+   return public.drive_task_event_post(p_owner,p_task,p_client,p_args->'p_body',
+    array(select jsonb_array_elements_text(p_args->'p_mentions')),p_args->>'p_tab',p_args->>'p_profile',
+    case when p_args->>'p_tab' is not null then p_generation end);
+  when 'drive_security_policy' then
+   return public.drive_security_policy(p_owner,p_task,p_client,p_args->'p_request');
+  when 'drive_security_nominate' then
+   return public.drive_security_nominate(p_owner,p_task,p_client,p_args->'p_request');
+  when 'drive_security_review' then
+   return public.drive_security_review(p_owner,p_task,p_client,nullif(p_args->'p_answer','null'::jsonb));
+  when 'drive_task_request' then
+   return public.drive_task_request(p_owner,p_task,p_client,p_args->'p_binding','send','screen_lock',
+    (p_args->>'p_expires')::timestamptz,p_args->>'p_replace');
+  when 'drive_file_offer' then
+   return public.drive_file_offer(p_owner,p_task,p_client,p_args->>'p_name',p_args->>'p_hash',
+    (p_args->>'p_size')::integer,p_args->>'p_mime',p_args->>'p_purpose',p_args->>'p_file');
+  when 'drive_file_upload_target' then
+   -- The underlying upload service normally receives only an opaque
+   -- version. Require the same task, generation and offering principal.
+   if not exists(select 1 from lemma_life.drive_task_file_versions v where v.task_id=t.id
+      and v.ref=p_args->>'p_version' and v.generation=t.generation and v.offered_by=actor.id)
+   then raise exception 'Unavailable upload' using errcode='42501'; end if;
+   return public.drive_file_upload_target(p_args->>'p_version');
+  when 'drive_file_read' then
+   return public.drive_file_read(p_owner,p_task,p_client,p_args->>'p_version');
+  when 'drive_file_list' then
+   return public.drive_file_list(p_owner,p_task,p_client);
+  when 'drive_file_admission_candidate' then
+   return public.drive_file_admission_candidate(p_owner,p_task,p_client,p_args->>'p_version');
+  when 'drive_file_admit' then
+   return to_jsonb(public.drive_file_admit(p_owner,p_task,p_client,p_args->>'p_version',
+    p_args->>'p_hash',(p_args->>'p_size')::integer));
+  else raise exception 'Unavailable operation' using errcode='42501';
+ end case;
+end
+$$;
+revoke all on function public.drive_chat_perform(uuid,uuid,text,integer,integer,text,text,text,jsonb) from public,anon,authenticated;
+grant execute on function public.drive_chat_perform(uuid,uuid,text,integer,integer,text,text,text,jsonb) to service_role;

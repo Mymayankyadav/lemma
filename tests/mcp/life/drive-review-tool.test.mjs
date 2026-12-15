@@ -1,3 +1,4 @@
+import {guardedOperation,transitionAt} from './drive-context-fixture.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {driveReview} from '../../../supabase/functions/mcp/drive/tool-review.ts';
@@ -9,11 +10,12 @@ const decide={op:'decide',ref,digest,revision,decision:'reject'};
 const assess={op:'assess',ref:'request_01',revision,assessment:'no_objection'};
 const preview={ref:assess.ref,revision,case:securityCase({effect:'send',profile:'private',trigger:'private_transfer'})};
 const run=(db,args)=>driveReview(db,caller,key,{...base,...args},signal);
-function fixture(role,blocked) {
+function fixture(role,blocked,candidate) {
   const calls=[],member={kind:'participant',ref:'actor_00001',task:base.task_ref,role,display_name:'Reviewer',
     host_capabilities:[],state:blocked==='revoked'?'revoked':'active',epoch:2,joined:'2026-12-12T00:00:00Z'};
   let answer;
   return {calls,async rpc(name,args) {
+    [name,args]=guardedOperation(name,args,caller,member);
     calls.push(name);
     if(name==='drive_task_member')return {data:['missing','stop'].includes(blocked)?null:member};
     if(name==='drive_chat_context')return {data:{...member,generation:blocked==='old'?4:3}};
@@ -23,7 +25,13 @@ function fixture(role,blocked) {
       answer=args.p_answer.assessment;return {data:{receipt_ref:'receipt_01'}};
     }
     if(name==='drive_chat_file_check')return {data:args.p_ref!==null&&args.p_ref!==ref?null:
-      {stage:role==='workspace'?'admission':'review',ref,revision,digest,file:'file_00001',decision:args.p_decision}};
+      {stage:role==='workspace'?'admission':'review',ref,revision,digest:candidate?.sha256??digest,file:'file_00001',decision:args.p_decision}};
+    if(candidate&&name==='drive_file_admission_candidate'&&args.p_version===ref)return {data:candidate};
+    if(candidate&&name==='drive_file_admit'&&args.p_version===ref){
+      assert.equal(args.p_hash,candidate.sha256);
+      assert.equal(args.p_size,candidate.size);
+      return {data:true};
+    }
     assert.fail('unexpected RPC '+name);
   }};
 }
@@ -50,5 +58,49 @@ test('all review operations recheck current task generation, membership and Stop
     const db=fixture(op===decide?'reviewer':'security',blocked);
     assert.equal((await run(db,op)).code,'denied');
     assert.ok(db.calls.every(n=>['drive_task_member','drive_chat_context'].includes(n)));
+  }
+});
+test('Security review and assessment use the original generation and epoch inside the operation',async()=>{
+  for(const field of ['p_generation','p_epoch'])for(const input of [{op:'next'},assess]){
+    const db=fixture('security'),changed=transitionAt(db,'drive_security_review',field);
+    assert.deepEqual(await run(db,input),{code:'denied'});
+    changed();
+    assert.ok(!db.calls.includes('drive_security_review'));
+  }
+});
+
+test('Workspace admission rechecks the original authority around Storage and before committing',async()=>{
+  const bytes=new Blob(['test'],{type:'text/plain'});
+  const candidate={sha256:'9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',size:4,mime:bytes.type,
+    staging_path:'staging/owner_001/task_001/version_001',object_path:'admitted/owner_001/task_001/version_001'};
+  const accept={...decide,digest:candidate.sha256,decision:'accept'};
+  const manager=()=>{
+    const db=fixture('workspace',undefined,candidate);
+    db.storage={from(bucket){
+      assert.equal(bucket,'drive-workspace');
+      return {
+        async download(path){assert.equal(path,candidate.staging_path);db.calls.push('download');return {data:bytes}},
+        async upload(path,file,opts){
+          assert.equal(path,candidate.object_path);assert.equal(file,bytes);assert.equal(opts.upsert,false);
+          db.calls.push('upload');return {data:{}};
+        },
+      };
+    }};
+    return db;
+  };
+  const good=manager();
+  assert.deepEqual(await run(good,accept),{value:{stage:'admission',ref,revision,decision:'accept'}});
+  assert.deepEqual(good.calls.filter(n=>['download','upload','drive_file_admit'].includes(n)),
+    ['download','upload','drive_file_admit']);
+  for(const field of ['p_generation','p_epoch'])for(const [op,at,count] of [
+    ['drive_chat_file_check',1,0],['drive_file_admission_candidate',1,0],['drive_file_admission_candidate',2,1],
+    ['drive_file_admission_candidate',3,2],['drive_file_admit',1,2],
+  ]){
+    const db=manager(),changed=transitionAt(db,op,field,at);
+    assert.deepEqual(await run(db,accept),{code:'denied'});
+    changed();
+    assert.equal(db.calls.includes('download'),count>=1);
+    assert.equal(db.calls.includes('upload'),count>=2);
+    assert.ok(!db.calls.includes('drive_file_admit'));
   }
 });

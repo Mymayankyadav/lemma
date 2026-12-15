@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public,extensions,pg_catalog;
-select plan(33);
+select plan(38);
 -- Synthetic active Drive seat and first-party phone. Exercise real RPCs
 -- against the queue, including the legacy database carrier constraints.
 create temp table seat as select gen_random_uuid() owner_id,gen_random_uuid() client_id,
@@ -86,6 +86,24 @@ select is((select jsonb_build_object('kind',kind,'outcome',outcome,'time',create
  'detail',detail,'path',screenshot_path) from lemma_life.browser_step_details where request_key=act),
  '{"kind":"tab_open","outcome":"applied","time":true,"domain":null,"detail":{},"path":null}'::jsonb,
  'only kind, outcome, time and null domain remain') from checks;
+-- A Personal terminal page cannot reclassify the source of either
+-- action. Even an older edge submitting details must hit the DB guard.
+create temp table mixed as select gen_random_uuid() batch,gen_random_uuid() switch;
+select pg_temp.open_v3(batch,'act','{"steps":[{"kind":"go","url":"https://private.example/secret"},
+ {"kind":"tab_switch","tab":"t2"}]}',array['navigate','navigate']) from mixed;
+select is(pg_temp.finish_v3(batch,'{"kind":"steps","results":[{"step_index":0,"outcome":"applied"},
+ {"step_index":1,"outcome":"applied"}],"page":{"url":"https://personal.example/","title":"Personal","tab":"t2",
+ "profile":"personal"}}')->>'private_step','true','a Private to Personal batch stays minimized') from mixed;
+select ok(not public.life_browser_record_step_details(owner_id,batch,1,'go','{"url":"https://private.example"}',null),
+ 'the original step origin is refused by the database') from seat,mixed;
+select ok(not public.life_browser_record_step_details(owner_id,batch,2,'tab_switch','{"tab":"t2"}',null),
+ 'the switch tab identifier is refused by the database') from seat,mixed;
+select is((select count(*) from lemma_life.browser_step_details d where d.request_key=batch and detail='{}'
+ and screenshot_path is null and domain is null and outcome='applied'),2::bigint,'neither step contains profile-specific data') from mixed;
+select pg_temp.open_v3(switch,'act','{"steps":[{"kind":"tab_switch","tab":"t1"}]}',array['navigate']) from mixed;
+select is(pg_temp.finish_v3(switch,'{"kind":"steps","results":[{"step_index":0,"outcome":"applied"}],
+ "page":{"url":"https://personal.example","title":"Personal","tab":"t1","profile":"personal"}}')->>'private_step',
+ 'true','a single switch also has an ambiguous source') from mixed;
 select pg_temp.open_v3(missing,'snapshot','{"scope":"page","from":0}') from checks;
 select pg_temp.finish_v3(missing,jsonb_build_object('kind','snapshot','document',jsonb_build_object(
  'session_id',session_id,'snapshot_ref','live-map','tab','t1','targets','[]'::jsonb))) from checks,seat;

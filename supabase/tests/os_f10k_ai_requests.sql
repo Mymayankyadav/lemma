@@ -28,6 +28,7 @@ declare
   mail uuid:=gen_random_uuid();
   cap uuid:=gen_random_uuid();
   acct uuid:=gen_random_uuid();
+  missing_account_request text;
   run1 uuid;
   run2 uuid;
   run_b uuid;
@@ -185,6 +186,7 @@ begin
   r:=public.ai_propose(u,run1,'spending',jsonb_build_object('amount_minor',1000,'value_on','2026-12-02','merchant','Kiosk 3','evidence',ev),
       'mail:'||mail,'x',0.99,'spend-4',oauth_a);
   if r->>'status'<>'pending' then raise exception 'Spending without an account was applied'; end if;
+  missing_account_request:=r->>'request_id';
   r:=public.ai_propose(u,run1,'spending',jsonb_build_object('amount_minor',1000,'value_on','2026-12-02','merchant','Kiosk 4','account_id',acct,
       'evidence',ev),'mail:'||mail,'x',0.8,'spend-5',oauth_a);
   if r->>'status'<>'pending' then raise exception 'Spending below 0.9 was applied'; end if;
@@ -827,6 +829,45 @@ begin
   set local role authenticated;
   begin perform public.approval_undo(rid); raise exception 'Undo after seven days'; exception when sqlstate '22023' then null; end;
   reset role;
+
+  -- The original spend-4 request is completed through the same owner decision RPC used by the Inbox.
+  declare
+    foreign_account uuid:=gen_random_uuid();
+  begin
+    perform lemma_money.command(v,jsonb_build_object('operationId',gen_random_uuid(),'schemaVersion',1,
+      'resource','money_accounts','operation','create','target',jsonb_build_object('id',foreign_account),'expectedVersion',0,
+      'patch',jsonb_build_object('kind','cash','label','Another owner wallet','openingBalanceMinor',0,'openingOn','2026-01-01')),'app',null);
+    set local role authenticated;
+    begin
+      perform public.approval_decide(missing_account_request,'approve');
+      raise exception 'The missing-account request approved without an owner selection';
+    exception when sqlstate '22023' then null;
+    end;
+    begin
+      perform public.approval_decide(missing_account_request,'approve',jsonb_build_object('account_id',foreign_account));
+      raise exception 'The owner selected another owner account';
+    exception when sqlstate '22023' then null;
+    end;
+    if not exists(select 1 from public.ai_requests where user_id=u and id::text=substr(missing_account_request,4)
+      and status='pending') then raise exception 'A refused account selection consumed the request'; end if;
+    r:=public.approval_decide(missing_account_request,'approve',jsonb_build_object('account_id',acct));
+    if r->>'status' is distinct from 'approved' or r->>'decided_by' is distinct from 'owner' then
+      raise exception 'The owner could not complete the missing-account receipt: %',r;
+    end if;
+    begin
+      perform public.approval_decide(missing_account_request,'approve',jsonb_build_object('account_id',acct));
+      raise exception 'The completed receipt created a second entry';
+    exception when sqlstate '22023' then null;
+    end;
+    reset role;
+    if (select count(*) from public.money_entries where user_id=u and merchant_text='Kiosk 3' and status='posted')<>1
+      or not exists(select 1 from public.money_entries e join public.money_postings p on p.entry_id=e.id and p.user_id=e.user_id
+        where e.user_id=u and e.merchant_text='Kiosk 3' and e.value_on='2026-12-02' and e.status='posted'
+          and p.account_id=acct and p.amount_minor=-1000 and p.currency='INR')
+      or exists(select 1 from public.money_entries where user_id=v and merchant_text='Kiosk 3') then
+      raise exception 'Owner account selection did not produce exactly one correctly scoped receipt entry';
+    end if;
+  end;
 
   -- 12. Pause stops new requests. Replays of finished work stay readable.
   claims:=jsonb_build_object('iss','https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1','role','authenticated',

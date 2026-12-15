@@ -10,9 +10,9 @@ import {driveRef} from './refs.ts';
 export async function driveReview(db:LifeDatabase,caller:OAuthCaller,_key:string,args:JsonObject,
   signal:AbortSignal):Promise<LifeCallResult> {
   try {
-    const {task,member,base}=await driveContext(db,caller,'drive_review',args,signal,['security','workspace','reviewer']);
+    const {task,member,base,service}=await driveContext(db,caller,'drive_review',args,signal,['security','workspace','reviewer']);
     if (member.role==='security') {
-      const security=driveSecurity(db,caller,signal);
+      const security=driveSecurity(service,caller,signal);
       if (args.op==='next') return {value:await security.next(task)};
       if (args.op!=='assess') return denied;
       const {ref,revision,assessment,fact}=args;
@@ -20,7 +20,7 @@ export async function driveReview(db:LifeDatabase,caller:OAuthCaller,_key:string
     }
     if (args.op!=='next' && args.op!=='decide') return denied;
     const decide=args.op==='decide';
-    const item=await driveRpc(db,'drive_chat_file_check',{...base,p_ref:decide?args.ref:null,
+    const item=await driveRpc(service,'drive_chat_file_check',{...base,p_ref:decide?args.ref:null,
       p_revision:decide?args.revision:null,p_digest:decide?args.digest:null,p_decision:decide?args.decision:null},signal);
     if (!decide && item===null) return {value:{status:'empty'}};
     const stage=member.role==='workspace'?'admission':'review';
@@ -31,7 +31,7 @@ export async function driveReview(db:LifeDatabase,caller:OAuthCaller,_key:string
     if (!decide) return {value:{stage,ref,revision,digest,file:driveRef(item.file)}};
     if (item.decision!==args.decision || args.ref!==ref || args.revision!==revision || args.digest!==digest) return denied;
     if (stage==='admission' && item.decision==='accept') {
-      await taskFiles(db,caller,signal).admit(task,ref);
+      await taskFiles(service,caller,signal).admit(task,ref);
     }
     return {value:{stage,ref,revision,decision:item.decision}};
   } catch (error) {

@@ -50,21 +50,21 @@ export async function driveTask(db:LifeDatabase,caller:OAuthCaller,key:string,ar
         p_name:args.display_name},signal)!==true) return denied;
       return {value:{status:'pending'}};
     }
-    const {task,member,context,base}=await driveContext(db,caller,'drive_task',args,signal,['main','worker','workspace','reviewer']);
+    const {task,member,context,base,service}=await driveContext(db,caller,'drive_task',args,signal,['main','worker','workspace','reviewer']);
     const {op,task_ref:_task,generation:_generation,mentions,tab_ref,...fields}=args;
     if (op==='status') return {value:{task_ref:task,participant:member.ref,role:member.role,generation:context.generation,
       state:context.state,public_brief:context.public_brief,...(member.role==='main' && {goal:context.goal}),untrusted:true}};
-    if (op==='events') return {value:{events:await driveEvents(db,caller,signal).read(task,Number(args.after??0)),untrusted:true}};
+    if (op==='events') return {value:{events:await driveEvents(service,caller,signal).read(task,Number(args.after??0)),untrusted:true}};
     if (op==='request_worker') {
       if (member.role!=='main') return denied;
       if (context.phone!==true) return updatePhone;
-      const accepted=await driveRpc(db,'drive_chat_request_worker',{...base,p_role:args.role,p_inputs:args.inputs,p_output:args.output},signal);
+      const accepted=await driveRpc(service,'drive_chat_request_worker',{...base,p_role:args.role,p_inputs:args.inputs,p_output:args.output},signal);
       return accepted===true?{value:{status:'pending'}}:denied;
     }
     if (op==='request_security') {
       if (member.role==='worker') return denied;
       if (context.phone!==true) return updatePhone;
-      const result=await driveSecurity(db,caller,signal).request(task,{kind:'request_security',...fields});
+      const result=await driveSecurity(service,caller,signal).request(task,{kind:'request_security',...fields});
       return isObject(result)?{value:result}:denied;
     }
     if (op!=='say' && op!=='ask_owner' && op!=='report') return denied;
@@ -75,7 +75,7 @@ export async function driveTask(db:LifeDatabase,caller:OAuthCaller,key:string,ar
           context.tab.profile!=='private' && context.tab.profile!=='personal') return denied;
       tab={tab_ref,profile:context.tab.profile,generation:Number(context.generation)};
     }
-    const event=await driveEvents(db,caller,signal).post(task,{kind:op==='say'?'message':op==='ask_owner'?'question':'report',
+    const event=await driveEvents(service,caller,signal).post(task,{kind:op==='say'?'message':op==='ask_owner'?'question':'report',
       ...fields},Array.isArray(mentions)?mentions:[],tab);
     return {value:{event,untrusted:true}};
   } catch (error) {
