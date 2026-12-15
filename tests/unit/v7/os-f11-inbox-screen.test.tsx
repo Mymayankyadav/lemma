@@ -22,7 +22,7 @@ const category:ApprovalInboxRow={request_id:'money:'+id,family:'money',kind:'cat
   transactions:[{entry_no:17,merchant:'Private bookshop',value_on:'2026-12-14',amount_minor:-45000,currency:'INR',
    categories:[{label:'Books',amount_minor:null}]}]}};
 let host:HTMLDivElement,root:Root,queries:QueryClient,locked:boolean,revealed:boolean,rows:ApprovalInboxRow[];
-let accounts:SpendingAccount[],accountStatus:'loading'|'error'|'ready',rpc:ReturnType<typeof vi.fn>,reloadAccounts:ReturnType<typeof vi.fn>;
+let accounts:SpendingAccount[],accountStatus:'loading'|'error'|'ready',inboxFailed:boolean,rpc:ReturnType<typeof vi.fn>,reloadAccounts:ReturnType<typeof vi.fn>;
 const accountId='44444444-4444-4444-8444-444444444444',secondAccount='55555555-5555-4555-8555-555555555555';
 const spending=(account?:string,key=id):ApprovalInboxRow=>({...category,request_id:'ai:'+key,kind:'spending',title:'Receipt spending',origin_label:'Mail',
  preview:{family:'money',kind:'spending',id:key,payload:{merchant:'Kiosk 3',value_on:'2026-12-02',amount_minor:1000,
@@ -32,7 +32,7 @@ const readFilters:unknown[][]=[];
 beforeEach(()=>{
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.useFakeTimers({now});publishAuth({id:owner});
  window.history.replaceState(null,'','/?demo=0&flags=aiInbox,money,v8Look,v12Look');
- locked=false;revealed=true;rows=[category];readFilters.length=0;
+ locked=false;revealed=true;rows=[category];inboxFailed=false;readFilters.length=0;
  accounts=[{id:accountId,label:'Owner wallet',archived:false},{id:secondAccount,label:'Owner bank',archived:false}];accountStatus='ready';reloadAccounts=vi.fn();
  rpc=vi.fn(async(_name:string,args:Record<string,unknown>)=>{
   rows=rows.map(row=>row.request_id===args.p_request_id?{...row,status:args.p_decision==='approve'?'approved':'rejected',decided_by:'owner'}:row);
@@ -51,6 +51,7 @@ beforeEach(()=>{
    range:(first:number,last:number)=>{start=first;end=last;return query;},
    then:(resolve:(value:unknown)=>unknown)=>{
     readFilters.push([table,...filters]);
+    if(table==='approval_inbox'&&inboxFailed)return Promise.resolve({data:null,error:new Error('Inbox unavailable')}).then(resolve);
     const data=table==='approval_inbox'?rows.filter(row=>!filters.some(filter=>filter[0]==='neq'&&filter[1]==='family'&&row.family===filter[2])).slice(start,end+1)
      :table==='quick_captures'?[{id:capture,created_at:now.toISOString(),attachments:[]}]:[];
     return Promise.resolve({data:structuredClone(data),error:null}).then(resolve);
@@ -68,6 +69,8 @@ async function render(){
  await act(async()=>{await vi.advanceTimersByTimeAsync(20);});
 }
 const button=(label:string)=>[...host.querySelectorAll('button')].find(item=>item.textContent===label);
+const statuses=(role:'status'|'alert')=>[...host.querySelectorAll(`[role="${role}"]`)].filter(item=>!item.closest('[aria-hidden="true"]'));
+function look(v12:boolean){window.history.replaceState(null,'','/?demo=0&flags=aiInbox,money,v8Look'+(v12?',v12Look':''));}
 async function click(label:string){await act(async()=>{button(label)!.click();await vi.advanceTimersByTimeAsync(20);});}
 async function choose(value:string,index=0){
  const select=host.querySelectorAll('select')[index];
@@ -122,19 +125,63 @@ describe('OS-F11 spending account approval',()=>{
   expect(rows[0].status).toBe('approved');
   expect(ownerWrites.settingsOwnerClient).toHaveBeenCalledWith(expect.objectContaining({owner}));
  });
- it('keeps missing, stale and unavailable accounts out of row and capture bulk approval',async()=>{
+ it.each([true,false])('settles missing, stale and unavailable accounts at the parent with v12=%s',async(v12)=>{
+  look(v12);
   rows=[{...spending(accountId),origin_item_ref:'capture:'+capture},{...spending(undefined,owner),origin_item_ref:'capture:'+capture}];
   await render();expect(button('Approve both')).toBeUndefined();
+  expect(host.querySelector('main')?.dataset.v12).toBe(String(v12));
   expect([...host.querySelectorAll('button')].filter(item=>item.textContent==='Approve').map(item=>item.disabled)).toEqual([false,true]);
   accounts=[];await render();expect(button('Approve')?.disabled).toBe(true);
   expect(host.textContent).toContain('Add an account');expect(button('Dismiss')?.disabled).toBe(false);
-  accountStatus='loading';await render();expect(host.textContent).toContain('Loading accounts');
-  expect(host.querySelector('select')?.disabled).toBe(true);expect(button('Approve')?.disabled).toBe(true);
-  expect(button('Dismiss')?.disabled).toBe(false);
-  accountStatus='error';await render();expect(host.textContent).toContain('Accounts could not load');
-  expect(host.querySelector('select')?.disabled).toBe(true);expect(button('Approve both')).toBeUndefined();
+  accountStatus='loading';await render();
+  expect(statuses('status')).toHaveLength(1);expect(statuses('status')[0].getAttribute('aria-label')).toBe('Loading Inbox');
+  expect(statuses('alert')).toHaveLength(0);expect(host.textContent).not.toContain('Receipt spending');
+  expect(host.textContent).not.toContain('From your quick capture');expect(host.textContent).not.toContain('No requests yet');
+  expect(host.querySelector('select')).toBeNull();expect(button('Approve')).toBeUndefined();expect(button('Dismiss')).toBeUndefined();
+  accountStatus='error';await render();
+  expect(statuses('status')).toHaveLength(0);expect(statuses('alert')).toHaveLength(1);
+  expect(statuses('alert')[0].textContent).toContain('Inbox could not load');
+  expect(host.textContent).not.toContain('Receipt spending');expect(host.querySelector('select')).toBeNull();
+  expect(button('Approve both')).toBeUndefined();expect(button('Dismiss')).toBeUndefined();
   await click('Try again');expect(reloadAccounts).toHaveBeenCalledOnce();
+  accountStatus='ready';await render();
+  expect(host.textContent).toContain('Add an account');expect(button('Dismiss')?.disabled).toBe(false);
   await click('Dismiss');expect(rpc).toHaveBeenCalledExactlyOnceWith('approval_decide',{p_request_id:'ai:'+id,p_decision:'reject'});
+ });
+ it.each([true,false])('shows one parent error and retries each failed dependency with v12=%s',async(v12)=>{
+  look(v12);rows=[spending()];inboxFailed=true;accountStatus='loading';
+  await render();expect(statuses('alert')).toHaveLength(1);expect(statuses('status')).toHaveLength(0);
+  expect(host.textContent).not.toContain('Receipt spending');expect(host.querySelector('select')).toBeNull();
+  accountStatus='error';await render();
+  const reads=readFilters.filter(([table])=>table==='approval_inbox').length;
+  inboxFailed=false;await click('Try again');
+  expect(reloadAccounts).toHaveBeenCalledOnce();
+  expect(readFilters.filter(([table])=>table==='approval_inbox')).toHaveLength(reads+1);
+  expect(statuses('alert')).toHaveLength(1);expect(host.textContent).not.toContain('Receipt spending');
+  accountStatus='ready';await render();
+  expect(statuses('alert')).toHaveLength(0);expect(statuses('status')).toHaveLength(0);
+  expect(host.textContent).toContain('Receipt spending');expect(host.querySelector('select')?.value).toBe('');
+  expect(button('Approve')?.disabled).toBe(true);expect(button('Dismiss')?.disabled).toBe(false);
+ });
+ it.each([true,false])('waits for account settings before selecting the empty state with v12=%s',async(v12)=>{
+  look(v12);rows=[];revealed=false;accountStatus='loading';
+  await render();expect(statuses('status')).toHaveLength(1);expect(statuses('alert')).toHaveLength(0);
+  expect(host.textContent).not.toContain('No requests yet');expect(host.textContent).not.toContain('Review hidden amounts');
+  accountStatus='error';await render();expect(statuses('status')).toHaveLength(0);expect(statuses('alert')).toHaveLength(1);
+  expect(host.textContent).not.toContain('No requests yet');expect(host.textContent).not.toContain('Review hidden amounts');
+  accountStatus='ready';await render();expect(statuses('status')).toHaveLength(0);expect(statuses('alert')).toHaveLength(0);
+  expect(host.textContent).toContain('No requests yet');expect(host.textContent).toContain('Review hidden amounts');
+ });
+ it.each(['locked','disabled'] as const)('does not wait on excluded Money data when Money is %s',async(boundary)=>{
+  rows=[{...category,family:'life',kind:'task',title:'Independent Life task',preview:{payload:{title:'Independent Life task'}}}];
+  if(boundary==='locked')locked=true;
+  else window.history.replaceState(null,'','/?demo=0&flags=aiInbox,v8Look,v12Look');
+  for(const state of ['loading','error'] as const){
+   accountStatus=state;await render();
+   expect(statuses('status')).toHaveLength(0);expect(statuses('alert')).toHaveLength(0);
+   expect(host.textContent).toContain('Independent Life task');expect(host.querySelector('select')).toBeNull();
+  }
+  expect(moneyQueries.useMoneySnapshot).toHaveBeenLastCalledWith(false);
  });
  it('never bulk-approves an original account while the owner is changing a row',async()=>{
   rows=[{...spending(accountId),origin_item_ref:'capture:'+capture},{...spending(accountId,owner),origin_item_ref:'capture:'+capture}];
@@ -154,6 +201,17 @@ describe('OS-F11 spending account approval',()=>{
   accounts=[];await render();
   await act(async()=>{release({data:{status:'approved'},error:null});await vi.advanceTimersByTimeAsync(50);});
   expect(rpc).toHaveBeenCalledTimes(1);expect(host.textContent).toContain('A decision could not be confirmed');
+ });
+ it.each(['loading','error'] as const)('stops later Money bulk decisions when the parent becomes %s',async(state)=>{
+  rows=[{...category,origin_item_ref:'capture:'+capture},{...category,request_id:'money:'+owner,origin_item_ref:'capture:'+capture}];
+  let release!:(result:unknown)=>void;
+  rpc.mockImplementationOnce(()=>new Promise(resolve=>{release=resolve;}));
+  vi.spyOn(window,'confirm').mockReturnValue(true);
+  await render();await click('Approve both');expect(rpc).toHaveBeenCalledTimes(1);
+  accountStatus=state;await render();expect(button('Approve both')).toBeUndefined();expect(host.querySelector('.ai-inbox-row details')).toBeNull();
+  await act(async()=>{release({data:{status:'approved'},error:null});await vi.advanceTimersByTimeAsync(50);});
+  expect(rpc).toHaveBeenCalledTimes(1);
+  accountStatus='ready';await render();expect(host.textContent).toContain('A decision could not be confirmed');
  });
  it('removes account choices and approval actions on Hide, lock and owner change',async()=>{
   rows=[spending()];await render();await choose(accountId);
