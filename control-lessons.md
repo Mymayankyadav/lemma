@@ -1,2 +1,16 @@
 ## 15 Dec 2026: chat prompts must grant every access up front
 A chat can do only what its own prompt grants. A Control note or answer in QUESTIONS does not approve anything for the chat, so the Owner has to approve it himself, and each approval cost him extra chats (about 500 rs). Every builder or reviewer prompt must therefore carry an explicit "ACCESS GRANTED BY THIS PROMPT" section listing everything the work needs: Drive, anonymous public clones, the public package registries for pinned build dependencies (Gradle, Maven, Google Maven, Mozilla Maven, npm, PyPI, OS mirrors), read-only official docs and source, temp directories, and local tools. It also says what stays forbidden (GitHub logins and writes, new code dependencies). Check each prompt against the full list of tasks before sending it.
+
+## 15 Dec 2026 (second time): Gradle redirect to GitHub cost another chat
+Gradle's official download (services.gradle.org) redirects to GitHub's public release files. The prompt said "never use GitHub", so the chat refused, and Mayank had to approve in each chat, which cost another chat.
+
+PROMPT ACCESS CHECKLIST: check every item before sending any builder or reviewer prompt.
+1. Drive folder: read and write.
+2. Anonymous public clones: lemma-control, lemma-android.
+3. Public registries for pinned dependencies AND their redirects. Gradle (services.gradle.org, which redirects to github.com releases, objects.githubusercontent.com and release-assets.githubusercontent.com), Maven Central, Google Maven and the Android SDK (dl.google.com), maven.mozilla.org (GeckoView), the Gradle plugin portal, npm, PyPI, Debian/Ubuntu mirrors (PostgreSQL 17, pgTAP, Chromium, JDK). Every download is checked against the repo's recorded checksums.
+4. Read-only docs and source: developer.android.com, kotlinlang.org, searchfox.org, hg.mozilla.org, firefox-source-docs.mozilla.org, supabase.com/docs, postgresql.org/docs.
+5. Writable temp directories (the workspace has turned read-only before).
+6. The delivery format, including exact-history git bundles when merges are involved.
+7. Say plainly that "GitHub forbidden" means no login, token, push, API write or comment; anonymous public downloads are allowed.
+8. Any Scope extensions already decided, written into the prompt itself rather than only into QUESTIONS.
+Rule: a Control note in QUESTIONS never grants a chat anything. If new access is needed mid-run, give Mayank one paste-ready approval line covering it all, once, for every chat at the same time.
