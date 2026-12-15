@@ -16,6 +16,14 @@ THIS IS AN OFFLINE BUILD. NEVER USE GITHUB.
 - The QUESTIONS doc in that folder is the only channel with Control. It replaces issue #1433.
 - Control (owner-setup-control) pushes your work to GitHub, runs CI and the device runs, and writes the results into QUESTIONS.
 
+ACCESS GRANTED BY THIS PROMPT (the Owner approves all of it now; no further approval is needed)
+- Google Drive: read and write the "Lemma exchange" folder.
+- Anonymous, read-only https clones of the PUBLIC repos github.com/Mymayankyadav/lemma-control and github.com/Mymayankyadav/lemma-android. No GitHub login, token, API, push or comment.
+- Downloads of build tools and pinned dependencies from their normal public registries: services.gradle.org, Maven Central, Google Maven (dl.google.com, including the Android SDK and android.jar API 35), maven.mozilla.org (GeckoView and its sources), the Gradle plugin portal, npm, PyPI, PostgreSQL 17 packages, and the OS package mirrors (Chromium, JDK). Check each artifact against the repo's recorded checksums (gradle/verification-metadata.xml, package-lock.json) and refuse any mismatch. Add no new dependency to the code.
+- Read-only official documentation and source: developer.android.com, kotlinlang.org, searchfox.org, hg.mozilla.org, firefox-source-docs.mozilla.org, supabase.com/docs, postgresql.org/docs.
+- Any writable local or temporary directory for work (if the workspace turns read-only, continue in a temp directory and save to Drive often).
+- Local tools: git, Java, Kotlin, Gradle, Node, npm, Python, PostgreSQL, Chromium/Playwright, and the repos' own scripts.
+
 SETUP (do first)
 1. Read, in the Drive folder: "README - how this folder works", repos/REPOS.md and QUESTIONS.
 2. Download repos/lemma-browser-2026-12-15.bundle and run `git clone lemma-browser-2026-12-15.bundle lemma-browser`. Its branches are listed in REPOS.md: origin/main, origin/task/B48-drive, pack/B49, origin/task/B50-drive-tasks, origin/task/B51-private-claude, pack/B52.
@@ -125,6 +133,14 @@ THIS IS AN OFFLINE BUILD. NEVER USE GITHUB.
 - Drive folder "Lemma exchange": https://drive.google.com/drive/folders/1O__At41Eqta3QvzEoIpSSdsIMqg9weFU
 - The QUESTIONS doc in that folder is the only channel with Control. It replaces issue #1433.
 - Control (owner-setup-control) pushes your work to GitHub, runs CI, device runs and phone walks, and writes the results into QUESTIONS.
+
+ACCESS GRANTED BY THIS PROMPT (the Owner approves all of it now; no further approval is needed)
+- Google Drive: read and write the "Lemma exchange" folder.
+- Anonymous, read-only https clones of the PUBLIC repos github.com/Mymayankyadav/lemma-control and github.com/Mymayankyadav/lemma-android. No GitHub login, token, API, push or comment.
+- Downloads of build tools and pinned dependencies from their normal public registries: services.gradle.org, Maven Central, Google Maven (dl.google.com, including the Android SDK and android.jar API 35), maven.mozilla.org (GeckoView and its sources), the Gradle plugin portal, npm, PyPI, PostgreSQL 17 packages, and the OS package mirrors (Chromium, JDK). Check each artifact against the repo's recorded checksums (gradle/verification-metadata.xml, package-lock.json) and refuse any mismatch. Add no new dependency to the code.
+- Read-only official documentation and source: developer.android.com, kotlinlang.org, searchfox.org, hg.mozilla.org, firefox-source-docs.mozilla.org, supabase.com/docs, postgresql.org/docs.
+- Any writable local or temporary directory for work (if the workspace turns read-only, continue in a temp directory and save to Drive often).
+- Local tools: git, Java, Kotlin, Gradle, Node, npm, Python, PostgreSQL, Chromium/Playwright, and the repos' own scripts.
 
 SETUP (do first)
 1. Read, in the Drive folder: "README - how this folder works", repos/REPOS.md and QUESTIONS.
