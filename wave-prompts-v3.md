@@ -1,12 +1,18 @@
-# Wave prompts v3: fresh chats (15 Dec 2026, 22:40 UTC)
+# Wave prompts v3.1: fresh chats (15 Dec 2026, 22:50 UTC)
 
 Paste Prompt 1 into one new chat and Prompt 2 into another. Each prompt is self-contained.
+
+For a chat that already stopped, paste this instead of starting a new one:
+
+```
+Control: continue now and do not end your turn (STOPPING RULES). Your sandbox is this chat's own code sandbox. Run every shell command with container.exec and Python with the python tool; fetch files with container.download, after opening the URL in the conversation. There is nothing to attach. If any other tool reports no environment or computer, ignore it and use container.exec. Run `container.exec ["bash","-lc","echo ok && java -version; node -v; git --version"]` now, then continue SETUP and all three lanes. Reviews can also be done straight from Drive with the plain-text files in reviews/text/. Never end your turn before STOP APPROVED. Write questions in QUESTIONS, not here.
+```
 
 **Changes from v2**
 - The wording is back to the v1 prompts, the ones that ran for hours.
 - The GitHub repositories are named again.
 - Anonymous read-only GitHub access is allowed again, in place of the "no github.com at all" ban.
-- Nothing describes the chat's machine or sandbox.
+- The prompt names the chat's own sandbox tools (container.exec, python, container.download), so the chat cannot go looking for a "computer".
 - The stopping rules come first and are marked mandatory. They are repeated at the end.
 - Every lane has work from the first minute: the reviews start from the diffs in Drive.
 - A failed command or tool means retry or other work, never the end of the turn.
@@ -60,7 +66,11 @@ ACCESS GRANTED BY THIS PROMPT (Mayank approves all of it now; nothing more needs
   Check each artifact against the repo's recorded checksums (gradle/verification-metadata.xml, package-lock.json) and refuse any mismatch. Add no new dependency to the code.
 - Read-only official documentation and source: developer.android.com, kotlinlang.org, searchfox.org, hg.mozilla.org, firefox-source-docs.mozilla.org, supabase.com/docs, postgresql.org/docs.
 - Any writable local or temporary directory for work. If the workspace turns read-only, continue in a temp directory and save to Drive often.
-- Local tools: git, Java, Kotlin, Gradle, Node, npm, Python, PostgreSQL, pgTAP, Chromium/Playwright, and the repos' own scripts.
+- YOUR SANDBOX: this chat's built-in code sandbox is where you build and test, from your first step.
+  - Run shell commands with container.exec, and Python with the python tool.
+  - Fetch files into it with container.download: open the URL in the conversation first.
+  - Use only these sandbox tools for commands. If some other tool reports no environment or no computer, ignore it and use container.exec.
+  - Tools in the sandbox: git, Java, Kotlin, Gradle, Node, npm, Python, PostgreSQL, pgTAP, Chromium/Playwright, and the repos' own scripts.
 
 SETUP (do first; lanes 2 and 3 start their reviews at step 2)
 1. Read these in Drive:
@@ -215,7 +225,11 @@ ACCESS GRANTED BY THIS PROMPT (Mayank approves all of it now; nothing more needs
   Check each artifact against the repo's recorded checksums (gradle/verification-metadata.xml, package-lock.json) and refuse any mismatch. Add no new dependency to the code.
 - Read-only official documentation and source: developer.android.com, kotlinlang.org, searchfox.org, hg.mozilla.org, firefox-source-docs.mozilla.org, supabase.com/docs, postgresql.org/docs.
 - Any writable local or temporary directory for work. If the workspace turns read-only, continue in a temp directory and save to Drive often.
-- Local tools: git, Java, Kotlin, Gradle, Node, npm, Python, PostgreSQL, pgTAP, Chromium/Playwright, and the repos' own scripts.
+- YOUR SANDBOX: this chat's built-in code sandbox is where you build and test, from your first step.
+  - Run shell commands with container.exec, and Python with the python tool.
+  - Fetch files into it with container.download: open the URL in the conversation first.
+  - Use only these sandbox tools for commands. If some other tool reports no environment or no computer, ignore it and use container.exec.
+  - Tools in the sandbox: git, Java, Kotlin, Gradle, Node, npm, Python, PostgreSQL, pgTAP, Chromium/Playwright, and the repos' own scripts.
 
 SETUP (do first; lane 3 starts its reviews at step 2)
 1. Read these in Drive:
