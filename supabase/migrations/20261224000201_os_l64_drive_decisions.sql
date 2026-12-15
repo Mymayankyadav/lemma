@@ -366,8 +366,11 @@ begin
  if tg_table_name='drive_tasks' then t:=new;
  else select * into t from lemma_life.drive_tasks where id=coalesce(new.task_id,old.task_id);
  end if;
- for r in select * from lemma_life.drive_requests_all where task_id=t.id and state in ('waiting','approved') loop
-  if not lemma_life.drive_request_live(t,r) then
+ -- Losing a binding while classification is pending also retires the
+ -- proposal. A new tab or a fresh grant must never resurrect it.
+ for r in select * from lemma_life.drive_requests_all where task_id=t.id and state in ('classifying','waiting','approved') loop
+  if (case when r.state='classifying' then lemma_life.drive_proposal_live(t,r.actor,r.binding)
+           else lemma_life.drive_request_live(t,r) end) is not true then
    perform lemma_life.drive_request_state(r,case when t.state in ('paused','closed') then 'cancelled' else 'stale' end);
   end if;
  end loop;
