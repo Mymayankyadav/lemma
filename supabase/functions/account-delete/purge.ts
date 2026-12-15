@@ -19,13 +19,11 @@ function safeName(value:string):boolean{
   !value.includes('\\')&&!value.includes('\u0000');
 }
 /** Exact Auth UUID prefixes and service-discovered Drive task roots only. */
-async function purgeOwnerStorage(admin:OwnerDeleteAdmin,owner:string,roots:string[]){
- const buckets=await admin.storage.listBuckets();
- if(buckets.error||!buckets.data)throw Error('Cannot list Storage buckets');
- if(roots.length&&!buckets.data.some(bucket=>bucket.id==='drive-workspace'))
+async function purgeOwnerStorage(admin:OwnerDeleteAdmin,owner:string,roots:string[],buckets:{id:string}[]){
+ if(roots.length&&!buckets.some(bucket=>bucket.id==='drive-workspace'))
   throw Error('Drive workspace bucket is unavailable');
  let requests=0;
- for(const bucket of buckets.data){
+ for(const bucket of buckets){
   const storage=admin.storage.from(bucket.id);
   const folders=bucket.id==='drive-workspace'?[owner,...roots]:[owner];
   while(folders.length){
@@ -57,14 +55,22 @@ async function purgeOwnerStorage(admin:OwnerDeleteAdmin,owner:string,roots:strin
 export async function deleteOwnerAccount(admin:OwnerDeleteAdmin,userId:string){
   const started=await admin.rpc('lemma_begin_account_delete',{p_owner:userId});
   if(started.error)throw Error('Deletion request could not be secured');
-  const discovered=await admin.rpc('lemma_account_drive_storage_roots',{p_owner:userId});
-  if(discovered.error||!Array.isArray(discovered.data)||
-   !discovered.data.every(root=>typeof root==='string'&&
-    /^(?:staging|admitted)\/[A-Za-z0-9_-]{8,96}$/.test(root)&&
-    safeName(root.split('/')[1])&&!/[\r\n]/.test(root)))
-   throw Error('Cannot resolve Drive workspace roots');
-  const roots=[...new Set<string>(discovered.data)];
-  await purgeOwnerStorage(admin,userId,roots);
+  const buckets=await admin.storage.listBuckets();
+  if(buckets.error||!buckets.data)throw Error('Cannot list Storage buckets');
+  let roots:string[]=[];
+  // An older deployment can have no Drive bucket or roots RPC at all.
+  // Its legacy UUID storage must still be deleted; a deployed workspace
+  // always has the private bucket, so discover and verify its owner roots.
+  if(buckets.data.some(bucket=>bucket.id==='drive-workspace')){
+   const discovered=await admin.rpc('lemma_account_drive_storage_roots',{p_owner:userId});
+   if(discovered.error||!Array.isArray(discovered.data)||
+    !discovered.data.every(root=>typeof root==='string'&&
+     /^(?:staging|admitted)\/[A-Za-z0-9_-]{8,96}$/.test(root)&&
+     safeName(root.split('/')[1])&&!/[\r\n]/.test(root)))
+    throw Error('Cannot resolve Drive workspace roots');
+   roots=[...new Set<string>(discovered.data)];
+  }
+  await purgeOwnerStorage(admin,userId,roots,buckets.data);
   // Auth FKs include non-cascading audit rows. Remove only this owner's
   // records while the deletion marker still prevents new Storage writes.
   // A write that was already in flight when the marker committed can land

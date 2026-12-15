@@ -25,7 +25,7 @@ function fixture({failPath,rootData=roots,failRoots=false}={}){
    if(name==='lemma_begin_account_delete')return {data:null,error:null};
    if(name==='lemma_account_drive_storage_roots')return {data:rootData,error:failRoots?Error('RPC offline'):null};
    assert.equal(name,'lemma_purge_account_rows');
-   assert.ok([...objects.get('drive-workspace')].every(p=>!roots.some(root=>p.startsWith(root+'/'))));
+   assert.ok([...(objects.get('drive-workspace')??[])].every(p=>!roots.some(root=>p.startsWith(root+'/'))));
    return {data:{status:'purged'},error:null};
   },
   storage:{
@@ -93,4 +93,14 @@ test('failed or invalid root discovery fails closed before any storage or databa
   assert.deepEqual(f.events,['lemma_begin_account_delete','lemma_account_drive_storage_roots']);
   assert.equal(f.objects.get('drive-workspace').size,104);
  }
+});
+
+
+test('legacy deletion without a Drive bucket preserves UUID cleanup and skips unavailable Drive RPC',async()=>{
+ const f=fixture();
+ f.objects.delete('drive-workspace');
+ await deleteOwnerAccount(f.admin,owner);
+ assert.ok(!f.events.includes('lemma_account_drive_storage_roots'));
+ assert.deepEqual([...f.objects.get('sources')],[other+'/notes/b.pdf']);
+ assert.deepEqual(f.events.slice(-2),['lemma_purge_account_rows','auth-delete']);
 });
