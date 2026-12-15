@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public,extensions,pg_catalog;
-select plan(23);
+select plan(28);
 -- Synthetic active Drive seat and first-party phone. Exercise real RPCs
 -- against the queue, including the legacy database carrier constraints.
 create temp table seat as select gen_random_uuid() owner_id,gen_random_uuid() client_id,
@@ -90,6 +90,26 @@ select ok(public.life_browser_record_step_details(owner_id,act,2,'tap','{"screen
   'browser-screens/' || owner_id || '/' || b.session_id || '/' || b.command_id || '.jpg'),'bind a point to the verified screenshot') from seat,calls,lemma_life.browser_calls b where b.request_key=shot;
 select ok(not exists (select 1 from lemma_life.browser_v3_commands where args is not null or payload ? 'document'),
   'the argument and transport rows are scrubbed before the chat sees its result');
+-- Admit the full B48 wait and settle window without sleeping in the test.
+create temp table longest as select gen_random_uuid() k,gen_random_uuid() limited,
+  jsonb_build_object('protocol_version',3,'steps',jsonb_agg(jsonb_build_object('kind','wait','ms',5000))) args,
+  array_fill('scroll'::text,array[5]) families from generate_series(1,5);
+select is(public.life_browser_begin_v3(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,k,
+ 'browser_act','act',session_id,args,85000,families)#>>'{command,kind}','act','five maximum waits admitted') from longest,seat;
+select is(c.expires_at-c.issued_at,interval '85 seconds','all sleeps, per-step settle windows and transport fit')
+ from longest l join public.life_device_commands c on c.correlation_id=l.k::text;
+select is(pg_temp.finish_v3(k,jsonb_build_object('kind','steps','results',(select jsonb_agg(
+ jsonb_build_object('step_index',i,'outcome','applied') order by i) from generate_series(0,4) i)))#>>'{value,status}',
+ 'done','the supervised release accepts the full result') from longest;
+select throws_ok($test$select public.life_browser_begin_v3(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,
+ gen_random_uuid(),'browser_act','act',session_id,'{"protocol_version":3,"steps":[{"kind":"wait","ms":100}]}',
+ 85000,array['scroll']) from seat$test$,'22023','Invalid v3 deadline','a shorter batch cannot borrow the longest window');
+update public.life_grants g set expires_at=clock_timestamp()+interval '35 seconds' from seat s where g.id=s.grant_id;
+select public.life_browser_begin_v3(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,limited,
+ 'browser_act','act',session_id,args,85000,families) from longest,seat;
+select is(c.expires_at,g.expires_at,'an earlier grant expiry wins') from longest l
+ join public.life_device_commands c on c.correlation_id=l.limited::text
+ join public.life_grants g on (g.user_id,g.id)=(c.user_id,c.grant_id);
 -- Exercise the existing capture cleanup and the new browser prefix together.
 create temp table cleanup as select owner_id::text || '/' || chat_id::text legacy,
    'browser-screens/' || owner_id || '/' || session_id || '/' || request_id || '.jpg' browser,

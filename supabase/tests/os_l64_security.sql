@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(60);
+select plan(62);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -99,6 +99,11 @@ savepoint activate;
 select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||'{"policy_facts":["order"]}');
 select throws_ok(format('select public.drive_security_apply(%L,%L,%L)',:'owner',:'sid',:'confirm'),'42501',null,'Owner-only change blocks activation');
 rollback to activate;
+savepoint no_capability;
+delete from lemma_life.drive_device_capabilities where device_id=:'phone';
+select throws_ok(format('select public.drive_security_apply(%L,%L,%L)',:'owner',:'sid',:'confirm'),
+ '42501','Phone update required','Security confirmation requires a current signed report');
+rollback to no_capability;
 select public.drive_security_apply(:'owner',:'sid',:'confirm') as appointment \gset
 select is(:'appointment'::jsonb->>'state','confirmed','One phone confirmation activates one assignment');
 select throws_ok(format('select public.drive_security_review(%L,%L,%L,null)',:'owner',:'task',:'worker_client'),'42501',null,'Preview is not a release');
@@ -115,6 +120,11 @@ select public.drive_security_apply(:'owner',:'sid',:'fresh_confirm') as replacem
 select :'auth'::jsonb||jsonb_build_object('domain','security-case-release-v1','action','release',
  'ref',:'replacement'::jsonb#>>'{case,ref}','revision',1,'digest',:'replacement'::jsonb#>>'{case,digest}') as release \gset
 select throws_ok(format('select public.drive_security_apply(%L,%L,%L)',:'owner',:'sid',:'release'::jsonb||jsonb_build_object('digest',repeat('f',64))),'P0001',null,'Wrong preview digest refused');
+savepoint unavailable_release;
+delete from lemma_life.drive_device_capabilities where device_id=:'phone';
+select throws_ok(format('select public.drive_security_apply(%L,%L,%L)',:'owner',:'sid',:'release'),
+ '42501','Phone update required','A capability downgrade prevents case release');
+rollback to unavailable_release;
 select public.drive_security_apply(:'owner',:'sid',:'release');
 select public.drive_security_review(:'owner',:'task',:'other_client',null) as released \gset
 select ok(:'released'::jsonb->'case'=:'replacement'::jsonb#>'{case,preview}','Exact preview released');

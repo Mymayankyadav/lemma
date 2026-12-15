@@ -129,6 +129,7 @@ declare
   launched_at timestamptz;
   grant_expires timestamptz;
   command_expires timestamptz;
+  act_wait_ms integer;
   steps integer;
   phone_steps jsonb;
   approval jsonb;
@@ -143,7 +144,8 @@ declare
   projected jsonb;
 begin
   if (v3 and p_op not in ('act','snapshot','screenshot')) or (not v3 and p_op = 'screenshot')
-    or p_op not in ('attach','next','snapshot','screenshot','tabs','history','act') or p_wait_ms not between 1000 and 25000
+    or p_op not in ('attach','next','snapshot','screenshot','tabs','history','act') or p_wait_ms is null
+    or p_wait_ms not between 1000 and (case when v3 and p_op='act' then 85000 else 25000 end)
     or p_tool is distinct from (case when p_op = 'act' then 'browser_act' else 'browser_read' end) then
     raise exception 'Invalid browser call' using errcode = '22023';
   end if;
@@ -375,6 +377,19 @@ begin
       where step ? 'target_ref' or step->>'kind' = 'scroll') then
       owner_window := case when exists (select 1 from jsonb_array_elements(args->'steps') a(step)
         where step->>'kind' = 'secure_fill' and step->>'fill_kind' = 'code') then interval '5 minutes' else interval '2 minutes' end;
+    end if;
+    -- Match relayBrowser for a validated v3 batch. Every step can spend
+    -- eight seconds settling in addition to its explicit sleep. Never
+    -- extend a session, grant, attachment, OAuth token or owner window.
+    if v3 and p_op='act' then
+      if exists (select 1 from jsonb_array_elements(args->'steps') a(step)
+        where step->>'kind'='wait' and (jsonb_typeof(step->'ms')='number'
+          and step->>'ms' ~ '^[0-9]{3,4}$' and (step->>'ms')::numeric between 100 and 5000) is not true)
+      then raise exception 'Invalid v3 wait' using errcode='22023'; end if;
+      select 20000 + 8000 * steps + coalesce(sum((step->>'ms')::integer),0) into act_wait_ms
+        from jsonb_array_elements(args->'steps') a(step) where step->>'kind'='wait';
+      if p_wait_ms > act_wait_ms then raise exception 'Invalid v3 deadline' using errcode='22023'; end if;
+      p_wait_ms := act_wait_ms;
     end if;
     command_expires := least(session.expires_at,grant_expires,launched_at+coalesce(owner_window,p_wait_ms*interval '1 ms'),
       to_timestamp(p_expires_at),session.attach_expires_at,code.expires_at);
