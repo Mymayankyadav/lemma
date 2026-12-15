@@ -2,7 +2,7 @@ import {lifeCallerArgs,type LifeDatabase} from '../life-gateway.ts';
 import type {LifeAdmission,LifeAuditOperation,LifeCallResult,LifeTerminalDenial,OAuthCaller} from '../life-profile.ts';
 import {isObject,type JsonObject} from '../life-schema.ts';
 import {driveCaller,driveRpc} from './records.ts';
-import {driveRef} from './refs.ts';
+import {driveRef,isDriveRef} from './refs.ts';
 import {driveEvents,type DriveEventTab} from './events.ts';
 import {driveSecurity} from './security-appointment.ts';
 import {validDriveInput,type DriveTool} from './inputs.ts';
@@ -45,7 +45,8 @@ export async function driveTask(db:LifeDatabase,caller:OAuthCaller,key:string,ar
       }
       const task=driveRef(args.task_ref);
       if (args.op==='join_security') {
-        await driveSecurity(db,caller,signal).join(task,{kind:'join_security',ref:args.ref});
+        const reservation=await driveSecurity(db,caller,signal).join(task,{kind:'join_security',ref:args.ref});
+        if (reservation.state!=='reserved' || !isDriveRef(reservation.ref)) return denied;
       } else if (await driveRpc(db,'drive_chat_join',{...driveCaller(caller,task),p_token:args.invitation,
         p_name:args.display_name},signal)!==true) return denied;
       return {value:{status:'pending'}};

@@ -18,7 +18,7 @@ function arm(op:string,fields:Record<string,InputSchema>,optional:string[]=[]):I
     required:['op',...Object.keys(fields).filter(key=>!optional.includes(key))],additionalProperties:false};
 }
 function operations(...oneOf:InputSchema[]):InputSchema {
-  return {type:'object',oneOf,properties:{op:choice(...oneOf.map(schema=>String(schema.properties!.op.const)))},required:['op']};
+  return {type:'object',oneOf,properties:{op:choice(...new Set(oneOf.map(schema=>String(schema.properties!.op.const))))},required:['op']};
 }
 export const driveTools = {
   drive_task:{
@@ -51,8 +51,9 @@ export const driveTools = {
     description:'Read the next assigned review or active Security case. Security can assess. Only granted Reviewers or Workspace Managers can decide their assigned check. The owner decides every owner action.',
     inputSchema:operations(
       arm('next',task),
-      arm('assess',{...task,ref,revision:integer(1,2),assessment:choice('no_objection','need_fact','concern','owner_only'),
-        fact:choice('destination','scope','purpose')},['fact']),
+      arm('assess',{...task,ref,revision:integer(1,2),assessment:choice('no_objection','concern','owner_only')}),
+      arm('assess',{...task,ref,revision:integer(1,1),assessment:{const:'need_fact'},
+        fact:choice('destination','scope','purpose')}),
       arm('decide',{...task,ref,revision:integer(),digest,decision:choice('accept','reject')}),
     ),
   },

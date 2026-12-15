@@ -1,6 +1,8 @@
 # OS-L65 · Drive task tools for Claude
 
-Agent: chat-449707#js9r
+Agent: chat-511426#jr5c
+
+Continued from chat-449707#js9r.
 
 Waiting for base: OS-L62, OS-L64
 
@@ -15,6 +17,10 @@ The default-off driveTasks flag is enabled in betaDefaults. Listing and calling 
 Creation atomically makes the authenticated chat Main without a phone. A join can only reserve a pending invitation. All other operations resolve a live participant and check the task generation and participant epoch. The server returns the public brief, tracks events and mentions, attributes reports to the chat and keeps owner questions within Companion bounds. Only the signed device operation issues a worker invitation. Security appointment status is unavailable through MCP.
 
 Local checks cover the three-tool listing, closed fields, roles, generations, revoked participants, Stop and owner-only issuance. The Task SQL tests exercise a real admission and task creation without a phone.
+
+### Discovery and pending joins · chat-511426#jr5c
+
+The Security join reports pending only for a reserved participant with a valid opaque reference. The public tool schema now advertises the same single clarification round as the closed Security contract. Revision 2 can give a final assessment only. The two new Node regressions failed before these corrections. All 18 Drive tool tests then passed, including the catalogue budget and the flag-off list.
 
 ## Part B · Workspace and review
 

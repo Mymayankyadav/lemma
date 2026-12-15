@@ -149,3 +149,21 @@ test('generation and epoch changes after context prevent task-wide events and Se
     assert.ok(!db.calls.some(call=>call.name===operation));
   }
 });
+test('Security admission reports pending only for a verified reservation',async()=>{
+  const input={op:'join_security',task_ref:base.task_ref,ref:'d'.repeat(64)};
+  for(const data of [{ref:'reserved_id',state:'active'},{ref:'bad',state:'reserved'},{state:'reserved'},{}]){
+    const db={async rpc(name){assert.equal(name,'drive_security_join');return {data}}};
+    assert.deepEqual(await run(db,input),{code:'denied'});
+  }
+});
+test('the advertised review schema and handler reject a second clarification',async()=>{
+  const {driveTools}=await import('../../../supabase/functions/mcp/drive/inputs.ts');
+  const {matchesInput}=await import('../../../supabase/functions/mcp/life-schema.ts');
+  const input={op:'assess',...base,ref:'case_ref_01',assessment:'need_fact',fact:'scope',revision:1};
+  for(const [args,ok] of [[input,true],[{...input,revision:2},false],
+    [{...input,assessment:'no_objection'},false],[{...input,assessment:'concern',fact:undefined},false],
+    [{op:'assess',...base,ref:input.ref,assessment:'no_objection',revision:2},true]]) {
+    assert.equal(matchesInput(driveTools.drive_review.inputSchema,args),ok);
+    assert.equal(validDriveInput('drive_review',args),ok);
+  }
+});
