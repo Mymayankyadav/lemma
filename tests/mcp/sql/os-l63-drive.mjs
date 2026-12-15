@@ -54,7 +54,7 @@ const suites=[
  ['os_l63_account_delete.sql',12],
  ['os_l64_drive_events.sql',38],
  ['os_l64_drive_decisions.sql',139],
- ['os_l64_security.sql',97],
+ ['os_l64_security.sql',103],
 ];
 let started=false;
 try{
