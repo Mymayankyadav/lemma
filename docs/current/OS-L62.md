@@ -41,3 +41,7 @@ PostgreSQL 17.12 with pgTAP 1.3.3 applied all 331 migrations in an isolated loca
 Waiting for base: lemma-android A36
 
 Needs — Control verifies the full Vitest and Life suites on CI, runs the affected Chromium security suite with its disposable PostgreSQL 17 socket fixture, verifies the Canary walk after A36, and obtains two independent reviews. Nothing remains in the implementation checklist. No open product questions.
+
+### Delivery 2 · Release archive
+
+Control reported that the release fixture in gate `49638003394` rejected the v3 manifest. The packer and verifier now admit version 3 alongside versions 1 and 2. The filename, suffix, duplicate, archive inventory and source digest checks are unchanged. One regression requires all six v3 browser schema and fixture entries with their exact source sizes and SHA-256 digests. This correction starts at `266df3ebb38610ef749c43c0c8a0168e859784f0`. The handoff and Canary requirements above still apply.
