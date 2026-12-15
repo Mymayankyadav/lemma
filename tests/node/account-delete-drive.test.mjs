@@ -80,7 +80,7 @@ test('a failed workspace removal blocks row and Auth deletion; retry removes onl
  assert.ok(!f.events.includes('lemma_purge_account_rows'));
  assert.ok(!f.events.includes('auth-delete'));
  assert.ok([...f.objects.get('drive-workspace')].some(p=>p.startsWith(roots[0]+'/')));
- assert.ok(![...f.objects.get('drive-workspace')].some(p=>p.startsWith(roots[1]+'/')) || f.events.some(e=>e.includes(roots[1])));
+ assert.ok(![...f.objects.get('drive-workspace')].some(p=>p.startsWith(roots[1]+'/')),'admitted root was already removed before the failure');
  await deleteOwnerAccount(f.admin,owner);
  assertIsolation(f);
  assert.equal(f.events.filter(e=>e==='auth-delete').length,1);
