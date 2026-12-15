@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(35);
+select plan(38);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -89,6 +89,14 @@ select public.drive_task_tab(:'owner',:'task',1,'t3','{"profile":"private","tab_
 select public.drive_task_tab(:'owner',:'task',1,'t5','{"profile":"personal","tab_version":1}');
 select public.drive_task_event_post(:'owner',:'task',:'worker_client','{"kind":"ask_owner","tab_ref":"t5","id":"cf15c252-a282-400a-aa6e-b8b0da16bf47","question":"Which document?","choices":[],"allow_text":true,"expires_in":900}','{}','t5','personal',1);
 select is(public.drive_task_events_read(:'owner',:'task',null,0)#>>'{3,carrier,payload,tab_ref}','t5','The original Personal tab receives its own question');
+select public.drive_task_tab(:'owner',:'task',1,'t5','{"profile":"personal","tab_version":1}');
+select is(public.drive_task_events_read(:'owner',:'task',null,0)#>>'{3,carrier,payload,tab_ref}','t5','Refreshing the same tab retains its question');
+select public.drive_task_tab(:'owner',:'task',1,'t5',null);
+select public.drive_task_tab(:'owner',:'task',1,'t5','{"profile":"personal","tab_version":1}');
+select is(jsonb_array_length(public.drive_task_events_read(:'owner',:'task',null,0)),3,'A replacement tab with identical ref and version cannot revive the question');
+select throws_ok(format('select public.drive_task_event_post(%L,%L,null,%L,''{}'',''t5'',''personal'',1)',
+ :'owner',:'task','{"kind":"answer","answer_to":"cf15c252-a282-400a-aa6e-b8b0da16bf47","text":"Passport"}'),
+ 'P0001','Question unavailable','Replacement tab cannot answer the old question in the same generation');
 select public.drive_task_session_end(:'owner',:'task',:'main_client','Done');
 select is((select count(*) from lemma_life.drive_task_transient),0::bigint,'Drive end deletes transient state');
 select public.drive_task_session_start(:'owner',:'task',:'main_client',:'browser');

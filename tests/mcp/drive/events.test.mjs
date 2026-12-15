@@ -317,6 +317,30 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   assert.deepEqual(urls,[object_path]);
   assert.deepEqual(await rows("select * from lemma_life.drive_task_claims where task_id=$1",id),[]);
   assert.deepEqual(await rows("select * from lemma_life.drive_task_receipts where claim=$1",claim),[]);
+  await t.test('a replacement Personal tab cannot revive its predecessor’s question or unclassified request',async()=>{
+    const personal={tab_ref:'t3',profile:'personal',generation:1};
+    const live={...snapshot,profile:'personal',frame:'top',field:'page',recipient:snapshot.site};
+    const observe=next=>phone('tab',{tab_ref:personal.tab_ref,generation:1,snapshot:next});
+    await observe(live);
+    await grant(site);
+    const main=driveEvents(db,caller,signal);
+    const sent=await main.post(task,{...fixtures.valid[1],id:crypto.randomUUID()},[],personal);
+    const [{request}]=await rows("select public.drive_task_request($1,$2,$3,$4,'read_access','tap_once',now()+interval '4 minutes') as request",
+      owner,task,client,{...live,...personal});
+    await observe(live);
+    const [question]=await phone('events',{after:sent.sequence-1});
+    assert.equal(question.carrier.payload.id,sent.body.id);
+    assert.equal((await phone('status',{})).pending_classifications[0].ref,request.ref);
+    await observe(null);
+    await observe(live);
+    await grant(site);
+    assert.deepEqual(await phone('events',{after:sent.sequence-1}),[]);
+    await assert.rejects(phone('say',{...personal,text:'Two',to:[],answer_to:sent.body.id}));
+    const fresh=await phone('status',{});
+    assert.deepEqual(fresh.pending_classifications,[]);
+    assert.equal(fresh.requests.find(row=>row.ref===request.ref).state,'stale');
+    await assert.rejects(observe({...live,policy_facts:[],policy_request:request}));
+  });
   const propose=async()=> {
     const [{request}]=await rows("select public.drive_task_request($1,$2,$3,$4,'read_access','tap_once',now()+interval '4 minutes') as request",
       owner,task,client,{...snapshot,generation:1,tab_ref:'t1'});

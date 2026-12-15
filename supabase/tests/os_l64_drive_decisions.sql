@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(111);
+select plan(115);
 select ok((select count(*)=4 and bool_and(has_function_privilege('service_role',p.oid,'EXECUTE')
  and not has_function_privilege('anon',p.oid,'EXECUTE') and not has_function_privilege('authenticated',p.oid,'EXECUTE'))
  from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in
@@ -95,6 +95,24 @@ rollback to file_required;
 select public.drive_task_request(:'owner',:'task',:'main_client',:'binding','send','screen_lock',now()+interval '3 minutes') as req \gset
 select :'snapshot'::jsonb||jsonb_build_object('recipient',:'req'::jsonb->>'ref') as snapshot \gset
 select :'auth'::jsonb||:'req'::jsonb as statement \gset
+savepoint replaced_before_classification;
+select public.drive_task_tab(:'owner',:'task',1,'t1',null);
+select is((select state from lemma_life.drive_task_requests where task_id=:'tid' and ref=:'req'::jsonb->>'ref'),
+ 'stale','Closing the tab invalidates an inert Personal proposal');
+select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot');
+select public.drive_owner_apply(:'owner',:'sid',:'current_scope'::jsonb||jsonb_build_object('statement_id',gen_random_uuid(),
+ 'scope',jsonb_build_object('resource','site','resource_ref',:'browser','site','https://fixture.invalid','access','read_page')));
+select is((select lemma_life.drive_phone_status(t,:'phone',:'sid')->'pending_classifications'
+ from lemma_life.drive_tasks t where id=:'tid'),'[]'::jsonb,'Reusing the tab ref and version with a fresh grant does not revive the proposal');
+select throws_ok(format('select public.drive_task_tab(%L,%L,1,%L,%L)',:'owner',:'task','t1',:'snapshot'::jsonb||
+ jsonb_build_object('policy_facts','[]'::jsonb,'policy_request',:'req'::jsonb)),
+ '42501',null,'Classification from a replaced tab is refused');
+rollback to replaced_before_classification;
+savepoint revoked_before_classification;
+update lemma_life.drive_task_grants set revoked=clock_timestamp() where ref=:'exact_grant';
+select is((select state from lemma_life.drive_task_requests where task_id=:'tid' and ref=:'req'::jsonb->>'ref'),
+ 'stale','Revocation invalidates a staged send before classification');
+rollback to revoked_before_classification;
 savepoint before_classification;
 update lemma_life.drive_task_grants set expires=now()-interval '1 second' where ref=:'request_site_grant';
 select throws_ok(format('select public.drive_task_tab(%L,%L,1,%L,%L)',:'owner',:'task','t1',:'snapshot'::jsonb||
