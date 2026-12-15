@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(87);
+select plan(97);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -76,6 +76,31 @@ select public.drive_task_tab(:'owner',:'task',1,'t1',:'snapshot'::jsonb||
  jsonb_build_object('policy_request',:'req'::jsonb,'policy_facts','[]'::jsonb));
 select is(public.drive_security_policy(:'owner',:'task',:'main_client',:'review')->'policy_facts','[]'::jsonb,'Explicit native classification on the exact live snapshot');
 select throws_ok(format('select public.drive_security_nominate(%L,%L,%L,%L)',:'owner',:'task',:'main_client',:'review'::jsonb||'{"policy_facts":[]}'),'42501',null,'Chat cannot supply trusted facts');
+savepoint requester_roles;
+insert into lemma_life.drive_task_participants(task_id,principal,role,display_name,state,joined,reports_to) values
+ (:'tid',:'other_client','reviewer','Reviewer','active',clock_timestamp(),null),
+ (:'tid',:'manager_client','workspace','Manager','active',clock_timestamp(),null),
+ (:'tid',:'worker_client','worker','Worker','active',clock_timestamp(),:'mid');
+select throws_ok(format('select public.drive_security_policy(%L,%L,%L,%L)',:'owner',:'task',p.principal,:'review'),
+ '42501','Review unavailable',p.role||' cannot claim an Owner request during policy evaluation')
+ from lemma_life.drive_task_participants p where p.task_id=:'tid' and p.role in ('worker','reviewer','workspace') order by p.role;
+select throws_ok(format('select public.drive_security_nominate(%L,%L,%L,%L)',:'owner',:'task',p.principal,:'review'),
+ '42501','Review unavailable',p.role||' cannot issue an Owner request during nomination')
+ from lemma_life.drive_task_participants p where p.task_id=:'tid' and p.role in ('worker','reviewer','workspace') order by p.role;
+savepoint explicit_review;
+select is(public.drive_security_nominate(:'owner',:'task',:'worker_client',
+ :'review'::jsonb||'{"trigger":"untrusted_influence"}')->>'state','invited','A worker may request review of untrusted influence');
+rollback to explicit_review;
+select is(public.drive_security_nominate(:'owner',:'task',:'other_client',
+ :'review'::jsonb||'{"trigger":"combined_disclosure"}')->>'state','invited','A Reviewer may request review of combined disclosure');
+rollback to explicit_review;
+select is(public.drive_security_nominate(:'owner',:'task',:'manager_client',
+ :'review'::jsonb||'{"trigger":"conflicting_evidence"}')->>'state','invited','A Workspace Manager may raise conflicting evidence');
+rollback to explicit_review;
+update public.life_clients set status='disabled' where user_id=:'owner' and oauth_client_id=:'main_client';
+select throws_ok(format('select public.drive_security_nominate(%L,%L,%L,%L)',:'owner',:'task',:'main_client',:'review'),
+ '42501','Task membership required','A disabled Main connection cannot request review as the Owner');
+rollback to requester_roles;
 savepoint no_site;
 update lemma_life.drive_task_grants set expires=now()-interval '1 second' where ref=:'request_site_grant';
 select throws_ok(format('select public.drive_security_nominate(%L,%L,%L,%L)',:'owner',:'task',:'main_client',:'review'),

@@ -157,6 +157,17 @@ end
 $$;
 revoke all on function lemma_life.drive_security_live(lemma_life.drive_tasks,lemma_life.drive_security_nominations) from public,anon,authenticated,service_role;
 
+-- drive_task_actor has matched the active OAuth client to the task owner.
+-- Only the Owner's Main conversation may raise owner_request. The separate
+-- transfer reason is independently checked against the exact live binding.
+create function lemma_life.drive_security_requester(p_role text,p_trigger text)
+returns boolean language sql immutable set search_path='' as $$
+ select p_role in ('main','reviewer','workspace','worker') and
+  (p_trigger in ('combined_disclosure','untrusted_influence','conflicting_evidence','private_transfer')
+   or (p_trigger='owner_request' and p_role='main'))
+$$;
+revoke all on function lemma_life.drive_security_requester(text,text) from public,anon,authenticated,service_role;
+
 -- The service reads the native classification only for this exact revision.
 -- Nomination independently rechecks the same live state under the task lock.
 create function public.drive_security_policy(p_owner uuid,p_task text,p_client uuid,p_request jsonb)
@@ -166,7 +177,7 @@ begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  actor:=lemma_life.drive_task_actor(t.id,p_client);
  select * into r from lemma_life.drive_requests_all where task_id=t.id and ref=p_request->>'ref' order by revision desc limit 1;
- if not found or actor.role not in ('main','workspace','reviewer') or r.state<>'waiting'
+ if not found or lemma_life.drive_security_requester(actor.role,p_request->>'trigger') is not true or r.state<>'waiting'
   or r.revision is distinct from (p_request->>'revision')::int or r.digest is distinct from p_request->>'digest'
   or r.expires<=clock_timestamp() then raise exception 'Review unavailable' using errcode='42501'; end if;
  return jsonb_build_object('policy_facts',lemma_life.drive_tab_policy(t,r),
@@ -184,10 +195,9 @@ begin
  t:=lemma_life.drive_task_lock(p_owner,p_task);
  actor:=lemma_life.drive_task_actor(t.id,p_client);
  select * into r from lemma_life.drive_requests_all where task_id=t.id and ref=p_request->>'ref' order by revision desc limit 1;
- if not found or actor.role not in ('main','reviewer','workspace') or p_request->>'kind' is distinct from 'request_security'
+ if not found or lemma_life.drive_security_requester(actor.role,trigger_name) is not true or p_request->>'kind' is distinct from 'request_security'
   or r.revision is distinct from (p_request->>'revision')::int or r.digest is distinct from p_request->>'digest'
   or p_request-array['kind','ref','revision','digest','trigger']<>'{}'
-  or (trigger_name in ('private_transfer','combined_disclosure','untrusted_influence','conflicting_evidence','owner_request')) is not true
   or r.state<>'waiting' or r.expires<=clock_timestamp() or r.review='satisfied'
   or lemma_life.drive_request_live(t,r) is not true
  then raise exception 'Review unavailable' using errcode='42501'; end if;

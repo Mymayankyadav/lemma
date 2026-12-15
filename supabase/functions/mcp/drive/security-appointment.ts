@@ -3,7 +3,7 @@ import type {OAuthCaller} from '../life-profile.ts';
 import {isObject,type JsonObject} from '../life-schema.ts';
 import {driveCaller,driveRpc,requireDriveMember} from './records.ts';
 import {driveRef} from './refs.ts';
-import {denyReasons,ownerReasons,securityRoute} from './security-route.ts';
+import {canRequestSecurity,denyReasons,ownerReasons,securityRoute} from './security-route.ts';
 import {assessSecurity,validateSecurityOperation} from './security-assess.ts';
 import {releasedCase} from './security-case.ts';
 
@@ -18,8 +18,9 @@ export function driveSecurity(db:LifeDatabase,caller:OAuthCaller,signal:AbortSig
   };
   return {
     async request(task:string,input:JsonObject) {
-      await requireDriveMember(db,caller,task,signal,['main','reviewer','workspace']);
+      const actor=await requireDriveMember(db,caller,task,signal);
       validateSecurityOperation('request_security',input);
+      if (!canRequestSecurity(actor.role,input.trigger)) throw new Error('Review unavailable');
       // Only a signed phone snapshot can establish the policy facts. A
       // caller's trigger can raise a review, never lower a stronger route.
       const {policy_facts:facts,derived_trigger:derived}=await rpc('drive_security_policy',task,{p_request:input});

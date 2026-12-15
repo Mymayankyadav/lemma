@@ -92,3 +92,32 @@ test('a classified Private transfer is server-derived and cannot be relabelled b
   await assert.rejects(service.request(task,{...request,trigger:'private_transfer'}));
   assert.equal(nominations.length,5);
 });
+
+test('only registered Main may claim an Owner request and every participant can raise evidence concerns',async()=>{
+  const {driveSecurity}=await import('../../../supabase/functions/mcp/drive/security-appointment.ts');
+  const caller={owner:crypto.randomUUID(),client:crypto.randomUUID(),session:crypto.randomUUID(),expiresAt:Math.floor(Date.now()/1000)+60};
+  const task='task_fixture',request={kind:'request_security',ref:'request_123',revision:1,digest:'a'.repeat(64)};
+  for(const role of ['main','worker','reviewer','workspace','security']){
+    const calls=[];
+    const service=driveSecurity({async rpc(name,args){
+      calls.push(name);
+      assert.equal(args.p_client,caller.client);
+      if(name==='drive_task_member')return {data:{kind:'participant',task,ref:'actor_1234',state:'active',
+        role,display_name:'Role',host_capabilities:[],epoch:1,joined:new Date().toISOString()}};
+      if(name==='drive_security_policy')return {data:{policy_facts:[]}};
+      assert.equal(name,'drive_security_nominate');
+      return {data:{ref:'nomination_fixture',epoch:1,state:'invited'}};
+    }},caller,new AbortController().signal);
+    for(const trigger of ['owner_request','combined_disclosure','untrusted_influence','conflicting_evidence']){
+      calls.length=0;
+      const response=service.request(task,{...request,trigger});
+      if(role==='security' || trigger==='owner_request' && role!=='main'){
+        await assert.rejects(response);
+        assert.deepEqual(calls,['drive_task_member']);
+      }else{
+        assert.equal((await response).state,'invited');
+        assert.deepEqual(calls,['drive_task_member','drive_security_policy','drive_security_nominate']);
+      }
+    }
+  }
+});
