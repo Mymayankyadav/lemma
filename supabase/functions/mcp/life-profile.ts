@@ -379,7 +379,7 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     }
     if (name === 'lookup' && tasks && profile.task && 'value' in outcome && outcome.value.status === 'pending' &&
         isObject(outcome.value.task)) return result(outcome.value.task,'task');
-    return result(toolOutput(outcome,name === 'browser_read' && args.op === 'capture'));
+    return result(toolOutput(outcome,name === 'browser_read' && (args.op === 'capture' || args.op === 'screenshot')));
   } catch {
     return fail(-32603, 'Life call could not be completed');
   }

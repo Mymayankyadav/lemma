@@ -152,7 +152,7 @@
                 "type": "object",
                 "properties": {
                   "checked": {
-                    "type": "boolean"
+                    "$ref": "#/$defs/BrowserTriStateV3"
                   },
                   "expanded": {
                     "type": "boolean"
@@ -161,7 +161,7 @@
                     "type": "boolean"
                   },
                   "pressed": {
-                    "type": "boolean"
+                    "$ref": "#/$defs/BrowserTriStateV3"
                   },
                   "disabled": {
                     "type": "boolean"
@@ -255,5 +255,15 @@
     "kind",
     "document"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "BrowserTriStateV3": {
+      "title": "BrowserTriStateV3",
+      "enum": [
+        false,
+        true,
+        "mixed"
+      ]
+    }
+  }
 }

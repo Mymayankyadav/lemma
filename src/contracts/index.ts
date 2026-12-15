@@ -290,6 +290,35 @@ export interface BrowserSafetyStepResultV2 {
 
 export type BrowserSafetyWaitingReasonV2 = "passkey_required" | "code_waiting" | "your_turn_payment"
 
+export interface BrowserScreenshotImageV3 {
+  readonly mime: "image/jpeg"
+  readonly bytes: number
+}
+
+export interface BrowserScreenshotMarkV3 {
+  readonly n: number
+  readonly target_ref: string
+}
+
+export interface BrowserScreenshotResultV3 {
+  readonly kind: "screenshot"
+  readonly screenshot: BrowserScreenshotV3
+  readonly image: BrowserScreenshotImageV3
+}
+
+export type BrowserScreenshotSideV3 = number
+
+export interface BrowserScreenshotV3 {
+  readonly id: string
+  readonly width: BrowserScreenshotSideV3
+  readonly height: BrowserScreenshotSideV3
+  readonly scale: number
+  readonly tab: string
+  readonly url: string
+  readonly title: string
+  readonly marks: ReadonlyArray<BrowserScreenshotMarkV3>
+}
+
 export interface BrowserScroll {
   readonly kind: "scroll"
   readonly direction: ScrollDirection
@@ -525,10 +554,10 @@ export interface BrowserTargetChoiceV3 {
 export type BrowserTargetKindV3 = "link" | "button" | "field" | "select" | "checkbox" | "radio" | "switch" | "tab" | "menuitem" | "option" | "slider" | "clickable"
 
 export interface BrowserTargetStatesV3 {
-  readonly checked?: boolean
+  readonly checked?: BrowserTriStateV3
   readonly expanded?: boolean
   readonly selected?: boolean
-  readonly pressed?: boolean
+  readonly pressed?: BrowserTriStateV3
   readonly disabled?: boolean
   readonly required?: boolean
   readonly invalid?: boolean
@@ -536,6 +565,8 @@ export interface BrowserTargetStatesV3 {
 }
 
 export type BrowserTargetWhereV3 = "in_view" | "above" | "below"
+
+export type BrowserTriStateV3 = boolean | "mixed"
 
 export interface BrowserTypeFocusedV3 {
   readonly kind: "type_focused"

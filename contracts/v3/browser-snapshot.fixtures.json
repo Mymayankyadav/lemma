@@ -140,6 +140,52 @@
         "more": true,
         "next_from": 150
       }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "version": 3,
+        "session_id": "90000000-0000-4000-8000-000000000004",
+        "snapshot_ref": "snapshot-fixture",
+        "url": "https://example.invalid/",
+        "title": "Example",
+        "tab": "t1",
+        "viewport": {
+          "width": 412,
+          "height": 780,
+          "scroll_y": 0,
+          "page_height": 780
+        },
+        "text": [
+          {
+            "t": "h1",
+            "s": "Example"
+          }
+        ],
+        "targets": [
+          {
+            "target_ref": "e21",
+            "kind": "checkbox",
+            "label": "Select all",
+            "where": "in_view",
+            "states": {
+              "checked": "mixed",
+              "disabled": false
+            }
+          },
+          {
+            "target_ref": "e22",
+            "kind": "button",
+            "label": "Toggle visible items",
+            "where": "in_view",
+            "states": {
+              "pressed": "mixed",
+              "focused": true
+            }
+          }
+        ],
+        "more": false
+      }
     }
   ],
   "invalid": [
@@ -1437,6 +1483,52 @@
             "kind": "button",
             "label": "Search",
             "where": "in_view"
+          }
+        ],
+        "more": false
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "version": 3,
+        "session_id": "90000000-0000-4000-8000-000000000004",
+        "snapshot_ref": "snapshot-fixture",
+        "url": "https://example.invalid/",
+        "title": "Example",
+        "tab": "t1",
+        "viewport": {
+          "width": 412,
+          "height": 780,
+          "scroll_y": 0,
+          "page_height": 780
+        },
+        "text": [
+          {
+            "t": "h1",
+            "s": "Example"
+          }
+        ],
+        "targets": [
+          {
+            "target_ref": "e21",
+            "kind": "checkbox",
+            "label": "Select all",
+            "where": "in_view",
+            "states": {
+              "checked": "mixed",
+              "disabled": false
+            }
+          },
+          {
+            "target_ref": "e22",
+            "kind": "button",
+            "label": "Toggle visible items",
+            "where": "in_view",
+            "states": {
+              "pressed": "mixed",
+              "focused": "mixed"
+            }
           }
         ],
         "more": false

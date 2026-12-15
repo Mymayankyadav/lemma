@@ -78,7 +78,12 @@ function readManifest(directory) {
     fail('Unsupported contracts manifest extension')
   }
   const schemaPath = /^v([123])\/[a-z-]+\.schema\.json$/
-  return [manifest, ...extensions].flatMap(({ protocolVersion, schemas }) => schemas.map(entry => {
+  // An extension may also list an identical earlier extension entry as an
+  // import. Do not register it twice. New or changed entries remain local.
+  const imports = new Set()
+  return [manifest, ...extensions].flatMap(({ protocolVersion, schemas }) => schemas.flatMap(entry => {
+    if (protocolVersion === 3 && imports.has(JSON.stringify(entry))) return []
+    if (protocolVersion === 2) imports.add(JSON.stringify(entry))
     if (schemaPath.exec(entry.schema)?.[1] !== String(protocolVersion)) fail('Invalid schema path in contracts manifest')
     const schema = readJson(resolve(directory, entry.schema))
     const id = 'https://schemas.lemma.invalid/life/' + entry.schema
@@ -175,14 +180,17 @@ export function generateContracts(directory = contractDir) {
       checkKeys(schema, 'type', 'items', 'minItems', 'maxItems', 'allOf', 'uniqueItems')
       for (const constraint of schema.allOf ?? []) {
         checkKeys(constraint, 'not')
-        checkKeys(constraint.not, 'minItems', 'prefixItems')
+        checkKeys(constraint.not, 'minItems', 'maxItems', 'prefixItems')
         if (!Array.isArray(constraint.not.prefixItems) ||
-            constraint.not.minItems !== constraint.not.prefixItems.length) fail('Invalid tuple restriction')
+            constraint.not.minItems !== constraint.not.maxItems || constraint.not.minItems !== constraint.not.prefixItems.length) fail('Invalid tuple restriction')
       }
       return { kind: 'array', item: inspect(schema.items, id) }
     }
     if (has(schema, 'enum')) {
       checkKeys(schema, 'type', 'enum')
+      if (declaration && schema.type === undefined && JSON.stringify(schema.enum) === '[false,true,"mixed"]') {
+        return { kind: 'triState' }
+      }
       if (schema.type !== 'string' || !identifier.test(schema.title ?? '') ||
           !Array.isArray(schema.enum) || !schema.enum.length ||
           schema.enum.some(value => typeof value !== 'string' || !/^[a-z][a-z0-9_.-]*$/.test(value))) {
@@ -207,10 +215,11 @@ export function generateContracts(directory = contractDir) {
     } else if (schema.type === 'boolean') {
       checkKeys(schema, 'type')
     } else if (Array.isArray(schema.type) && schema.type.length === 2 && schema.type.includes('null')) {
-      checkKeys(schema, 'type')
       const member = schema.type.find(type => type !== 'null')
-      if (!['string', 'boolean'].includes(member)) fail('Unsupported nullable schema type')
-      return { kind: 'nullable', member: { kind: 'scalar', scalar: member } }
+      if (!['string', 'boolean', 'integer'].includes(member)) fail('Unsupported nullable schema type')
+      // Check bounds and formats exactly as on the non-null member.
+      const {title: _title, ...fields} = schema
+      return { kind: 'nullable', member: inspect({...fields, type: member}, id) }
     } else {
       fail('Unsupported schema type: ' + schema.type)
     }
@@ -290,6 +299,12 @@ export function generateContracts(directory = contractDir) {
     } else if (type.kind === 'union') {
       ts.push(`export type ${name} = ${type.variants.join(' | ')}`)
       kt.push(`sealed interface ${name}`)
+    } else if (type.kind === 'triState') {
+      ts.push(`export type ${name} = boolean | "mixed"`)
+      kt.push(`sealed interface ${name} {`)
+      kt.push(`    data class Flag(val value: Boolean) : ${name}`)
+      kt.push(`    data object Mixed : ${name}`)
+      kt.push('}')
     } else if (type.kind === 'enum') {
       ts.push(`export type ${name} = ${type.values.map(quote).join(' | ')}`)
       kt.push(`enum class ${name}(val wireValue: String) {`)

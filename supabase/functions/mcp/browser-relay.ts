@@ -2,7 +2,8 @@ import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-ga
 import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
 import {isObject, uuid, type JsonObject} from './life-schema.ts';
 import {projectMediaInfo} from './browser-cobrowse-wire.ts';
-import {browserV3Unsupported,unsupportedStepMessage} from './browser-v3.ts';
+import {readBrowserScreenshot} from './browser-screenshot.ts';
+import {browserV3Unsupported,receiptFamily,unsupportedStepMessage} from './browser-v3.ts';
 import {isBrowserOwnerStepProjection, isOwnerMessageProjection, isBrowserStepProjection, isSecureFillStep, isStoredBrowserSafetyResult, phoneBrowserArgs,
   storedResultForBrowserCommand, validDeviceCommand, validSiteAccessResult, validBrowserViewStep} from './browser-wire.ts';
 
@@ -78,7 +79,7 @@ export async function requestBrowserSite(db: LifeDatabase, caller: OAuthCaller, 
 export async function readBrowserWithSiteAccess(db: LifeDatabase, caller: OAuthCaller, key: string, args: JsonObject,
   signal: AbortSignal, clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
   const browser = await relayBrowser(db,caller,key,'browser_read',args,signal,clock,notify);
-  if (args.op === 'media_info' || typeof args.session !== 'string' ||
+  if (args.op === 'screenshot' || args.op === 'media_info' || typeof args.session !== 'string' ||
       (args.op === 'next' && 'value' in browser && isObject(browser.value.payload) && browser.value.payload.kind === 'owner_messages') ||
       ('code' in browser && (browser.code === 'denied' || browser.code === 'expired'))) return browser;
   const receipt = await lifeRpc(db,'life_site_access_answers',{
@@ -163,6 +164,40 @@ function releasedOwnerResult(outcome: LifeCallResult, session: string | null): L
   return 'value' in outcome ? {value:{status:'done',...details}} : {code:outcome.code,details};
 }
 
+// Record metadata only, after the existing release transaction. Never copy a
+// step object wholesale: text, selectors and credentials are not audit details.
+async function recordStepDetails(db: LifeDatabase, owner: string, key: string, steps: unknown[], signal: AbortSignal, path:unknown) {
+  const fields: Record<string, readonly string[]> = {
+    navigate:[],click:[],fill_text:[],select:[],scroll:['direction','viewport_steps'],secure_fill:[],
+    check:['checked'],go:['url'],back:[],forward:[],reload:[],tab_open:['url'],tab_switch:['tab'],
+    tab_close:['tab'],key:['key','repeat'],type_focused:[],wait:['ms'],
+    tap:['screenshot','x','y','count'],drag:['screenshot','from_x','from_y','to_x','to_y'],
+    scroll_at:['screenshot','x','y','dx','dy'],
+  };
+  for (const [index,step] of steps.entries()) {
+    if (!isObject(step) || typeof step.kind !== 'string' || !Object.hasOwn(fields,step.kind)) continue;
+    const detail: JsonObject = {};
+    for (const field of fields[step.kind]) {
+      const value = step[field];
+      if (field === 'url' && typeof value === 'string') {
+        try {
+          const parsed = new URL(value);
+          if (parsed.protocol === 'https:' || parsed.protocol === 'http:') detail.url = parsed.origin;
+        } catch { /* Never retain an unparsed URL. */ }
+      } else if (typeof value === 'boolean' || typeof value === 'number' && Number.isInteger(value) ||
+          typeof value === 'string' && ['key','screenshot','tab','direction'].includes(field)) detail[field] = value;
+    }
+    const request = db.rpc('life_browser_record_step_details',{
+      p_owner:owner,p_request_key:key,p_position:index+1,p_kind:step.kind,p_detail:detail,p_screenshot_path:step.screenshot && typeof path === 'string' ? path : null,
+    });
+    const {data,error} = await (request.abortSignal?.(signal) ?? request);
+    signal.throwIfAborted();
+    // A rolling deployment can still have the old database schema.
+    if (isObject(error) && (error.code === 'PGRST202' || error.code === '42883')) return;
+    if (error || data !== true) throw new Error('Browser detail transaction failed');
+  }
+}
+
 function sameJson(left: unknown, right: unknown): boolean {
   if (Array.isArray(left)) return Array.isArray(right) && left.length === right.length &&
     left.every((value,index) => sameJson(value,right[index]));
@@ -211,6 +246,20 @@ function sameV3Arguments(requested: JsonObject,command: JsonObject): boolean {
 }
 
 function releaseV3Result(outcome: LifeCallResult,command: JsonObject,observed: JsonObject): LifeCallResult {
+  // The SQL release allocates non-repeating chat aliases. Match the entire
+  // signed projection with only that explicit substitution allowed.
+  if (command.kind === 'snapshot' && 'value' in outcome && isObject(observed.payload) &&
+      isObject(observed.payload.document) && isObject(outcome.value.payload) && isObject(outcome.value.payload.document)) {
+    const signed = observed.payload.document.targets;
+    const shown = outcome.value.payload.document.targets;
+    if (!Array.isArray(signed) || !Array.isArray(shown) || signed.length !== shown.length ||
+        new Set(shown.map(t => isObject(t) && t.target_ref)).size !== shown.length ||
+        !shown.every(t => isObject(t) && typeof t.target_ref === 'string' && /^e[1-9][0-9]{0,4}$/u.test(t.target_ref))) {
+      return {code:'refused'};
+    }
+    const targets = signed.map((item,index) => ({...item,target_ref:shown[index].target_ref}));
+    observed = {...observed,payload:{...observed.payload,document:{...observed.payload.document,targets}}};
+  }
   const released = releaseCobrowseResult(outcome,command,observed);
   const reply = 'value' in released ? released.value : released.details;
   if (!reply || !browserV3Unsupported(reply.payload)) return released;
@@ -237,6 +286,7 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
   const rpc = {...lifeCallerArgs(caller),p_request_key:key};
   try {
     const begin = await lifeRpc(db,beginRpc,{...rpc,p_session:requestedSession,p_wait_ms:wait,
+      ...(v3 && Array.isArray(requestedSteps) && {p_families:requestedSteps.map(step => receiptFamily(step.kind))}),
       ...(op !== 'next' && {p_op:op,p_args:phoneArgs,...(cobrowse ? {} : {p_tool:tool})})},signal);
     if (begin.code === 'waiting_for_owner' && typeof begin.requestId === 'string' && uuid.test(begin.requestId)) {
       await notify?.(caller.owner,begin.requestId,signal).catch(() => {});
@@ -276,12 +326,37 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
     }
     const observed = result?.state === 'result' ? result.result : undefined;
     const verified = storedResultForBrowserCommand(command,observed);
+    // Poll is bound to the signed command. Download before the final
+    // transaction so Stop, a revoked grant or a changed seat still wins.
+    const screenshot = verified && op === 'screenshot' && observed.outcome === 'done';
+    const image = screenshot && requestedSession && typeof command.command_id === 'string'
+      ? await readBrowserScreenshot(db as Parameters<typeof readBrowserScreenshot>[0],caller.owner,requestedSession,
+        command.command_id,observed.payload,signal) : null;
     const final = await lifeRpc(db,releaseRpc,{...rpc,
       p_completed_at:verified ? observed.completed_at : null,
-      p_valid:result === undefined || result.state === 'closed' || verified,
+      p_valid:result === undefined || result.state === 'closed' || (verified && (!screenshot || !!image)),
     },signal);
+    // Only the service's release receipt can name an image from the same
+    // attachment. The recorder rechecks both the binding and the safe fields.
+    if (v3 && final.record_steps === true && Array.isArray(queuedSteps)) {
+      await recordStepDetails(db,caller.owner,key,queuedSteps,signal,final.screenshot_path);
+    }
     const outcome = lifeOutcome(final);
-    if (v3) return verified ? releaseV3Result(outcome,command,observed) : browserCode(outcome);
+    if (v3) {
+      const released = verified ? releaseV3Result(outcome,command,observed) : browserCode(outcome);
+      if (screenshot) {
+        if (!image || !('value' in released)) return browserCode(released);
+        const aliases = final.mark_aliases;
+        // Unbound marks cannot be used as refs. Keep the visible numbers
+        // and translate only targets that have a live, same-tab mapping.
+        const marks = image.value.marks.flatMap(({n,target_ref}) => {
+          const alias = isObject(aliases) ? aliases[target_ref] : undefined;
+          return typeof alias === 'string' && /^e[1-9][0-9]{0,4}$/u.test(alias) ? [{n,target_ref:alias}] : [];
+        });
+        return {...image,value:{...image.value,marks}};
+      }
+      return released;
+    }
     if (cobrowse) return verified ? releaseCobrowseResult(outcome,command,observed) : browserCode(outcome);
     if (verified && (secure || isStoredBrowserSafetyResult(observed))) return releaseSafetyResult(outcome,command,observed);
     if (secure || (tool === 'browser_act' && !verified)) return browserCode(outcome);

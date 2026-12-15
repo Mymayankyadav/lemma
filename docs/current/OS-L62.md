@@ -1,3 +1,27 @@
+## OS-L62 integration · chat-449707#js9r
+
+This section supersedes the pre-integration hand-offs below. Main, Part A and Part B joined through merge commits. The two parts' original heads remain in history.
+
+| Done item | Integrated result |
+| --- | --- |
+| A1 | Step and snapshot v3 schemas, valid and invalid fixtures, generated TypeScript. Runtime checks the aggregate 8,000 character text budget and the target kind rules. The actual A36 JVM last-page fixture covers tri-state controls. |
+| A2–3 | New shapes and ladder descriptions appear in a paged Life catalogue. Existing clients retain the old catalogue without the Life flag. Both pages keep the current byte cap. |
+| A4 | The shared queue uses non-sensitive drive_protocol and drive_kind markers. Only the service can read the arguments. Claim reconstructs the v3 command. Signed results keep command, device and session binding. Snapshot aliases remain live across pages of the same snapshot. Existing secure fills keep their original proof checks. Mixed v3 and secure-fill batches are refused. |
+| A5 | The relay maps every queued kind through receiptFamily before SQL records a batch. SQL exposes the device kind on the phone and the six existing families on receipts. |
+| A6–7 | Signed unsupported_step shows the phone update hint. Existing v1 snapshots and legacy actions retain their original wire shape. |
+| B1–2 | Closed screenshot metadata and bounded JPEG checks precede a no-overwrite upload under browser-screens in owner-captures. The device signature covers the exact JSON including image_base64. Only the metadata, digest and signature cross the SQL result boundary. |
+| B3 | The relay downloads the bound image before the final grant and attachment check. MCP receives untrusted text and an image only after release. Image labels keep the painted number. Only live refs from the same tab receive chat aliases. |
+| B4 | A service-only recorder stores safe arguments after the batch receipt. SQL validates fields and screenshot identity. Origins exclude paths and query strings. Release erases the transient map and arguments. The hourly cleanup worker covers browser images older than 24 hours while preserving capture cleanup. |
+| B5 | Authenticated first-party owners can enrich their receipt IDs and sign matching screenshots. The thumbnail opens the full image in either appearance. |
+
+Local verification included npm ci from cache, contracts:gen, the app build typecheck, strict targeted edge typechecking, the contract and security Vitest suites, Node Life tests with the full migration chain, and PostgreSQL 17 pgTAP. The queue tests exercise a real claim, poll, release, stale points, aliases, both cleanup prefixes and Storage row policies for two authenticated owners. Screenshots use synthetic JPEG fixtures. No production data or device deployment was used.
+
+Waiting for base: lemma-android A36
+
+The Canary phone integration and reviewer sign-off remain external checks.
+
+---
+
 ## OS-L62 · Drive any website: the MCP side
 
 Each part replaces "Not started." under its own heading with its hand-off (specs/OS-L62.md, specs/B48.md § How each part is built). Control adds the integration notes at the end.
@@ -35,4 +59,25 @@ Tests added: `tests/mcp/life/browser-v3.test.mjs` covers all Claude/device shape
 
 ## Part B · Screenshots and the audit
 
-Not started.
+Agent: chat-684219#k7p3
+
+Base: `5f816c7025bfdb051bd7332f3da9c0661d320565`. Implementation head before this hand-off: `d4e2f9dc2bf3c9ed7bebb14117ed1e0d5c97cfc2` (the hand-off commit follows it).
+
+Built: closed v3 screenshot schema and manifest entry; bounded JPEG validation, deterministic owner/session/command storage paths, no-overwrite upload with exact-byte idempotence, and a metadata/image read projection. Additive step-detail table with first-party-owner RLS, service-only recorder, field-specific validation and a guarded call after a verified successful v3 act release. URL details deliberately retain origins only, not paths, queries or credentials. Owner-only audit enrichment RPC and Storage read policy bind screenshot paths to completed audited requests. What It Saw renders exact safe labels, a short-lived signed thumbnail and an expanded image in the existing protected screen, with a v12 styling branch.
+
+Tests added (none run; connector-only session, no build/test/device):
+- `tests/mcp/life/browser-screenshot.test.mjs`: helper JPEG/metadata/size validation, invalid payloads, storage and conflicting retries, read projection.
+- `supabase/tests/os_l62_browser_step_details.sql`: pgTAP privilege, owner isolation, OAuth denial and typed-text rejection.
+- `tests/unit/security/what-it-saw-v3.test.tsx`: exact labels and signed thumbnail expansion in both looks.
+
+| Done line | Status | Evidence / gap |
+|---|---|---|
+| 1. Screenshot result schema | done, unverified | Schema and manifest entry committed. Base generator rejects v3 and decimal scale; Control must extend generator and add the fixture referenced by manifest. |
+| 2. Signed device edge acceptance and upload | not done | Strict validation/storage helpers exist; signed edge integration and queue authority still needed. Existing live edge remains unchanged and refuses unsupported commands. |
+| 3. Screenshot relay and MCP content | not done | Image read projection helper exists; audited live relay, reauthorization after download, and MCP image allowlist remain outstanding. |
+| 4. Step detail migration and recording | not done | Additive table, RLS, service-only function, guarded successful-v3-act call and pgTAP tests committed. Non-successful release details, authoritative screenshot-path association (relay currently passes null), integrated v3 queue and database verification remain. |
+| 5. What It Saw exact labels and thumbnail | done, unverified | UI, first-party owner audit enrichment, receipt-bound Storage policy and UI tests committed. Live screenshot flow depends on lines 2–3 and integrated verification. |
+
+Needs: Control must reconcile the manifest v3 extension with Part A and extend `contracts/generate.mjs` (base only supports v1/v2 and integer fields), supply screenshot manifest fixtures and regenerate types. Base SQL `life_browser_begin` allows only existing operations and creates protocol 1 commands; v3 queue schema, begin/poll/release, admission and receipt-family integration need coordinated additive migration work. `life-profile.ts` only permits image content for capture; adding screenshot to that allowlist requires Control ownership. Existing capture cleanup ignores the new prefix: establish screenshot retention/cleanup before enabling upload or release. Integrate signed image verification/storage and post-download release authorization without weakening existing authority checks. Bind point details to the authoritative screenshot command rather than guessing from a reused screenshot id. Verify the new SQL, Storage policy, existing audit behavior, signed upload/release, and run the three named test files plus regressions before merging. Part B is partial and not merge-ready.
+
+Questions: Confirm screenshot retention policy, v3 queue migration ownership, origin-only audit URL projection, and authoritative screenshot linkage across browser seats. Never widen existing rules to make a screenshot succeed.

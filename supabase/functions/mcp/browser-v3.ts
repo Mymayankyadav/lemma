@@ -1,3 +1,4 @@
+import {validScreenshotPayload} from './browser-screenshot.ts';
 import batch from '../../../contracts/v3/browser-step.schema.json' with {type:'json'};
 import snapshot from '../../../contracts/v3/browser-snapshot.schema.json' with {type:'json'};
 import common from '../../../contracts/v1/common.schema.json' with {type:'json'};
@@ -116,7 +117,7 @@ export function validBrowserV3Snapshot(payload: unknown): boolean {
 }
 
 const code: InputSchema = {enum:[...common.$defs.PolicyError.enum,'secure_field','site_not_allowed',
-  'stale_screenshot','unsupported_step','not_focused','human_check']};
+  'stale_screenshot','unavailable','unsupported_step','not_focused','human_check']};
 const outcome: InputSchema = {enum:['applied','refused','paused','stale_ref']};
 const changed = object({url:{type:'boolean'},title:{type:'boolean'},content:{type:'boolean'}});
 const page = object({url,title:string(0,500),tab});
@@ -130,27 +131,40 @@ const envelope = object({protocol_version:{const:3},command_id:common.$defs.Wire
 export function validBrowserV3Result(wire: unknown): wire is JsonObject {
   if (!matchesInput(envelope,wire) || !isObject(wire) || !isObject(wire.payload)) return false;
   const payload = wire.payload;
+  if (payload.kind === 'screenshot') return wire.outcome === 'done' && validScreenshotPayload(payload);
   if (payload.kind === 'snapshot') return wire.outcome === 'done' && validBrowserV3Snapshot(payload);
+  if (wire.outcome === 'stale_ref' && payload.kind === undefined) return matchesInput(object({target_ref:ref}),payload);
   if (payload.kind !== 'steps') return wire.outcome === 'refused' && matchesInput(object({code}),payload);
   if (!matchesInput(stepPayload,payload) || !Array.isArray(payload.results) ||
       (payload.page !== undefined && (!isObject(payload.page) || !httpUrl(payload.page.url)))) return false;
   const results = payload.results;
+  // Once the owner pauses, the phone must not read the page again.
+  // A pause between steps carries only the completed prefix.
+  const paused = wire.outcome === 'paused';
+  if (paused && payload.page !== undefined) return false;
+  const refused = wire.outcome === 'refused' && results.at(-1)?.outcome === 'refused';
   return results.every((step,index) => isObject(step) && step.step_index === index &&
-    (step.outcome !== 'applied' || (step.code === undefined && step.reason === undefined && step.target_ref === undefined)) &&
+    (step.outcome !== 'applied' || (step.changed !== undefined && step.settled !== undefined && (payload.page !== undefined || paused || refused) && step.code === undefined && step.reason === undefined && step.target_ref === undefined)) &&
+    (step.outcome === 'applied' || (index === results.length-1 && wire.outcome === step.outcome)) &&
     (step.code !== 'human_check' || step.outcome === 'paused') &&
     (step.code !== 'unsupported_step' || step.outcome === 'refused') &&
     (step.outcome !== 'paused' && step.outcome !== 'stale_ref' ||
       (index === results.length - 1 && wire.outcome === step.outcome))) &&
-    (wire.outcome === 'done' || results.at(-1)?.outcome === wire.outcome);
+    (wire.outcome === 'done' || (paused && results.at(-1)?.outcome === 'applied') || results.at(-1)?.outcome === wire.outcome);
 }
 
 export function resultForBrowserV3Command(command: JsonObject,wire: unknown): wire is JsonObject {
   if (!validBrowserV3Result(wire) || wire.command_id !== command.command_id ||
       command.protocol_version !== 3 || !isObject(wire.payload)) return false;
   const payload = wire.payload;
+  if (payload.kind === 'screenshot') return command.kind === 'screenshot' && isObject(command.args) &&
+    validScreenshotPayload(payload) && (command.args.marks === true || !payload.screenshot.marks.length);
   if (payload.kind === 'snapshot') return command.kind === 'snapshot' && isObject(payload.document) &&
     payload.document.session_id === command.session_id;
-  if (payload.kind !== 'steps') return command.kind === 'snapshot' || command.kind === 'act';
+  if (wire.outcome === 'stale_ref' && payload.kind === undefined) return command.kind === 'act' &&
+    isObject(command.args) && validBrowserV3Batch(command.args.steps) &&
+    command.args.steps.some(step => step.target_ref === payload.target_ref);
+  if (payload.kind !== 'steps') return command.kind === 'snapshot' || command.kind === 'screenshot' || command.kind === 'act';
   if (command.kind !== 'act' || !isObject(command.args) || !validBrowserV3Batch(command.args.steps) ||
       !Array.isArray(payload.results)) return false;
   const steps = command.args.steps;

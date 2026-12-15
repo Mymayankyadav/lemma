@@ -12,6 +12,7 @@
     {
       "not": {
         "minItems": 2,
+        "maxItems": 2,
         "prefixItems": [
           {
             "properties": {
@@ -25,7 +26,8 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
           },
           {
             "properties": {
@@ -41,7 +43,8 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
           }
         ]
       }
@@ -49,6 +52,7 @@
     {
       "not": {
         "minItems": 3,
+        "maxItems": 3,
         "prefixItems": [
           {
             "properties": {
@@ -62,7 +66,134 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {}
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 4,
+        "maxItems": 4,
+        "prefixItems": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {},
+          {}
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 5,
+        "maxItems": 5,
+        "prefixItems": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {},
+          {},
+          {}
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 3,
+        "maxItems": 3,
+        "prefixItems": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
           },
           {},
           {
@@ -79,7 +210,8 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
           }
         ]
       }
@@ -87,6 +219,7 @@
     {
       "not": {
         "minItems": 4,
+        "maxItems": 4,
         "prefixItems": [
           {
             "properties": {
@@ -100,7 +233,93 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
+          },
+          {},
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {}
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 5,
+        "maxItems": 5,
+        "prefixItems": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {},
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {},
+          {}
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 4,
+        "maxItems": 4,
+        "prefixItems": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
           },
           {},
           {},
@@ -118,7 +337,8 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
           }
         ]
       }
@@ -126,6 +346,7 @@
     {
       "not": {
         "minItems": 5,
+        "maxItems": 5,
         "prefixItems": [
           {
             "properties": {
@@ -139,7 +360,51 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
+          },
+          {},
+          {},
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {}
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 5,
+        "maxItems": 5,
+        "prefixItems": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
           },
           {},
           {},
@@ -158,7 +423,8 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
           }
         ]
       }
@@ -166,6 +432,7 @@
     {
       "not": {
         "minItems": 3,
+        "maxItems": 3,
         "prefixItems": [
           {},
           {
@@ -180,7 +447,8 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
           },
           {
             "properties": {
@@ -196,7 +464,8 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
           }
         ]
       }
@@ -204,6 +473,7 @@
     {
       "not": {
         "minItems": 4,
+        "maxItems": 4,
         "prefixItems": [
           {},
           {
@@ -218,7 +488,93 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {}
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 5,
+        "maxItems": 5,
+        "prefixItems": [
+          {},
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {},
+          {}
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 4,
+        "maxItems": 4,
+        "prefixItems": [
+          {},
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
           },
           {},
           {
@@ -235,7 +591,8 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
           }
         ]
       }
@@ -243,6 +600,7 @@
     {
       "not": {
         "minItems": 5,
+        "maxItems": 5,
         "prefixItems": [
           {},
           {
@@ -257,7 +615,51 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
+          },
+          {},
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {}
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 5,
+        "maxItems": 5,
+        "prefixItems": [
+          {},
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
           },
           {},
           {},
@@ -275,7 +677,8 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
           }
         ]
       }
@@ -283,6 +686,7 @@
     {
       "not": {
         "minItems": 4,
+        "maxItems": 4,
         "prefixItems": [
           {},
           {},
@@ -298,7 +702,8 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
           },
           {
             "properties": {
@@ -314,7 +719,8 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
           }
         ]
       }
@@ -322,6 +728,7 @@
     {
       "not": {
         "minItems": 5,
+        "maxItems": 5,
         "prefixItems": [
           {},
           {},
@@ -337,7 +744,51 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "key",
+                    "type_focused",
+                    "wait"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {}
+        ]
+      }
+    },
+    {
+      "not": {
+        "minItems": 5,
+        "maxItems": 5,
+        "prefixItems": [
+          {},
+          {},
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tap",
+                  "drag",
+                  "scroll_at"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
           },
           {},
           {
@@ -354,7 +805,8 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
           }
         ]
       }
@@ -362,6 +814,7 @@
     {
       "not": {
         "minItems": 5,
+        "maxItems": 5,
         "prefixItems": [
           {},
           {},
@@ -378,7 +831,8 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
           },
           {
             "properties": {
@@ -394,7 +848,8 @@
             },
             "required": [
               "kind"
-            ]
+            ],
+            "type": "object"
           }
         ]
       }

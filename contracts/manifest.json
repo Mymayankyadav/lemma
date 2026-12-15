@@ -155,6 +155,10 @@
         {
           "schema": "v3/browser-snapshot.schema.json",
           "fixtures": "v3/browser-snapshot.fixtures.json"
+        },
+        {
+          "schema": "v3/browser-screenshot.schema.json",
+          "fixtures": "v3/browser-screenshot.fixtures.json"
         }
       ]
     }

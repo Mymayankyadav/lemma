@@ -191,3 +191,36 @@ test('a v3 request is not released as an older command', async () => {
   assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',act([{wait:100}]),new AbortController().signal),
     {code:'refused'});
 });
+
+test('A36 preflight and pause can fail closed without taking another page reading',()=>{
+  const command = {...v1Act,protocol_version:3,args:{snapshot_ref:'live-map',
+    steps:[{kind:'check',target_ref:'e2',checked:true},{kind:'wait',ms:100}]}};
+  const wire = {protocol_version:3,command_id:command.command_id,completed_at:'2026-12-03T10:01:00Z'};
+  assert.ok(resultForBrowserCommand(command,{...wire,outcome:'stale_ref',payload:{target_ref:'e2'}}));
+  assert.equal(resultForBrowserCommand(command,{...wire,outcome:'stale_ref',payload:{target_ref:'e1'}}),false);
+  assert.ok(resultForBrowserCommand({...command,kind:'screenshot',args:{marks:true}},
+    {...wire,outcome:'refused',payload:{code:'unavailable'}}));
+  const applied={step_index:0,outcome:'applied',changed:{url:false,title:false,content:true},settled:true};
+  assert.ok(resultForBrowserCommand(command,{...wire,outcome:'paused',payload:{
+    kind:'steps',results:[applied,{step_index:1,outcome:'paused',code:'human_check'}]}}));
+  const prefix={kind:'steps',results:[applied]};
+  assert.ok(resultForBrowserCommand(command,{...wire,outcome:'paused',payload:prefix}));
+  assert.equal(validDeviceResult({...wire,outcome:'paused',payload:{
+    ...prefix,page:{url:'https://example.invalid/',title:'Page',tab:'t1'}}}),false);
+  assert.ok(resultForBrowserCommand(command,{...wire,outcome:'refused',payload:{
+    kind:'steps',results:[applied,{step_index:1,outcome:'refused',code:'unavailable'}]}}));
+  assert.equal(validDeviceResult({...wire,outcome:'done',payload:{kind:'steps',results:[applied]}}),false);
+});
+
+// A36 JVM DriveProjection.v3 output for the terminal page of a mixed checkbox.
+import a36 from '../fixtures/a36-snapshot.json' with {type:'json'};
+test('the actual Android map accepts tri-state controls on the last page',()=>{
+  assert.equal(a36.document.more,false);
+  assert.ok(!Object.hasOwn(a36.document,'next_from'));
+  assert.deepEqual(a36.document.targets[0].states,{pressed:'mixed',checked:'mixed'});
+  assert.ok(validBrowserV3Snapshot(a36));
+  const command = {...v1Snapshot,session_id:a36.document.session_id,protocol_version:3,args:{scope:'page',from:0}};
+  const result = {protocol_version:3,command_id:command.command_id,completed_at:'2026-12-03T10:01:00Z',
+    outcome:'done',payload:a36};
+  assert.ok(resultForBrowserCommand(command,result));
+});
