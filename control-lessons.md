@@ -23,3 +23,6 @@ Reviewer prompts get every repository from Drive repos/: the lemma-browser v2 bu
 - Pre-review offline BEFORE any push. Control pushes only after PRE-REVIEW CLEAR: one push per task, plus pushes for device-only failures.
 - Prompts point to repos/STATE.md for live state (never hard-code state). Before starting any chat, refresh the bundles in repos/ (browser, core, android parts, control-docs) and test-clone each one.
 - Blocker protocol: a `BLOCKER <ID>:` line with evidence and the narrowest fix, then the lane keeps working. Control answers blockers first at each check-in.
+
+## Name the sandbox (16 Dec 2026)
+Fresh v2 chats stalled at setup, reporting that "no computer is attached", because nothing in the prompt said their own built-in sandbox is the build machine. Every builder prompt's ACCESS section now says so in its first lines: "Your own built-in sandbox (code execution / terminal) is your build machine; there is no other computer to attach."
