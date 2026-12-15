@@ -1,14 +1,17 @@
+import privateContract from '../../../contracts/v2/private-companion.schema.json' with {type:'json'};
 import messageContract from '../../../contracts/v2/owner-message.schema.json' with {type:'json'};
 import captureContract from '../../../contracts/v2/owner-capture.schema.json' with {type:'json'};
 import mediaContract from '../../../contracts/v2/media-info.schema.json' with {type:'json'};
 import turnContract from '../../../contracts/v2/handoff-turn.schema.json' with {type:'json'};
 import viewStepContract from '../../../contracts/v2/browser-view-step.schema.json' with {type:'json'};
 import {validateOwnerCaptureSemantics} from '../../../contracts/v2/owner-capture.validate.ts';
-import type {HandoffTurnV2,MediaInfoV2,OwnerCaptureV2,OwnerMessageV2} from '../../../src/contracts/index.ts';
+import type {HandoffTurnV2,MediaInfoV2,OwnerCaptureImageV2,OwnerCaptureV2,OwnerMessageV2} from '../../../src/contracts/index.ts';
 import {browserContractSchemas} from './browser-contract-schema.ts';
-import {matchesInput,type InputSchema} from './life-schema.ts';
+import {isObject,matchesInput,type InputSchema} from './life-schema.ts';
 
-const inline = browserContractSchemas([captureContract,mediaContract,turnContract,viewStepContract,messageContract]);
+const inline = browserContractSchemas([captureContract,mediaContract,turnContract,viewStepContract,messageContract,privateContract]);
+const privateSchema = inline(privateContract as InputSchema,privateContract.$id);
+export const validPrivateCompanionUploadShape = (wire: unknown) => matchesInput(privateSchema,wire);
 const captureSchema = inline(captureContract as InputSchema,captureContract.$id);
 const mediaSchema = inline(mediaContract as InputSchema,mediaContract.$id);
 const turnSchema = inline(turnContract as InputSchema,turnContract.$id);
@@ -151,4 +154,23 @@ export function projectMediaInfo(wire: unknown): MediaInfoV2 | null {
       captions:captions.map(({lang,kind}) => ({kind,lang:safeMediaLabel(lang) ?? 'und'})),
     };
   })};
+}
+
+/** Private captures have no object-store reference. Reuse all the normal
+ * capture checks with a synthetic reference that never leaves this validator. */
+export type PrivateCapture = Omit<OwnerCaptureV2,'private'|'image'> & {
+  private:true;image?:Omit<OwnerCaptureImageV2,'blob'>;
+};
+
+export function validPrivateCapture(wire: unknown): wire is PrivateCapture {
+  if (!isObject(wire) || wire.private !== true || typeof wire.url !== 'string' || wire.url.length > 2048) return false;
+  const {image,...fields} = wire;
+  if (image !== undefined && (!isObject(image) || Object.hasOwn(image,'blob') ||
+      image.mime !== 'image/jpeg' || typeof image.bytes !== 'number' || image.bytes > 1_000_000)) return false;
+  return validOwnerCapture({...fields,private:false,...(image !== undefined && {image:{...image,blob:'live-only'}})});
+}
+
+export function validPrivateHandoffUpload(wire: unknown): wire is HandoffUpload {
+  return validHandoffUpload(wire) && wire.title.length <= 300 && wire.url.length <= 2048 &&
+    wire.capture_ids.length <= 12 && new Set(wire.capture_ids).size === wire.capture_ids.length;
 }

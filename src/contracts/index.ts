@@ -972,6 +972,120 @@ export type PlainProjectionText = string
 
 export type PolicyError = "denied" | "unsupported" | "stale_ref" | "offline" | "expired" | "owner_required" | "invalid_request"
 
+export interface PrivateCompanionCaptionV2 {
+  readonly t: CobrowseSecondsV2
+  readonly text: string
+}
+
+export interface PrivateCompanionCaptureUploadV2 {
+  readonly protocol_version: 2
+  readonly sent: true
+  readonly private: true
+  readonly session_id: WireUuid
+  readonly device_id: WireUuid
+  readonly generation: number
+  readonly attachment_version?: number
+  readonly tab_ref: OpaqueRef
+  readonly sent_at: string
+  readonly site_domain?: string
+  readonly kind: "capture"
+  readonly capture: PrivateCompanionCaptureV2
+  readonly image_base64?: string
+}
+
+export interface PrivateCompanionCaptureV2 {
+  readonly capture_id: WireUuid
+  readonly session_id: WireUuid
+  readonly tab_ref: OpaqueRef
+  readonly kind: OwnerCaptureKindV2
+  readonly url: string
+  readonly title: string
+  readonly created_at: string
+  readonly expires_at: string
+  readonly text?: string
+  readonly outline?: string
+  readonly element_ids?: ReadonlyArray<BrowserViewElementIdV2>
+  readonly image?: PrivateCompanionImageV2
+  readonly video?: PrivateCompanionVideoV2
+  readonly strokes?: PrivateCompanionStrokesV2
+  readonly private: true
+}
+
+export interface PrivateCompanionCloseUploadV2 {
+  readonly protocol_version: 2
+  readonly sent: true
+  readonly private: true
+  readonly session_id: WireUuid
+  readonly device_id: WireUuid
+  readonly generation: number
+  readonly attachment_version?: number
+  readonly tab_ref?: OpaqueRef
+  readonly sent_at: string
+  readonly kind: "private_close"
+  readonly id: WireUuid
+}
+
+export interface PrivateCompanionHandoffV2 {
+  readonly turn_id: WireUuid
+  readonly sent_at: string
+  readonly question: string
+  readonly capture_ids: ReadonlyArray<WireUuid>
+  readonly url: string
+  readonly title: string
+}
+
+export interface PrivateCompanionImageV2 {
+  readonly mime: "image/jpeg"
+  readonly width: OwnerCaptureImageDimensionV2
+  readonly height: OwnerCaptureImageDimensionV2
+  readonly bytes: number
+  readonly redactions: ReadonlyArray<OwnerCaptureRedactionV2>
+}
+
+export interface PrivateCompanionMessageUploadV2 {
+  readonly protocol_version: 2
+  readonly sent: true
+  readonly private: true
+  readonly session_id: WireUuid
+  readonly device_id: WireUuid
+  readonly generation: number
+  readonly attachment_version: number
+  readonly tab_ref: OpaqueRef
+  readonly sent_at: string
+  readonly site_domain?: string
+  readonly kind: "owner_message"
+  readonly id: WireUuid
+  readonly message: OwnerMessageV2
+}
+
+export interface PrivateCompanionStrokesV2 {
+  readonly count: number
+  readonly labels: ReadonlyArray<string>
+}
+
+export interface PrivateCompanionTurnUploadV2 {
+  readonly protocol_version: 2
+  readonly sent: true
+  readonly private: true
+  readonly session_id: WireUuid
+  readonly device_id: WireUuid
+  readonly generation: number
+  readonly attachment_version?: number
+  readonly tab_ref: OpaqueRef
+  readonly sent_at: string
+  readonly site_domain?: string
+  readonly kind: "handoff_turn"
+  readonly turn: PrivateCompanionHandoffV2
+}
+
+export type PrivateCompanionUploadV2 = PrivateCompanionMessageUploadV2 | PrivateCompanionTurnUploadV2 | PrivateCompanionCaptureUploadV2 | PrivateCompanionCloseUploadV2
+
+export interface PrivateCompanionVideoV2 {
+  readonly time_s: CobrowseSecondsV2
+  readonly duration_s?: CobrowseSecondsV2
+  readonly captions: ReadonlyArray<PrivateCompanionCaptionV2>
+}
+
 export interface ProposeInput {
   readonly proposal: LifeProposal
   readonly idempotency_key: OpaqueRef
