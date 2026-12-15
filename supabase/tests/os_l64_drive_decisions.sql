@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(62);
+select plan(63);
 select gen_random_uuid() as owner, gen_random_uuid() as main_client, gen_random_uuid() as worker_client,
   gen_random_uuid() as manager_client, gen_random_uuid() as other_client \gset
 insert into auth.users(id) values (:'owner');
@@ -72,6 +72,12 @@ insert into lemma_life.drive_device_capabilities(user_id,device_id,device_key_id
 -- The new native path cannot silently take over an L63 agent-originated
 -- session. Signing happens upstream and is exercised against migrated SQL
 -- in events.test.mjs with independent P-256 device and approval keys.
+savepoint stale_reservation;
+update lemma_life.drive_task_invitations set retired=clock_timestamp() where reserved_by=:'mid';
+select ok((select lemma_life.drive_participant_digest(t,p) is null from lemma_life.drive_tasks t
+ join lemma_life.drive_task_participants p on p.task_id=t.id where t.id=:'tid' and p.id=:'mid'),
+ 'A retired invitation cannot become a direct Main verification');
+rollback to stale_reservation;
 savepoint native_scopes;
 select jsonb_build_object('task',:'task','domain','lemma.drive-device.v1','action','session_end',
  'statement_id',gen_random_uuid(),'device_id',:'phone','key_id',:'transport_key','expires_at',now()+interval '2 minutes',

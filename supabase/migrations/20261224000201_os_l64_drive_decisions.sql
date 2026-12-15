@@ -534,6 +534,17 @@ returns text language sql security definer set search_path='' as $$
   'principal',p.principal,'role',p.role,'epoch',p.epoch,'reports_to',p.reports_to,'inputs',i.input_file_refs,
   'output',i.output_kind,'expires',extract(epoch from i.expires))::text,'UTF8')),'hex')
  from lemma_life.drive_task_invitations i where i.task_id=t.id and i.reserved_by=p.id and i.retired is null
+ union all
+ -- OS-L65 creates Main directly from a verified OAuth chat. Never use this
+ -- branch to substitute for a consumed, stale or retired invitation.
+ select encode(sha256(convert_to(jsonb_build_object('task',t.ref,'generation',t.generation,'ref',p.ref,
+  'principal',p.principal,'role',p.role,'epoch',p.epoch,'joined',extract(epoch from p.joined),
+  'reports_to',p.reports_to,'output',p.output_kind,'output_generation',p.output_generation,
+  'expires',extract(epoch from t.retention_until))::text,'UTF8')),'hex')
+ where p.task_id=t.id and p.role='main' and p.state='active' and p.joined is not null
+  and not exists(select 1 from lemma_life.drive_task_invitations i where i.task_id=t.id and i.reserved_by=p.id)
+  and exists(select 1 from public.life_clients c where c.user_id=t.user_id and c.oauth_client_id::text=p.principal
+   and c.status='active')
 $$;
 revoke all on function lemma_life.drive_participant_digest(lemma_life.drive_tasks,lemma_life.drive_task_participants)
  from public,anon,authenticated,service_role;

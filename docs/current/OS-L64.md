@@ -22,9 +22,11 @@ The per-use approval action `grant_scope` exists only under `drive-participant-v
 
 File access requires `resource=file`, the file ref in `resource_ref`, positive `file_version`, and either `upload` for UPLOAD_ONLY or `read` for MAIN_CAN_READ. A staged Owner version can be approved before admission. Reading and sending still require admission. Compatible replacements of drive_file_offer, drive_file_read, drive_file_list and drive_file_upload_target preserve existing unversioned grants and prevent an exact grant from authorizing another version or appending one. The earlier of session end and workspace expiry bounds both grants. Each use checks the live session, participant, generation, revocation and expiry.
 
-A signed-device test runs start, tab observation, separate P-256 approval signatures, sibling origin refusal, file and site grants, Security invitation and end against migrated PGlite. The phone also receives `security_request` with the original held request ref, revision and digest, so the device can find its exact guarded tab. A changed request suppresses the mismatched preview.
+A verified Main created directly by OS-L65 has no invitation. Its digest instead binds its registered principal, task, generation, role, epoch, join time, output and workspace expiry. Only an active Main with no invitation record qualifies. The invited path retains the original scope checks.
 
-Native pgTAP passed all 62 decision tests including the Inbox projection, replay, version change, Private teardown, claim and reconciliation. Nine decision Node tests passed including real P-256 signatures and tampering for every approval domain. Four Inbox tests cover the exact link, expiry, mismatched identities and unknown family refusal.
+A signed-device test runs start, tab observation, separate P-256 approval signatures, sibling origin refusal, file and site grants, Security invitation and end against migrated PGlite. A combined run with OS-L62 and OS-L65 uses the actual drive_chat_admit and drive_chat_create functions. The phone also receives `security_request` with the original held request ref, revision and digest, so the device can find its exact guarded tab. A changed request suppresses the mismatched preview.
+
+Native pgTAP passed all 63 decision tests including the Inbox projection, replay, version change, Private teardown, claim and reconciliation. Nine decision Node tests passed including real P-256 signatures and tampering for every approval domain. Four Inbox tests cover the exact link, expiry, mismatched identities and unknown family refusal.
 
 ## Part C · Security routes and the appointment
 
