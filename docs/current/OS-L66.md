@@ -36,3 +36,16 @@ An ordinary list can enter the merged route when its first Private capture is be
 The regression places 51 Personal captures under a `life.watch` attachment before a live Private capture from a separate `life.browser` handoff. It checks both returned pages and joins the exact request keys to `life_grant_uses` and `mcp_call_details` for both receipts. Against the prior migration only assertion 40 failed. The updated migration passed all 67 assertions after all 326 migrations on disposable PostgreSQL 17.11 with pgTAP. The CI runner now requires all 67. The fixture uses one statement timestamp for each synthetic approval and its creation time to avoid a sub-millisecond ordering race.
 
 The clean package install, 36 co-browse Node tests, 2 contract Vitest tests, SQL runner syntax check, generated contract comparison and TypeScript build passed locally. The deployed logging and backup checks remain with Control.
+
+
+### Merge main after OS-L63
+
+The completed OS-L63 task reached main as 6b44e71e438e0458c60c2e194b6f02a45f5526f7. This continuation merges that main commit into the reviewed Private Companion work with a true merge. The manifest retains both Drive task and Private Companion schemas, and the generated TypeScript includes both sets of types. The N94 parity conflict retains the real queued card assertion, verifies that the first pending item matches the resumed run position, advances its actual card version, and keeps the original receipt, replay and undo assertions. No task migration or runtime behavior changed while resolving the shared files.
+
+Independent validation of the merged source passed a clean package install,
+contract regeneration with no drift, TypeScript, 54 Node checks and three
+contract Vitest checks. Disposable PostgreSQL 17.11 replayed all 329 migrations
+and passed 67 Private Companion assertions plus the 47 task, 65 workspace and
+12 account-deletion assertions inherited from OS-L63. The actual N94 parity
+runner passed all 42 resource families. Two independent merge reviews found no
+blocking finding. Current-head CI is required again after this merge.

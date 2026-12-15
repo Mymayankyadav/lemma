@@ -140,6 +140,10 @@
           "fixtures": "v2/owner-message.fixtures.json"
         },
         {
+          "schema": "v2/drive-task.schema.json",
+          "fixtures": "v2/drive-task.fixtures.json"
+        },
+        {
           "schema": "v2/private-companion.schema.json",
           "fixtures": "v2/private-companion.fixtures.json"
         }

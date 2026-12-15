@@ -1146,17 +1146,20 @@ try{
  assert.deepEqual(await mcp(resumeRun),resumedRun,
   'review_runs: resume exact retry mutated twice');
  assert.equal(resumedRun.run.status,'running');
- // The inserted card must be included, but other due cards can precede
- // it. Assert and select the actual current pending item of this run.
- const staleItem=items.find(x=>x.position===resumedRun.run.position && x.state==='pending');
+ // A card version change makes the *current* snapshotted queue item
+ // stale. The selector may put another due card ahead of runCard, so
+ // advancing runCard directly would incorrectly skip a pending item.
+ // Keep the real runCard-in-queue assertion above, then stale the first
+ // pending item and audit the review_run and review_run_item together.
+ const staleItem=items[0];
  assert.ok(staleItem,'review_runs: missing current pending queue item');
- // Alter the current card after the snapshot, not an arbitrary queued card.
- // The command must still audit its state, receipt, retry and undo.
+ assert.equal(staleItem.position,resumedRun.run.position,'review_runs: first pending item must be the current run position');
+ assert.equal(staleItem.state,'pending','review_runs: current queue item must be pending');
  await role(null);
- const beforeStaleVersion=(await q('select version from public.cards where id=$1',[staleItem.card_id]))[0].version;
+ const beforeCard=(await q('select version from public.cards where id=$1',[staleItem.card_id]))[0];
  await q('update public.cards set reps=reps+1 where id=$1',[staleItem.card_id]);
  const currentCard=(await q('select version from public.cards where id=$1',[staleItem.card_id]))[0];
- assert.ok(currentCard.version>beforeStaleVersion,'review_runs: fixture card version did not advance');
+ assert.ok(currentCard.version>beforeCard.version,'review_runs: fixture card version did not advance');
  await role('service_role');
  const advanceRun=command('review_runs','advance',{
   target:{id:runId},expectedVersion:resumedRun.run.version,
