@@ -47,7 +47,7 @@ create function storage.foldername(text) returns text[] language sql as
 create function storage.filename(text) returns text language sql as
  $$select (string_to_array($1,'/'))[cardinality(string_to_array($1,'/'))]$$;
 `;
-const suites=[['os_l66_private_companion.sql',63]];
+const suites=[['os_l66_private_companion.sql',67]];
 let started=false;
 try{
  docker(['run','--rm','--detach','--name',container,'-e','POSTGRES_PASSWORD=test-only','postgres:17']);

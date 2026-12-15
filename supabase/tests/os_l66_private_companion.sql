@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap;
 set local search_path = public, extensions, pg_temp;
-select plan(63);
+select plan(67);
 
 select is((select relpersistence::text from pg_class where oid='lemma_life.private_companion_items'::regclass),'u','private table is unlogged');
 select ok((select relrowsecurity from pg_class where oid='lemma_life.private_companion_items'::regclass),'RLS enabled');
@@ -58,8 +58,9 @@ begin
   select r->>'key_id',(r->>'id')::uuid into key_id,device_key_id from
     (select public.life_register_device_key(device_id,'device','p256v1:AnIBi6AXVT9a23Ns84EzEcPBjrNtCEx4OYV7VAacb00M') r) q;
   reset role;
-  insert into public.life_access_requests(user_id,id,client_id,scope,requested_seconds,generation,deadline_at,decision,decided_at)
-    values(owner_id,request_id,(chat->>'client')::uuid,'life.browser',600,0,clock_timestamp()+interval '10 minutes','approved',clock_timestamp());
+  insert into public.life_access_requests(user_id,id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
+    values(owner_id,request_id,(chat->>'client')::uuid,'life.browser',600,0,statement_timestamp(),
+      statement_timestamp()+interval '10 minutes','approved',statement_timestamp());
   insert into public.life_grants(user_id,id,client_id,request_id,scope,generation,issued_at,expires_at)
     values(owner_id,grant_id,(chat->>'client')::uuid,request_id,'life.browser',0,clock_timestamp(),clock_timestamp()+interval '10 minutes');
   capture := jsonb_build_object('sent_at',sent_at,'site_domain','example.invalid','content',jsonb_build_object(
@@ -247,6 +248,67 @@ select is((select result->>'code' from os_l66_mixed),'refused','expired Private 
 select is((select result#>>'{details,gone}' from os_l66_mixed),'true','expired direct read reports gone');
 select ok(not exists(select 1 from public.life_owner_captures c join os_l66_mixed f
   on c.id in (f.private_a,f.private_b)),'no Private capture in durable capture table');
+
+-- A life.watch attachment authorizes 51 Personal captures older than
+-- the life.browser hand-off's remaining Private capture.
+create temp table os_l66_leading as select f.*,gen_random_uuid() as watch_session,
+  gen_random_uuid() as watch_request,gen_random_uuid() as watch_grant,
+  gen_random_uuid() as page_key,gen_random_uuid() as next_key,
+  null::jsonb as leading_page,null::jsonb as trailing_page from os_l66_mixed f;
+grant select,update on os_l66_leading to service_role;
+insert into public.life_access_requests(user_id,id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
+  select owner_id,watch_request,client_id,'life.watch',600,generation,statement_timestamp(),
+    statement_timestamp()+interval '10 minutes','approved',statement_timestamp()
+  from os_l66_leading;
+insert into public.life_grants(user_id,id,client_id,request_id,scope,generation,issued_at,expires_at)
+  select owner_id,watch_grant,client_id,watch_request,'life.watch',generation,clock_timestamp(),clock_timestamp()+interval '10 minutes'
+  from os_l66_leading;
+insert into public.life_browser_sessions(user_id,id,device_id,device_key_id,generation,mode,client_id,task,state,expires_at)
+  select owner_id,watch_session,device_id,device_key_id,generation,'watch',client_id,
+    'OS-L66 Personal list','active',clock_timestamp()+interval '10 minutes' from os_l66_leading;
+insert into lemma_life.browser_attachment_versions(user_id,session_id,version)
+  select owner_id,watch_session,1 from os_l66_leading;
+insert into lemma_life.browser_bindings(user_id,session_id,client_id,scope,grant_id,attachment_version)
+  select owner_id,watch_session,client_id,'life.watch',watch_grant,1 from os_l66_leading;
+insert into lemma_life.cobrowse_access_requests(user_id,request_id,auth_session_id)
+  select owner_id,watch_request,oauth_session from os_l66_leading;
+insert into lemma_life.mcp_approval_devices(user_id,request_id,device_id,device_key_id)
+  select owner_id,watch_request,device_id,device_key_id from os_l66_leading;
+insert into lemma_life.cobrowse_upload_sessions(owner_id,session_id,device_id,device_key_id,generation)
+  select owner_id,watch_session,device_id,device_key_id,generation from os_l66_leading;
+insert into public.life_owner_captures(id,owner_id,session_id,kind,url,title,meta,created_at,expires_at,attachment_version,upload_sha256)
+  select gen_random_uuid(),f.owner_id,f.watch_session,'selection','https://example.invalid/earlier','Synthetic earlier item',
+    '{"tab_ref":"tab1"}',i.created_at-n*interval '1 second',i.created_at-n*interval '1 second'+interval '24 hours',
+    1,decode(repeat('41',32),'hex')
+  from os_l66_leading f join lemma_life.private_companion_items i on (i.owner_id,i.id)=(f.owner_id,f.private_a)
+  cross join generate_series(1,51) n;
+set local role service_role;
+update os_l66_leading f set leading_page=public.private_companion_read(f.owner_id,f.oauth_id,f.oauth_session,
+  extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,f.page_key,'captures','{}'::jsonb);
+update os_l66_leading f set trailing_page=public.private_companion_read(f.owner_id,f.oauth_id,f.oauth_session,
+  extract(epoch from clock_timestamp()+interval '10 minutes')::bigint,f.next_key,'captures',
+  jsonb_build_object('since',f.leading_page#>>'{value,since}'));
+reset role;
+select ok((select jsonb_array_length(leading_page#>'{value,captures}')=50 and leading_page#>>'{value,has_more}'='true'
+  and not exists(select 1 from jsonb_array_elements(leading_page#>'{value,captures}') c
+    where c->>'private' is distinct from 'false') from os_l66_leading),'the first full page contains only Personal captures');
+select ok(exists(select 1 from os_l66_leading f join public.life_grant_uses u
+  on (u.user_id,u.request_key)=(f.owner_id,f.page_key) join lemma_life.mcp_call_details d using(user_id,request_key)
+  where (u.client_id,u.grant_id,u.scope,u.decision)=(f.client_id,f.watch_grant,'life.watch','served')
+    and (d.tool,d.operation,d.outcome)=('browser_read','captures','done')),
+  'the Personal-only first page records a served receipt with its Watch list grant and scope');
+select ok((select jsonb_array_length(trailing_page#>'{value,captures}')=2 and trailing_page#>>'{value,has_more}'='false'
+  and trailing_page#>>'{value,captures,0,private}'='false'
+  and trailing_page#>>'{value,captures,1,capture_id}'=private_a::text
+  and trailing_page#>>'{value,captures,1,live_only}'='true' from os_l66_leading),
+  'the next page returns the final Personal capture and the live Private capture');
+select ok(exists(select 1 from os_l66_leading f join public.life_grant_uses u
+  on (u.user_id,u.request_key)=(f.owner_id,f.next_key) join lemma_life.mcp_call_details d using(user_id,request_key)
+  where (u.client_id,u.grant_id,u.scope,u.decision)=(f.client_id,f.grant_id,'life.browser','served')
+    and (d.tool,d.operation,d.outcome)=('browser_read','captures','done')),
+  'the page containing Private data records a served receipt under its own browser grant');
+update public.life_grants g set revoked_at=clock_timestamp() from os_l66_leading f
+  where (g.user_id,g.id)=(f.owner_id,f.watch_grant);
 
 -- The preceding hand-off still owns one readable Private capture. Retire
 -- this tab through the same close path before counting the next fixture.

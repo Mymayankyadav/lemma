@@ -362,6 +362,8 @@ declare
   gone boolean := false;
   listed record;
   list_grant uuid;
+  list_scope text;
+  receipt_scope text := 'life.browser';
   has_private boolean := false;
 begin
   if current_setting('role',true) is distinct from 'service_role' then return '{"code":"denied"}'; end if;
@@ -529,7 +531,7 @@ begin
       perform lemma_life.private_companion_log(p_owner,'captures','read','miss',null);
       return '{"miss":true}'; -- original Personal-only route
     end if;
-    select g.grant_id into list_grant from lemma_life.cobrowse_list_grant(actor,p_auth_session) g;
+    select g.scope,g.grant_id into list_scope,list_grant from lemma_life.cobrowse_list_grant(actor,p_auth_session) g;
     for listed in
       select r.created_at,r.kind,r.wire,r.site_domain,r.grant_id
       from (
@@ -562,6 +564,12 @@ begin
         perform lemma_life.private_companion_log(p_owner,listed.kind,'read','done',listed.site_domain);
       end if;
     end loop;
+    -- A Private row beyond this page selects the merged route, but only
+    -- returned rows determine the receipt. A Personal list may use life.watch.
+    if n>0 and grant_id is null then
+      grant_id := list_grant;
+      receipt_scope := list_scope;
+    end if;
     projected := jsonb_build_object('captures',captures,'messages',messages,
       'since',lemma_life.cobrowse_wire_time(coalesce(last_at,since_at)),'has_more',more);
     outcome := 'done';
@@ -574,7 +582,7 @@ begin
   if original_use.request_key is not null then
     if not is_personal or grant_id is distinct from original_use.grant_id then return '{"code":"refused"}'; end if;
   else
-    perform lemma_life.cobrowse_receipt(actor,p_request_key,'life.browser',case when outcome='done' then grant_id else null end,
+    perform lemma_life.cobrowse_receipt(actor,p_request_key,receipt_scope,case when outcome='done' then grant_id else null end,
       'browser_read',p_op,case when outcome='budget_exceeded' then 'rate_limited' else outcome end,null);
     if is_personal then
       insert into lemma_life.cobrowse_capture_access(user_id,request_key,capture_id,auth_session_id)
