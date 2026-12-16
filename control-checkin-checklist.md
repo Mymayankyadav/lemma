@@ -28,7 +28,7 @@ Do all four checks every time. Each one catches what the others can miss.
   - `QUESTION <ID>:` or `QUESTION SETUP:`: add it to `open_questions` (step 2).
   - `READY TO PUSH:`: push it (step 4).
   - `VERDICT:`: post it (step 3).
-  - `RESULT`, `RECOVERY`, `ACK`, `PRE-REVIEW CLEAR`, `DELIVERED`: note it; update `tasks` in the state file and STATE.md if a head or state changed.
+  - `RESULT`, `RECOVERY`, `ACK`, `DELIVERED`: note it; update `tasks` in the state file and STATE.md if a head or state changed.
   - `STOP REQUEST:`: check the chat's tasks are delivered and merged or handed over, then answer it.
 - [ ] Save the new `questions_offset`, the doc length at the end of this read plus what you append this turn.
 
@@ -76,10 +76,10 @@ Do all four checks every time. Each one catches what the others can miss.
   - wave 1 or wave 2 has written nothing in QUESTIONS for 45 minutes while it still has open work.
 - [ ] Write the list in this check-in's final message, one line per chat with the reason, e.g. "chat-681429#q7m2 (reviewer 2): R-B50-e40f7d5-1 open".
 - [ ] Send one PushNotification with the same list at every check-in while it is non-empty (the Owner can miss one). Lead with the chat names.
-- [ ] Review fallback: an order still without a verdict 30 minutes after it was first listed for continue gets a fresh order (next k) for the same head, issued to the wave that did not build the task (wave 2 for browser tasks, wave 1 for core and Android tasks; never a wave or chat that authored a commit in the PR). LAUNCHED comment and ORDER line as usual; record the first-listed time in `open_orders`.
+- [ ] No review work goes to the waves (Owner, 16 Dec 08:39: waves hit the cybersecurity filter on review). Reviews go to the reviewer chats only. If a review order waits too long, keep that reviewer on the continue list and repeat the PushNotification; never reissue the order to a wave.
 
 ## 7b. Idle lanes (Owner: the waves must never sit idle)
-- [ ] Wave 1 and wave 2 each run three lanes. From their latest lines, check that every lane has a build item. If a lane is free, waiting on a review, CI or an answer, or doing a cross-wave pre-review, assign it the next item from the queue in this check-in's QUESTIONS block.
+- [ ] Wave 1 and wave 2 each run three lanes. From their latest lines, check that every lane has a build item. If a lane is free, waiting on a review, CI or an answer, assign it the next item from the queue in this check-in's QUESTIONS block.
 - [ ] Keep each wave's queue at least three items deep; when it drops lower, pull the next tasks from the board (A38 and its dependencies first). No second work chat (Owner, 16 Dec).
 
 ## 8. STATE.md
