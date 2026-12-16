@@ -1,6 +1,23 @@
 -- Run on the disposable Life database via tests/mcp/sql/cobrowse.mjs.
 begin;
 
+do $$
+declare
+  relation regclass;
+  client text;
+begin
+  foreach relation in array array['lemma_life.cobrowse_owner_questions'::regclass,'lemma_life.cobrowse_question_delivery'::regclass] loop
+    perform life_test.ok((select relrowsecurity from pg_class where oid=relation)
+      and not exists(select 1 from pg_policy where polrelid=relation),
+      relation::text||' has default-deny row security');
+    foreach client in array array['anon','authenticated'] loop
+      perform life_test.ok(not has_table_privilege(client,relation,'select,insert,update,delete,truncate'),
+        client||' cannot read or write '||relation::text);
+    end loop;
+  end loop;
+end
+$$;
+
 create function pg_temp.browser_chat(p_owner uuid,p_scope text default null)
 returns jsonb language plpgsql as $$
 declare
@@ -695,6 +712,15 @@ begin
     perform life_test.ok(not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
       gen_random_uuid(),jsonb_build_object('text','Yes','capture_ids','[]'::jsonb,'answer_to',q2),valid_digest),
       'a late answer to an expired question is refused');
+    question_step := jsonb_build_object('steps',jsonb_build_array(jsonb_build_object('kind','ask_owner','id',q3,'question','Again?',
+        'choices','[{"id":"ok","label":"OK"}]'::jsonb,'allow_text',false,'expires_in',30)));
+    perform life_test.ok(pg_temp.cobrowse_begin(owner_id,watch_chat,gen_random_uuid(),'act',live_browser,
+      question_step)->>'code'='refused','the next question waits for the audited no-answer delivery');
+    reset role;
+    perform life_test.ok(not exists(select 1 from lemma_life.cobrowse_owner_questions q
+      where (q.user_id,q.session_id,q.id)=(owner_id,live_browser,q3)),
+      'a deferred question has no delivery or duplicate receipt');
+    set local role service_role;
     delivered := pg_temp.owner_message_next(owner_id,watch_chat,live_browser);
     perform life_test.ok(delivered#>>'{value,payload,kind}' = 'owner_question' and delivered#>>'{value,payload,answer_to}' = q2::text
       and delivered#>>'{value,payload,answer}' = 'no answer' and delivered#>>'{value,status}' = 'done',
@@ -706,8 +732,6 @@ begin
         and e.kind = 'owner_message' and e.payload->>'answer_to' = q2::text) = 0,
       'no answer is a receipt, never a fabricated owner message');
     set local role service_role;
-    question_step := jsonb_build_object('steps',jsonb_build_array(jsonb_build_object('kind','ask_owner','id',q3,'question','Again?',
-        'choices','[{"id":"ok","label":"OK"}]'::jsonb,'allow_text',false,'expires_in',30)));
     perform life_test.ok(pg_temp.cobrowse_begin(owner_id,watch_chat,question_request,'act',live_browser,
       question_step)#>>'{value,state}' = 'pending',
       'the chat can deliver a question after no answer without changing step CHECKs');

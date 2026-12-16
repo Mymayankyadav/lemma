@@ -4,6 +4,7 @@ import {LifeInbox} from '../../life/web/LifeInbox';
 import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {useStudyUi} from '../../../data/StudyUiRelease';
+import {getMode} from '../../../data/mode';
 import {isFlagOn} from '../../../flags';
 import {useAtlasModel} from '../../../data/adaptive/atlas-api';
 import {SuggestedLinks} from '../../adaptive/panels/SuggestedLinks';
@@ -144,7 +145,11 @@ function CardInboxEnd({plans}:{plans:number}){
 }
 /** PLAN §6.10 Inbox: a triage stack for cards (swipe, buttons or keys), a list view for batches, and plan cards. */
 export default function InboxV7(){
- return isFlagOn('aiInbox')?<AiInbox/>:<LegacyInboxV7/>;
+ const [params]=useSearchParams();
+ // Demo proposals have their own local decisions and Undo. AI requests need a
+ // signed-in workspace, while the read-only Approval rules demo remains available.
+ const ai=isFlagOn('aiInbox')&&(getMode()!=='demo'||params.get('view')==='approval-rules');
+ return ai?<AiInbox/>:<LegacyInboxV7/>;
 }
 function LegacyInboxV7(){
  const uiBeta=useSurfaceBeta();

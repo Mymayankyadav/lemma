@@ -12,6 +12,7 @@ create table lemma_life.cobrowse_question_delivery (
   foreign key (user_id,session_id,step_ref)
     references lemma_life.cobrowse_owner_questions(user_id,session_id,id) on delete cascade
 );
+revoke insert, update, delete, truncate on table lemma_life.cobrowse_question_delivery from anon, authenticated;
 alter table lemma_life.cobrowse_question_delivery enable row level security;
 -- No direct client access; the existing owner-filtered session feed is the delivery channel.
 

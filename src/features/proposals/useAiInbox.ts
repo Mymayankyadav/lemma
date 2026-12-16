@@ -4,7 +4,7 @@ import {authGeneration,authOwner,onAccountChange} from '../../data/authBoundary'
 import type {ApprovalInboxRow} from '../../data/approval-inbox';
 import {browserRequestId} from './aiInboxModel';
 import {getMode} from '../../data/mode';
-import {readApprovalInbox,readAiSettings,readAiMail,readCaptureCounts,aiCommand,type AiCommand} from '../../data/ai-inbox';
+import {readApprovalInbox,readAiSettings,readAiMail,aiCommand,type AiCommand} from '../../data/ai-inbox';
 import {captureSettingsOwner,settingsOwnerClient,useSettingsOwnerMutation} from '../settings/v8/settingsOwnerWrite';
 
 function useAiScope(){
@@ -33,12 +33,6 @@ export function useAiCommand(){
  return useSettingsOwnerMutation(async(command:AiCommand,scope)=>{
   const {db,verify}=await settingsOwnerClient(scope);const result=await aiCommand(db,command);verify();return result;
  },async()=>{await Promise.all(['ai-inbox','proposals','money','home','life-mail','life-needs-review','life-inbox','life-collections','calendar'].map(key=>cache.invalidateQueries({queryKey:[key]})));});
-}
-
-export function useCaptureCounts(id:string){
- const scope=useAiScope(),ownerScope=captureSettingsOwner();
- return useQuery({queryKey:['ai-inbox',scope.generation,'capture-counts',id],enabled:!scope.demo&&!!scope.owner,retry:false,gcTime:0,
-  queryFn:async()=>{const {db,verify}=await settingsOwnerClient(ownerScope);const value=await readCaptureCounts(db,id);verify();return value;}});
 }
 
 export function useBrowserInboxAction(){
