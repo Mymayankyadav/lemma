@@ -101,7 +101,7 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
   const aiLoading=aiEnabled&&!offline&&!mailError&&(!complete||ai.isPending);
   const aiFailed=aiEnabled&&!offline&&(mailError||(complete&&ai.isError));
   const rows=aiLoading||aiFailed?[]:aiActive?(aiData?loadedRows.filter(row=>mailMatchesAi(row,aiData,aiFilter)):[]):loadedRows;
-  const notProcessed=aiData?loadedRows.filter(row=>mailUnprocessed(row,aiData)).length:0;
+  const notProcessed=aiData?rows.filter(row=>mailUnprocessed(row,aiData)).length:0;
   const lastRun=aiData?.settings.runs.find(run=>run.finished_at);
   const gmail = sources.data?.find(source => source.provider === 'gmail');
   const reconnect = gmail && (gmail.status === 'needs_auth' || gmail.status === 'error');

@@ -1,3 +1,4 @@
+import * as integrations from "../../../src/data/life/integrations";
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
@@ -37,10 +38,10 @@ afterEach(async()=>{
  publishAuth(null);window.history.replaceState(null,'','/');
  vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals();
 });
-async function render(v12:boolean,enabled=true){
+async function render(v12:boolean,enabled=true,list=false){
  window.history.replaceState(null,'','/?demo=0&flags=life,v8Look,'+(v12?'v12Look':'-v12Look')+','+(enabled?'aiInbox':'-aiInbox'));
  await act(async()=>root.render(<QueryClientProvider client={queries}>
-  <MemoryRouter initialEntries={['/life/mail?message='+id]}><Mail/></MemoryRouter>
+  <MemoryRouter initialEntries={[list?'/life/mail':'/life/mail?message='+id]}><Mail/></MemoryRouter>
  </QueryClientProvider>));
  await settle();
 }
@@ -88,5 +89,37 @@ describe('OS-F11 Mail detail settles with AI metadata',()=>{
   expect(read).not.toHaveBeenCalled();
   expect(host.textContent).toContain(message.subject);
   expect(host.querySelector('[aria-label="AI tags and analysis"]')).toBeNull();
+ });
+});
+
+describe('OS-F11 Mail processing totals',()=>{
+ it.each([false,true])('counts only the filtered rows and restores the total on clear (v12=%s)',async v12=>{
+  const second={...message,id:'33333333-3333-4333-8333-333333333333',subject:'Review travel'};
+  vi.spyOn(feed,'listMail').mockResolvedValue([message,second]);
+  vi.spyOn(integrations,'readIntegrations').mockResolvedValue([]);
+  vi.spyOn(ai,'readAiMail').mockResolvedValue({
+   ...metadata,settings:{...metadata.settings,tags:[{id:'travel',name:'Travel',description:'Travel',color:'blue',
+     ai_applies:true,watch:false,rule_kind:null,created_by:'ai_suggested_and_approved'}]},
+   tags:[{item_ref:'mail:'+second.id,tag_id:'travel',source:'ai',removed:false}],
+   states:[{item_ref:'mail:'+second.id,state:'needs_owner',summary:null}],
+  });
+  await render(v12,true,true);
+  await settle();
+  expect(host.textContent).toContain('1 not processed yet');
+  if(v12)await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="Filter mail"]')!.click());
+  const select=async(value:string,option:string)=>{
+   const field=document.querySelector<HTMLOptionElement>('option[value="'+option+'"]')!.parentElement as HTMLSelectElement;
+   await act(async()=>{field.value=value;field.dispatchEvent(new Event('change',{bubbles:true}));});
+  };
+  await select('needs_owner','needs_owner');
+  await select('ai','ai');
+  expect(host.textContent).not.toContain(message.subject);
+  expect(host.textContent).toContain(second.subject);
+  expect(host.textContent).toContain('0 not processed yet (matching messages)');
+  await select('all','needs_owner');
+  await select('all','ai');
+  expect(host.textContent).toContain(message.subject);
+  expect(host.textContent).toContain('1 not processed yet');
+  expect(host.textContent).not.toContain('(matching messages)');
  });
 });
