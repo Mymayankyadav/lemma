@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public,extensions,pg_catalog;
-select plan(44);
+select plan(72);
 -- Synthetic active Drive seat and first-party phone. Exercise real RPCs
 -- against the queue, including the legacy database carrier constraints.
 create temp table seat as select gen_random_uuid() owner_id,gen_random_uuid() client_id,
@@ -149,6 +149,114 @@ insert into public.app_device_approval_keys(user_id,device_id,approval_key,revis
 select jsonb_build_object('task',:'task_ref','domain','lemma.drive-device.v1','device_id',device_id,
  'key_id',public.drive_device_authority(owner_id,auth_id,device_id,null)->>'keyId','expires_at',now()+interval '2 minutes')
  as device_statement from seat \gset
+-- A plain Life grant cannot retain access across a signed task link. Hold
+-- a real phone wait open in each direction, then retire the exact wait.
+create function pg_temp.seat_link(statement jsonb,op text,generation integer)
+returns jsonb language sql as $$
+ select public.drive_phone_action(owner_id,auth_id,statement||jsonb_build_object(
+  'statement_id',gen_random_uuid(),'action',op,
+  'args',jsonb_build_object('generation',generation,'browser_session_ref',session_id))) from seat
+$$;
+select gen_random_uuid() before_link \gset
+select '{"kind":"screenshot","screenshot":{"id":"s3","width":60,"height":40,"tab":"t1","marks":[]},
+ "page":{"url":"https://example.org/","title":"Prior read","tab":"t1","profile":"private"}}'::jsonb prior_page \gset
+savepoint before_link;
+select is(pg_temp.open_v3(:'before_link','screenshot','{"marks":false}')#>>'{command,kind}','screenshot',
+ 'ordinary unlinked read starts with a live Life attachment');
+select is(pg_temp.seat_link(:'device_statement','session_start',0)->>'generation','1',
+ 'phone links this seat while the ordinary read is pending');
+select is(pg_temp.finish_v3(:'before_link',:'prior_page'),'{"code":"refused"}'::jsonb,
+ 'a newly linked seat releases no earlier page, screenshot or aliases');
+select ok(not exists(select from lemma_life.drive_browser_handoff h join lemma_life.browser_v3_commands v using(user_id,command_id)
+ where v.request_key=:'before_link'),'denied ordinary release retires its Private handoff');
+rollback to before_link;
+
+select is(public.drive_chat_browser_begin(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,:'before_link',
+ 'browser_act','act',session_id,opened,20000,array['navigate'])#>'{command,args,opening}',opened->'opening',
+ 'a standalone opening without a task starts on the unlinked seat') from seat,checks;
+select is(pg_temp.seat_link(:'device_statement','session_start',0)->>'generation','1','link during an opening');
+select is(pg_temp.seat_link(:'device_statement','session_end',1)->>'generation','2','end that link before release');
+select is(pg_temp.finish_v3(:'before_link','{"kind":"steps","results":[{"step_index":0,"outcome":"applied"}],
+ "page":{"url":"https://example.org/","title":"Prior step","tab":"t1","profile":"private"}}') - array['record_steps','private_step'],
+ '{"code":"refused"}'::jsonb,'an intervening link retires the opening even after unlink');
+select gen_random_uuid() new_wait \gset
+select is(pg_temp.open_v3(:'new_wait','screenshot','{"marks":false}')#>>'{command,kind}','screenshot',
+ 'a fresh ordinary read is admitted after unlink');
+select is(pg_temp.finish_v3(:'new_wait',:'prior_page')#>>'{value,payload,page,title}','Prior read',
+ 'a fresh ordinary read on the same seat can receive its result');
+rollback to before_link;
+-- A completed attach receipt is required for the separate co-browsing
+-- carrier. Use the registered Life client and its exact OAuth session.
+select gen_random_uuid() attach_request,gen_random_uuid() media_request \gset
+insert into public.life_grant_uses(user_id,request_key,client_id,grant_id,scope,decision)
+ select owner_id,:'attach_request',client_id,grant_id,'life.browser','served' from seat;
+insert into lemma_life.mcp_call_details(user_id,request_key,tool,operation,outcome,session_id)
+ select owner_id,:'attach_request','browser_read','attach','done',session_id from seat;
+insert into lemma_life.browser_calls(user_id,request_key,command_id,session_id,client_id,
+ calling_session,scope,grant_id,attachment_version,tool,operation,released_at)
+ select owner_id,:'attach_request',gen_random_uuid(),session_id,client_id,chat_id,
+ 'life.browser',grant_id,1,'browser_read','attach',clock_timestamp() from seat;
+select is((lemma_life.cobrowse_attached_binding(owner_id,client_id,oauth_id,chat_id,session_id)).session_id,
+ session_id,'the signed-in chat has a valid attachment for the media and message controls') from seat;
+grant select on seat to service_role;
+set local role service_role;
+select public.life_cobrowse_begin(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,
+ :'media_request','media_info',null,'{}',20000) as media_start from seat \gset
+reset role;
+select is(:'media_start'::jsonb#>>'{command,session_id}',session_id::text,
+ 'media without a session resolves the sole unlinked attachment') from seat;
+select is(pg_temp.seat_link(:'device_statement','session_start',0)->>'generation','1','link during a media wait');
+insert into public.life_browser_events(user_id,session_id,kind,payload)
+ select owner_id,session_id,'owner_message','{"text":"First note","capture_ids":[]}' from seat;
+set local role service_role;
+select public.life_cobrowse_release(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,
+ :'media_request',null,true) as media_finish from seat \gset
+select public.life_cobrowse_begin(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,
+ gen_random_uuid(),'media_info',null,'{}',20000) as media_retry from seat \gset
+select public.life_browser_next(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,
+ gen_random_uuid(),session_id,1000) as denied_next from seat \gset
+reset role;
+select is(:'media_finish'::jsonb,'{"code":"refused"}'::jsonb,'a new link retires the original pending media call');
+select is(:'media_retry'::jsonb,'{"code":"denied"}'::jsonb,'omitting the media session still checks its resolved seat');
+select is(:'denied_next'::jsonb,'{"code":"denied"}'::jsonb,'next cannot return immediate messages from a linked seat');
+-- Neither the immediate delivery RPC nor a direct registry call may
+-- write a new question to the linked seat. Keep its original budget.
+select jsonb_build_object('kind','ask_owner','id',gen_random_uuid(),'question','Continue?',
+ 'choices','[]'::jsonb,'allow_text',true,'expires_in',60) as ask \gset
+select steps_used as previous_budget from public.life_browser_sessions b join seat s
+ on (b.user_id,b.id) = (s.owner_id,s.session_id) \gset
+savepoint question_check;
+set local role service_role;
+select public.life_cobrowse_deliver_question(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,
+ gen_random_uuid(),session_id,:'ask') as denied_question from seat \gset
+select public.life_cobrowse_open_question(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,
+ gen_random_uuid(),session_id,gen_random_uuid(),'Continue?','[]',true,60) as denied_registry from seat \gset
+reset role;
+select is(:'denied_question'::jsonb,'{"code":"denied"}'::jsonb,'a linked seat denies an immediate owner question');
+select is(:'denied_registry'::jsonb,'{"code":"denied"}'::jsonb,'registration itself checks the linked seat');
+select ok(not exists (select from lemma_life.cobrowse_owner_questions q join seat s
+ on (q.user_id,q.session_id)=(s.owner_id,s.session_id)) and
+ (select b.steps_used=:'previous_budget'::int from public.life_browser_sessions b join seat s
+ on (b.user_id,b.id)=(s.owner_id,s.session_id)), 'no pending question, delivery or spent step on denial');
+rollback to question_check;
+release savepoint question_check;
+select is(pg_temp.seat_link(:'device_statement','session_end',1)->>'generation','2','unlink after the media wait');
+set local role service_role;
+select public.life_browser_next(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,
+ gen_random_uuid(),session_id,1000) as allowed_next from seat \gset
+reset role;
+select is(:'allowed_next'::jsonb#>>'{value,payload,messages,0,text}','First note',
+ 'denied next did not consume a message and a fresh unlinked next can read it');
+set local role service_role;
+select public.life_cobrowse_deliver_question(owner_id,oauth_id,chat_id,extract(epoch from now())::bigint+120,
+ gen_random_uuid(),session_id,:'ask') as allowed_question from seat \gset
+reset role;
+select is(:'allowed_question'::jsonb#>>'{value,state}','pending','the same question can start after unlink');
+select is((select count(*) from lemma_life.cobrowse_question_delivery where step_ref=(:'ask'::jsonb->>'id')::uuid),
+ 1::bigint,'the ordinary unlinked chat delivers exactly once');
+rollback to before_link;
+
+release savepoint before_link;
 select is(public.drive_phone_action(owner_id,auth_id,:'device_statement'::jsonb||jsonb_build_object(
  'statement_id',gen_random_uuid(),'action','session_start',
  'args',jsonb_build_object('generation',0,'browser_session_ref',session_id)))->>'generation','1',
@@ -206,6 +314,22 @@ select is(pg_temp.guard_finish(first_read,'https://apply.example.org')#>>'{value
 -- authorization or the tab itself must not release a pending old read.
 savepoint original_tab;
 select gen_random_uuid() pending_read \gset
+select is(pg_temp.guard_start(:'pending_read',args)#>>'{command,kind}','snapshot',
+ 'the signed task read starts before grant revocation') from guarded;
+update lemma_life.drive_task_grants set revoked=clock_timestamp() where task_id=:'task_id' and resource='site';
+select is(pg_temp.guard_finish(:'pending_read','https://apply.example.org'),'{"code":"refused"}'::jsonb,
+ 'the signed task cannot release after revocation even when the ordinary Life grant remains');
+rollback to original_tab;
+select is(pg_temp.guard_start(:'pending_read',args)#>>'{command,kind}','snapshot',
+ 'the second task read is bound before revocation') from guarded;
+update lemma_life.drive_task_grants set revoked=clock_timestamp() where task_id=:'task_id' and resource='site';
+select is(pg_temp.finish_v3(:'pending_read',jsonb_build_object('kind','snapshot','document',jsonb_build_object(
+ 'session_id',session_id,'url','https://apply.example.org/demo','snapshot_ref','map','tab','t1','targets','[]'::jsonb),
+ 'page',jsonb_build_object('url','https://apply.example.org/demo','title','Task page','tab','t1','profile','private'))),
+ '{"code":"refused"}'::jsonb,'an ordinary release cannot sidestep the original signed task binding') from seat;
+select is((select count(*) from lemma_life.drive_browser_bindings where request_key=:'pending_read'),0::bigint,
+ 'the original binding is retired on either release path');
+rollback to original_tab;
 select pg_temp.guard_start(:'pending_read',args) from guarded;
 select public.drive_task_tab(owner_id,:'task_ref',1,'t1',:'live') from seat;
 select is(pg_temp.guard_finish(:'pending_read','https://apply.example.org')#>>'{value,status}','done',
