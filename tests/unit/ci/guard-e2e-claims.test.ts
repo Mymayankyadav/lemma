@@ -10,18 +10,18 @@ import {evaluateMerge,e2eClaim,e2eMode} from '../../../scripts/ci/approve.mjs'
 describe('PR gate e2e plan',()=>{
  const H='0000000a'+'f'.repeat(32)
  it('runs one audit shard chosen by the head commit for an agent PR',()=>{
-  expect(planE2e({all:true,agent:'codex-C-OS-L58-3',headSha:H,pr:2077})).toMatchObject({mode:'audit',shards:[1+(10%8)],total:8})
+  expect(planE2e({all:true,agent:'codex-C-OS-L58-3',headSha:H,pr:2077})).toMatchObject({mode:'audit',shards:[1+(10%12)],total:12})
   expect(planE2e({all:false,agent:'codex-C-OS-L58-3',headSha:H,pr:2077})).toMatchObject({mode:'audit',shards:[1+(10%4)],total:4})
   for(const sha of ['00000000','ffffffff','12345678','deadbeef']){
    const p=planE2e({all:true,agent:'chat-2#k7q3',headSha:sha+'0'.repeat(32),pr:1})
    expect(p.shards).toHaveLength(1)
    expect(p.shards[0]).toBeGreaterThanOrEqual(1)
-   expect(p.shards[0]).toBeLessThanOrEqual(8)
+   expect(p.shards[0]).toBeLessThanOrEqual(12)
   }
  })
  it('runs every shard with the full-e2e label, for CI and rules PRs, and when anything is unknown',()=>{
-  const every8=[1,2,3,4,5,6,7,8]
-  expect(planE2e({all:true,labels:['ready',FULL_LABEL],agent:'codex-x',headSha:H,pr:1})).toMatchObject({mode:'full',shards:every8})
+  const every12=[1,2,3,4,5,6,7,8,9,10,11,12]
+  expect(planE2e({all:true,labels:['ready',FULL_LABEL],agent:'codex-x',headSha:H,pr:1})).toMatchObject({mode:'full',shards:every12})
   expect(planE2e({all:true,agent:'ci',headSha:H,pr:1}).mode).toBe('full')
   expect(planE2e({all:true,agent:'owner-setup-control',headSha:H,pr:1}).mode).toBe('full')
   expect(planE2e({all:true,agent:null,headSha:H,pr:1}).mode).toBe('full')

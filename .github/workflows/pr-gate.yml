@@ -167,7 +167,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # every shard of 8 (shared code changed) or 4, or one audit shard of them (e2e_mode audit)
+        # every shard of 12 (shared code changed) or 4, or one audit shard of them (e2e_mode audit)
         shard: ${{ fromJSON(needs.changes.outputs.e2e_shards) }}
     env:
       CI_JUNIT_NAME: affected-${{ matrix.shard }}
