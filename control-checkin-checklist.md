@@ -12,7 +12,7 @@ Do all four checks every time. Each one catches what the others can miss.
       `python3 -I /home/user/lemma/checkin_scan.py <saved JSON path> /tmp/claude-0/s/751816605896/scratchpad/checkin-state.json`.
       It writes the whole new tail to `scratchpad/new_tail.txt`, lists every action line (VERDICT, READY TO PUSH, QUESTION, START, STOP, RESULT, RECOVERY, ...), and lists every QUESTION in the doc with no later ANSWER.
       **Never truncate.** Read new_tail.txt in full with the Read tool; no `head -c` and no character limits.
-- [ ] **Drive reviews/ sweep.** Run search_files with `parentId = '13f1EyRP6Nux5utAf4cMtfsUhWiDZLCgx' and modifiedTime > '<last_checkin_utc>'`. Every `R-*.md` not in `posted_verdicts` is a verdict to post, with or without a VERDICT line.
+- [ ] **Drive reviews/ sweep.** Run search_files with `'13f1EyRP6Nux5utAf4cMtfsUhWiDZLCgx' in ancestors and modifiedTime > '<last_checkin_utc>' and mimeType != 'application/vnd.google-apps.folder'` (subfolders otherwise fill the first page; follow nextPageToken until it is gone). Every `R-*.md` not in `posted_verdicts` is a verdict to post, with or without a VERDICT line.
 - [ ] **Drive patches/ sweep.** Run search_files with `'1SCmjYeJOxltuQhDaw_wFwnmZrbwYE3k0' in ancestors and modifiedTime > '<last_checkin_utc>'`. Each new `<ID>-<n>.bundle` or `.md` is a possible delivery: open its .md and check QUESTIONS for its READY TO PUSH line.
 - [ ] **Open orders cross-check.** For every item in `open_orders`, look for `reviews/<order id>.md` in Drive. If it exists, post it now.
 - [ ] Only after these four checks, run the scanner again with `--commit` to save the offset. Set `last_checkin_utc` to the time this check-in began.
