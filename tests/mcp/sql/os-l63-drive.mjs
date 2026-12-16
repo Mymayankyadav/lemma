@@ -2,7 +2,8 @@
 // with psql, not a transcription of their assertions into JS. A disposable
 // PostgreSQL 17 container has no published port or production credentials.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
+import {verifyDriveChatLocks} from './fixtures/drive-chat-concurrency.mjs';
 import {randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -13,7 +14,8 @@ const root=new URL('../../../',import.meta.url);
 const container='lemma-os-l63-'+randomUUID();
 const docker=(args,options={})=>execFileSync('docker',['--host=unix:///var/run/docker.sock',...args],
  {encoding:'utf8',timeout:180000,maxBuffer:32*1024*1024,...options});
-const psql=input=>docker(['exec','-i',container,'psql','-XqAtw','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input});
+const psqlArgs=['exec','-i',container,'psql','-XqAtw','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'];
+const psql=input=>docker(psqlArgs,{input});
 const fixture=`
 create role anon nologin;
 create role authenticated nologin;
@@ -55,6 +57,11 @@ const suites=[
  ['os_l64_drive_events.sql',38],
  ['os_l64_drive_decisions.sql',139],
  ['os_l64_security.sql',103],
+ ['os_l65_chat.sql',50],
+ ['os_l65_device_capabilities.sql',14],
+ ['os_l65_private.sql',102],
+ ['os_l65_task_reads.sql',40],
+ ['os_l65_workspace_checks.sql',75],
 ];
 let started=false;
 try{
@@ -93,12 +100,15 @@ try{
   assert.ok(!assertions.some(line=>/#\s*(?:SKIP|TODO)\b/i.test(line)),file+' has no skipped assertions');
   console.log('PASS '+file+' '+expected+'/'+expected);
  }
+ await verifyDriveChatLocks(input=>docker(psqlArgs,{input,timeout:15_000}),
+  ()=>spawn('docker',['--host=unix:///var/run/docker.sock',...psqlArgs],{timeout:35_000}));
 }finally{
  if(started)docker(['stop',container]);
 }
 // These regressions also run in the SQL job, independently of affected-file
 // selection in the unit gate.
 const nodeTests=[
+ 'tests/mcp/drive/events.test.mjs',
  'tests/mcp/drive/records.test.mjs','tests/mcp/drive/workspace.test.mjs',
  'tests/node/drive-workspace-cleanup.test.mjs','tests/node/account-delete-drive.test.mjs',
 ].map(path=>fileURLToPath(new URL(path,root)));

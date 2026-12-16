@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v3/browser-opening.schema.json",
+  "title": "TabOpening",
+  "type": "object",
+  "properties": {
+    "source_kind": {
+      "title": "TabOpeningSource",
+      "type": "string",
+      "enum": [
+        "standalone",
+        "link",
+        "popup"
+      ]
+    },
+    "opener_ref": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}(?![\\s\\S])"
+    },
+    "opener_version": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "maximum": 2147483647
+    }
+  },
+  "required": [
+    "source_kind",
+    "opener_ref",
+    "opener_version"
+  ],
+  "additionalProperties": false
+}
