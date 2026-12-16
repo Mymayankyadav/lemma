@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react';
 import {Activity, AlarmClock, CalendarClock, CalendarPlus, Check, CircleDot, Clock3, FileText, Globe, ListPlus, Mail, Package} from 'lucide-react';
 import {mailRuleKind} from '../../data/life/feed';
 import {lifeActionDraft, type LifeActionDraft} from '../../data/life/prefill';
@@ -20,13 +21,14 @@ const typeStatus = {
   notification: {icon: Activity, label: 'Notification', tone: 'neutral'},
 } as const;
 
-export function LifeItemRow({item, zone, offline, actions, onOpen, compact = false}: {
+export function LifeItemRow({item, zone, offline, actions, onOpen, compact = false, aiPreview}: {
   item: LifeActionTarget;
   zone: string;
   offline: boolean;
   actions: LifeActions;
   onOpen: () => void;
   compact?: boolean;
+  aiPreview?: ReactNode;
 }) {
   const kind = item.kind === 'mail' ? item.row.mail_kind ?? item.row.activity?.kind ?? 'mail' : item.row.kind;
   const {icon: Icon, label, tone} = typeStatus[kind];
@@ -44,9 +46,10 @@ export function LifeItemRow({item, zone, offline, actions, onOpen, compact = fal
       <time dateTime={mail.received_at}>{dateLabel(mail.received_at, zone)}</time>
     </span>
     <span className="life-mail-subject"><span>{title}</span>
-      {tag && <span className="life-mail-tag" data-origin="rule">{typeStatus[tag].label}</span>}
+      {aiPreview===undefined && tag && <span className="life-mail-tag" data-origin="rule">{typeStatus[tag].label}</span>}
     </span>
     {mail.snippet && <span className="life-mail-summary">{mail.snippet}</span>}
+    {aiPreview}
   </> : undefined;
   return <LifeActionRow compact={compactContent} title={title} disabled={offline} onOpen={onOpen} leading={<Icon size={18}/>}
     subtitle={<span className="life-v8-row-meta">
@@ -54,6 +57,7 @@ export function LifeItemRow({item, zone, offline, actions, onOpen, compact = fal
       {item.kind === 'mail' && item.row.unread ? <span className="life-v8-mail-statuses">
         {kindStatus}<LifeStatus icon={CircleDot} tone="attention">Unread</LifeStatus>
       </span> : kindStatus}
+      {aiPreview}
     </span>}
     onDone={() => actions.perform(item, {type: 'done'})}
     onDismiss={() => actions.perform(item, {type: 'dismiss'})}

@@ -578,6 +578,16 @@ export interface BrowserViewAnnotateV2 {
   readonly marks: ReadonlyArray<BrowserViewMarkV2>
 }
 
+export interface BrowserViewAskOwnerV2 {
+  readonly kind: "ask_owner"
+  readonly id: WireUuid
+  readonly question: string
+  readonly choices: ReadonlyArray<CompanionChoiceV2>
+  readonly allow_text: boolean
+  readonly expires_in: number
+  readonly tab_ref?: CompanionTabRefV2
+}
+
 export type BrowserViewBasicMarkTypeV2 = "box" | "underline" | "arrow"
 
 export interface BrowserViewBasicMarkV2 {
@@ -654,6 +664,7 @@ export interface BrowserViewSayV2 {
   readonly kind: "say"
   readonly text: string
   readonly refs?: ReadonlyArray<BrowserViewReferenceV2>
+  readonly links?: ReadonlyArray<CompanionLinkV2>
 }
 
 export interface BrowserViewScrollToV2 {
@@ -667,7 +678,7 @@ export interface BrowserViewSecureFieldRefusalV2 {
   readonly code: "secure_field"
 }
 
-export type BrowserViewStepV2 = BrowserViewSayV2 | BrowserViewAnnotateV2 | BrowserViewClearMarksV2 | BrowserViewOverlayV2 | BrowserViewScrollToV2
+export type BrowserViewStepV2 = BrowserViewSayV2 | BrowserViewAnnotateV2 | BrowserViewClearMarksV2 | BrowserViewOverlayV2 | BrowserViewScrollToV2 | BrowserViewAskOwnerV2
 
 export interface BrowserViewportV3 {
   readonly width: number
@@ -691,6 +702,49 @@ export type CobrowsePageUrlV2 = string
 export type CobrowseSecondsV2 = number
 
 export type CobrowseTimestampV2 = string
+
+export interface CompanionChoiceV2 {
+  readonly id: OpaqueRef
+  readonly label: CompanionPlainLabelV2
+}
+
+export type CompanionLinkUrlV2 = string
+
+export type CompanionLinkV2 = CompanionTabLinkV2 | CompanionUrlLinkV2
+
+export interface CompanionNoAnswerV2 {
+  readonly kind: "owner_question"
+  readonly answer_to: WireUuid
+  readonly answer: "no answer"
+  readonly tabs?: CompanionTabListV2
+}
+
+export type CompanionPlainLabelV2 = string
+
+export interface CompanionTabLinkV2 {
+  readonly tab_ref: CompanionTabRefV2
+  readonly label: CompanionPlainLabelV2
+  readonly seek_seconds?: number
+  readonly url?: never
+}
+
+export type CompanionTabListV2 = ReadonlyArray<CompanionTabV2>
+
+export type CompanionTabRefV2 = string
+
+export interface CompanionTabV2 {
+  readonly tab_ref: CompanionTabRefV2
+  readonly title: string
+  readonly origin: ExactOrigin
+  readonly active: boolean
+}
+
+export interface CompanionUrlLinkV2 {
+  readonly url: CompanionLinkUrlV2
+  readonly label: CompanionPlainLabelV2
+  readonly seek_seconds?: number
+  readonly tab_ref?: never
+}
 
 export type ContextSection = "agenda" | "deadlines" | "goals" | "notes"
 
@@ -955,6 +1009,7 @@ export interface HandoffTurnV2 {
   readonly title: string
   readonly state: HandoffTurnStateV2
   readonly expires_at: CobrowseTimestampV2
+  readonly tabs?: CompanionTabListV2
 }
 
 export interface HistoryDeviceArgs {
@@ -1165,6 +1220,7 @@ export interface OwnerCaptureV2 {
   readonly session_id: WireUuid
   readonly tab_ref: OpaqueRef
   readonly kind: OwnerCaptureKindV2
+  readonly tabs?: CompanionTabListV2
   readonly url: CobrowsePageUrlV2
   readonly title: string
   readonly created_at: CobrowseTimestampV2
@@ -1187,6 +1243,8 @@ export interface OwnerCaptureVideoV2 {
 export interface OwnerMessageV2 {
   readonly text: string
   readonly capture_ids: ReadonlyArray<WireUuid>
+  readonly answer_to?: WireUuid
+  readonly tabs?: CompanionTabListV2
 }
 
 export type PlainProjectionText = string
@@ -1276,7 +1334,12 @@ export interface PrivateCompanionMessageUploadV2 {
   readonly site_domain?: string
   readonly kind: "owner_message"
   readonly id: WireUuid
-  readonly message: OwnerMessageV2
+  readonly message: PrivateCompanionOwnerMessageV2
+}
+
+export interface PrivateCompanionOwnerMessageV2 {
+  readonly text: string
+  readonly capture_ids: ReadonlyArray<WireUuid>
 }
 
 export interface PrivateCompanionStrokesV2 {

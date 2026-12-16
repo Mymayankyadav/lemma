@@ -1,3 +1,4 @@
+import {sameCompanionTabs} from '../../../contracts/v2/companion-turn.validate.ts';
 import {verifyEnrolledP256} from '../../../src/features/security/rules/signature.ts';
 import {validHandoffTurn,validHandoffUpload,validOwnerCapture,validOwnerMessage,type HandoffUpload} from './browser-cobrowse-wire.ts';
 import {captureObjectPath,isCaptureObjectPath,matchesCaptureJpeg,ownerCaptureBucket,type CaptureStorageWrite} from './life-cobrowse.ts';
@@ -113,7 +114,7 @@ export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: Owne
       const result = await rpc(db,'life_cobrowse_create_turn',{...signed,p_payload:turn},signal);
       if (result === null) return {status:409};
       if (!validHandoffTurn(result) || result.state !== 'open' || result.question !== turn.question ||
-          result.url !== turn.url || result.title !== turn.title || result.capture_ids.length !== turn.capture_ids.length ||
+          result.url !== turn.url || result.title !== turn.title || !sameCompanionTabs(turn.tabs,result.tabs) || result.capture_ids.length !== turn.capture_ids.length ||
           !result.capture_ids.every((capture,index) => capture === turn.capture_ids[index])) return {status:503};
       return {status:200,turn:result};
     }

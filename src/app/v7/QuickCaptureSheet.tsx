@@ -1,11 +1,20 @@
-import {useEffect,useMemo,useRef,useState,type ChangeEvent} from 'react';
+import {useEffect,useMemo,useRef,useState,useSyncExternalStore,type ChangeEvent} from 'react';
 import {Camera,FileText,ImagePlus,Paperclip,X} from 'lucide-react';
 import {getQuickCaptureApi,type QuickCapture,type QuickCaptureDraftFile} from '../../data/quick-captures';
 import {attachmentSummary,quickCaptureId,quickCaptureName,quickCaptureProblem,QUICK_CAPTURE_FILE_LIMIT} from '../../data/quick-captures/model';
 import {Button} from '../../ui/v7/Controls';
+import {isFlagOn} from '../../flags';
+import {CaptureOutcome,type CaptureCounts} from '../../features/proposals/CaptureOutcome';
+import {readCaptureCounts} from '../../data/ai-inbox';
+import {authGeneration,onAccountChange} from '../../data/authBoundary';
+import {captureSettingsOwner,settingsOwnerClient} from '../../features/settings/v8/settingsOwnerWrite';
 import {useToast} from '../../ui/Toast';
 import {OverlayFrame} from './LazyOverlay';
 
+type Waiting=
+ | {status:'loading';rows:number}
+ | {status:'error'|'empty'}
+ | {status:'ready';items:QuickCapture[];total:number;counts:Map<string,CaptureCounts>};
 type Draft=QuickCaptureDraftFile&{preview:string|null};
 const size=(bytes:number)=>bytes<1024*1024?Math.max(1,Math.round(bytes/1024))+' KB':(bytes/1024/1024).toFixed(1)+' MB';
 
@@ -14,16 +23,43 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice}:{o
  const notify=useToast();
  const [body,setBody]=useState(initialBody??''),[files,setFiles]=useState<Draft[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
- const [waiting,setWaiting]=useState<{items:QuickCapture[];total:number}|null>(null);
+ const generation=useSyncExternalStore(onAccountChange,authGeneration,authGeneration);
+ const [revision,setRevision]=useState(0);
+ const aiEnabled=isFlagOn('aiInbox');
+ const [list,setList]=useState<{generation:number;revision:number;aiEnabled:boolean;value:Waiting}|null>(null);
+ const waiting:Waiting=list?.generation===generation&&list.revision===revision&&list.aiEnabled===aiEnabled
+  ?list.value:{status:'loading',rows:3};
  // One id per draft, so a retry after a lost reply saves the same capture once.
  const [id,setId]=useState(quickCaptureId);
  const camera=useRef<HTMLInputElement>(null),photos=useRef<HTMLInputElement>(null),others=useRef<HTMLInputElement>(null);
  const latest=useRef(files);
  latest.current=files;
  useEffect(()=>()=>{for(const item of latest.current)if(item.preview)URL.revokeObjectURL(item.preview);},[]);
- const refresh=()=>{void getQuickCaptureApi().listOpen(3).then(setWaiting).catch(()=>setWaiting(null));};
+ const refresh=()=>setRevision(value=>value+1);
  useEffect(()=>{
-  refresh();
+  let current=true;
+  const publish=(value:Waiting)=>{if(current)setList({generation,revision,aiEnabled,value});};
+  async function load(){
+   const api=getQuickCaptureApi();
+   const scope=captureSettingsOwner();
+   const {items,total}=await api.listOpen(3);
+   if(!current)return;
+   if(!total){publish({status:'empty'});return;}
+   const counts=new Map<string,CaptureCounts>();
+   if(aiEnabled&&api.mode==='live'){
+    // Reuse one verified owner session for the bounded list. A late response
+    // cannot repopulate a refreshed drawer or cross an account change.
+    publish({status:'loading',rows:items.length});
+    const {db,verify}=await settingsOwnerClient(scope);
+    await Promise.all(items.map(async item=>counts.set(item.id,await readCaptureCounts(db,item.id))));
+    verify();
+   }
+   publish({status:'ready',items,total,counts});
+  }
+  void load().catch(()=>publish({status:'error'}));
+  return ()=>{current=false;};
+ },[generation,revision,aiEnabled,initialBody]);
+ useEffect(()=>{
   // Files left by an earlier removal that failed or lost its reply are removed now; a failure waits for next time.
   if(initialBody===undefined)void getQuickCaptureApi().retryCleanup().catch(()=>undefined);
  },[initialBody]);
@@ -92,10 +128,17 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice}:{o
    </li>)}</ul>}
    {error&&<p role="alert" className="v7-alert">{error}</p>}
    <p className="v7-capture-hint">Saved as it is. Ask Claude to sort your quick captures into tasks, cards, Money or notes.</p>
-   {waiting&&waiting.total>0&&<section className="v7-quick-capture-waiting" aria-label="Waiting to be sorted">
+   {waiting.status==='loading'&&<section className="v7-quick-capture-waiting" role="status" aria-label="Loading waiting captures">
+    <p className="v7-eyebrow" aria-hidden="true">Waiting to be sorted</p>
+    <ul aria-hidden="true">{Array.from({length:waiting.rows},(_,index)=><li key={index}>
+     <span className="v7-skeleton"><span/></span><i className="v7-icon-button"/>
+    </li>)}</ul>
+   </section>}
+   {waiting.status==='error'&&<p role="alert" className="v7-alert">Could not load waiting captures. <button type="button" onClick={refresh}>Try again</button></p>}
+   {waiting.status==='ready'&&<section className="v7-quick-capture-waiting" aria-label="Waiting to be sorted">
     <p className="v7-eyebrow">Waiting to be sorted · {waiting.total}</p>
     <ul>{waiting.items.map(capture=><li key={capture.id}>
-     <span>{capture.body.trim()||attachmentSummary(capture.attachments)}{capture.body.trim()&&capture.attachments.length>0&&<small> · {attachmentSummary(capture.attachments)}</small>}</span>
+     <span>{capture.body.trim()||attachmentSummary(capture.attachments)}{capture.body.trim()&&capture.attachments.length>0&&<small> · {attachmentSummary(capture.attachments)}</small>}{waiting.counts.has(capture.id)&&<CaptureOutcome counts={waiting.counts.get(capture.id)!}/>}</span>
      <button type="button" aria-label="Remove this quick capture" onClick={()=>{void discard(capture);}}><X aria-hidden="true"/></button>
     </li>)}</ul>
    </section>}

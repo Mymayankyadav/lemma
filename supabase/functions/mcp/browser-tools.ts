@@ -52,7 +52,7 @@ export const browserTools = {
   ].join(' '),
     inputSchema: object({session,steps:{...steps,items:{oneOf:[...singleDriveSteps,typeStep,selectStep,...browserV3StepInputs,browserViewStepInput]}}})},
   browser_request_site: {
-    description:'Request only after a step was refused as "not on your site list". Give HTTPS origin and reason in the user’s own words. Phone decides; retry ID.',
+    description:'Request only after a step was refused as "not on your site list". Give HTTPS origin and reason in the user’s own words.',
     inputSchema:siteAccessRequestInput,
     annotations:{destructiveHint:false,idempotentHint:true},
   },
@@ -71,7 +71,7 @@ const rectangle: ToolInputSchema = axes && Object.keys(axes).length === 4 && ['x
   rect.required?.includes(axis) && JSON.stringify(axes[axis]) === JSON.stringify(axes.x),
 ) ? {...rect,required:undefined,minProperties:4,patternProperties:{'^[xywh](?![\\s\\S])':axes.x}} : targetFields.rect;
 const viewOverview: Record<string,ToolInputSchema> = {...viewFields,
-  kind:{enum:['say','annotate','clear_marks','highlight','dim','hide','scroll_to']},
+  kind:{enum:['say','annotate','clear_marks','highlight','dim','hide','scroll_to','ask_owner']},
   marks:{...marks,items:object({...markFields,type:{type:'string',enum:['box','underline','arrow','pin','label']},
     label:{type:'string',minLength:1,maxLength:80},target:object({...targetFields,capture_id:session,rect:rectangle},[]),
   },['type','target'])},

@@ -83,8 +83,11 @@ test('private captures send checked JPEG bytes directly to the RPC, never a stor
 
 test('private envelopes are closed and exact-signature checked; close is isolated from durable RPCs', async () => {
   const {db,calls} = fixture();
+  const tabs = [{tab_ref:'personal-one',title:'Personal example',origin:'https://example.invalid',active:true}];
   for (const patch of [{kind:'unknown'},{extra:true},{tab_ref:null},{sent_at:'yesterday'},
-    {message:{...message.message,extra:true}},{site_domain:'example.invalid/path'}]) {
+    {message:{...message.message,extra:true}},{site_domain:'example.invalid/path'},
+    {message:{...message.message,answer_to:id}}, {message:{...message.message,tabs}},
+    {message:{...message.message,answer_to:id,tabs}}]) {
     assert.deepEqual(await send(db,{...message,...patch}),{status:400});
   }
   assert.deepEqual(calls,[]);

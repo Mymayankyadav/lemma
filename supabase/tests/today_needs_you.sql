@@ -144,6 +144,93 @@ begin
 end
 $$;
 
+-- OS-F10K: inspect the real five-family projection without changing the Today fixtures.
+savepoint os_f10k_projection;
+-- log_change() records one action per transaction, and an action may touch one owner only.
+-- This fixture file is one transaction and needs rows for two owners, so seed them with the
+-- change-log triggers off; the guard itself stays untouched and is exercised elsewhere.
+set local session_replication_role=replica;
+insert into public.proposals(user_id,id,project_id,kind,payload,origin,reason)
+select owner_id,site_request,project_id,'card',jsonb_build_object('front',name||' fixture question','back','Answer'),'other','Fixture study'
+from today_owners;
+insert into public.life_proposals(user_id,id,kind,title,payload)
+select owner_id,site_request,'note',name||' fixture note','{"body":"Fixture"}'::jsonb from today_owners;
+insert into public.money_proposals(user_id,id,kind,title,patch,reason,snapshot_hash,expires_at)
+select owner_id,site_request,'categorise',name||' fixture money','{}'::jsonb,'Fixture money',repeat('a',64),now()+interval '1 hour'
+from today_owners;
+set local session_replication_role=origin;
+
+set local role authenticated;
+select pg_temp.today_identity('Owner');
+select pg_temp.today_assert(
+  (select count(distinct family) from public.approval_inbox)=5
+  and (select count(*) from public.approval_inbox where request_id in
+    (select 'study:'||site_request from today_owners where name='Owner'
+      union all select 'life:'||site_request from today_owners where name='Owner'
+      union all select 'money:'||site_request from today_owners where name='Owner'))=3
+  and not exists(select 1 from public.approval_inbox where title like 'Other fixture%'),
+  'OS-F10K five families, owner isolation and family-qualified colliding UUIDs');
+select pg_temp.today_assert(
+  (select count(*) from public.approval_inbox where family='browser' and live
+    and title='https://owner.example.org' and preview->>'kind'='site_access'
+    and not (preview ?| array['fingerprint','signature','command','signed_request']))=1
+  and (select count(*) from public.approval_inbox where family='browser')=1,
+  'OS-F10K only the owner browser request and safe preview');
+do $metadata$
+begin
+  begin
+    update public.proposals set confidence=1,decided_by='owner' where id=
+      (select site_request from today_owners where name='Owner');
+    raise exception 'OS-F10K direct provenance write was not rejected';
+  exception when insufficient_privilege then null;
+  end;
+end
+$metadata$;
+-- OS-F11: decide() routes by family and keeps each target's own checks.
+do $decide_route$
+declare
+  fixture uuid:=(select site_request from today_owners where name='Owner');
+begin
+  if public.approval_decide('study:'||fixture,'reject')->>'status'<>'rejected' then raise exception 'OS-F11 study decide'; end if;
+  if (select p.status||p.decided_by from public.proposals p where p.id=fixture)<>'rejectedowner' then
+    raise exception 'OS-F11 decide did not reject a study request and record the owner';
+  end if;
+  if public.approval_decide('money:'||fixture,'reject')->>'status'<>'rejected' then raise exception 'OS-F11 money decide'; end if;
+  if (select p.status||p.decided_by from public.money_proposals p where p.id=fixture)<>'rejectedowner' then
+    raise exception 'OS-F11 decide did not reject a money request through the ledger command and record the owner';
+  end if;
+end
+$decide_route$;
+do $decide$
+begin
+  begin
+    perform public.approval_decide('life:'||(select site_request from today_owners where name='Owner'),'approve');
+    raise exception 'OS-F11 a life note was decided without its own flow';
+  exception when sqlstate '22023' then null;
+  end;
+  begin
+    perform public.approval_decide('browser:'||(select site_request from today_owners where name='Owner'),'approve');
+    raise exception 'OS-F11 a browser request was decided through decide';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.approval_decide('study:'||(select site_request from today_owners where name='Other'),'reject');
+    raise exception 'OS-F11 another owner request was decided';
+  exception when sqlstate 'P0002' then null;
+  end;
+end
+$decide$;
+select pg_temp.today_identity('Other');
+select pg_temp.today_assert(
+  (select count(distinct family) from public.approval_inbox)=5
+  and not exists(select 1 from public.approval_inbox where title like 'Owner fixture%' or title='https://owner.example.org'),
+  'OS-F10K second owner cannot see first owner requests');
+select pg_temp.today_identity('Owner',true);
+select pg_temp.today_assert(not exists(select 1 from public.approval_inbox),'OS-F10K OAuth cannot read first-party Inbox');
+reset role;
+rollback to savepoint os_f10k_projection;
+release savepoint os_f10k_projection;
+
 set local role authenticated;
 select pg_temp.today_identity('Owner');
 select pg_temp.today_assert(
