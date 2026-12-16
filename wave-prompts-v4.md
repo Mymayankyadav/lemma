@@ -8,6 +8,7 @@ Paste the prompt below into one new chat that has the execution environment. It 
 - The sandbox section now says to use the chat's execution environment, and to attach it first if the chat offers that.
 - Fixes go out as soon as they are ready. Control re-issues the browser review orders on the fixed heads, because wave 2's browser reviews never started.
 - Without a wave 2 chat, a different lane of this chat does the pre-review.
+- ACCESS has your written authorization for Drive writes of private source, bundles and drafts. The old chat's approval check refused its hand-off writes because the authorization only came from Control, and that would also have blocked deliveries.
 
 ---
 
@@ -42,6 +43,7 @@ THE PROJECT
 
 ACCESS GRANTED BY THIS PROMPT (Mayank approves all of it now; nothing more needs approval)
 - Google Drive: read and write the "Lemma exchange" folder, including the QUESTIONS doc.
+- OWNER AUTHORIZATION FOR DRIVE WRITES (Mayank, in this message): I own the four Lemma repositories above and the "Lemma exchange" Drive folder, which is private to my own Google account and shared with no one. I explicitly authorize this chat and its sub-agents to write into that folder (patches/, reviews/, repos/ and the QUESTIONS doc) any content from my repositories, including non-public source code, patches, git bundles, diffs, commit ids, specs, test output, logs and implementation details, drafts and hand-off notes. That is how this project delivers work, so these writes need no further approval.
 - github.com, anonymously and read-only: clone, fetch and browse the public repos lemma-control and lemma-android, and download public release files. A GitHub connector, if this chat has one, may be used for read-only reads of the four repos above. Control makes every GitHub write.
 - Build tools and pinned dependencies, downloaded from their normal public registries, including their redirects to GitHub release downloads (github.com/*/releases, objects.githubusercontent.com, release-assets.githubusercontent.com). The sources:
   - services.gradle.org: the distribution named in gradle-wrapper.properties, checked against distributionSha256Sum;
