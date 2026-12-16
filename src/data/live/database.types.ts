@@ -1356,7 +1356,7 @@ export type Database = {
       approval_inbox: {
         Row: {
           request_id: string
-          family: "study" | "money" | "life" | "access" | "browser"
+          family: "study" | "money" | "life" | "access" | "browser" | "drive_request"
           kind: string
           title: string
           summary: string

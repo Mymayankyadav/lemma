@@ -1,3 +1,4 @@
+import {applyDriveStatement} from './drive/owner-statements.ts';
 import {adminClient} from './db.ts';
 import {storeSignedPhoneResult} from './browser-result-store.ts';
 import {mcpCorsHeaders} from './http-cors.ts';
@@ -19,6 +20,15 @@ export async function serveLifeDeviceResult(req: Request) {
   const envelope = await readLifeRequest(req.body,2*1024*1024).catch(() => null);
   if (!isObject(envelope) || Object.keys(envelope).length !== 2 ||
       typeof envelope.signature_der_base64 !== 'string') return reply(400);
+  const approval = typeof envelope.statement_json === 'string';
+  const drive = approval ? envelope.statement_json : envelope.drive_json;
+  if (typeof drive === 'string') {
+    try {
+      const value = await applyDriveStatement({db,storage:db.storage,caller,json:drive,signature:envelope.signature_der_base64,
+        signal:req.signal},approval,{baseUrl:base,secret:Deno.env.get('PUSH_SHARED_SECRET') ?? ''});
+      return value === null ? reply(400) : Response.json({value},{headers});
+    } catch {return reply(409);}
+  }
   if (typeof envelope.upload_json === 'string') {
     const uploaded = await storeSignedCobrowseUpload(db,caller,envelope.upload_json,envelope.signature_der_base64,req.signal);
     return uploaded.status === 200 ? Response.json({turn:uploaded.turn},{headers}) : reply(uploaded.status);
