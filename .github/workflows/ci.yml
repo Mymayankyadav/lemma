@@ -86,7 +86,8 @@ jobs:
         with:
           name: screens-shard-${{ matrix.shard }}
           path: test-results/screens/
-          if-no-files-found: error
+          # A shard may hold no screenshot test (incident 1932). The whole-run check is qa3-screens below.
+          if-no-files-found: ignore
           retention-days: 14
 
   # Validate the complete set of 144 ST-0 PNG envelopes after all shards

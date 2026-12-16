@@ -52,9 +52,13 @@ describe('FIX #573 full-suite CI sharding contract',()=>{
   expect(e2e).toContain('test -s "$CI_JUNIT_DIR/e2e-$CI_JUNIT_NAME.xml"')
   expect(e2e).toMatch(/name: junit-e2e-.*\n +path: junit\/\n +if-no-files-found: error/)
   expect(e2e).toMatch(/name: playwright-report-shard-.*\n +path: playwright-report\/\n +if-no-files-found: error/)
-  expect(e2e).toMatch(/if: always\(\)\n +with:\n +name: screens-shard-.*\n +path: test-results\/screens\/\n +if-no-files-found: error/)
+  expect(e2e).toMatch(/if: always\(\)\n +with:\n +name: screens-shard-.*\n +path: test-results\/screens\/\n(?: +#[^\n]*\n)* +if-no-files-found: ignore/)
+  // Incident 1932: a shard that holds no screenshot test must not fail on its screenshot upload; the JUnit and report uploads stay fail-closed
+  expect(e2e.match(/name: screens-shard-/g)).toHaveLength(1)
+  expect(e2e.slice(e2e.indexOf('name: screens-shard-'))).not.toContain('if-no-files-found: error')
   expect(job(main,'revert')).toMatch(/needs: \[[^\n]*\be2e\b/)
   expect(qa).toContain('needs: e2e')
+  // the whole-run screenshot check is untouched: it still downloads every shard's screenshots and validates all of them
   expect(qa).toContain('pattern: screens-shard-*')
   expect(qa).toContain('merge-multiple: true')
   expect(qa).toContain('npx tsx scripts/qa3-screens.ts')
