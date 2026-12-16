@@ -17,7 +17,10 @@ export async function driveContext(db: LifeDatabase,caller: OAuthCaller,tool: Dr
   const member=await requireDriveMember(db,caller,task,signal,roles);
   if (!validDriveInput(tool,args)) throw new Error('Invalid operation');
   const base={...driveCaller(caller,task),p_generation:args.generation,p_epoch:member.epoch};
-  const context=await driveRpc(db,'drive_chat_context',{...base,p_tab:args.tab_ref??null},signal);
+  // Only thread operations need a profile. Workspace proposals bind the
+  // candidate tab in drive_chat_use_binding under their own role and grant.
+  const eventTab=tool==='drive_task' && (args.op==='say'||args.op==='ask_owner'||args.op==='report');
+  const context=await driveRpc(db,'drive_chat_context',{...base,p_tab:eventTab?args.tab_ref??null:null},signal);
   if (!isObject(context) || context.ref!==member.ref || context.role!==member.role ||
       context.generation!==args.generation || context.epoch!==member.epoch) throw new Error('Stale participant');
   // Preserve each service's validation and Storage sequencing, including its

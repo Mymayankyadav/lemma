@@ -168,7 +168,7 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   if(!registry)await pg.exec('create table lemma_life.drive_device_capabilities(user_id uuid,device_id uuid,device_key_id uuid,reported_at timestamptz,request_id uuid,capabilities text[]); revoke insert, update, delete, truncate on lemma_life.drive_device_capabilities from anon,authenticated;');
   await rows("insert into lemma_life.drive_device_capabilities(user_id,device_id,device_key_id,reported_at,request_id,capabilities) values($1,$2,$3,now(),gen_random_uuid(),array['tab_profiles_v1','drive_task_v1'])",owner,device,key);
   const db={async rpc(name,args){
-    assert.ok(['drive_device_authority','drive_phone_action','drive_owner_apply','drive_claim_file','drive_phone_execution','drive_phone_workers','drive_security_status','drive_task_member','drive_task_event_post','drive_task_events_read','drive_security_policy','drive_security_nominate','drive_security_join','drive_security_apply','drive_security_review'].includes(name));
+    assert.ok(['drive_chat_admit','drive_chat_finish','drive_chat_context','drive_chat_perform','drive_device_authority','drive_phone_action','drive_owner_apply','drive_claim_file','drive_phone_execution','drive_phone_workers','drive_security_status','drive_task_member','drive_task_event_post','drive_task_events_read','drive_security_policy','drive_security_nominate','drive_security_join','drive_security_apply','drive_security_review'].includes(name));
     const params=Object.keys(args).map((key,i)=>key+'=> $'+(i+1));
     const [result]=await rows('select public.'+name+'('+params.join(',')+') as data',...Object.values(args));
     return result;
@@ -250,6 +250,55 @@ test('a signed tab classification reaches live admission and a chat cannot repla
     await phone('tab',{tab_ref:'t1',generation:1,snapshot:null});
     assert.deepEqual(await phone('events',{after:sent.sequence-1}),[]);
     assert.deepEqual(await worker.read(task,sent.sequence-1),[]);
+    assert.equal(await tab([]),true);
+  });
+  await t.test('an active Worker asks through the admitted tool and guarded post for live tabs',async()=>{
+    const {admitDrive,callDrive}=await import('../../../supabase/functions/mcp/drive/tool-task.ts');
+    const {validDriveInput}=await import('../../../supabase/functions/mcp/drive/inputs.ts');
+    const [{principal,ref:author}]=await rows("select principal,ref from lemma_life.drive_task_participants where task_id=$1 and display_name='Worker'",id);
+    const other=crypto.randomUUID();
+    await rows('insert into auth.oauth_clients(id) values($1)',other);
+    await rows("insert into public.life_clients(user_id,oauth_client_id,label,status) values($1,$2,'Other worker','active')",owner,other);
+    await rows("insert into lemma_life.drive_task_participants(task_id,principal,role,display_name,state,joined,reports_to) select $1,$2,'worker','Other','active',now(),m.id from lemma_life.drive_task_participants m where m.ref=$3",id,other,actor);
+    const oauth=async client=>{
+      const session=crypto.randomUUID();
+      await rows('insert into auth.sessions(id,user_id,oauth_client_id) values($1,$2,$3)',session,owner,client);
+      return {...caller,client,session};
+    };
+    const worker=await oauth(principal),second=await oauth(other),main=await oauth(client);
+    const call=async (args,who=worker,tool='drive_task')=>{
+      const request=crypto.randomUUID(),input={task_ref:task,generation:1,...args};
+      assert.equal(validDriveInput(tool,input),true);
+      assert.equal(await admitDrive(db,who,request,{tool,operation:args.op},true,signal),'allowed');
+      return callDrive(db,who,request,tool,input,signal);
+    };
+    const ask={op:'ask_owner',question:'Which photo?',choices:fixtures.valid[1].choices,allow_text:false,expires_in:120,tab_ref:'t1'};
+    assert.equal((await call({...ask,generation:0})).code,'denied');
+    assert.equal((await call({...ask,tab_ref:'missing'})).code,'denied');
+    assert.equal((await call({op:'propose_use',tab_ref:'t1',version:'version_123',field:'page'},worker,'drive_workspace')).code,'denied');
+    for(const profile of ['private','personal']){
+      if(profile==='personal') await phone('tab',{tab_ref:'t1',generation:1,snapshot:{...snapshot,profile}});
+      const sent=(await call(ask)).value?.event;
+      assert.equal(sent?.from,author);
+      assert.equal(sent.profile,profile);
+      assert.equal(sent.transient,profile==='private');
+      const [question]=await phone('events',{after:sent.sequence-1});
+      assert.equal(question.carrier.payload.tab_ref,'t1');
+      assert.equal(question.carrier.payload.id,sent.body.id);
+      assert.deepEqual(question.to,['owner']);
+      await phone('say',{...active,profile,text:'Two',to:[],answer_to:sent.body.id});
+      const [answer]=(await call({op:'events',after:sent.sequence})).value.events;
+      assert.deepEqual(answer.to,[author]);
+      assert.equal(answer.carrier.payload.answer_to,sent.body.id);
+      const read={op:'events',after:sent.sequence-1};
+      assert.deepEqual((await call(read,second)).value.events,[]);
+      assert.deepEqual((await call(read,main)).value.events,[]);
+      if(profile==='private') assert.deepEqual(await rows('select * from lemma_life.drive_task_events where task_id=$1',id),[]);
+      await phone('tab',{tab_ref:'t1',generation:1,snapshot:null});
+      assert.deepEqual((await call(read)).value.events,[]);
+      assert.deepEqual(await phone('events',{after:read.after}),[]);
+      assert.equal((await call(ask)).code,'denied');
+    }
     assert.equal(await tab([]),true);
   });
   await assert.rejects(grant({...site,site:'https://other.example.org'}));

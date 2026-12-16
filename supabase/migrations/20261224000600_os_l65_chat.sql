@@ -125,7 +125,11 @@ begin
   execute 'select lemma_life.drive_task_phone($1)' into phone using t;
  end if;
  if p_tab is not null then
-  if not lemma_life.drive_live_session(t) or actor.role not in ('main','workspace') then raise exception 'Tab unavailable'; end if;
+  -- Event participants resolve only a live tab's ref and profile. This
+  -- grants no file use or browser access. drive_chat_use_binding separately
+  -- enforces Main/Workspace and rechecks the grant and exact version.
+  if not lemma_life.drive_live_session(t) or actor.role not in ('main','workspace','worker','reviewer')
+    then raise exception 'Tab unavailable'; end if;
   select jsonb_build_object('profile',x.payload->'profile','ref',x.ref) into strict tab
    from lemma_life.drive_task_transient x where x.task_id=t.id and x.generation=t.generation and x.category='tab'
     and x.ref=p_tab and x.expires>clock_timestamp();
