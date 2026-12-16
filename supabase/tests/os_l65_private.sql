@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public,extensions,pg_catalog;
-select plan(99);
+select plan(102);
 -- Synthetic active Drive seat and first-party phone. Exercise real RPCs
 -- against the queue, including the legacy database carrier constraints.
 create temp table seat as select gen_random_uuid() owner_id,gen_random_uuid() client_id,
@@ -418,6 +418,20 @@ select ok(public.life_phone_result_authority(owner_id,auth_id,:'bound_command') 
 rollback to pending_task_claim;
 select ok(not pg_temp.settle_action(:'bound_command','done','https://sibling.example.org'),
  'a result from another site cannot complete the signed task action');
+rollback to pending_task_claim;
+-- A signed bare stale_ref identifies a target but no position. Preserve
+-- the status without inventing an applied prefix or exposing the ref.
+create function pg_temp.settle_stale(c uuid,target text) returns boolean language sql as $$
+ with payload as (select jsonb_build_object('target_ref',target) body)
+ select public.life_record_browser_v3_result(f.owner_id,f.auth_id,c,d.key_id,date_trunc('second',clock_timestamp()),
+  'stale_ref',p.body,2,sha256(convert_to(p.body::text,'UTF8')),decode('3006020101020102','hex'))
+ from seat f join public.life_device_keys d on d.user_id=f.owner_id cross join payload p
+$$;
+select ok(not pg_temp.settle_stale(:'bound_command','other-field'),'a bare stale ref must match the retained target digest');
+select ok(pg_temp.settle_stale(:'bound_command','fixture-field'),'the matching signed stale reference can complete the claim');
+select is(pg_temp.bound_next(),jsonb_build_object('code','stale_ref','details',jsonb_build_object(
+ 'session',session_id,'untrusted',true,'payload','{"kind":"steps","results":[]}'::jsonb)),
+ 'bare stale continuation carries the status without a target or manufactured step') from seat;
 rollback to pending_task_claim;
 select ok(pg_temp.settle_action(:'bound_command'),'the live task action can settle inside its owner window');
 select ok(not exists(select from lemma_life.browser_owner_waits where request_key=:'bound_key' and waiting),
