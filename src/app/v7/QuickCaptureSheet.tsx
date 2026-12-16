@@ -25,9 +25,10 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice}:{o
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const generation=useSyncExternalStore(onAccountChange,authGeneration,authGeneration);
  const [revision,setRevision]=useState(0);
- const [list,setList]=useState<{generation:number;revision:number;value:Waiting}|null>(null);
- const waiting:Waiting=list?.generation===generation&&list.revision===revision?list.value:{status:'loading',rows:3};
  const aiEnabled=isFlagOn('aiInbox');
+ const [list,setList]=useState<{generation:number;revision:number;aiEnabled:boolean;value:Waiting}|null>(null);
+ const waiting:Waiting=list?.generation===generation&&list.revision===revision&&list.aiEnabled===aiEnabled
+  ?list.value:{status:'loading',rows:3};
  // One id per draft, so a retry after a lost reply saves the same capture once.
  const [id,setId]=useState(quickCaptureId);
  const camera=useRef<HTMLInputElement>(null),photos=useRef<HTMLInputElement>(null),others=useRef<HTMLInputElement>(null);
@@ -37,7 +38,7 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice}:{o
  const refresh=()=>setRevision(value=>value+1);
  useEffect(()=>{
   let current=true;
-  const publish=(value:Waiting)=>{if(current)setList({generation,revision,value});};
+  const publish=(value:Waiting)=>{if(current)setList({generation,revision,aiEnabled,value});};
   async function load(){
    const api=getQuickCaptureApi();
    const scope=captureSettingsOwner();

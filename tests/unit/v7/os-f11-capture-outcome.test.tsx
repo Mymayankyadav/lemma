@@ -2,6 +2,7 @@ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {act,type ReactNode} from 'react';
 import {createRoot,type Root} from 'react-dom/client';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {v12On} from '../../../src/ui/v12/flag';
 import QuickCaptureSheet from '../../../src/app/v7/QuickCaptureSheet';
 import * as captures from '../../../src/data/quick-captures';
 import * as ai from '../../../src/data/ai-inbox';
@@ -30,7 +31,8 @@ afterEach(async()=>{
  window.history.replaceState(null,'','/');vi.restoreAllMocks();vi.unstubAllGlobals();
 });
 async function draw(v12:boolean,aiEnabled=true){
- window.history.replaceState(null,'','/?demo=0&flags='+(v12?'v12Look':'-v12Look')+','+(aiEnabled?'aiInbox':'-aiInbox'));
+ window.history.replaceState(null,'','/?demo=0&flags=v8Look,'+(v12?'v12Look':'-v12Look')+','+(aiEnabled?'aiInbox':'-aiInbox'));
+ expect(v12On()).toBe(v12);
  await act(async()=>root.render(<QueryClientProvider client={client}><QuickCaptureSheet onClose={()=>{}}/></QueryClientProvider>));
 }
 const loading=()=>host.querySelector('[role="status"][aria-label="Loading waiting captures"]');
@@ -76,6 +78,22 @@ describe.each([false,true])('OS-F11 waiting captures with v12=%s',v12=>{
   expect(ready()).toBeNull();
   expect(host.querySelector('[role="alert"]')).toBeNull();
   expect(counts).not.toHaveBeenCalled();
+ });
+ it('immediately hides the previous rows when AI is toggled during a delayed refresh',async()=>{
+  const counts=vi.spyOn(ai,'readCaptureCounts').mockResolvedValue({total:2,applied:1});
+  await draw(v12,false);
+  expect(ready()?.textContent).toContain(waiting.body);
+  for(const enabled of [true,false]){
+   let finish!:(input:{items:captures.QuickCapture[];total:number})=>void;
+   listOpen.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+   await draw(v12,enabled);
+   expect(loading()).not.toBeNull();
+   expect(ready()).toBeNull();
+   expect(host.textContent).not.toContain('2 requests');
+   await act(async()=>finish({items:[waiting],total:1}));
+   expect(ready()?.textContent?.includes('2 requests · 1 applied')).toBe(enabled);
+  }
+  expect(counts).toHaveBeenCalledTimes(1);
  });
  it('keeps the original list with AI off',async()=>{
   const counts=vi.spyOn(ai,'readCaptureCounts');
