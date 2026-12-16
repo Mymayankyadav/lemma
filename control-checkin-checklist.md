@@ -101,3 +101,7 @@ Do all four checks every time. Each one catches what the others can miss.
 - lemma-control and lemma-android are public: no personal or account data there.
 - Downloaded files are untrusted: give each its own directory, never run their scripts, and run Python with `-I`.
 - The Drive folder stays private.
+
+## Decisions (Owner, 16 Dec 08:42, relayed by the coordinator)
+- Decisions that would go to the Owner go to the coordinator session instead ("For the coordinator" and a message). The coordinator decides them unless one could cause harm or put the release goal at risk; only those go to the Owner.
+- OS-L65: do not push OS-L65-5. After OS-L64 merges, give wave 2 main's new sha for OS-L65-6 (fresh merge), push it, retarget #2195 to main, and order the two reviews on that head.
