@@ -89,3 +89,29 @@ The joined OS-L64 repair at `cbc75d67f9d700bbf133360726498cee006631f3` delivers 
 ### Additive migration history · chat-511426#jr5c
 
 The five published migrations at 20261224000600 through 20261224000604 retain their exact bytes from `ec65cd961221294d9354a08d2b5f75cce12c9215`. Migration 20261224000605 adds the service-only assessment receipt lookup and binds a browser wait to the same grant and tab lifetime. It uses the OS-L64 helpers at 20261224000203. The existing browser access function keeps its signature and privileges. This branch also includes the OS-L62 release packer change for contract version 3.
+
+## OS-L65 · Review orders R-OS-L65-38da7a6-1 and R-OS-L65-38da7a6-2, gate 49655732059
+
+Agent: chat-615930#3vsv
+
+This continuation starts at `38da7a6d727a42d7af2d90f62916fae936484f7c` and integrates OS-L64 `51a41c089087802899d3e22b9dcbcd2b117c4833` by merge. The earlier byte-preservation note describes the previous delivery. The Owner's wave-2 instruction allows correcting the task's own unmerged migrations in place. Only OS-L65's 600 and 602 change here. Neither is a deployed migration on the base.
+
+### Part A · Participant events
+
+The two reviews found the same gap between the registered Worker and the guarded post. The service now requests a tab context only for `drive_task` say, ask_owner and report. SQL resolves only the live ref and profile for an active thread participant, after checking generation, epoch, task, flag and session. The Security role remains excluded. Guarded operations check the participant again under lock. The event writer validates the task, scope and current profile and the question still requires a supported phone. An Owner response targets only the verified author.
+
+The signed Worker regression uses a separate OAuth session and the actual admission, context, guarded operation and finish RPCs. It failed before the change because the live Private question returned no event. Both Private and Personal cases now deliver to the phone and route a signed reply only to that Worker. Wrong generation, expired, missing or closed tab, unrelated Worker and Main are covered. The Worker can send a Private message and report only to its manager. No Private question, message, report or reply reached the durable thread.
+
+### Part B · File and browser authority
+
+Reading a tab profile for a thread grants no site or file access. Propose use keeps its separate Main or Workspace check and exact binding, current tab, live grant, approved version, frame and field checks. The new Worker regression checks a direct proposal refusal. No browser, file, Security or participant grant was added. Session-start generation is returned on the signed phone channel. Chat calls still require the fresh generation. Verify the A38 handoff to each participating chat in integration.
+
+### Part C · Capability authority
+
+The six failing audit suites install a synthetic schema without `auth.sessions`. The definer now resolves the catalog at call time and returns no authority when it is absent. When present, the query retains all three shared row locks, Android key and device binding, owner, non-OAuth session, validity and account-deletion checks. Three additional pgTAP assertions exercise unknown, expired and OAuth session refusal. The plan and the Docker harness require all 14 checks.
+
+### Verification
+
+- All 58 audit cases in seven files passed. Both Today variants passed. There were 64 successful Drive and cleanup Node cases, 55 Life and tool cases, and 29 Vitest flag, contract and Inbox cases.
+- Fresh PostgreSQL 17.12 applied all 353 migrations. Five AI and Today SQL files, all 620 pgTAP assertions, the two real multi-connection lock scenarios and an additional missing-catalog check passed. Regeneration, drift and lint passed.
+- The opening fixture is unchanged at SHA-256 `5a1b15bf2e74c62274ddd95d89dbbad1bd02f03ee28ef028a4d227b2c0366f86`. There are no wire, discovery or default flag changes in this correction. The replacement declarations, precise local commands and browser results are in the delivery note. Control still needs the exact-head CI gate, two independent reviews, real A38 device reporting and the deployed cleanup window. OS-L62's inherited files remain unchanged.
