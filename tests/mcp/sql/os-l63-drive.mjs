@@ -59,7 +59,7 @@ const suites=[
  ['os_l64_security.sql',103],
  ['os_l65_chat.sql',50],
  ['os_l65_device_capabilities.sql',14],
- ['os_l65_private.sql',72],
+ ['os_l65_private.sql',90],
  ['os_l65_workspace_checks.sql',75],
 ];
 let started=false;

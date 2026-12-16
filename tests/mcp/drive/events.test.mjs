@@ -487,7 +487,7 @@ test('a signed withdrawal between context and dispatch refuses work and only the
   const db={async rpc(name,args){
     assert.ok(['drive_chat_admit','drive_chat_finish','drive_chat_create','drive_chat_context','drive_chat_perform',
       'drive_task_member','drive_device_authority','drive_phone_action','drive_phone_workers','drive_security_status',
-      'drive_capability_authority','drive_report_capabilities'].includes(name),name);
+      'drive_capability_authority','drive_report_capabilities','life_phone_result_authority','life_record_browser_v3_result'].includes(name),name);
     const params=Object.keys(args).map((key,i)=>key+'=> $'+(i+1));
     let result;
     try {
@@ -535,6 +535,11 @@ test('a signed withdrawal between context and dispatch refuses work and only the
     const signed=(domain,request,json)=>sign('sha256',deviceStatementFrame(domain,owner,id,request,null,
       createHash('sha256').update(json).digest()),privateKey).toString('base64');
     return {
+      id,
+      signResult(command,session,json){
+        return sign('sha256',deviceStatementFrame('lemma.device-result.v1\0',owner,id,command,session,
+          createHash('sha256').update(json).digest()),privateKey).toString('base64');
+      },
       async capabilities(capabilities){
         const request_id=crypto.randomUUID();
         const json=JSON.stringify({device_id:id,request_id,reported_at:new Date(++clock).toISOString(),capabilities});
@@ -593,4 +598,51 @@ test('a signed withdrawal between context and dispatch refuses work and only the
   assert.deepEqual(await pending(),[{...empty[0],workers:1,questions:1}]);
   assert.deepEqual((await first.receive('status',{})).pending_workers,[proposal]);
   assert.ok((await first.receive('invite',proposal)).invitation);
+
+  await t.test('a signed v3 ref result can settle once after the relay timed out without persisting Private content',async()=>{
+    const {storeSignedPhoneResult}=await import('../../../supabase/functions/mcp/browser-result-store.ts');
+    const key=crypto.randomUUID(),seat=crypto.randomUUID(),grant=crypto.randomUUID(),request=crypto.randomUUID();
+    const [{id:actor}]=await rows('select id from public.life_clients where oauth_client_id=$1',client);
+    await rows("insert into public.life_access_requests(user_id,id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at) "+
+      "values($1,$2,$3,'life.browser',900,0,now(),now()+interval '5 minutes','approved',clock_timestamp())",owner,request,actor);
+    await rows("insert into public.life_grants(user_id,id,client_id,request_id,scope,generation,issued_at,expires_at) "+
+      "values($1,$2,$3,$4,'life.browser',0,now(),now()+interval '15 minutes')",owner,grant,actor,request);
+    await rows("insert into public.life_browser_sessions(user_id,id,device_id,client_id,generation,mode,state,task,expires_at) "+
+      "values($1,$2,$3,$4,0,'drive','active','Test',now()+interval '10 minutes')",owner,seat,first.id,actor);
+    await rows('insert into lemma_life.browser_attachment_versions(user_id,session_id,version) values($1,$2,1)',owner,seat);
+    await rows("insert into lemma_life.browser_bindings(user_id,session_id,client_id,scope,grant_id,attachment_version,snapshot_ref,snapshot_targets) "+
+      "values($1,$2,$3,'life.browser',$4,1,'fixture-map',$5)",owner,seat,actor,grant,{target:'fixture-field'});
+    await first.capabilities(['drive_task_v1','tab_profiles_v1']);
+    const [{issued}]=await rows("select public.life_browser_begin_v3($1,$2,$3,$4,$5,'browser_act','act',$6,$7,20000,array['fill_text']) as issued",
+      owner,client,session,chat.expiresAt,key,seat,{protocol_version:3,steps:[{kind:'fill_text',target_ref:'target',text:'Typed secret'}]});
+    const {command_id}=issued.command;
+    await rows("select set_config('request.jwt.claims',$1,false)",JSON.stringify({iss:'https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1',
+      role:'authenticated',aud:'authenticated',is_anonymous:false,sub:owner,session_id:deviceCaller.p_auth_session}));
+    const [{claimed}]=await rows('select public.life_phone_command($1,$2,1) as claimed',first.id,command_id);
+    assert.equal(claimed.args.steps[0].target_ref,'fixture-field');
+    await rows('update lemma_life.browser_owner_waits set claim_until=clock_timestamp() where request_key=$1',key);
+    const [{released}]=await rows('select public.life_browser_release($1,$2,$3,$4,$5,null,true) as released',owner,client,session,chat.expiresAt,key);
+    assert.equal(released.code,'needs_phone');
+    assert.equal(released.private_step,true);
+    const statement={protocol_version:3,command_id,completed_at:new Date().toISOString().slice(0,19)+'Z',outcome:'done',
+      payload:{kind:'steps',results:[{step_index:0,outcome:'applied',changed:{url:false,title:false,content:true},settled:true}],
+        page:{url:'https://example.org/private-path',title:'Secret title',profile:'private',tab:'t1'}}};
+    const exact=JSON.stringify(statement);
+    const signature=first.signResult(command_id,seat,exact);
+    const submit=(wire,sig)=>storeSignedPhoneResult(db,deviceCaller,wire,sig,signal);
+    const wrong=await submit(exact,second.signResult(command_id,seat,exact));
+    const longer=structuredClone(statement);
+    longer.payload.results.push({...longer.payload.results[0],step_index:1});
+    const invalid=JSON.stringify(longer);
+    const malformed=await submit(invalid,first.signResult(command_id,seat,invalid));
+    const valid=await submit(exact,signature),repeat=await submit(exact,signature);
+    assert.deepEqual({wrong,malformed,valid,repeat},{wrong:400,malformed:400,valid:204,repeat:409});
+    const [{payload,status,outcome,args,wire,transient}]=await rows(
+      'select r.payload,c.status,s.outcome,v.args,v.payload wire,h.args transient from public.life_device_commands c '+
+      'join public.life_device_results r on r.command_id=c.id join lemma_life.browser_v3_commands v on v.command_id=c.id '+
+      'join lemma_life.mcp_browser_step_receipts s on s.request_key=v.request_key '+
+      'left join lemma_life.drive_browser_handoff h on h.command_id=c.id where c.id=$1',command_id);
+    assert.deepEqual({payload,status,outcome,args,wire,transient},{status:'done',outcome:'applied',args:null,wire:null,transient:null,
+      payload:{kind:'steps',results:[{step_index:0,outcome:'applied'}]}});
+  });
 });

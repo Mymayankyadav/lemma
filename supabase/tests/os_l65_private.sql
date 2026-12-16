@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public,extensions,pg_catalog;
-select plan(72);
+select plan(90);
 -- Synthetic active Drive seat and first-party phone. Exercise real RPCs
 -- against the queue, including the legacy database carrier constraints.
 create temp table seat as select gen_random_uuid() owner_id,gen_random_uuid() client_id,
@@ -65,6 +65,79 @@ select is(public.drive_chat_browser_begin(owner_id,oauth_id,chat_id,extract(epoc
  'unsupported_step','opening is never queued for a phone with no report') from seat,checks;
 select ok(public.drive_report_capabilities(owner_id,auth_id,device_id,d.id,gen_random_uuid(),clock_timestamp(),
  array['tab_profiles_v1','drive_task_v1']),'record enrolled capabilities') from seat join public.life_device_keys d on d.user_id=owner_id;
+-- A claimed v3 ref action outlives its HTTP relay only inside the original
+-- owner window. Use the production dispatch, claim and timeout paths. This
+-- boundary accepts an already edge-verified digest and DER signature.
+create function pg_temp.retain_action(k uuid,context jsonb) returns uuid language plpgsql as $$
+declare f seat; queued jsonb; command uuid; released jsonb;
+begin
+ select * into strict f from seat;
+ update lemma_life.browser_bindings set snapshot_ref='fixture-map',snapshot_targets='{"target":"fixture-field"}'
+  where (user_id,session_id)=(f.owner_id,f.session_id);
+ queued:=pg_temp.open_v3(k,'act',context||'{"steps":[{"kind":"fill_text","target_ref":"target","text":"Typed secret"}]}',array['fill_text']);
+ command:=(queued#>>'{command,command_id}')::uuid;
+ if command is null or public.life_phone_command(f.device_id,command,1)#>>'{args,steps,0,target_ref}' is distinct from 'fixture-field'
+ then raise exception 'ref action unavailable %',queued; end if;
+ update lemma_life.browser_owner_waits set claim_until=clock_timestamp() where request_key=k;
+ released:=public.life_browser_release(f.owner_id,f.oauth_id,f.chat_id,extract(epoch from now())::bigint+120,k,null,true);
+ if released->>'code' is distinct from 'needs_phone' or not public.life_browser_record_step_details(f.owner_id,k,1,'fill_text','{}',null)
+ then raise exception 'not retained %',released; end if;
+ return command;
+end
+$$;
+create function pg_temp.settle_action(c uuid,result text default 'done',site text default 'https://apply.example.org')
+returns boolean language sql as $$
+ with payload as (
+  select jsonb_build_object('kind','steps','results',jsonb_build_array(jsonb_build_object('step_index',0,
+    'outcome',case when result='done' then 'applied' else 'refused' end)),
+   'page',jsonb_build_object('url',site||'/personal-path','title','Secret title','profile','private','tab','t1')) body
+ )
+ select public.life_record_browser_v3_result(f.owner_id,f.auth_id,c,d.key_id,date_trunc('second',clock_timestamp()),
+  result,p.body,2,sha256(convert_to(p.body::text,'UTF8')),decode('3006020101020102','hex'))
+ from seat f join public.life_device_keys d on d.user_id=f.owner_id cross join payload p
+$$;
+savepoint before_claim;
+select gen_random_uuid() retained \gset
+select pg_temp.retain_action(:'retained','{}') retained_id \gset
+select ok((select c.status='claimed' and w.waiting and c.expires_at>clock_timestamp() and b.released_at is not null
+ from public.life_device_commands c join lemma_life.browser_calls b on b.command_id=c.id
+ join lemma_life.browser_owner_waits w on w.request_key=b.request_key where c.id=:'retained_id'),
+ 'the claimed v3 ref action remains live after a timeout');
+select ok(not exists(select from lemma_life.drive_browser_handoff where command_id=:'retained_id'
+ and (args::text like '%Typed secret%' or payload is not null)), 'the timeout scrubs typed text and page data');
+select ok(public.life_phone_result_authority(owner_id,auth_id,:'retained_id')#>>'{command,command_id}'=:'retained_id',
+ 'the exact retained command still supplies a result witness') from seat;
+select ok(public.life_phone_command(device_id,:'retained_id',2) is null,'the retained command cannot run again') from seat;
+savepoint pending_claim;
+update public.life_grants set revoked_at=clock_timestamp() where id=(select grant_id from seat);
+select ok(public.life_phone_result_authority(owner_id,auth_id,:'retained_id') is null
+ and not pg_temp.settle_action(:'retained_id'),'Life grant revocation blocks authority and storage') from seat;
+rollback to pending_claim;
+update public.life_policy set generation=generation+1 where user_id=(select owner_id from seat);
+select ok(public.life_phone_result_authority(owner_id,auth_id,:'retained_id') is null
+ and not pg_temp.settle_action(:'retained_id'),'Stop blocks late authority and storage') from seat;
+rollback to pending_claim;
+update lemma_life.browser_owner_waits set claim_until=clock_timestamp()-interval '2 seconds',
+ owner_until=clock_timestamp()-interval '1 second' where request_key=:'retained';
+select ok(public.life_phone_result_authority(owner_id,auth_id,:'retained_id') is null
+ and not pg_temp.settle_action(:'retained_id'),'the original owner deadline cannot be extended') from seat;
+rollback to pending_claim;
+select ok(pg_temp.settle_action(:'retained_id'),'a valid late applied result is accepted');
+select is((select payload from public.life_device_results where command_id=:'retained_id'),
+ '{"kind":"steps","results":[{"step_index":0,"outcome":"applied"}]}'::jsonb,'only step positions and outcomes remain');
+select is((select jsonb_build_array(outcome,detail,screenshot_path,domain) from lemma_life.browser_step_details
+ where request_key=:'retained'),'["applied",{},null,null]'::jsonb,'an applied receipt cannot include Private data');
+select ok(public.life_phone_result_authority(owner_id,auth_id,:'retained_id') is null
+ and not pg_temp.settle_action(:'retained_id','refused'),'the retired witness cannot be reused for a different answer') from seat;
+select ok(not exists(select from lemma_life.drive_browser_handoff where command_id=:'retained_id')
+ and exists(select from lemma_life.browser_v3_commands where command_id=:'retained_id' and args is null and payload is null),
+ 'no page, target or typed values remain after settlement');
+rollback to pending_claim;
+select ok(pg_temp.settle_action(:'retained_id','refused'),'a late refusal is also a terminal receipt');
+select is((select outcome from lemma_life.mcp_browser_step_receipts where request_key=:'retained'),
+ 'refused','an authenticated refusal replaces only an unreported action');
+rollback to before_claim;
+
 select is(pg_temp.open_v3(shot,'screenshot','{"marks":false}')#>>'{command,kind}','screenshot','phone can claim a provisional Private read') from checks;
 select ok((select args is null and payload is null from lemma_life.browser_v3_commands where request_key=shot),
  'profile-aware argument stays outside logged command') from checks;
@@ -310,6 +383,22 @@ select is(pg_temp.guard_start(first_read,args)#>>'{command,args,task_ref}',:'tas
  'live grant queues the bound task') from guarded;
 select is(pg_temp.guard_finish(first_read,'https://apply.example.org')#>>'{value,status}','done',
  'live signed origin and generation reach the chat') from guarded;
+-- A retained task action stays pinned to its original signed permission.
+savepoint before_task_claim;
+select gen_random_uuid() bound_key \gset
+select pg_temp.retain_action(:'bound_key',jsonb_build_object('task_ref',:'task_ref','generation',1)) bound_command \gset
+savepoint pending_task_claim;
+update lemma_life.drive_task_grants set revoked=clock_timestamp() where task_id=:'task_id' and resource='site';
+select ok(public.life_phone_result_authority(owner_id,auth_id,:'bound_command') is null
+ and not pg_temp.settle_action(:'bound_command'),'site grant withdrawal blocks a retained claim') from seat;
+rollback to pending_task_claim;
+select ok(not pg_temp.settle_action(:'bound_command','done','https://sibling.example.org'),
+ 'a result from another site cannot complete the signed task action');
+rollback to pending_task_claim;
+select ok(pg_temp.settle_action(:'bound_command'),'the live task action can settle inside its owner window');
+select ok(not exists(select from lemma_life.browser_owner_waits where request_key=:'bound_key' and waiting),
+ 'an ordinary next cannot consume a completed task action after unlink');
+rollback to before_task_claim;
 -- A refreshed observation remains the same tab. Replacing its signed
 -- authorization or the tab itself must not release a pending old read.
 savepoint original_tab;
