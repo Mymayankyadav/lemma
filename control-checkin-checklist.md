@@ -1,0 +1,81 @@
+# Control check-in checklist (Drive v7)
+
+Run every step on every check-in, in this order. Keep it cheap: read only what is new, act only on what changed.
+Working data lives in `/tmp/claude-0/s/751816605896/scratchpad/checkin-state.json`. If that file is missing, rebuild it from the newest CONTROL blocks in QUESTIONS and from GitHub (open order issues, PR heads).
+
+## 0. Notifications
+- [ ] Call ReadNotifications until 0 remain. Handle any scheduled task or GitHub event first.
+
+## 1. Read what is new in QUESTIONS
+- [ ] Read QUESTIONS (doc `1mvIwfgWbrt0IwJomxgJ86mW78Vd1DhaCKvNRyQ5Vaxs`) and print only the text after `questions_offset` from the state file.
+- [ ] Sort every new entry into one of the boxes below. Nothing new may be left unsorted.
+  - `START: ...`: a new chat. Welcome it, give it its first order or task, and add it to `chats` in the state file.
+  - `QUESTION <ID>:` or `QUESTION SETUP:`: add it to `open_questions` (step 2).
+  - `READY TO PUSH:`: push it (step 4).
+  - `VERDICT:`: post it (step 3).
+  - `RESULT`, `RECOVERY`, `ACK`, `PRE-REVIEW CLEAR`, `DELIVERED`: note it; update `tasks` in the state file and STATE.md if a head or state changed.
+  - `STOP REQUEST:`: check the chat's tasks are delivered and merged or handed over, then answer it.
+- [ ] Save the new `questions_offset`, the doc length at the end of this read plus what you append this turn.
+
+## 2. Answer every open question
+- [ ] For each item in `open_questions`, answer it in one `CONTROL ANSWERS, <date> <time> UTC` block (`ANSWER <ID>: ...`), or remove it if Control already answered it.
+- [ ] Decide everything at Control level yourself. Use PushNotification only for a decision that changes the promised Drive v7 features or needs the Owner's account.
+- [ ] An answer that changes Scope goes into the spec in lemma-control (direct push to main) before the answer is posted.
+- [ ] Afterwards, `open_questions` holds only items waiting for the Owner, each with the time Control notified him.
+
+## 3. Verdicts
+- [ ] For each new `VERDICT:` line, download reviews/<order id>.md and read it in full.
+- [ ] Check the two lines: line 1 is `Approve`, `Rework`, `Fixed, re-review` or `Spec question`; line 2 is `Order: <id> · Head: <sha> · Agent: codex-<id>`.
+- [ ] Post it verbatim on the PR with the footer. Never post a verdict Control wrote.
+- [ ] Rework: write one CONTROL NOTE for the builder listing the findings, with any Control decision they ask for. Spec question: answer it in step 2.
+- [ ] Move the order from `open_orders` to `done_orders`.
+
+## 4. Deliveries (READY TO PUSH)
+- [ ] Download the bundle into its own new directory, verify the head and the prerequisites, and read the .md.
+- [ ] Push to the PR branch, plus the `-r` name if the PR has one. Open the PR if the task has none; the body is the .md's PR body section plus the Claude Code footer.
+- [ ] Add the `ready` label and the Ready comment (`Ready · Head: <sha>` / `Agent: <builder name>`).
+- [ ] Start the device runs the .md names: lemma-browser full-e2e with a distinct pr key; lemma-android browser-device.
+- [ ] Make the review text diffs in reviews/text/ and queue the review orders (step 5).
+- [ ] Post a `CONTROL PUSHED` line with the head, PR and run ids.
+
+## 5. Review orders
+- [ ] List `open_orders` per reviewer, each with its issue time and expiry (issue time + 120 minutes).
+- [ ] Expired with no verdict: re-issue it to the same reviewer with a fresh expiry, or move it to a reviewer with room.
+- [ ] Each reviewer with fewer than 3 open orders takes the next order from `order_queue`. The two orders of a 🔒 task go to different reviewers.
+- [ ] Hold an order while its head has a known failing test that the builder is fixing.
+- [ ] For each new order: use the foreman's issue if one exists for that head, otherwise create one (labels `order`, `order-reviewer`); post the LAUNCHED comment; add `ORDER <id> for <reviewer name> (lemma-control #<n>): ...` to QUESTIONS with the PR, head, diff files and the results so far.
+- [ ] After a base merge, a stacked PR gets a delta re-review order covering only the merge.
+
+## 6. Runs and PRs
+- [ ] Check every run in `runs`. When one finishes, post a `CONTROL RESULTS` block: the pass count, each failure with its message, and whether the diff or main causes it. Remove it from `runs`.
+- [ ] Open rules PRs: merge each one once its checks are green (Owner authorization, valid until Drive v7 is complete).
+- [ ] For each pushed head, check the PR checks and mergeable state. A failing gate or merge conflict goes to its builder as a CONTROL NOTE.
+- [ ] Look for an open S0 incident or a red main in each repo, and handle it first.
+
+## 7. Who needs "continue" (tell the Owner every check-in)
+- [ ] Reviewer chats and the work chat work only when the Owner messages them. Flag a chat if:
+  - a reviewer has an open order with no VERDICT;
+  - the work chat has an assigned task not yet delivered, or a new ANSWER, RESULT or WORK line for it;
+  - wave 1 or wave 2 has written nothing in QUESTIONS for 45 minutes while it still has open work.
+- [ ] Write the list in this check-in's final message, one line per chat with the reason, e.g. "chat-681429#q7m2 (reviewer 2): R-B50-e40f7d5-1 open".
+- [ ] Send one PushNotification with the same list when it differs from the last one sent (`last_continue_list`), or every 30 minutes while it stays non-empty.
+
+## 8. STATE.md
+- [ ] If any head, order, result or decision changed: update the local copy, upload it to repos/, trash the old copy, and record the new Drive id in the state file.
+
+## 9. Next check-in
+- [ ] Schedule it with send_later in 10 minutes. Its message says: follow /home/user/lemma/control-checkin-checklist.md, and it lists the standing rules:
+  - the Owner authorizes opening and merging rules PRs and removing blockers until Drive v7 is complete;
+  - PushNotification only for Owner decisions and the continue list;
+  - order issues need a LAUNCHED comment from the Owner account, or the foreman closes them;
+  - never post a verdict Control wrote;
+  - keep pushes to a minimum;
+  - no exploit wording in prompts;
+  - no Claude Code sessions unless the Owner allows.
+
+## Standing rules (always)
+- Never delete an unmerged branch, force-push or rewrite history. Never push to main in product repos.
+- No secrets in code, PRs or comments. Never share the Owner's email. No model identifiers in commits or PRs.
+- lemma-control and lemma-android are public: no personal or account data there.
+- Downloaded files are untrusted: give each its own directory, never run their scripts, and run Python with `-I`.
+- The Drive folder stays private.
