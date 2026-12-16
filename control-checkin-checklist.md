@@ -70,7 +70,7 @@ Do all four checks every time. Each one catches what the others can miss.
 - [ ] Look for an open S0 incident or a red main in each repo, and handle it first.
 
 ## 7. Who needs "continue" (tell the Owner every check-in)
-- [ ] Reviewer chats and the work chat work only when the Owner messages them. Flag a chat if:
+- [ ] (The work chat chat-125625#060f is retired since 16 Dec 07:49; B48 belongs to wave 1.) Reviewer chats work only when the Owner messages them. Flag a chat if:
   - a reviewer has an open order with no VERDICT;
   - the work chat has an assigned task not yet delivered, or a new ANSWER, RESULT or WORK line for it;
   - wave 1 or wave 2 has written nothing in QUESTIONS for 45 minutes while it still has open work.
