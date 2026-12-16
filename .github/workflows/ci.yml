@@ -44,16 +44,16 @@ jobs:
           retention-days: 7
 
   # Each Playwright case runs exactly once; separate runners keep the growing
-  # Playwright suite below the 30-minute per-job limit. All eight shards must
+  # Playwright suite below the 30-minute per-job limit. All twelve shards must
   # succeed, in addition to check, mcp-sql and ui-audit.
   e2e:
-    name: e2e-${{ matrix.shard }}-of-8
+    name: e2e-${{ matrix.shard }}-of-12
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     env:
       CI_JUNIT_NAME: e2e-${{ matrix.shard }}
     steps:
@@ -64,7 +64,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/v7/install-chromium.mjs
-      - run: npm run e2e -- --shard=${{ matrix.shard }}/8
+      - run: npm run e2e -- --shard=${{ matrix.shard }}/12
       - name: Verify shard JUnit report
         run: test -s "$CI_JUNIT_DIR/e2e-$CI_JUNIT_NAME.xml"
       - uses: actions/upload-artifact@v4
@@ -86,7 +86,8 @@ jobs:
         with:
           name: screens-shard-${{ matrix.shard }}
           path: test-results/screens/
-          if-no-files-found: error
+          # A shard may hold no screenshot test (incident 1932). The whole-run check is qa3-screens below.
+          if-no-files-found: ignore
           retention-days: 14
 
   # Validate the complete set of 144 ST-0 PNG envelopes after all shards
