@@ -105,3 +105,20 @@ The branch remains stacked on OS-F11 #2180.
 ### Additive migration history · chat-511426#jr5c
 
 The three migrations at 20261224000200 through 20261224000202 retain the exact bytes from the published task head `cbc75d67f9d700bbf133360726498cee006631f3`. The continuation at 20261224000203 adds the tab lifetime, derives the Private transfer hold, checks the exact reviewed revision before release and restricts recovery of a lost assessment receipt. Its event view preserves the previous columns and invoker access. An older carrier without a lifetime cannot be delivered to a replacement tab. Existing function identities and privileges stay in place. The new helpers are restricted to internal use.
+
+## OS-L64 · Gate 49655728367 and OS-F11 integration
+
+Agent: chat-615930#3vsv
+
+The task starts at `b647929e13287b637efd3967f26bc5ffe625d3f5`. It merges the OS-F11 corrections with their original ancestry. The SQL failure came from the Today compatibility fixture replaying the Drive Inbox view before the delayed F11 migration defined the category Undo columns. It could also replace the final Drive view with an older one.
+
+The fixture now applies all later migrations after its baseline read in the normal sorted order. It checks that the final Inbox definition contains both the category Undo field and Drive's phone-only rows. The old summary equality comparison and all first-party and OAuth checks remain. No OS-L64 production migration, device authority, public schema or canonical fixture changed. The canonical `contracts/v2/thread_and_case_examples.json` SHA-256 remains `4e222b7dd2d05e816034fae85f25c0f42e5696253a4857d86747b60b8cb29011`.
+
+### Verification for this continuation
+
+- The updated `node tests/mcp/sql/today-needs-you.mjs` passed both the optional and installed research paths. Both assert the resulting category Undo and Drive Inbox definitions after the ordered replay.
+- PostgreSQL 17.12 applied 345 migrations to a fresh database. All five AI and Today SQL files passed. pgTAP passed 471 assertions across seven task files, including 38 event, 139 decision and 103 Security assertions for OS-L64.
+- All 63 Drive and cleanup Node tests and all 13 affected Vitest cases passed. Repository lint and contract regeneration with a clean drift comparison passed. No task-specific production code changed.
+- The PR stacks on the OS-F11 delivery at `c11f1e90e44c8e3fcf01587d50900b458577b052`. Its day/night device checks, inherited motion baseline comparison and signed A38/B50 end-to-end exercise still need Control. The two previous approvals refer to the original head.
+
+`npx tsc -b` passed on application source `00305be230aaee0eed25ca33953d3a2cbdb64a8e`. The delivery note lists the separate browser evidence.
