@@ -58,7 +58,7 @@ const suites=[
  ['os_l64_drive_decisions.sql',139],
  ['os_l64_security.sql',103],
  ['os_l65_chat.sql',30],
- ['os_l65_device_capabilities.sql',11],
+ ['os_l65_device_capabilities.sql',14],
  ['os_l65_private.sql',44],
  ['os_l65_workspace_checks.sql',61],
 ];

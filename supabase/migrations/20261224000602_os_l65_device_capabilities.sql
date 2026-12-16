@@ -16,15 +16,20 @@ create policy drive_device_capabilities_owner on lemma_life.drive_device_capabil
  using(user_id=(select lemma_life.first_party_owner()));
 
 create function public.drive_capability_authority(p_owner uuid,p_auth_session uuid,p_device uuid)
-returns jsonb language sql security definer set search_path='' as $$
- select jsonb_build_object('publicKey',encode(k.public_key,'hex'),'keyId',k.key_id,'enrollment',k.id)
+returns jsonb language plpgsql security definer set search_path='' as $$
+begin
+ -- Some fresh schemas have no session catalog yet. Defer resolution until
+ -- use and never accept a device report without a live first-party session.
+ if to_regclass('auth.sessions') is null then return null; end if;
+ return (select jsonb_build_object('publicKey',encode(k.public_key,'hex'),'keyId',k.key_id,'enrollment',k.id)
  from public.life_device_keys k join public.app_devices d on (d.user_id,d.id)=(k.user_id,k.app_device_id)
  join auth.sessions s on s.user_id=k.user_id and s.id=p_auth_session
  where (k.user_id,k.app_device_id)=(p_owner,p_device) and d.platform='android'
   and k.purpose='device' and k.revoked_at is null and s.oauth_client_id is null
   and (s.not_after is null or s.not_after>clock_timestamp())
   and not exists(select 1 from public.account_deletion_requests a where a.user_id=p_owner)
- for share of k,s,d
+ for share of k,s,d);
+end
 $$;
 revoke all on function public.drive_capability_authority(uuid,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.drive_capability_authority(uuid,uuid,uuid) to service_role;

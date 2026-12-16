@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions,pg_catalog;
-select plan(11);
+select plan(14);
 select gen_random_uuid() owner_id,gen_random_uuid() other_owner \gset
 insert into auth.users(id) values(:'owner_id'),(:'other_owner');
 insert into auth.sessions(id,user_id) values(gen_random_uuid(),:'owner_id') returning id sid \gset
@@ -10,6 +10,12 @@ insert into public.app_devices(user_id,device_key,label,platform) values(:'owner
 insert into public.life_device_keys(user_id,app_device_id,label,purpose,public_key,key_id)
  values(:'owner_id',:'phone','Device','device',decode('0272018ba017553f5adb736cf3813311c3c18eb36d084c7839857b54069c6f4d0c','hex'),
  '4fe13802f8783a959aba73af3d7e5ce11d8136c5e055fd133e058f686e01d23a') returning id key \gset
+select is(public.drive_capability_authority(:'owner_id',gen_random_uuid(),:'phone'),null::jsonb,'unknown session fails closed');
+update auth.sessions set not_after=now()-interval '1 minute' where id=:'sid';
+select is(public.drive_capability_authority(:'owner_id',:'sid',:'phone'),null::jsonb,'expired session fails closed');
+update auth.sessions set not_after=null,oauth_client_id=gen_random_uuid() where id=:'sid';
+select is(public.drive_capability_authority(:'owner_id',:'sid',:'phone'),null::jsonb,'OAuth session is not an owner phone session');
+update auth.sessions set oauth_client_id=null where id=:'sid';
 select public.drive_task_create(:'owner_id','Read','Planning',null,now()+interval '1 day') task \gset
 select ok(not lemma_life.drive_task_phone(t),'no report means unsupported') from lemma_life.drive_tasks t where ref=:'task';
 select is(public.drive_capability_authority(:'other_owner',:'sid',:'phone'),null::jsonb,'another owner cannot report');
