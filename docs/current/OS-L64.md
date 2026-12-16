@@ -122,3 +122,11 @@ The fixture now applies all later migrations after its baseline read in the norm
 - The PR stacks on the OS-F11 delivery at `c11f1e90e44c8e3fcf01587d50900b458577b052`. Its day/night device checks, inherited motion baseline comparison and signed A38/B50 end-to-end exercise still need Control. The two previous approvals refer to the original head.
 
 `npx tsc -b` passed on application source `00305be230aaee0eed25ca33953d3a2cbdb64a8e`. The delivery note lists the separate browser evidence.
+
+## Integration with OS-F11-2 and OS-L62
+
+Agent: chat-926143#2hph
+
+The continuation merges `e23de9c845300bcf81512e3dffdc21b804c1bd0b` into `51a41c089087802899d3e22b9dcbcd2b117c4833`. This brings in the main-branch OS-L62 v3 catalogue, its browser contracts and the OS-F11 Companion integration. The manifest retains the OS-L64 v2 schemas alongside the new v3 schemas. Both branches already use the same Private Companion schema type assertion.
+
+The four OS-L64 migrations and `contracts/v2/thread_and_case_examples.json` retain the approved bytes. The thread fixture SHA-256 is `4e222b7dd2d05e816034fae85f25c0f42e5696253a4857d86747b60b8cb29011`. The device channel, grants, review flow and phone-only Inbox destination are unchanged. OS-F11 #2193 remains the immediate base until Control lands it. See the OS-L64-4 delivery for the exact-head checks.

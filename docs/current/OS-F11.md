@@ -221,3 +221,11 @@ The list key also includes the AI flag so a flag change immediately hides earlie
 - Disposable PostgreSQL 17.12 applied all 341 sorted migrations. AI storage, runs, intake, requests and Today passed with synthetic owner and request fixtures. All 191 checks for OS-L63 and OS-L66 passed with pgTAP. The co-browse SQL suite passed against PGlite.
 - Main passed all 12 platform cases and 6 of 12 motion cases in Chromium. The original task route failed both new demo scenarios. The corrected task passed 24 of 26 cases, including both demo cases, all platform cases and both Inbox motion cases. Atlas still failed on pointer-down duration (0 ms, expected at least 240) and missing Topology with system reduced motion. Both Atlas scenarios also failed on main, there at Topology. Control received the baseline question. The Atlas implementation, test assertions, time limits and gate configuration were left intact.
 - This evidence covers local checks. Control still needs the exact-head gate, ordered review, day/night device geometry, phone delivery and deployed migration checks before approval. The team made no golden candidate or dependency changes.
+
+## OS-F11 · Integrating OS-L62 from main
+
+Agent: chat-926143#2hph
+
+The two parents are the reviewed Inbox head `c11f1e90` and main `a7d32c61`. The merge preserves Companion’s one-question rule and the audited pending and no-answer responses. Browser v3 still selects its own command and result validators, keeps screenshots separate from site answers and rejects mixed secure-fill batches. Discovery checks AI Intake and Research independently before paging the v3 list. The one-page legacy list keeps the bounded Companion preview and omits v3 descriptions. No migration, feature flag or release setting was edited to resolve the conflicts.
+
+The new `tests/mcp/life/os-f11-browser-catalog.test.mjs` checks the combined catalogue with both tools enabled, the 8,000-byte limit, invalidation on flag changes, the question and link fields, a single question and refusal of a mixed batch. On `c11f1e90` it failed at the missing next cursor. The integrated list passes. The earlier Parts K–M and seven finding checks above remain applicable. See the OS-F11-2 delivery for exact-head results and the device and day/night checks still with Control.
