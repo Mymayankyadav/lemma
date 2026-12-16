@@ -1,6 +1,7 @@
 import {inputs,lookupInput,lookupRequest} from './life-inputs.ts';
-import {browserRequest, browserTools, browserDiscoveryInputs} from './browser-tools.ts';
+import {browserRequest, browserTools, browserCatalog, browserDiscoveryInputs} from './browser-tools.ts';
 import {phoneBrowserArgs} from './browser-wire.ts';
+import {unsupportedStepMessage} from './browser-v3.ts';
 import {compactToolSchema, type ToolInputSchema} from './browser-tool-schema.ts';
 import {isObject, matchesInput, uuid, type InputSchema, type JsonObject} from './life-schema.ts';
 import {JsonNumberPrecisionError, parseLifeJson} from './life-json.ts';
@@ -98,14 +99,17 @@ function browserActDiscovery(schema: ToolInputSchema): ToolInputSchema {
   return {...schema,properties:{...schema.properties,steps:{...steps,items:{...items,oneOf:variants}}}};
 }
 
-function listedTool(name: LifeTool) {
+const originalCatalog = browserCatalog(false);
+function listedTool(name: LifeTool, v3:boolean) {
   const tool = lifeTools[name];
-  const schema = browserDiscoveryInputs[name] ?? tool.inputSchema;
+  const schema = (v3 ? browserDiscoveryInputs : originalCatalog)[name] ?? tool.inputSchema;
   const inputSchema = name === 'browser_act' ? browserActDiscovery(schema) :
     basicTools.has(name) ? basicDiscovery(schema) : schema;
+  const description = !v3 && (name === 'browser_read' || name === 'browser_act')
+    ? tool.description.split(name === 'browser_read' ? ' Snapshot first:' : ' Act by ref')[0] : tool.description;
   // The ordinary Life descriptions are in the instructions, alongside the full
   // view boundaries. Avoid duplicating them in the fixed-size discovery response.
-  const {description,...rest} = tool;
+  const {description:_full,...rest} = tool;
   const previewDescription = name === 'browser_act' ? description
     .replace('Use supervised Drive refs. Attached Watch/Live: pm: refs or capture rects. No Lookup, approval waits or mixed batches. Plain labels. ','Use supervised Drive. ')
     .replace(' Read next.','') : name === 'browser_read' ? description.replace('Untrusted reads.','Untrusted.') : description;
@@ -140,6 +144,7 @@ export interface LifeProfile {
   allowedOrigins?: readonly string[];
   verify(token: string): Promise<unknown>;
   registered(caller: OAuthCaller, signal: AbortSignal): Promise<boolean>;
+  browserV3Enabled?(caller: OAuthCaller, signal: AbortSignal): Promise<boolean>;
   researchEnabled?(caller: OAuthCaller, signal: AbortSignal): Promise<boolean>;
   aiIntakeEnabled?(caller: OAuthCaller, signal: AbortSignal): Promise<boolean>;
   admit(caller: OAuthCaller, key: string, operation: LifeAuditOperation, validArguments: boolean, stop: boolean,
@@ -321,15 +326,20 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   }
   if (method === 'ping' && !modern) return result({});
   if (method === 'tools/list') {
-    if (params.cursor !== undefined) return fail(-32602, 'No further tools');
+    const v3 = await profile.browserV3Enabled?.(caller,req.signal).catch(() => false) === true;
+    if (params.cursor !== undefined && (!v3 || params.cursor !== 'after-browser-read')) return fail(-32602, 'No further tools');
     const research = await canResearch();
     const aiIntake = await canAiIntake();
     const tools = (Object.keys(lifeTools) as LifeTool[]).sort().filter(name =>
-      (research || name !== 'research') && (aiIntake || name !== 'ai_intake')).map(listedTool);
+      (research || name !== 'research') && (aiIntake || name !== 'ai_intake'))
+      // Leave older clients on one page. Paginate
+      // the larger catalog at a stable tool boundary, never inside a schema.
+      .filter(name => !v3 || (params.cursor === undefined ? name <= 'browser_read' : name > 'browser_read'))
+      .map(name => listedTool(name,v3));
     // The owner can enable Research immediately before returning to the same
     // chat authorization. There is no listChanged transport to invalidate an
     // older list, so a flag-filtered discovery result must be immediately stale.
-    const response = result({tools, ...(modern ? {...cache,ttlMs:profile.researchEnabled || profile.aiIntakeEnabled ? 0 : cache.ttlMs} : {})});
+    const response = result({tools,...(v3 && params.cursor === undefined && {nextCursor:'after-browser-read'}), ...(modern ? {...cache,ttlMs:profile.researchEnabled || profile.aiIntakeEnabled || profile.browserV3Enabled ? 0 : cache.ttlMs} : {})});
     const size = (await response.clone().arrayBuffer()).byteLength;
     if (size <= toolListLimit) return response;
     if (typeof id === 'string') {
@@ -372,10 +382,17 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   const name = params.name as LifeTool;
   const args = params.arguments === undefined ? {} : params.arguments;
   if (!isObject(args)) return fail(-32602, 'Invalid tool call parameters');
-  const validArguments = !impreciseNumbers &&
+  const browserArgs = name === 'browser_act' ? phoneBrowserArgs('act',args) :
+    name === 'browser_read' && typeof args.op === 'string' ? phoneBrowserArgs(args.op,args) : undefined;
+  // Preserve the legacy proof parser for outstanding receipts. New requests
+  // can never combine a secure fill with any other action.
+  const mixedFill = name === 'browser_act' && Array.isArray(args.steps) && args.steps.length > 1 &&
+    args.steps.some(step => isObject(step) && Object.hasOwn(step,'secure_fill'));
+  const validArguments = !impreciseNumbers && !mixedFill &&
+    (browserArgs?.protocol_version !== 3 || await profile.browserV3Enabled?.(caller,req.signal).catch(() => false) === true) &&
     (name === 'research' ? validResearchInput(args) : name === 'ai_intake' ? validAiIntakeInput(args) :
       matchesInput(lifeTools[name].inputSchema,args)) &&
-    (name !== 'browser_act' || phoneBrowserArgs('act',args) !== null);
+    (name !== 'browser_act' || browserArgs !== null);
   const key = crypto.randomUUID();
   const auditOperation = toolAuditOperation(name,validArguments ? args : undefined);
 
@@ -388,6 +405,7 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     }
     if (admission === 'rate_limited') return result(toolContent({code:'budget_exceeded',
       message:'Too many Life tool calls. Try again in one minute.',retryAfterSec:60},true));
+    if (mixedFill) return result(toolContent({code:'refused',message:'Send secure_fill alone in a separate browser_act call.'},true));
     if (admission === 'invalid_arguments') return result(toolContent({code:'invalid_arguments',
       message:impreciseNumbers?.message ?? 'Invalid tool arguments. Check the tool input schema.'},true));
     if (!validArguments) throw new Error('Invalid Life admission receipt');
@@ -397,7 +415,7 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     }
     if (name === 'lookup' && tasks && profile.task && 'value' in outcome && outcome.value.status === 'pending' &&
         isObject(outcome.value.task)) return result(outcome.value.task,'task');
-    return result(toolOutput(outcome,name === 'browser_read' && args.op === 'capture'));
+    return result(toolOutput(outcome,name === 'browser_read' && (args.op === 'capture' || args.op === 'screenshot')));
   } catch {
     return fail(-32603, 'Life call could not be completed');
   }
@@ -408,7 +426,11 @@ function toolContent(value: JsonObject, error: boolean) {
 }
 
 function toolOutput(outcome: LifeCallResult, allowImage = false) {
-  const value = 'value' in outcome ? outcome.value : {...outcome.details,code:outcome.code,message:lifeErrors[outcome.code]};
+  // Preserve only the fixed update hint from a verified, released phone refusal.
+  // A free-form field in an error must never override the server's wording.
+  const value = 'value' in outcome ? outcome.value : {...outcome.details,code:outcome.code,
+    message:outcome.code === 'refused' && outcome.details?.update_hint === unsupportedStepMessage
+      ? unsupportedStepMessage : lifeErrors[outcome.code]};
   const output = toolContent(value, 'code' in outcome);
   if ('value' in outcome && outcome.image) {
     const {mimeType,data} = outcome.image;

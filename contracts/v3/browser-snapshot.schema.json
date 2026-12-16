@@ -1,0 +1,269 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v3/browser-snapshot.schema.json",
+  "title": "BrowserSnapshotV3",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "const": "snapshot"
+    },
+    "document": {
+      "title": "BrowserSnapshotDocumentV3",
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 3
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "snapshot_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^https?://[^\\s/]+(?:[^\\s]*)$(?![\\s\\S])"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "tab": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^t[1-5]$(?![\\s\\S])"
+        },
+        "viewport": {
+          "title": "BrowserViewportV3",
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "scroll_y": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "page_height": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          "required": [
+            "width",
+            "height",
+            "scroll_y",
+            "page_height"
+          ],
+          "additionalProperties": false
+        },
+        "text": {
+          "type": "array",
+          "maxItems": 8000,
+          "items": {
+            "title": "BrowserSnapshotTextV3",
+            "type": "object",
+            "properties": {
+              "t": {
+                "title": "BrowserSnapshotTextKindV3",
+                "type": "string",
+                "enum": [
+                  "h1",
+                  "h2",
+                  "h3",
+                  "h4",
+                  "h5",
+                  "h6",
+                  "p",
+                  "li",
+                  "td",
+                  "label",
+                  "alert",
+                  "dialog",
+                  "caption"
+                ]
+              },
+              "s": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "t",
+              "s"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "targets": {
+          "type": "array",
+          "maxItems": 150,
+          "items": {
+            "title": "BrowserSnapshotTargetV3",
+            "type": "object",
+            "properties": {
+              "target_ref": {
+                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+              },
+              "kind": {
+                "title": "BrowserTargetKindV3",
+                "type": "string",
+                "enum": [
+                  "link",
+                  "button",
+                  "field",
+                  "select",
+                  "checkbox",
+                  "radio",
+                  "switch",
+                  "tab",
+                  "menuitem",
+                  "option",
+                  "slider",
+                  "clickable"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 160
+              },
+              "value": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 160
+              },
+              "states": {
+                "title": "BrowserTargetStatesV3",
+                "type": "object",
+                "properties": {
+                  "checked": {
+                    "$ref": "#/$defs/BrowserTriStateV3"
+                  },
+                  "expanded": {
+                    "type": "boolean"
+                  },
+                  "selected": {
+                    "type": "boolean"
+                  },
+                  "pressed": {
+                    "$ref": "#/$defs/BrowserTriStateV3"
+                  },
+                  "disabled": {
+                    "type": "boolean"
+                  },
+                  "required": {
+                    "type": "boolean"
+                  },
+                  "invalid": {
+                    "type": "boolean"
+                  },
+                  "focused": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              },
+              "choices": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "title": "BrowserTargetChoiceV3",
+                  "type": "object",
+                  "properties": {
+                    "option_ref": {
+                      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 0,
+                      "maxLength": 160
+                    }
+                  },
+                  "required": [
+                    "option_ref",
+                    "label"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "where": {
+                "title": "BrowserTargetWhereV3",
+                "type": "string",
+                "enum": [
+                  "in_view",
+                  "above",
+                  "below"
+                ]
+              },
+              "frame": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "^https?://[^\\s/]+(?:[^\\s]*)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "target_ref",
+              "kind",
+              "label",
+              "where"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "more": {
+          "type": "boolean"
+        },
+        "next_from": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "version",
+        "session_id",
+        "snapshot_ref",
+        "url",
+        "title",
+        "tab",
+        "viewport",
+        "text",
+        "targets",
+        "more"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "kind",
+    "document"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "BrowserTriStateV3": {
+      "title": "BrowserTriStateV3",
+      "enum": [
+        false,
+        true,
+        "mixed"
+      ]
+    }
+  }
+}
