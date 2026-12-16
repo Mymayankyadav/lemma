@@ -1,8 +1,9 @@
-import {useCaptureCounts} from './useAiInbox';
+import type {readCaptureCounts} from '../../data/ai-inbox';
 
-export function CaptureOutcome({id}:{id:string}){
- const query=useCaptureCounts(id);
- if(!query.isSuccess||!query.data.total)return null;
- const {total,applied}=query.data;
+export type CaptureCounts=Awaited<ReturnType<typeof readCaptureCounts>>;
+
+export function CaptureOutcome({counts}:{counts:CaptureCounts}){
+ const {total,applied}=counts;
+ if(!total)return null;
  return <small> · {total} {total===1?'request':'requests'} · {applied} applied</small>;
 }

@@ -42,9 +42,11 @@ begin
         and k.id::text=item#>>'{splits,0,categoryId}' and not k.archived) then
       raise exception 'Category needs owner review' using errcode='42501';
     end if;
-    select e.merchant_text,array(select x.account_id from public.money_postings x
+    -- Use the owner-scoped merchant shown in the Inbox preview on both paths.
+    select coalesce(e.merchant_text,cp.name_text,''),array(select x.account_id from public.money_postings x
       where (x.user_id,x.entry_id)=(e.user_id,e.id) and x.account_id is not null)
       into strict merchant,accounts from public.money_entries e
+      left join public.money_counterparties cp on (cp.user_id,cp.id)=(e.user_id,e.counterparty_id)
       where (e.user_id,e.id)=(p_run.user_id,original.entry_id);
     if lemma_life.ai_money_excluded(p_run.user_id,merchant,accounts) then
       raise exception 'Category needs owner review' using errcode='42501';

@@ -448,7 +448,9 @@ begin
     result:=lemma_life.ai_propose_category(u,oauth_a,args||'{"idempotency_key":"category-expired"}');
     expired_id:=result->>'request_id';
     if result->>'status' is distinct from 'approved' then raise exception 'Expiry fixture not applied: %',result; end if;
-    update public.money_proposals set ai_category_undo_until=clock_timestamp()-interval '1 second'
+    -- The Inbox view compares with statement_timestamp(). Expire this fixture
+    -- one second before that same statement, even during a long DO block.
+    update public.money_proposals set ai_category_undo_until=statement_timestamp()-interval '1 second'
       where user_id=u and 'money:'||id=expired_id;
     select to_jsonb(c) into strict applied from public.money_classifications c where c.id=class_id;
     select count(*) into history_before from public.money_action_history where user_id=u;
@@ -552,6 +554,8 @@ begin
     category_a public.money_categories;
     category_b public.money_categories;
     projection jsonb;
+    before_category jsonb;
+    pending jsonb;
   begin
     select entry_no into strict first_no from public.money_entries
       where user_id=u and kind='purchase' and merchant_text='Campus Cafe';
@@ -563,6 +567,38 @@ begin
     perform lemma_money.create_entry(u,second_id,jsonb_build_object('accountId',acct,'valueOn','2026-12-02',
       'amountMinor',-2200,'currency','INR','counterpartyId',counterparty),'app',null,'reported');
     select entry_no into strict second_no from public.money_entries where user_id=u and id=second_id;
+    -- A categoryKey for this single posting is eligible except for the
+    -- merchant the owner sees in the preview. Both AI paths must respect it.
+    select to_jsonb(c) into strict before_category from public.money_classifications c
+      where (c.user_id,c.entry_id)=(u,second_id);
+    set local role authenticated;
+    perform public.ai_set_money_exclusions(array[' Transit KIOSK '],'{}');
+    reset role;
+    pending:=lemma_life.ai_propose_category(u,oauth_a,jsonb_build_object('run_id',run1,'kind','categorise',
+      'reason','Counterparty exclusion','confidence',0.99,'idempotency_key','counterparty-category',
+      'payload',jsonb_build_object('items',jsonb_build_array(jsonb_build_object(
+        'entryNo',second_no,'categoryKey',case when category_a.id::text=before_category#>>'{splits,0,categoryId}'
+          then category_b.key else category_a.key end)))));
+    if pending->>'status' is distinct from 'pending' then
+      raise exception 'Policy ignored the preview merchant: %',pending;
+    end if;
+    set local role service_role;
+    begin
+      perform public.ai_decide_on_request(u,run1,pending->>'request_id',oauth_a);
+      raise exception 'On-request approval ignored the preview merchant';
+    exception when insufficient_privilege then
+      if sqlerrm<>'Category needs owner review' then raise; end if;
+    end;
+    reset role;
+    if not exists(select 1 from public.money_proposals p where p.user_id=u and 'money:'||p.id=pending->>'request_id'
+          and p.status='pending' and p.decided_by is null and p.ai_category_undo_until is null)
+      or (select to_jsonb(c) from public.money_classifications c where (c.user_id,c.entry_id)=(u,second_id))
+          is distinct from before_category then
+      raise exception 'A held counterparty proposal changed classification or decision state';
+    end if;
+    set local role authenticated;
+    perform public.ai_set_money_exclusions('{}','{}');
+    reset role;
     insert into public.money_proposals(user_id,id,kind,title,patch,reason,snapshot_hash,expires_at)
       values(u,preview_id,'categorise','Two purchase categories',jsonb_build_object('items',jsonb_build_array(
         jsonb_build_object('entryNo',first_no,'categoryKey',category_a.key),
@@ -819,6 +855,55 @@ begin
   if (select status from public.tasks where user_id=u and title='Book the seminar room')<>'cancelled' then raise exception 'Task not cancelled'; end if;
   select request_id into rid from public.ai_request_effects where user_id=u and effect->>'created'='tag' and undone_at is null
     and undo_until is not null;
+  -- Check each use in isolation, rolling back just the fixture before the
+  -- original unused-tag case. A refused Undo must preserve the entire receipt.
+  declare
+    tag uuid;
+    receipt jsonb;
+    dependency text;
+  begin
+    select id into strict tag from public.ai_tags where user_id=u and name='Seminars';
+    select to_jsonb(f) into strict receipt from public.ai_request_effects f
+      where (f.user_id,f.request_id)=(u,rid);
+    foreach dependency in array array['watch','assignment','tombstone','policy','edit'] loop
+      begin
+        if dependency='watch' then
+          set local role authenticated;
+          perform public.ai_upsert_watch(null,'Seminar feed','Watch talks',array[tag],true);
+          reset role;
+        elsif dependency in ('assignment','tombstone') then
+          insert into public.ai_item_tags(user_id,item_ref,tag_id,source,removed)
+            values(u,'mail:'||mail,tag,'owner',dependency='tombstone');
+        elsif dependency='policy' then
+          insert into public.approval_policies(user_id,family,kind,origin,tag_id,mode,created_from)
+            values(u,'life','task','mail',tag,'ask','settings');
+        else
+          set local role authenticated;
+          perform public.ai_upsert_tag(tag,'Owner seminars',null,null,null,null);
+          reset role;
+        end if;
+        set local role authenticated;
+        begin
+          perform public.approval_undo(rid);
+          raise exception 'Undo discarded the later %',dependency;
+        exception when sqlstate '22023' then
+          if sqlerrm<>'The tag has changed or is in use' then raise; end if;
+        end;
+        reset role;
+        if (select to_jsonb(f) from public.ai_request_effects f where (f.user_id,f.request_id)=(u,rid))
+            is distinct from receipt or not exists(select 1 from public.ai_tags where user_id=u and id=tag)
+          or (dependency='watch' and not exists(select 1 from public.ai_watches where user_id=u and tag=any(tag_ids)))
+          or (dependency in ('assignment','tombstone') and not exists(select 1 from public.ai_item_tags
+            where user_id=u and tag_id=tag and ai_item_tags.source='owner' and removed=(dependency='tombstone')))
+          or (dependency='policy' and not exists(select 1 from public.approval_policies where user_id=u and tag_id=tag))
+          or (dependency='edit' and not exists(select 1 from public.ai_tags where user_id=u and id=tag and name='Owner seminars')) then
+          raise exception 'Undo changed the receipt or the later %',dependency;
+        end if;
+        raise exception using errcode='ZX001',message='Roll back this fixture';
+      exception when sqlstate 'ZX001' then null;
+      end;
+    end loop;
+  end;
   set local role authenticated;
   perform public.approval_undo(rid);
   begin perform public.approval_undo('ai:'||gen_random_uuid()); raise exception 'Undid nothing'; exception when sqlstate 'P0002' then null; end;

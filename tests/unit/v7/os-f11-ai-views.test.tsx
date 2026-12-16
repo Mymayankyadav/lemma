@@ -13,7 +13,6 @@ import {CaptureOutcome} from '../../../src/features/proposals/CaptureOutcome';
 
 vi.mock('../../../src/ui/MathText',()=>({MathText:({source}:{source:string})=><span>{source}</span>}));
 vi.mock('../../../src/features/proposals/useAiInbox',()=>({
- useCaptureCounts:()=>({isSuccess:true,data:{total:3,applied:2}}),
  useAiCommand:vi.fn(),useAiSettings:vi.fn(),useAiMail:vi.fn(),useApprovalInbox:vi.fn(),useBrowserInboxAction:vi.fn(),
 }));
 
@@ -107,7 +106,7 @@ describe('OS-F11 views',()=>{
   expect(change).toHaveBeenCalledWith({...emptyMailAiFilter,tag:'ai'});
  });
  it('shows capture request and applied counts',()=>{
-  render(<CaptureOutcome id={id}/>);expect(host.textContent).toContain('3 requests · 2 applied');
+  render(<CaptureOutcome counts={{total:3,applied:2}}/>);expect(host.textContent).toContain('3 requests · 2 applied');
  });
 });
 
