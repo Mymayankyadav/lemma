@@ -276,6 +276,19 @@ test('a signed tab classification reaches live admission and a chat cannot repla
     assert.equal((await call({...ask,generation:0})).code,'denied');
     assert.equal((await call({...ask,tab_ref:'missing'})).code,'denied');
     assert.equal((await call({op:'propose_use',tab_ref:'t1',version:'version_123',field:'page'},worker,'drive_workspace')).code,'denied');
+    await phone('tab',{tab_ref:'old',generation:1,snapshot});
+    await rows("update lemma_life.drive_task_transient set expires=now()-interval '1 second' where task_id=$1 and category='tab' and ref='old'",id);
+    assert.equal((await call({...ask,tab_ref:'old'})).code,'denied');
+    assert.equal(await tab([]),true);
+    const {kind,trust,...report}=fixtures.valid[3];
+    for(const fields of [{op:'say',text:'Ready'},{op:'report',...report}]){
+      const posted=(await call({...fields,tab_ref:'t1'})).value.event;
+      assert.equal(posted.from,author);
+      assert.deepEqual(posted.to,[actor]);
+      assert.equal(posted.transient,true);
+      if(fields.op==='report') assert.deepEqual(posted.body,{kind,trust,...report});
+      assert.deepEqual((await call({op:'events',after:posted.sequence-1},second)).value.events,[]);
+    }
     for(const profile of ['private','personal']){
       if(profile==='personal') await phone('tab',{tab_ref:'t1',generation:1,snapshot:{...snapshot,profile}});
       const sent=(await call(ask)).value?.event;
