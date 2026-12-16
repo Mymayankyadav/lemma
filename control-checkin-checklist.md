@@ -1,5 +1,7 @@
 # Control check-in checklist (Drive v7)
 
+**Role change (Owner, 16 Dec 09:11, relayed by the coordinator): the coordinator session (session_0172Sf9zZQikGu9xhrCTWzJg) is Control now. It watches the Drive folder and the four repos and makes every call. This session is the relay: keep the 10-minute check-ins and do what the coordinator cannot (push verified bundles, retarget PRs, post Ready, order reviews from the reviewer chats, post verdicts verbatim, PushNotifications, QUESTIONS posts) and carry out what the coordinator sends. Make no new plans or assignments of its own; anything that needs a call goes under "For the coordinator".**
+
 Run every step on every check-in, in this order. Keep it cheap: read only what is new, act only on what changed.
 Working data lives in `/tmp/claude-0/s/751816605896/scratchpad/checkin-state.json`. If that file is missing, rebuild it from the newest CONTROL blocks in QUESTIONS and from GitHub (open order issues, PR heads).
 
