@@ -23,10 +23,11 @@ create table cobrowse_owner_questions (
   check (jsonb_array_length(choices) > 0 or allow_text),
   check ((state = 'answered') = (answer_event_id is not null))
 );
+revoke insert, update, delete, truncate on table cobrowse_owner_questions from anon, authenticated;
+alter table cobrowse_owner_questions enable row level security;
 -- One question at a time for an attachment: the chat asks, then waits.
 create unique index cobrowse_owner_questions_one_pending on cobrowse_owner_questions(user_id,session_id,attachment_version)
   where state = 'pending';
-revoke insert, update, delete, truncate on table cobrowse_owner_questions from anon, authenticated;
 revoke all on table cobrowse_owner_questions from public,anon,authenticated,service_role;
 reset search_path;
 
@@ -79,8 +80,10 @@ begin
     binding := lemma_life.cobrowse_attached_binding(p_owner,actor.id,p_oauth_client,p_auth_session,p_session);
   end if;
   if binding.session_id is null then blocked := 'denied';
+  -- Only the audited next read consumes an expired question. Leave its
+  -- pending slot occupied until that read has returned the no-answer receipt.
   elsif exists (select 1 from lemma_life.cobrowse_owner_questions q where (q.user_id,q.session_id,q.attachment_version,q.state)
-    = (p_owner,p_session,binding.attachment_version,'pending') and q.expires_at > now_at) then blocked := 'refused';
+    = (p_owner,p_session,binding.attachment_version,'pending')) then blocked := 'refused';
   end if;
   if blocked is not null then
     if actor.id is not null then
@@ -88,9 +91,6 @@ begin
     end if;
     return jsonb_build_object('code',blocked);
   end if;
-  -- An ignored question past its deadline is closed before the next one is asked.
-  update lemma_life.cobrowse_owner_questions q set state = 'no_answer'
-    where (q.user_id,q.session_id,q.attachment_version,q.state) = (p_owner,p_session,binding.attachment_version,'pending');
   insert into lemma_life.cobrowse_owner_questions(user_id,session_id,id,attachment_version,question,choices,allow_text,tab_ref,created_at,expires_at)
     values (p_owner,p_session,p_id,binding.attachment_version,p_question,p_choices,p_allow_text,p_tab_ref,now_at,
       now_at + p_expires_in * interval '1 second');
