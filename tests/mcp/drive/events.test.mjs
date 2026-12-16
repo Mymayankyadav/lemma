@@ -487,7 +487,8 @@ test('a signed withdrawal between context and dispatch refuses work and only the
   const db={async rpc(name,args){
     assert.ok(['drive_chat_admit','drive_chat_finish','drive_chat_create','drive_chat_context','drive_chat_perform',
       'drive_task_member','drive_device_authority','drive_phone_action','drive_phone_workers','drive_security_status',
-      'drive_capability_authority','drive_report_capabilities','life_phone_result_authority','life_record_browser_v3_result'].includes(name),name);
+      'drive_capability_authority','drive_report_capabilities','life_phone_result_authority','life_record_browser_v3_result',
+      'drive_owner_apply','drive_chat_browser_read'].includes(name),name);
     const params=Object.keys(args).map((key,i)=>key+'=> $'+(i+1));
     let result;
     try {
@@ -650,5 +651,67 @@ test('a signed withdrawal between context and dispatch refuses work and only the
       'left join lemma_life.drive_browser_handoff h on h.command_id=c.id where c.id=$1',command_id);
     assert.deepEqual({payload,status,outcome,args,wire,transient},{status:'done',outcome:'applied',args:null,wire:null,transient:null,
       payload:{kind:'steps',results:[{step_index:0,outcome:'applied'}]}});
+
+    // A signed link and site grant now bind a second retained claim. The
+    // original attachment is needed by the public next RPC as well.
+    const attached=crypto.randomUUID();
+    await rows("insert into public.life_grant_uses(user_id,request_key,client_id,grant_id,scope,decision) values($1,$2,$3,$4,'life.browser','served')",
+      owner,attached,actor,grant);
+    await rows("insert into lemma_life.mcp_call_details(user_id,request_key,tool,operation,outcome,session_id) "+
+      "values($1,$2,'browser_read','attach','done',$3)",owner,attached,seat);
+    await rows("insert into lemma_life.browser_calls(user_id,request_key,command_id,session_id,client_id,calling_session,scope,"+
+      "grant_id,attachment_version,tool,operation,released_at) values($1,$2,gen_random_uuid(),$3,$4,$5,'life.browser',$6,1,'browser_read','attach',clock_timestamp())",
+      owner,attached,seat,actor,session,grant);
+    const approval=generateKeyPairSync('ec',{namedCurve:'P-256'});
+    const pub=approval.publicKey.export({format:'jwk'});
+    const point=Buffer.concat([Buffer.of(2+(Buffer.from(pub.y,'base64url').at(-1)&1)),Buffer.from(pub.x,'base64url')]);
+    const [{id:enrollment_id}]=await rows('insert into public.app_device_approval_keys(user_id,device_id,approval_key,revision) '+
+      'values($1,$2,$3,1) returning id',owner,first.id,'p256v1:'+point.toString('base64url'));
+    assert.deepEqual(await first.receive('session_start',{browser_session_ref:seat,generation:0}),{generation:1,state:'active'});
+    const site='https://example.org';
+    assert.equal(await first.receive('tab',{tab_ref:'t1',generation:1,snapshot:{
+      profile:'private',tab_version:1,site,frame:'top',field:'page',recipient:site}}),true);
+    const {ref,revision,digest}=(await first.receive('status',{})).participants[0];
+    const key_id=createHash('sha256').update(approval.publicKey.export({type:'spki',format:'der'})).digest('hex');
+    const statement_id=crypto.randomUUID();
+    const json=JSON.stringify({device_id:first.id,statement_id,task:task_ref,expires_at:new Date(Date.now()+60000).toISOString(),
+      key_id,enrollment_id,domain:'drive-participant-v1',generation:1,ref,revision,digest,action:'grant_scope',
+      scope:{resource:'site',resource_ref:seat,access:'read_page',site}});
+    const frame=deviceStatementFrame('drive-participant-v1\0',owner,first.id,statement_id,null,createHash('sha256').update(json).digest());
+    const signed=sign('sha256',frame,approval.privateKey).toString('base64');
+    assert.equal((await applyDriveStatement({db,caller:deviceCaller,json,signature:signed,signal},true)).accepted,true);
+    const {readBrowserWithSiteAccess}=await import('../../../supabase/functions/mcp/browser-relay.ts');
+    const read=op=>readBrowserWithSiteAccess(db,chat,crypto.randomUUID(),{op,session:seat,task_ref,generation:1},signal);
+    const next=()=>read('next');
+    const timeout=async()=>{
+      const linked=crypto.randomUUID();
+      await rows("update lemma_life.browser_bindings set snapshot_ref='fresh-map',snapshot_targets=$2 where session_id=$1",seat,{target:'fixture-field'});
+      const [{call}]=await rows("select public.life_browser_begin_v3($1,$2,$3,$4,$5,'browser_act','act',$6,$7,20000,array['click']) as call",
+        owner,client,session,chat.expiresAt,linked,seat,{protocol_version:3,task_ref,generation:1,steps:[{kind:'click',target_ref:'target'}]});
+      const id=call.command.command_id;
+      assert.equal((await rows('select public.life_phone_command($1,$2,1) as claimed',first.id,id))[0].claimed.command_id,id);
+      await rows('update lemma_life.browser_owner_waits set claim_until=clock_timestamp() where request_key=$1',linked);
+      const [{reply}]=await rows('select public.drive_chat_browser_release($1,$2,$3,$4,$5,null,true) as reply',owner,client,session,chat.expiresAt,linked);
+      assert.equal(reply.code,'needs_phone');
+      return id;
+    };
+    assert.deepEqual(await read('tabs'),{value:{status:'done',session:seat,untrusted:true,
+      payload:{kind:'tabs',tabs:[{tab_ref:'t1',title:site}]}}});
+    const id=await timeout();
+    assert.equal((await next()).code,'waiting_for_owner');
+    const linkedResult=JSON.stringify({...statement,command_id:id,completed_at:new Date().toISOString().slice(0,19)+'Z'});
+    assert.equal(await submit(linkedResult,first.signResult(id,seat,linkedResult)),204);
+    const summary={status:'done',session:seat,untrusted:true};
+    assert.deepEqual(await next(),{value:{...summary,payload:{kind:'steps',results:[{step_index:0,outcome:'applied'}]}}});
+    assert.deepEqual(await next(),{value:{...summary,payload:{kind:'ack'}}});
+
+    // A signed stale reference can omit steps. Do not change its code or
+    // expose the original target to this task's continuation.
+    const staleCommand=await timeout();
+    const stale=JSON.stringify({protocol_version:3,command_id:staleCommand,completed_at:new Date().toISOString().slice(0,19)+'Z',
+      outcome:'stale_ref',payload:{target_ref:'fixture-field'}});
+    assert.equal(await submit(stale,first.signResult(staleCommand,seat,stale)),204);
+    assert.deepEqual(await next(),{code:'stale_ref'});
+    assert.deepEqual(await next(),{value:{...summary,payload:{kind:'ack'}}});
   });
 });

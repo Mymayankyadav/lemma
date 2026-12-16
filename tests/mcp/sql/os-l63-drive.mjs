@@ -60,6 +60,7 @@ const suites=[
  ['os_l65_chat.sql',50],
  ['os_l65_device_capabilities.sql',14],
  ['os_l65_private.sql',102],
+ ['os_l65_task_reads.sql',40],
  ['os_l65_workspace_checks.sql',75],
 ];
 let started=false;
