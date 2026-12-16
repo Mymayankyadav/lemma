@@ -2,7 +2,7 @@ import type {LifeDatabase} from '../life-gateway.ts';
 import type {LifeCallResult,OAuthCaller} from '../life-profile.ts';
 import {isObject,type JsonObject} from '../life-schema.ts';
 import {driveContext,denied,updatePhone} from './tool-context.ts';
-import {driveRpc,type DrivePurpose} from './records.ts';
+import {driveRpc,DrivePhoneUnavailable,type DrivePurpose} from './records.ts';
 import {driveWorkspace as workspaceService,type DriveStorage} from './workspace.ts';
 import {driveDecisions} from './decisions.ts';
 import {driveRef} from './refs.ts';
@@ -41,8 +41,9 @@ export async function driveWorkspace(db:LifeDatabase,caller:OAuthCaller,_key:str
       purpose:args.purpose as DrivePurpose,...(args.file!==undefined && {file:driveRef(args.file)}),
     })};
     return denied;
-  } catch {
+  } catch (error) {
     signal.throwIfAborted();
+    if (error instanceof DrivePhoneUnavailable && args.op==='propose_use') return updatePhone;
     return denied;
   }
 }

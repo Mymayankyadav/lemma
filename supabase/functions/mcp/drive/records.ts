@@ -12,11 +12,24 @@ export type DriveMember = {
 };
 export const driveRoles: readonly DriveRole[] = ['main','reviewer','workspace','security','worker'];
 
+// Only a dedicated late capability withdrawal carries the update hint.
+// Membership and other SQL denials remain opaque.
+export class DrivePhoneUnavailable extends Error {}
+
 export async function driveRpc(db: LifeDatabase, name: string, args: JsonObject, signal: AbortSignal): Promise<unknown> {
   signal.throwIfAborted();
-  const request = db.rpc(name,args);
-  const {data,error} = await (request.abortSignal?.(signal) ?? request);
+  let result;
+  try {
+    const request = db.rpc(name,args);
+    result = await (request.abortSignal?.(signal) ?? request);
+  } catch (error) {
+    signal.throwIfAborted();
+    if (isObject(error) && error.code==='LD065') throw new DrivePhoneUnavailable();
+    throw error;
+  }
   signal.throwIfAborted();
+  const {data,error} = result;
+  if (isObject(error) && error.code==='LD065') throw new DrivePhoneUnavailable();
   if (name==='drive_security_review' && isObject(error) && error.code==='23505') throw new Error('Assessment conflict');
   if (error) throw new Error('Drive action refused');
   return data;

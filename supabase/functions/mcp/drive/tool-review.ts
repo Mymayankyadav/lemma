@@ -1,8 +1,8 @@
 import {lifeCallerArgs,type LifeDatabase} from '../life-gateway.ts';
 import type {LifeCallResult,OAuthCaller} from '../life-profile.ts';
 import {isObject,type JsonObject} from '../life-schema.ts';
-import {driveContext,denied} from './tool-context.ts';
-import {driveCaller,driveRpc} from './records.ts';
+import {driveContext,denied,updatePhone} from './tool-context.ts';
+import {driveCaller,driveRpc,DrivePhoneUnavailable} from './records.ts';
 import {taskFiles} from './tool-workspace.ts';
 import {driveSecurity} from './security-appointment.ts';
 import {driveRef} from './refs.ts';
@@ -36,6 +36,7 @@ export async function driveReview(db:LifeDatabase,caller:OAuthCaller,_key:string
     return {value:{stage,ref,revision,decision:item.decision}};
   } catch (error) {
     signal.throwIfAborted();
+    if (error instanceof DrivePhoneUnavailable && args.op==='assess' && args.assessment==='need_fact') return updatePhone;
     return error instanceof Error && error.message==='Assessment conflict'?
       {code:'refused',details:{reason:'conflict'}}:denied;
   }

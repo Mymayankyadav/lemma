@@ -1,7 +1,7 @@
 import {lifeCallerArgs,type LifeDatabase} from '../life-gateway.ts';
 import type {LifeAdmission,LifeAuditOperation,LifeCallResult,LifeTerminalDenial,OAuthCaller} from '../life-profile.ts';
 import {isObject,type JsonObject} from '../life-schema.ts';
-import {driveCaller,driveRpc} from './records.ts';
+import {driveCaller,driveRpc,DrivePhoneUnavailable} from './records.ts';
 import {driveRef,isDriveRef} from './refs.ts';
 import {driveEvents,type DriveEventTab} from './events.ts';
 import {driveSecurity} from './security-appointment.ts';
@@ -86,6 +86,8 @@ export async function driveTask(db:LifeDatabase,caller:OAuthCaller,key:string,ar
     return {value:{event,untrusted:true}};
   } catch (error) {
     signal.throwIfAborted();
+    if (error instanceof DrivePhoneUnavailable &&
+        (args.op==='request_worker' || args.op==='request_security' || args.op==='ask_owner')) return updatePhone;
     return denied;
   }
 }
