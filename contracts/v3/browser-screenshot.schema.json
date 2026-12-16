@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v3/browser-screenshot.schema.json",
+  "title": "BrowserScreenshotResultV3",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "const": "screenshot"
+    },
+    "screenshot": {
+      "$ref": "#/$defs/Screenshot"
+    },
+    "image": {
+      "$ref": "#/$defs/Image"
+    }
+  },
+  "required": [
+    "kind",
+    "screenshot",
+    "image"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "Screenshot": {
+      "title": "BrowserScreenshotV3",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^s[1-9][0-9]{0,9}(?![\\s\\S])"
+        },
+        "width": {
+          "$ref": "#/$defs/Side"
+        },
+        "height": {
+          "$ref": "#/$defs/Side"
+        },
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "tab": {
+          "type": "string",
+          "pattern": "^t[1-5](?![\\s\\S])"
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https?://[^\\s\\u0000-\\u001f\\u007f<>\\\\]+(?![\\s\\S])"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "marks": {
+          "type": "array",
+          "maxItems": 150,
+          "items": {
+            "$ref": "#/$defs/Mark"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "width",
+        "height",
+        "scale",
+        "tab",
+        "url",
+        "title",
+        "marks"
+      ],
+      "additionalProperties": false
+    },
+    "Side": {
+      "title": "BrowserScreenshotSideV3",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1568
+    },
+    "Mark": {
+      "title": "BrowserScreenshotMarkV3",
+      "type": "object",
+      "properties": {
+        "n": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "target_ref": {
+          "type": "string",
+          "pattern": "^e[1-9][0-9]{0,9}(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "n",
+        "target_ref"
+      ],
+      "additionalProperties": false
+    },
+    "Image": {
+      "title": "BrowserScreenshotImageV3",
+      "type": "object",
+      "properties": {
+        "mime": {
+          "const": "image/jpeg"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 1000000
+        }
+      },
+      "required": [
+        "mime",
+        "bytes"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

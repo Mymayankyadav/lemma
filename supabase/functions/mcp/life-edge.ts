@@ -47,6 +47,10 @@ export async function serveLifeEdge(req: Request): Promise<Response> {
       return error ? null : data?.claims;
     },
     registered: (...args) => registeredLifeClient(db, ...args),
+    async browserV3Enabled(caller,signal) {
+      const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
+      return !error && data?.flags?.life === true;
+    },
     async researchEnabled(caller,signal) {
       const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
       return !error && data?.flags?.researchRuns === true;

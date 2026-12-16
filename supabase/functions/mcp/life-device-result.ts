@@ -15,7 +15,7 @@ export async function verifyPhoneResult(owner: string, authority: unknown, exact
   if (!isObject(authority) || !isObject(authority.command) || !exactJson.isWellFormed() ||
       typeof authority.publicKey !== 'string' || typeof authority.keyId !== 'string') return null;
   const exact = encoder.encode(exactJson);
-  if (exact.length > 1024*1024) return null;
+  if (exact.length > (authority.command.kind === 'screenshot' ? 1_500_000 : 1024*1024)) return null;
   let body: unknown;
   try {body = JSON.parse(exactJson);} catch {return null;}
   const command = authority.command;
@@ -34,12 +34,15 @@ export async function verifyPhoneResult(owner: string, authority: unknown, exact
     outcome = body.result.outcome;
     payload = body.result;
   } else {
-    if (!validDeviceCommand(command) || !resultForBrowserCommand(command,body)) return null;
+    const screenshot = command.protocol_version === 3 && command.kind === 'screenshot' && body.outcome === 'done';
+    const {image_base64,...metadata} = body;
+    if (screenshot !== Object.hasOwn(body,'image_base64') || (screenshot && typeof image_base64 !== 'string') ||
+        !validDeviceCommand(command) || !resultForBrowserCommand(command,metadata)) return null;
     outcome = body.outcome;
     payload = body.payload;
   }
   if (typeof outcome !== 'string' || !isObject(payload) || !hasUniqueJsonMembers(exactJson,
-    siteAccess || command.kind === 'media_info' || payload.kind === 'steps' || 'site_refusal' in payload)) return null;
+    command.protocol_version === 3 || siteAccess || command.kind === 'media_info' || payload.kind === 'steps' || 'site_refusal' in payload)) return null;
   const session = typeof command.session_id === 'string' ? command.session_id : null;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',exact));
   const frame = deviceStatementFrame('lemma.device-result.v1\0',owner,command.device_id,command.command_id,session,digest);

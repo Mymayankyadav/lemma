@@ -10,7 +10,7 @@ import {browserContractSchemas} from './browser-contract-schema.ts';
 import {isObject,matchesInput,type InputSchema} from './life-schema.ts';
 
 const inline = browserContractSchemas([captureContract,mediaContract,turnContract,viewStepContract,messageContract,privateContract]);
-const privateSchema = inline(privateContract as InputSchema,privateContract.$id);
+const privateSchema = inline(privateContract as unknown as InputSchema,privateContract.$id);
 export const validPrivateCompanionUploadShape = (wire: unknown) => matchesInput(privateSchema,wire);
 const captureSchema = inline(captureContract as InputSchema,captureContract.$id);
 const mediaSchema = inline(mediaContract as InputSchema,mediaContract.$id);
