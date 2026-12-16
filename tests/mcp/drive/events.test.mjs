@@ -289,8 +289,11 @@ test('a signed tab classification reaches live admission and a chat cannot repla
       if(fields.op==='report') assert.deepEqual(posted.body,{kind,trust,...report});
       assert.deepEqual((await call({op:'events',after:posted.sequence-1},second)).value.events,[]);
     }
+    const ownerBindings=[];
     for(const profile of ['private','personal']){
       if(profile==='personal') await phone('tab',{tab_ref:'t1',generation:1,snapshot:{...snapshot,profile}});
+      const tab_version=profile==='private'?7:11;
+      await phone('tab',{tab_ref:'t1',generation:1,snapshot:{...snapshot,profile,tab_version}});
       const sent=(await call(ask)).value?.event;
       assert.equal(sent?.from,author);
       assert.equal(sent.profile,profile);
@@ -299,6 +302,7 @@ test('a signed tab classification reaches live admission and a chat cannot repla
       assert.equal(question.carrier.payload.tab_ref,'t1');
       assert.equal(question.carrier.payload.id,sent.body.id);
       assert.deepEqual(question.to,['owner']);
+      ownerBindings.push([question.profile,question.generation,question.tab_version]);
       await phone('say',{...active,profile,text:'Two',to:[],answer_to:sent.body.id});
       const [answer]=(await call({op:'events',after:sent.sequence})).value.events;
       assert.deepEqual(answer.to,[author]);
@@ -313,6 +317,16 @@ test('a signed tab classification reaches live admission and a chat cannot repla
       assert.equal((await call(ask)).code,'denied');
     }
     assert.equal(await tab([]),true);
+    // The signed Owner read must preserve both stored fields through Companion
+    // verification. A question without a tab stays unbound even with t1 live.
+    const {tab_ref,...planningAsk}=ask;
+    const planning=(await call(planningAsk)).value.event;
+    const [row]=await phone('events',{after:planning.sequence-1});
+    assert.equal(row.sequence,planning.sequence);
+    assert.equal(row.carrier.payload.id,planning.body.id);
+    assert.equal(Object.hasOwn(row.carrier.payload,'tab_ref'),false);
+    ownerBindings.push([row.profile,row.generation,row.tab_version]);
+    assert.deepEqual(ownerBindings,[['private',1,7],['personal',1,11],[undefined,null,null]]);
   });
   await assert.rejects(grant({...site,site:'https://other.example.org'}));
   assert.equal((await grant(site)).accepted,true);

@@ -62,6 +62,7 @@ const suites=[
  ['os_l65_private.sql',102],
  ['os_l65_task_reads.sql',40],
  ['os_l65_workspace_checks.sql',75],
+ ['os_l67_question_bindings.sql',16],
 ];
 let started=false;
 try{
