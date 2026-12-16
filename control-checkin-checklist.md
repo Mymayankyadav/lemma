@@ -3,6 +3,11 @@
 Run every step on every check-in, in this order. Keep it cheap: read only what is new, act only on what changed.
 Working data lives in `/tmp/claude-0/s/751816605896/scratchpad/checkin-state.json`. If that file is missing, rebuild it from the newest CONTROL blocks in QUESTIONS and from GitHub (open order issues, PR heads).
 
+## Routine-only mode (Owner via the Duet coordinator, 16 Dec 07:27 UTC)
+- Control does routine work only: these check-ins, posting reviewers' verdict files, pushing verified bundles, Ready comments, orders, the continue list, bookkeeping commits and rules merges under the standing rules, and plain factual or routing answers in QUESTIONS.
+- A Control fix, a coding task (including a merge with conflicts) or a hard design or spec question is not worked on here. End the check-in with a section "For the coordinator" listing each item: what it is, the repo, branch or PR, what the builder, reviewer or CI asked, and the files involved. In QUESTIONS, answer the builder "Control has passed this to the coordinator; keep the lane on other work."
+- Keep the closing format: open orders per reviewer, then the continue list.
+
 ## 0. Notifications
 - [ ] Call ReadNotifications until 0 remain. Handle any scheduled task or GitHub event first.
 
