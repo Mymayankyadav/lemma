@@ -70,7 +70,12 @@ Do all four checks every time. Each one catches what the others can miss.
   - the work chat has an assigned task not yet delivered, or a new ANSWER, RESULT or WORK line for it;
   - wave 1 or wave 2 has written nothing in QUESTIONS for 45 minutes while it still has open work.
 - [ ] Write the list in this check-in's final message, one line per chat with the reason, e.g. "chat-681429#q7m2 (reviewer 2): R-B50-e40f7d5-1 open".
-- [ ] Send one PushNotification with the same list when it differs from the last one sent (`last_continue_list`), or every 30 minutes while it stays non-empty.
+- [ ] Send one PushNotification with the same list at every check-in while it is non-empty (the Owner can miss one). Lead with the chat names.
+- [ ] Review fallback: an order still without a verdict 30 minutes after it was first listed for continue gets a fresh order (next k) for the same head, issued to the wave that did not build the task (wave 2 for browser tasks, wave 1 for core and Android tasks; never a wave or chat that authored a commit in the PR). LAUNCHED comment and ORDER line as usual; record the first-listed time in `open_orders`.
+
+## 7b. Idle lanes (Owner: the waves must never sit idle)
+- [ ] Wave 1 and wave 2 each run three lanes. From their latest lines, check that every lane has a build item. If a lane is free, waiting on a review, CI or an answer, or doing a cross-wave pre-review, assign it the next item from the queue in this check-in's QUESTIONS block.
+- [ ] Keep each wave's queue at least three items deep; when it drops lower, pull the next tasks from the board (A38 and its dependencies first). No second work chat (Owner, 16 Dec).
 
 ## 8. STATE.md
 - [ ] If any head, order, result or decision changed: update the local copy, upload it to repos/, trash the old copy, and record the new Drive id in the state file.
