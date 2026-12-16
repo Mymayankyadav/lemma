@@ -302,15 +302,18 @@ returns jsonb language plpgsql set search_path = '' as $$
 declare
   new_id uuid := gen_random_uuid();
   tag_list uuid[];
+  created_tag jsonb;
 begin
   if p_kind = 'tag' then
     insert into public.ai_tags(user_id,id,name,description,color,ai_applies,watch,created_by)
       values (p_owner,new_id,btrim(p_payload->>'name'),coalesce(p_payload->>'description',''),coalesce(p_payload->>'color','grey'),
-        coalesce((p_payload->>'ai_applies')::boolean,true),coalesce((p_payload->>'watch')::boolean,false),'ai_suggested_and_approved');
-    return jsonb_build_object('created','tag','id',new_id);
+        coalesce((p_payload->>'ai_applies')::boolean,true),coalesce((p_payload->>'watch')::boolean,false),'ai_suggested_and_approved')
+      returning to_jsonb(ai_tags) - 'created_at' into created_tag;
+    return jsonb_build_object('created','tag','id',new_id,'tag',created_tag);
   elsif p_kind = 'watch' then
     select coalesce(array_agg(t.value::uuid),'{}') into tag_list from jsonb_array_elements_text(coalesce(p_payload->'tag_ids','[]')) t;
-    if (select count(*) from public.ai_tags g where g.user_id = p_owner and g.id = any(tag_list)) <> cardinality(tag_list) then
+    if (select count(*) from (select g.id from public.ai_tags g
+      where g.user_id = p_owner and g.id = any(tag_list) order by g.id for key share) locked_tags) <> cardinality(tag_list) then
       raise exception 'A watch can use only your tags' using errcode = '22023';
     end if;
     insert into public.ai_watches(user_id,id,title,criteria,tag_ids,status,linked_item_refs)
@@ -339,9 +342,23 @@ revoke all on function lemma_life.ai_apply(uuid,text,jsonb,text,text) from publi
 
 create function lemma_life.ai_undo_effect(p_owner uuid,p_effect jsonb)
 returns void language plpgsql set search_path = '' as $$
+declare
+  tag public.ai_tags;
 begin
   case p_effect->>'created'
-    when 'tag' then delete from public.ai_tags where (user_id,id) = (p_owner,(p_effect->>'id')::uuid) and rule_kind is null;
+    when 'tag' then
+      -- Lock before checking dependencies. The FKs take key-share locks for
+      -- assignments and policies. Both array-based watch writers do likewise.
+      select * into tag from public.ai_tags t
+        where (t.user_id,t.id) = (p_owner,(p_effect->>'id')::uuid)
+          and t.rule_kind is null and t.created_by='ai_suggested_and_approved' for update;
+      if not found or (to_jsonb(tag) - 'created_at') is distinct from p_effect->'tag'
+        or exists(select 1 from public.ai_watches w where w.user_id=p_owner and tag.id=any(w.tag_ids))
+        or exists(select 1 from public.ai_item_tags i where (i.user_id,i.tag_id)=(p_owner,tag.id))
+        or exists(select 1 from public.approval_policies p where (p.user_id,p.tag_id)=(p_owner,tag.id)) then
+        raise exception 'The tag has changed or is in use' using errcode='22023';
+      end if;
+      delete from public.ai_tags t where (t.user_id,t.id) = (p_owner,tag.id);
     when 'watch' then update public.ai_watches set active = false where (user_id,id) = (p_owner,(p_effect->>'id')::uuid);
     when 'task' then update public.tasks set status = 'cancelled',version = version + 1,updated_at = now()
       where (user_id,id) = (p_owner,(p_effect->>'id')::uuid) and status in ('backlog','in_progress');
@@ -825,7 +842,8 @@ begin
     raise exception 'First-party owner required' using errcode = '42501';
   end if;
   if cardinality(coalesce(p_tag_ids,'{}')) > 0
-    and (select count(*) from public.ai_tags g where g.user_id = u and g.id = any(p_tag_ids)) <> cardinality(p_tag_ids) then
+    and (select count(*) from (select g.id from public.ai_tags g
+      where g.user_id = u and g.id = any(p_tag_ids) order by g.id for key share) locked_tags) <> cardinality(p_tag_ids) then
     raise exception 'A watch can use only your tags' using errcode = '22023';
   end if;
   if p_id is null then
