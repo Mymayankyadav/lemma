@@ -1,7 +1,9 @@
 import {extendedBrowserArgs} from './drive/browser-task.ts';
+import common from '../../../contracts/v1/common.schema.json' with {type:'json'};
+import taskTab from '../../../contracts/v2/drive-tab-snapshot.schema.json' with {type:'json'};
 import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-gateway.ts';
 import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
-import {isObject, uuid, type JsonObject} from './life-schema.ts';
+import {isObject, matchesInput, uuid, type InputSchema, type JsonObject} from './life-schema.ts';
 import {projectMediaInfo,validCompanionNoAnswer} from './browser-cobrowse-wire.ts';
 import {readBrowserScreenshot} from './browser-screenshot.ts';
 import {browserV3Unsupported,receiptFamily,unsupportedStepMessage} from './browser-v3.ts';
@@ -80,7 +82,8 @@ export async function requestBrowserSite(db: LifeDatabase, caller: OAuthCaller, 
 export async function readBrowserWithSiteAccess(db: LifeDatabase, caller: OAuthCaller, key: string, args: JsonObject,
   signal: AbortSignal, clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
   const browser = await relayBrowser(db,caller,key,'browser_read',args,signal,clock,notify);
-  if (args.op === 'screenshot' || args.op === 'media_info' || typeof args.session !== 'string' ||
+  if ((args.op === 'next' || args.op === 'tabs') && extendedBrowserArgs(args) ||
+      args.op === 'screenshot' || args.op === 'media_info' || typeof args.session !== 'string' ||
       (args.op === 'next' && 'value' in browser && isObject(browser.value.payload) && ['owner_messages','owner_question'].includes(String(browser.value.payload.kind))) ||
       ('code' in browser && (browser.code === 'denied' || browser.code === 'expired'))) return browser;
   const receipt = await lifeRpc(db,'life_site_access_answers',{
@@ -170,6 +173,38 @@ function releasedOwnerResult(outcome: LifeCallResult, session: string | null): L
   const payload = site_refusal ? {code:'denied',site_refusal,results} : {kind:'steps',results};
   const details = {session,payload,untrusted:true};
   return 'value' in outcome ? {value:{status:'done',...details}} : {code:outcome.code,details};
+}
+
+const taskTabProjection:InputSchema={type:'object',additionalProperties:false,required:['tab_ref','title'],
+  properties:{tab_ref:common.$defs.OpaqueRef as InputSchema,title:{type:'string',minLength:1,
+    maxLength:common.$defs.ShortLabel.maxLength,pattern:taskTab.properties.site.pattern}}};
+
+async function readTaskBrowser(db:LifeDatabase,caller:OAuthCaller,key:string,op:'next'|'tabs',args:JsonObject,
+  signal:AbortSignal):Promise<LifeCallResult> {
+  const session=typeof args.session==='string'?args.session.toLowerCase():null;
+  const wire=await lifeRpc(db,'drive_chat_browser_read',{...lifeCallerArgs(caller),p_request_key:key,
+    p_session:session,p_op:op,p_task:args.task_ref,p_generation:args.generation},signal);
+  if(wire.code==='unsupported_step') return {code:'refused',details:{update_hint:unsupportedStepMessage}};
+  const outcome=lifeOutcome(wire);
+  const reply='value' in outcome?outcome.value:outcome.details;
+  if(!reply) return browserCode(outcome);
+  if(session===null || reply.session!==session || reply.untrusted!==true ||
+    ('value' in outcome && reply.status!=='done') || !isObject(reply.payload)) return {code:'refused'};
+  if(op==='tabs') {
+    const tabs=reply.payload.tabs;
+    if(!('value' in outcome) || reply.payload.kind!=='tabs' || !Array.isArray(tabs) || tabs.length>20 ||
+      !tabs.every(tab=>matchesInput(taskTabProjection,tab))) return {code:'refused'};
+    return {value:{status:'done',session,untrusted:true,payload:{kind:'tabs',
+      tabs:tabs.map(tab=>({tab_ref:tab.tab_ref,title:tab.title}))}}};
+  }
+  if(reply.payload.kind==='ack' && 'value' in outcome)
+    return {value:{status:'done',session,untrusted:true,payload:{kind:'ack'}}};
+  if(reply.payload.kind!=='steps') return {code:'refused'};
+  // A signed refusal can precede the first applied step. Preserve its code
+  // without inventing an indexed result or loosening ordinary step receipts.
+  if('code' in outcome && ['stale_ref','refused'].includes(outcome.code) &&
+    Array.isArray(reply.payload.results) && reply.payload.results.length===0) return {code:outcome.code};
+  return releasedOwnerResult(outcome,session);
 }
 
 // Record metadata only, after the existing release transaction. Never copy a
@@ -283,6 +318,8 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
   const op = tool === 'browser_act' ? 'act' : String(args.op);
   const phoneArgs = phoneBrowserArgs(op,args);
   if (!phoneArgs) return {code:'refused'};
+  if((op==='next' || op==='tabs') && phoneArgs.task_ref!==undefined)
+    return readTaskBrowser(db,caller,key,op,{...phoneArgs,session:args.session},signal);
   const v3 = phoneArgs.protocol_version === 3;
   const requestedSteps = phoneArgs.steps;
   const secure = Array.isArray(requestedSteps) && requestedSteps.some(isSecureFillStep);

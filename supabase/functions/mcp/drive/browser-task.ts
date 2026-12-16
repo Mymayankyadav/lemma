@@ -29,6 +29,10 @@ export function validBrowserContext(args:JsonObject) {
 export function bindBrowserContext(op:string,args:JsonObject,wire:JsonObject|null) {
   if (!wire || 'profile' in args || 'override_kind' in args) return null;
   if (!extendedBrowserArgs(args)) return wire;
+  // Task reads are served by the server under the original binding;
+  // protocol_version marks admission, not a new phone command kind.
+  if (op==='next' || op==='tabs') return validTaskFields(args) && args.task_ref!==undefined && !('opening' in args)?
+    {protocol_version:3,task_ref:args.task_ref,generation:args.generation}:null;
   if (!validTaskFields(args) || !['act','snapshot','screenshot'].includes(op)) return null;
   const task=args.task_ref!==undefined;
   const context=args.opening??(task && tabCount(wire.steps)>0?

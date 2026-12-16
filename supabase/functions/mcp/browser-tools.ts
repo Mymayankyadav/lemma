@@ -17,9 +17,9 @@ export const browserRequest = object({
 
 const codeRead = object({op:{enum:['attach','turn']},code:{type:'string',pattern:'^[A-Z0-9]{3}-[A-Z0-9]{3}$'}});
 const sessionReads = (v3:boolean,drive=false) => [
-  object({op:{const:'next'},session,waitSec:{type:'integer',minimum:1,maximum:25}},['op','session']),
+  object({op:{const:'next'},session,waitSec:{type:'integer',minimum:1,maximum:25},...(v3 && drive && browserTaskFields)},['op','session']),
   ...(v3 ? [object({op:{const:'snapshot'},session,...browserV3ReadFields,...(drive && browserTaskFields)},['op','session']),
-  object({op:{const:'tabs'},session}),
+  object({op:{const:'tabs'},session,...(drive && browserTaskFields)},['op','session']),
   object({op:{const:'screenshot'},session,marks:browserV3Marks,...(drive && browserTaskFields)},['op','session'])] : [object({op:{enum:['snapshot','tabs']},session})]),
   object({op:{const:'history'},session,limit:{type:'integer',minimum:1,maximum:20}},['op','session']),
 ];
