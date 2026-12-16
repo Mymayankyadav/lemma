@@ -6,8 +6,18 @@ Working data lives in `/tmp/claude-0/s/751816605896/scratchpad/checkin-state.jso
 ## 0. Notifications
 - [ ] Call ReadNotifications until 0 remain. Handle any scheduled task or GitHub event first.
 
-## 1. Read what is new in QUESTIONS
-- [ ] Read QUESTIONS (doc `1mvIwfgWbrt0IwJomxgJ86mW78Vd1DhaCKvNRyQ5Vaxs`) and print only the text after `questions_offset` from the state file.
+## 1. Find everything new (this step exists because five verdicts were missed on 16 Dec)
+Do all four checks every time. Each one catches what the others can miss.
+- [ ] **QUESTIONS scan.** Read the doc with read_file_content, then run
+      `python3 -I /home/user/lemma/checkin_scan.py <saved JSON path> /tmp/claude-0/s/751816605896/scratchpad/checkin-state.json`.
+      It writes the whole new tail to `scratchpad/new_tail.txt`, lists every action line (VERDICT, READY TO PUSH, QUESTION, START, STOP, RESULT, RECOVERY, ...), and lists every QUESTION in the doc with no later ANSWER.
+      **Never truncate.** Read new_tail.txt in full with the Read tool; no `head -c` and no character limits.
+- [ ] **Drive reviews/ sweep.** Run search_files with `parentId = '13f1EyRP6Nux5utAf4cMtfsUhWiDZLCgx' and modifiedTime > '<last_checkin_utc>'`. Every `R-*.md` not in `posted_verdicts` is a verdict to post, with or without a VERDICT line.
+- [ ] **Drive patches/ sweep.** Run search_files with `'1SCmjYeJOxltuQhDaw_wFwnmZrbwYE3k0' in ancestors and modifiedTime > '<last_checkin_utc>'`. Each new `<ID>-<n>.bundle` or `.md` is a possible delivery: open its .md and check QUESTIONS for its READY TO PUSH line.
+- [ ] **Open orders cross-check.** For every item in `open_orders`, look for `reviews/<order id>.md` in Drive. If it exists, post it now.
+- [ ] Only after these four checks, run the scanner again with `--commit` to save the offset. Set `last_checkin_utc` to the time this check-in began.
+
+## 1b. Sort what is new
 - [ ] Sort every new entry into one of the boxes below. Nothing new may be left unsorted.
   - `START: ...`: a new chat. Welcome it, give it its first order or task, and add it to `chats` in the state file.
   - `QUESTION <ID>:` or `QUESTION SETUP:`: add it to `open_questions` (step 2).
@@ -18,7 +28,9 @@ Working data lives in `/tmp/claude-0/s/751816605896/scratchpad/checkin-state.jso
 - [ ] Save the new `questions_offset`, the doc length at the end of this read plus what you append this turn.
 
 ## 2. Answer every open question
-- [ ] For each item in `open_questions`, answer it in one `CONTROL ANSWERS, <date> <time> UTC` block (`ANSWER <ID>: ...`), or remove it if Control already answered it.
+- [ ] Start from the scanner's "QUESTION lines with no later ANSWER" list plus `open_questions`. Every entry ends this step answered, or added to `handled_questions` with its key once you have confirmed Control answered it earlier.
+- [ ] Also answer requests that are not labelled QUESTION: COORDINATION, "please run ...", "please route ...", PENDING QUESTION.
+- [ ] Answer in one `CONTROL ANSWERS, <date> <time> UTC` block, each line starting `ANSWER <ID> (<topic>), to <chat>:`. That prefix is how the scanner knows the question was answered.
 - [ ] Decide everything at Control level yourself. Use PushNotification only for a decision that changes the promised Drive v7 features or needs the Owner's account.
 - [ ] An answer that changes Scope goes into the spec in lemma-control (direct push to main) before the answer is posted.
 - [ ] Afterwards, `open_questions` holds only items waiting for the Owner, each with the time Control notified him.
@@ -26,7 +38,7 @@ Working data lives in `/tmp/claude-0/s/751816605896/scratchpad/checkin-state.jso
 ## 3. Verdicts
 - [ ] For each new `VERDICT:` line, download reviews/<order id>.md and read it in full.
 - [ ] Check the two lines: line 1 is `Approve`, `Rework`, `Fixed, re-review` or `Spec question`; line 2 is `Order: <id> · Head: <sha> · Agent: codex-<id>`.
-- [ ] Post it verbatim on the PR with the footer. Never post a verdict Control wrote.
+- [ ] Post it verbatim on the PR with the footer. Never post a verdict Control wrote. Add the order id to `posted_verdicts`.
 - [ ] Rework: write one CONTROL NOTE for the builder listing the findings, with any Control decision they ask for. Spec question: answer it in step 2.
 - [ ] Move the order from `open_orders` to `done_orders`.
 
