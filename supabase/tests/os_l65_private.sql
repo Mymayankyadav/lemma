@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public,extensions,pg_catalog;
-select plan(90);
+select plan(99);
 -- Synthetic active Drive seat and first-party phone. Exercise real RPCs
 -- against the queue, including the legacy database carrier constraints.
 create temp table seat as select gen_random_uuid() owner_id,gen_random_uuid() client_id,
@@ -108,7 +108,17 @@ select ok(not exists(select from lemma_life.drive_browser_handoff where command_
 select ok(public.life_phone_result_authority(owner_id,auth_id,:'retained_id')#>>'{command,command_id}'=:'retained_id',
  'the exact retained command still supplies a result witness') from seat;
 select ok(public.life_phone_command(device_id,:'retained_id',2) is null,'the retained command cannot run again') from seat;
+select ok(not has_table_privilege('authenticated','lemma_life.drive_browser_claims','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+ and not has_function_privilege('service_role','lemma_life.drive_retained_next(uuid,uuid,uuid,uuid,uuid,bigint,text,integer,text)','EXECUTE'),
+ 'the reduced witness and its internal reader are not client entry points');
+select ok((select target_hashes=array[encode(sha256(convert_to('fixture-field','UTF8')),'hex')]
+ and to_jsonb(c)::text not like '%Typed secret%' from lemma_life.drive_browser_claims c where command_id=:'retained_id'),
+ 'only target digests survive the timeout');
 savepoint pending_claim;
+update public.life_device_commands set cancelled_at=clock_timestamp() where id=:'retained_id';
+select ok(not exists(select from lemma_life.drive_browser_claims where command_id=:'retained_id')
+ and not pg_temp.settle_action(:'retained_id'),'cancelling a retained command retires its witness');
+rollback to pending_claim;
 update public.life_grants set revoked_at=clock_timestamp() where id=(select grant_id from seat);
 select ok(public.life_phone_result_authority(owner_id,auth_id,:'retained_id') is null
  and not pg_temp.settle_action(:'retained_id'),'Life grant revocation blocks authority and storage') from seat;
@@ -387,7 +397,21 @@ select is(pg_temp.guard_finish(first_read,'https://apply.example.org')#>>'{value
 savepoint before_task_claim;
 select gen_random_uuid() bound_key \gset
 select pg_temp.retain_action(:'bound_key',jsonb_build_object('task_ref',:'task_ref','generation',1)) bound_command \gset
+create function pg_temp.bound_next(changes jsonb default '{}') returns jsonb language sql as $$
+ select lemma_life.drive_retained_next(owner_id,coalesce((changes->>'actor')::uuid,client_id),
+  coalesce((changes->>'chat')::uuid,chat_id),coalesce((changes->>'seat')::uuid,session_id),
+  coalesce((changes->>'grant')::uuid,grant_id),coalesce((changes->>'attachment')::bigint,1),
+  coalesce(changes->>'task',h.task_ref),coalesce((changes->>'generation')::int,h.generation),
+  coalesce(changes->>'binding',h.binding)) from seat cross join lemma_life.drive_browser_claims h
+ where h.task_ref is not null
+$$;
+select is(pg_temp.bound_next(),'{"code":"waiting_for_owner"}'::jsonb,'pending task continuation contains no content');
 savepoint pending_task_claim;
+update lemma_life.drive_browser_claims set expires_at=clock_timestamp()-interval '1 second' where command_id=:'bound_command';
+select is(pg_temp.bound_next(),'{"code":"expired"}'::jsonb,'an expired witness cannot return content');
+select ok(pg_temp.bound_next() is null and not pg_temp.settle_action(:'bound_command'),
+ 'an expired continuation is retired exactly once');
+rollback to pending_task_claim;
 update lemma_life.drive_task_grants set revoked=clock_timestamp() where task_id=:'task_id' and resource='site';
 select ok(public.life_phone_result_authority(owner_id,auth_id,:'bound_command') is null
  and not pg_temp.settle_action(:'bound_command'),'site grant withdrawal blocks a retained claim') from seat;
@@ -398,6 +422,20 @@ rollback to pending_task_claim;
 select ok(pg_temp.settle_action(:'bound_command'),'the live task action can settle inside its owner window');
 select ok(not exists(select from lemma_life.browser_owner_waits where request_key=:'bound_key' and waiting),
  'an ordinary next cannot consume a completed task action after unlink');
+select ok(pg_temp.bound_next(jsonb_build_object('actor',gen_random_uuid())) is null
+ and pg_temp.bound_next(jsonb_build_object('chat',gen_random_uuid())) is null
+ and pg_temp.bound_next(jsonb_build_object('seat',gen_random_uuid())) is null
+ and pg_temp.bound_next(jsonb_build_object('grant',gen_random_uuid())) is null
+ and pg_temp.bound_next('{"attachment":2}') is null
+ and pg_temp.bound_next('{"task":"other"}') is null
+ and pg_temp.bound_next('{"generation":2}') is null
+ and pg_temp.bound_next('{"binding":"different"}') is null,
+ 'another actor, session, grant, attachment, task, generation or binding cannot consume a completed action');
+select is(pg_temp.bound_next(),jsonb_build_object('value',jsonb_build_object('session',session_id,'untrusted',true,
+ 'status','done','payload','{"kind":"steps","results":[{"step_index":0,"outcome":"applied"}]}'::jsonb)),
+ 'the exact task continuation contains only the signed step outcome') from seat;
+select ok(pg_temp.bound_next() is null and not exists(select from lemma_life.drive_browser_claims where command_id=:'bound_command'),
+ 'the continuation cannot be read twice');
 rollback to before_task_claim;
 -- A refreshed observation remains the same tab. Replacing its signed
 -- authorization or the tab itself must not release a pending old read.

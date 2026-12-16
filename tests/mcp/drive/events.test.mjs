@@ -493,7 +493,13 @@ test('a signed withdrawal between context and dispatch refuses work and only the
     try {
       result=await pg.transaction(async tx=>{
         await tx.exec('set local role service_role');
-        return (await tx.query('select public.'+name+'('+params.join(',')+') as data',Object.values(args))).rows[0];
+        // PostgREST accepts hex bytea. PGlite requires the equivalent bytes.
+        const values=Object.entries(args).map(([key,value])=>{
+          if(key!=='p_result_sha256' && key!=='p_signature')return value;
+          assert.match(value,/^\\x(?:[0-9a-f]{2})+$/);
+          return Buffer.from(value.slice(2),'hex');
+        });
+        return (await tx.query('select public.'+name+'('+params.join(',')+') as data',values)).rows[0];
       });
     } catch(error) {
       if(name==='drive_chat_perform' && error.code==='LD065'){

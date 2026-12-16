@@ -115,3 +115,23 @@ test('a final page never declassifies a profile-aware step or the applied prefix
       p_kind:step.kind,p_detail:{},p_screenshot_path:null})));
   }
 });
+
+test('a retained stale ref must match the original target digest and exact signed command context',async()=>{
+  const {createHash}=await import('node:crypto');
+  const {verifyPhoneResult}=await import('../../../supabase/functions/mcp/life-device-result.ts');
+  const context={kind:'act',protocol_version:3,command_id:command,session_id:session,device_id:owner,correlation_id:command};
+  const {authority,signResult}=signDeviceResults(owner,context);
+  const retained={count:1,targets:[createHash('sha256').update('target_one').digest('hex')]};
+  const witness={...authority,retained,tab_profiles:true};
+  const check=(target_ref,patch={})=>{
+    const exact=JSON.stringify({protocol_version:3,command_id:command,completed_at,outcome:'stale_ref',payload:{target_ref}});
+    return verifyPhoneResult(owner,{...witness,...patch},exact,signResult(exact));
+  };
+  assert.equal((await check('target_one')).outcome,'stale_ref');
+  assert.equal(await check('target_two'),null);
+  assert.equal(await check('target_one',{tab_profiles:false}),null);
+  assert.equal(await check('target_one',{command:{...context,session_id:owner}}),null);
+  assert.equal(await check('target_one',{command:{...context,command_id:owner}}),null);
+  assert.equal(await check('target_one',{command:{...context,args:{steps:[]}}}),null);
+  assert.equal(await check('target_one',{retained:{...retained,count:0}}),null);
+});
