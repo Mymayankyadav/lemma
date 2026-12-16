@@ -1,4 +1,4 @@
-import {guardedOperation,transitionAt} from './drive-context-fixture.mjs';
+import {checkPhoneWithdrawal,guardedOperation,transitionAt} from './drive-context-fixture.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {driveWorkspace} from '../../../supabase/functions/mcp/drive/tool-workspace.ts';
@@ -74,6 +74,10 @@ test('propose_use binds trusted live fields and releases only the new request re
   }
   assert.equal((await run(fixture('main','grant'),proposal)).code,'denied');
   assert.match((await run(fixture('main','phone'),proposal)).details.update_hint,/needs an update/);
+});
+test('proposal reports phone withdrawal after binding and before request creation',async()=>{
+  await checkPhoneWithdrawal(()=>fixture('main'),'drive_task_request',
+    (db,signal)=>driveWorkspace(db,caller,key,{...base,...proposal},signal));
 });
 test('an exact proposed child frame receives no authority and never supplies the recipient',async()=>{
   for(const frame of ['top','https://child.example.org','https://child.example.org:8443']){

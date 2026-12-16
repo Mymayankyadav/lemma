@@ -1,4 +1,4 @@
-import {guardedOperation,transitionAt} from './drive-context-fixture.mjs';
+import {checkPhoneWithdrawal,guardedOperation,transitionAt} from './drive-context-fixture.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {driveReview} from '../../../supabase/functions/mcp/drive/tool-review.ts';
@@ -42,6 +42,11 @@ test('Security receives only its active case, conflicting assessments fail and O
   assert.deepEqual(await run(db,{...assess,assessment:'concern'}),{code:'refused',details:{reason:'conflict'}});
   assert.equal((await run(db,decide)).code,'denied');
   for(const role of ['worker','main','workspace','reviewer'])assert.equal((await run(fixture(role),assess)).code,'denied');
+});
+test('a new Security clarification reports phone withdrawal without becoming a terminal decision',async()=>{
+  const input={...base,...assess,assessment:'need_fact',fact:'scope'};
+  await checkPhoneWithdrawal(()=>fixture('security'),'drive_security_review',
+    (db,signal)=>driveReview(db,caller,key,input,signal));
 });
 test('only verified roles check the assigned file stage and an Owner request is never a file',async()=>{
   for(const role of ['workspace','reviewer']){

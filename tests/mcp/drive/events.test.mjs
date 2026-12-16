@@ -462,3 +462,135 @@ test('a signed tab classification reaches live admission and a chat cannot repla
   assert.equal(await allowed(snapshot.site),false);
   await assert.rejects(grant(site));
 });
+
+test('a signed withdrawal between context and dispatch refuses work and only the supported phone receives it',async t=>{
+  const {createHash,generateKeyPairSync,sign}=await import('node:crypto');
+  const {deviceStatementFrame}=await import('../../../supabase/functions/mcp/life-device-signature.ts');
+  const {applyDriveStatement}=await import('../../../supabase/functions/mcp/drive/owner-statements.ts');
+  const {applyCapabilities}=await import('../../../supabase/functions/mcp/drive/capabilities.ts');
+  const {admitDrive,callDrive}=await import('../../../supabase/functions/mcp/drive/tool-task.ts');
+  const {validDriveInput}=await import('../../../supabase/functions/mcp/drive/inputs.ts');
+  const pg=await migratedDatabase(t);
+  const rows=async(sql,...args)=>(await pg.query(sql,args)).rows;
+  const {owner,client,session}=caller;
+  const chat={...caller,expiresAt:Math.floor(Date.now()/1000)+300};
+  const deviceCaller={p_owner:owner,p_auth_session:crypto.randomUUID()};
+  await rows('insert into auth.users(id) values($1)',owner);
+  await rows('insert into auth.oauth_clients(id) values($1)',client);
+  await rows('insert into auth.sessions(id,user_id,oauth_client_id) values($1,$2,$3),($4,$2,null)',session,owner,client,deviceCaller.p_auth_session);
+  await rows("insert into public.life_clients(user_id,oauth_client_id,label,status) values($1,$2,'Main','active')",owner,client);
+  await rows('insert into public.settings(user_id,flags) values($1,$2)',owner,{driveTasks:true});
+  await rows('insert into public.life_policy(user_id,enabled) values($1,true)',owner);
+
+  let afterContext;
+  const lateErrors=[];
+  const db={async rpc(name,args){
+    assert.ok(['drive_chat_admit','drive_chat_finish','drive_chat_create','drive_chat_context','drive_chat_perform',
+      'drive_task_member','drive_device_authority','drive_phone_action','drive_phone_workers','drive_security_status',
+      'drive_capability_authority','drive_report_capabilities'].includes(name),name);
+    const params=Object.keys(args).map((key,i)=>key+'=> $'+(i+1));
+    let result;
+    try {
+      result=await pg.transaction(async tx=>{
+        await tx.exec('set local role service_role');
+        return (await tx.query('select public.'+name+'('+params.join(',')+') as data',Object.values(args))).rows[0];
+      });
+    } catch(error) {
+      if(name==='drive_chat_perform' && error.code==='LD065'){
+        lateErrors.push(args.p_operation);
+        // Exercise both a thrown driver error and a returned PostgREST error.
+        if(args.p_operation==='drive_task_event_post')return {data:null,error:{code:error.code}};
+      }
+      throw error;
+    }
+    // Supabase RPCs are separate commits. Preserve the context bytes and
+    // change the real capability registry in between those commits.
+    if(name==='drive_chat_context' && afterContext)await afterContext(result.data);
+    return result;
+  }};
+  const run=async args=>{
+    const key=crypto.randomUUID();
+    assert.equal(validDriveInput('drive_task',args),true,args.op);
+    assert.equal(await admitDrive(db,chat,key,{tool:'drive_task',operation:args.op},true,signal),'allowed');
+    const response=await callDrive(db,chat,key,'drive_task',args,signal);
+    const [{outcome}]=await rows('select outcome from lemma_life.drive_tool_receipts where request_key=$1',key);
+    return {response,outcome};
+  };
+  const created=await run({op:'create',goal:'Compare forms',public_brief:'Count questions'});
+  assert.equal(created.outcome,'done');
+  const {task_ref,generation}=created.response.value;
+  const task={task_ref,generation};
+  assert.equal((await run({...task,op:'say',text:'Planning'})).outcome,'done');
+  const {kind,trust,...report}=fixtures.valid[3];
+  assert.equal((await run({...task,op:'report',...report})).outcome,'done');
+
+  let clock=Date.now()-1000;
+  const enroll=async label=>{
+    const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'P-256'});
+    const {x,y}=publicKey.export({format:'jwk'});
+    const point=(Buffer.from(y,'base64url').at(-1)&1?'03':'02')+Buffer.from(x,'base64url').toString('hex');
+    const keyId=createHash('sha256').update(publicKey.export({type:'spki',format:'der'})).digest('hex');
+    const [{id}]=await rows("insert into public.app_devices(user_id,device_key,label,platform) values($1,$2,$3,'android') returning id",owner,crypto.randomUUID(),label);
+    await rows("insert into public.life_device_keys(user_id,app_device_id,label,purpose,public_key,key_id) values($1,$2,$3,'device',decode($4,'hex'),$5)",owner,id,label,point,keyId);
+    const signed=(domain,request,json)=>sign('sha256',deviceStatementFrame(domain,owner,id,request,null,
+      createHash('sha256').update(json).digest()),privateKey).toString('base64');
+    return {
+      async capabilities(capabilities){
+        const request_id=crypto.randomUUID();
+        const json=JSON.stringify({device_id:id,request_id,reported_at:new Date(++clock).toISOString(),capabilities});
+        const signature=signed('lemma.device-capabilities.v1\0',request_id,json);
+        assert.deepEqual(await applyCapabilities(db,deviceCaller,json,signature,signal),{driveTasks:true});
+      },
+      receive(op,args){
+        const statement_id=crypto.randomUUID();
+        const json=JSON.stringify({device_id:id,statement_id,task:task_ref,expires_at:new Date(Date.now()+60000).toISOString(),op,args});
+        const signature=signed('lemma.drive-device.v1\0',statement_id,json);
+        return applyDriveStatement({db,caller:deviceCaller,json,signature,signal},false);
+      },
+    };
+  };
+  const first=await enroll('First'),second=await enroll('Second');
+  const worker={...task,op:'request_worker',role:'worker',inputs:[],output:'derived'};
+  const question={...task,op:'ask_owner',question:'Continue?',choices:[],allow_text:true,expires_in:120};
+  const refused={outcome:'refused',response:{code:'refused',details:{update_hint:'Lemma on the phone needs an update for this step'}}};
+  for(const operation of [worker,question])assert.deepEqual(await run(operation),refused);
+  const pending=async()=>rows("select (select count(*)::int from lemma_life.drive_worker_requests) workers,"+
+    "(select count(*)::int from lemma_life.drive_task_invitations) invitations,"+
+    "(select count(*)::int from lemma_life.drive_event_feed where kind='question') questions,"+
+    "(select count(*)::int from lemma_life.drive_requests_all) approvals,"+
+    "(select count(*)::int from public.life_device_commands) commands");
+  const empty=[{workers:0,invitations:0,questions:0,approvals:0,commands:0}];
+  assert.deepEqual(await pending(),empty);
+  const received=[];
+  for(const operation of [worker,question]){
+    await first.capabilities(['drive_task_v1']);
+    let withdrawn=false;
+    afterContext=async ctx=>{
+      assert.equal(ctx.phone,true);
+      await first.capabilities(['tab_profiles_v1']);
+      withdrawn=true;
+    };
+    received.push(await run(operation));
+    afterContext=undefined;
+    assert.equal(withdrawn,true);
+  }
+  assert.deepEqual({received,pending:await pending(),lateErrors},{received:[refused,refused],pending:empty,
+    lateErrors:['drive_chat_request_worker','drive_task_event_post']});
+
+  await first.capabilities(['drive_task_v1']);
+  await second.capabilities(['tab_profiles_v1']);
+  assert.equal((await run(worker)).outcome,'done');
+  const sent=await run(question);
+  assert.equal(sent.outcome,'done');
+  const [proposal]=(await first.receive('status',{})).pending_workers;
+  assert.equal(proposal.role,'worker');
+  const cursor={after:sent.response.value.event.sequence-1};
+  const [event]=await first.receive('events',cursor);
+  assert.equal(event.carrier.payload.id,sent.response.value.event.body.id);
+  for(const [op,args] of [['status',{}],['events',cursor],['invite',proposal]]){
+    await assert.rejects(second.receive(op,args),{code:'42501',message:'Phone update required'});
+  }
+  assert.deepEqual(await pending(),[{...empty[0],workers:1,questions:1}]);
+  assert.deepEqual((await first.receive('status',{})).pending_workers,[proposal]);
+  assert.ok((await first.receive('invite',proposal)).invitation);
+});

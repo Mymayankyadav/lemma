@@ -38,3 +38,25 @@ export function transitionAt(db,operation,field,at=1){
   };
   return ()=>assert.equal(changed,true,'missing protected operation '+operation);
 }
+
+// The participant and initial context are valid. Exercise both SQL failure
+// transports at the committing operation, before a receipt can be returned.
+export async function checkPhoneWithdrawal(create,operation,invoke){
+  for(const mode of ['denied','abort','reported','thrown']){
+    const db=create(),rpc=db.rpc,controller=new AbortController();
+    let attempts=0;
+    db.rpc=async (name,args)=>{
+      if(name!=='drive_chat_perform'||args.p_operation!==operation)return rpc(name,args);
+      attempts++;
+      if(mode==='abort')controller.abort();
+      const code=mode==='denied'?'42501':'LD065';
+      if(mode==='thrown')throw Object.assign(new Error('Unavailable'),{code});
+      return {data:null,error:{code,message:'Unavailable'}};
+    };
+    const result=invoke(db,controller.signal);
+    if(mode==='abort')await assert.rejects(result,error=>error===controller.signal.reason);
+    else assert.deepEqual(await result,mode==='denied'?{code:'denied'}:
+      {code:'refused',details:{update_hint:'Lemma on the phone needs an update for this step'}},operation+' '+mode);
+    assert.equal(attempts,1,operation+' '+mode);
+  }
+}

@@ -45,7 +45,22 @@ export async function verifyDriveChatLocks(psql,connect){
   }
   assert.fail('Did not observe expected PostgreSQL state: '+predicate);
  };
+ const phone=randomUUID();
+ const device=psql(`
+  insert into auth.sessions(id,user_id) values('${phone}','${owner}');
+  insert into public.app_devices(user_id,device_key,label,platform)
+   values('${owner}',gen_random_uuid()::text,'Test','android') returning id;`).trim();
+ const enrollment=psql(`
+  with k as (select decode('0272018ba017553f5adb736cf3813311c3c18eb36d084c7839857b54069c6f4d0c','hex') point)
+  insert into public.life_device_keys(user_id,app_device_id,label,purpose,public_key,key_id)
+   select '${owner}','${device}','Test','device',point,lemma_life.compressed_p256_key_id(point) from k returning id;`).trim();
+ const report=features=>`select public.drive_report_capabilities('${owner}','${phone}','${device}','${enrollment}',
+    gen_random_uuid(),clock_timestamp(),'${features}')`;
+ assert.equal(psql(report('{drive_task_v1}')+';').trim(),'t');
+ // Hold a newer report uncommitted while the old snapshot still advertises a
+ // capable phone. The guarded call must wait and re-evaluate the locked row.
  for(const [generation,operation,transition] of [
+  [0,'drive_chat_request_worker',report('{}')],
   [0,'drive_task_event_post',`update lemma_life.drive_tasks set generation=1 where ref='${task}'`],
   [1,'drive_file_list',`update lemma_life.drive_task_participants set epoch=2 where ref='${member}'`],
  ]){
@@ -54,13 +69,16 @@ export async function verifyDriveChatLocks(psql,connect){
   assert.equal(context.role,'main');
   assert.equal(context.generation,generation);
   assert.equal(context.epoch,1);
+  const withdrawal=operation==='drive_chat_request_worker';
+  if(withdrawal)assert.equal(context.phone,true);
   const writer='change-'+randomUUID(),reader='call-'+randomUUID();
   const change=run(writer,`begin; ${transition};`,true);
   let call;
   try{
    await waitFor(`select from pg_stat_activity where application_name='${writer}' and state='idle in transaction'
-     and query like '%update lemma_life.%'`);
-   const args=operation==='drive_task_event_post'?{p_mentions:[],p_body:{kind:'message',text:'Late'}}:{};
+     and query like '%${withdrawal?'drive_report_capabilities':'update lemma_life.'}%'`);
+   const args=withdrawal?{p_role:'worker',p_inputs:[],p_output:'derived'}:
+     operation==='drive_task_event_post'?{p_mentions:[],p_body:{kind:'message',text:'Late'}}:{};
    call=run(reader,`\\set VERBOSITY verbose
    select public.drive_chat_perform(${identity},${context.generation},${context.epoch},
      '${member}','main','${operation}','${JSON.stringify(args)}');`);
@@ -71,7 +89,9 @@ export async function verifyDriveChatLocks(psql,connect){
    assert.equal(committed.code,0,committed.error);
    const denied=await call.result;
    assert.equal(denied.code,3,denied.error);
-   assert.match(denied.error,/42501: Stale participant/);
+   assert.match(denied.error,withdrawal?/LD065: Phone update required/:/42501: Stale participant/);
+   if(withdrawal)assert.equal(psql(`select count(*) from lemma_life.drive_worker_requests r
+     join lemma_life.drive_tasks t on r.task_id=t.id where t.ref='${task}';`).trim(),'0');
    assert.equal(denied.output,'');
    assert.equal(psql(`select count(*) from lemma_life.drive_event_feed e join lemma_life.drive_tasks t
     on t.id=e.task_id where t.ref='${task}' and e.body->>'text'='Late';`).trim(),'0');

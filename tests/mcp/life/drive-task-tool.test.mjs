@@ -1,4 +1,4 @@
-import {guardedOperation,transitionAt} from './drive-context-fixture.mjs';
+import {checkPhoneWithdrawal,guardedOperation,transitionAt} from './drive-context-fixture.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {serveLife} from '../../../supabase/functions/mcp/life-profile.ts';
@@ -92,6 +92,10 @@ test('task ops follow their verified roles, questions are bounded and reports ar
   assert.equal(validDriveInput('drive_task',{...base,...calls[2],profile:'personal'}),false);
   for(const input of [calls[3],calls[5],calls[6]])assert.match((await run(fixture('main','old-phone'),
     {...base,...input})).details.update_hint,/needs an update/);
+});
+test('Security nomination reports withdrawal after policy lookup and before acceptance',async()=>{
+  await checkPhoneWithdrawal(()=>fixture(),'drive_security_nominate',
+    (db,signal)=>driveTask(db,caller,key,{...base,...calls[6]},signal));
 });
 test('catalogue and calls recheck driveTasks and all flag combinations fit the existing page budget',async()=>{
   const resource='https://example.invalid/mcp/life',issuer='https://example.invalid/auth/v1';

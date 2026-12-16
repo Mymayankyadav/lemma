@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions,pg_catalog;
-select plan(61);
+select plan(75);
 select gen_random_uuid() owner_id,gen_random_uuid() main_client,gen_random_uuid() workspace_client,
  gen_random_uuid() reviewer_client \gset
 insert into auth.users(id) values(:'owner_id');
@@ -145,6 +145,30 @@ select is(public.drive_chat_perform(:'owner_id',:'main_client',:'task_ref',1,1,:
 select is(:'binding'::jsonb,:'page'::jsonb||jsonb_build_object('frame','https://child.example.org','field','transcript','recipient','pending','tab_ref','t1','generation',1,
  'file_ref',:'file_ref','file_version',2),'the current signed page anchors the proposed file input');
 select clock_timestamp()+interval '2 minutes' proposal_expiry \gset
+-- A second capable device must not authorize work for this active seat.
+insert into public.app_devices(user_id,device_key,label,platform) values(:'owner_id',gen_random_uuid()::text,'Sibling','android')
+ returning id sibling \gset
+insert into public.life_device_keys(user_id,app_device_id,label,purpose,public_key,key_id)
+ select :'owner_id',:'sibling','Sibling','device',point,lemma_life.compressed_p256_key_id(point)
+ from (select decode('0372018ba017553f5adb736cf3813311c3c18eb36d084c7839857b54069c6f4d0c','hex') point) k
+ returning id skey \gset
+select ok(public.drive_report_capabilities(:'owner_id',:'sid',:'sibling',:'skey',gen_random_uuid(),clock_timestamp(),
+ array['drive_task_v1']),'another owner phone supports Drive');
+create temp table live_phone as select :'owner_id'::uuid owner_id,:'sid'::uuid sid,:'dev'::uuid dev,:'dkey'::uuid dkey;
+create function pg_temp.withdraw() returns boolean language sql as $$
+ select public.drive_report_capabilities(owner_id,sid,dev,dkey,gen_random_uuid(),clock_timestamp(),array['tab_profiles_v1'])
+ from live_phone
+$$;
+select is(public.drive_chat_context(:'owner_id',:'main_client',:'task_ref',1,1,null)->>'phone','true',
+ 'the chat sees the originally supported linked device');
+savepoint before_use;
+select ok(pg_temp.withdraw(),'the linked device withdraws before a proposal');
+select throws_ok(format($q$select public.drive_chat_perform(%L,%L,%L,1,1,%L,'main','drive_task_request',
+ jsonb_build_object('p_binding',%L::jsonb,'p_expires',%L))$q$,:'owner_id',:'main_client',:'task_ref',:'main_ref',:'binding',:'proposal_expiry'),
+ 'LD065','Phone update required','a compatible sibling cannot receive the proposal for this seat');
+select ok(not exists(select from lemma_life.drive_requests_all where task_id=:'task_id'),
+ 'no pending classification or approval was created');
+rollback to before_use;
 select public.drive_task_request(:'owner_id',:'task_ref',:'main_client',:'binding','send','screen_lock',
  :'proposal_expiry') proposal \gset
 select is(:'proposal'::jsonb-array['ref','revision','digest'],'{}'::jsonb,'only a receipt is exposed to the connector');
@@ -177,6 +201,15 @@ select gen_random_uuid() assessor,gen_random_uuid() chat_session,gen_random_uuid
 insert into auth.oauth_clients(id) values(:'assessor');
 insert into auth.sessions(id,user_id,oauth_client_id) values(:'chat_session',:'owner_id',:'assessor');
 insert into public.life_clients(user_id,oauth_client_id,label,status) values(:'owner_id',:'assessor','Security','active');
+savepoint before_nomination;
+select ok(pg_temp.withdraw(),'the linked device withdraws before Security nomination');
+select throws_ok(format($q$select public.drive_chat_perform(%L,%L,%L,1,1,%L,'main','drive_security_nominate',
+ jsonb_build_object('p_request',%L::jsonb))$q$,:'owner_id',:'main_client',:'task_ref',:'main_ref',
+ :'proposal'::jsonb||'{"kind":"request_security","trigger":"owner_request"}'),
+ 'LD065','Phone update required','Security nomination requires current phone support');
+select ok(not exists(select from lemma_life.drive_security_nominations where task_id=:'task_id'),
+ 'withdrawal created no Security invitation');
+rollback to before_nomination;
 select public.drive_security_nominate(:'owner_id',:'task_ref',:'main_client',
  :'proposal'::jsonb||'{"kind":"request_security","trigger":"owner_request"}') nomination \gset
 select public.drive_security_join(:'owner_id',:'task_ref',:'assessor',:'nomination'::jsonb->>'invitation');
@@ -187,6 +220,25 @@ select public.drive_security_apply(:'owner_id',:'sid',(:'approval'::jsonb-'scope
 select public.drive_security_apply(:'owner_id',:'sid',(:'approval'::jsonb-'scope')||jsonb_build_object(
  'domain','security-case-release-v1','action','release','statement_id',gen_random_uuid(),
  'ref',:'assignment'::jsonb#>>'{case,ref}','revision',1,'digest',:'assignment'::jsonb#>>'{case,digest}'));
+select jsonb_build_object('kind','assess','ref',:'assignment'::jsonb#>>'{case,ref}',
+ 'revision',1,'assessment','need_fact','fact','scope') clarification \gset
+savepoint before_fact;
+select ok(pg_temp.withdraw(),'the linked phone withdraws before a clarification');
+select throws_ok(format($q$select public.drive_chat_perform(%L,%L,%L,1,1,%L,'security','drive_security_review',
+ jsonb_build_object('p_answer',%L::jsonb))$q$,:'owner_id',:'assessor',:'task_ref',:'reservation'::jsonb->>'candidate',:'clarification'),
+ 'LD065','Phone update required','a new clarification cannot target an unsupported phone');
+select ok(not exists(select from lemma_life.drive_security_claims where task_id=:'task_id')
+ and not exists(select from lemma_life.drive_security_cases where task_id=:'task_id' and state='clarification'),
+ 'no assessment consumed and no new question after withdrawal');
+rollback to before_fact;
+select public.drive_chat_perform(:'owner_id',:'assessor',:'task_ref',1,1,:'reservation'::jsonb->>'candidate',
+ 'security','drive_security_review',jsonb_build_object('p_answer',:'clarification'::jsonb)) prior_fact \gset
+select ok(:'prior_fact'::jsonb?'receipt_ref','current support permits a new clarification');
+select ok(pg_temp.withdraw(),'a later report withdraws after the clarification');
+select is(public.drive_chat_perform(:'owner_id',:'assessor',:'task_ref',1,1,:'reservation'::jsonb->>'candidate',
+ 'security','drive_security_review',jsonb_build_object('p_answer',:'clarification'::jsonb)),:'prior_fact'::jsonb,
+ 'recovery of the identical existing receipt creates no new request');
+rollback to before_fact;
 select jsonb_build_object('kind','assess','ref',:'assignment'::jsonb#>>'{case,ref}',
  'revision',1,'assessment','no_objection') answer \gset
 select public.drive_chat_perform(:'owner_id',:'assessor',:'task_ref',1,1,:'reservation'::jsonb->>'candidate',
