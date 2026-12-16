@@ -1,12 +1,12 @@
 ## PR gate: one audit e2e shard, reviewers' E2E claims (9 Dec 2026)
 
 - Before: every core PR head with the `ready` label ran all affected Playwright specs in the PR gate, on 4 runners, or
-  8 when shared code (`src/app/**` and the rest of the `all` list in `ci/test-map.json`) changed, which is every Beta 2
+  12 when shared code (`src/app/**` and the rest of the `all` list in `ci/test-map.json`) changed, which is every Beta 2
   PR. Each fix pushed in review ran them again. With 20 concurrent runners for the account, gates and reviews queued.
 - Codex reviewers already run the PR's Playwright specs in Chromium on the head they review. The Owner chose to trust
   that claim (9 Dec 2026, for every task, 🔒 included).
 - Now `scripts/ci/e2e-plan.mjs` (the `changes` job of `.github/workflows/pr-gate.yml`) runs ONE audit shard, shard
-  `1 + (first 8 hex digits of the head) mod N` of the usual N (8 or 4). It runs every shard for a PR with the `full-e2e`
+  `1 + (first 8 hex digits of the head) mod N` of the usual N (12 or 4). It runs every shard for a PR with the `full-e2e`
   label, a CI-opened PR (`Agent: ci`), a `rules:` PR (`Agent: owner-setup*`) or when it cannot read the PR.
 - A reviewer writes a line `E2E: <passed>/<total> passed` in the verdict (Playwright cases run on that head).
   `scripts/ci/approve.mjs` tells an audited head from a full run by the `e2e-affected-<i>-of-<N>` check runs. On an

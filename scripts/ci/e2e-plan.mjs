@@ -1,6 +1,6 @@
 // Which e2e shards the PR gate runs (Owner, 9 Dec 2026; docs/current/ci-e2e-claims.md).
 // Codex reviewers run the PR's Playwright specs themselves and write `E2E: <passed>/<total> passed` in their verdict.
-// So the PR gate runs ONE audit shard of the affected specs, chosen by the head commit, instead of all 4 (or 8 when
+// So the PR gate runs ONE audit shard of the affected specs, chosen by the head commit, instead of all 4 (or 12 when
 // shared code changed). scripts/ci/approve.mjs merges an audited head only when an approval on it carries a passing
 // claim and none carries a failing one; otherwise it adds the `full-e2e` label and starts the gate again, which then
 // runs every shard. CI-opened PRs (`Agent: ci`: reverts, calibration), `rules:` PRs (`Agent: owner-setup*`) and PRs with
@@ -12,9 +12,9 @@ import { api, repoPath, parseLine1 } from './gh.mjs';
 
 export const FULL_LABEL = 'full-e2e';
 
-/** Pure. all: shared code changed (8 shards) or not (4); labels and agent of the PR (agent null when unknown). */
+/** Pure. all: shared code changed (12 shards) or not (4); labels and agent of the PR (agent null when unknown). */
 export function planE2e({ all, labels = [], agent = null, headSha = '', pr = null }) {
-  const total = all ? 8 : 4;
+  const total = all ? 12 : 4;
   const every = Array.from({ length: total }, (_, i) => i + 1);
   if (!pr) return { mode: 'full', shards: every, total, why: 'no PR number' };
   if (labels.includes(FULL_LABEL)) return { mode: 'full', shards: every, total, why: `the ${FULL_LABEL} label` };
