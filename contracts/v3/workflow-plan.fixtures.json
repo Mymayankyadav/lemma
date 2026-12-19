@@ -1,0 +1,1074 @@
+{
+  "valid": [
+    {
+      "protocol_version": 3,
+      "plan_version": 1,
+      "plan_id": "fixture-plan",
+      "revision": 1,
+      "input_schema": [
+        {
+          "name": "again",
+          "value_type": "boolean",
+          "unit": "none"
+        },
+        {
+          "name": "limit",
+          "value_type": "number",
+          "unit": "seconds"
+        }
+      ],
+      "trigger": {
+        "kind": "calendar",
+        "zone": "Asia/Kolkata",
+        "weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "minute_of_day": 570,
+        "latest_minute": 585,
+        "active": "skip",
+        "missed": "keep_one"
+      },
+      "resources": [
+        {
+          "alias": "selected_tab",
+          "kind": "tab",
+          "version": 1,
+          "grant_ref": "fixture-selected_tab",
+          "ports": [
+            {
+              "name": "reading",
+              "value_type": "number",
+              "unit": "seconds"
+            },
+            {
+              "name": "again",
+              "value_type": "boolean",
+              "unit": "none"
+            }
+          ]
+        },
+        {
+          "alias": "agent",
+          "kind": "agent",
+          "version": 1,
+          "grant_ref": "fixture-agent",
+          "ports": []
+        },
+        {
+          "alias": "workspace",
+          "kind": "workspace",
+          "version": 1,
+          "grant_ref": "fixture-workspace",
+          "ports": []
+        }
+      ],
+      "root": {
+        "nodes": [
+          {
+            "kind": "start",
+            "node_id": "start",
+            "effect": "none"
+          },
+          {
+            "kind": "repeat",
+            "node_id": "loop",
+            "effect": "none",
+            "rule": {
+              "kind": "while",
+              "predicate": {
+                "left": {
+                  "kind": "input",
+                  "port": "again"
+                },
+                "compare": "is_true",
+                "on_unknown": "pause"
+              },
+              "next_left": {
+                "kind": "output",
+                "node_id": "read",
+                "port": "again"
+              }
+            },
+            "body": {
+              "nodes": [
+                {
+                  "kind": "observe",
+                  "node_id": "read",
+                  "effect": "read",
+                  "alias": "selected_tab",
+                  "outputs": [
+                    {
+                      "name": "reading",
+                      "value_type": "number",
+                      "unit": "seconds"
+                    },
+                    {
+                      "name": "again",
+                      "value_type": "boolean",
+                      "unit": "none"
+                    }
+                  ],
+                  "retries": 1
+                },
+                {
+                  "kind": "branch",
+                  "node_id": "choose",
+                  "effect": "none",
+                  "predicate": {
+                    "left": {
+                      "kind": "output",
+                      "node_id": "read",
+                      "port": "reading"
+                    },
+                    "compare": "lt",
+                    "right": {
+                      "kind": "input",
+                      "port": "limit"
+                    },
+                    "on_unknown": "pause"
+                  },
+                  "then_block": {
+                    "nodes": [
+                      {
+                        "kind": "consult",
+                        "node_id": "advise",
+                        "effect": "consult",
+                        "alias": "agent",
+                        "inputs": [
+                          {
+                            "name": "reading",
+                            "value_type": "number",
+                            "unit": "seconds",
+                            "source": {
+                              "kind": "output",
+                              "node_id": "read",
+                              "port": "reading"
+                            }
+                          }
+                        ],
+                        "outputs": [
+                          {
+                            "name": "message",
+                            "value_type": "text",
+                            "unit": "none"
+                          }
+                        ],
+                        "timeout_ms": 15000,
+                        "on_timeout": "pause"
+                      }
+                    ]
+                  },
+                  "else_block": {
+                    "nodes": [
+                      {
+                        "kind": "wait",
+                        "node_id": "change",
+                        "effect": "wait",
+                        "signal": "value_change",
+                        "alias": "selected_tab",
+                        "timeout_ms": 12000,
+                        "on_timeout": "continue"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "max_passes": 2,
+            "deadline_ms": 50000,
+            "interval_ms": 1000,
+            "on_limit": "continue"
+          },
+          {
+            "kind": "parallel",
+            "node_id": "group",
+            "effect": "consult",
+            "assignments": [
+              {
+                "assignment_id": "worker",
+                "mode": "read_only",
+                "alias": "agent",
+                "inputs": [
+                  {
+                    "name": "limit",
+                    "value_type": "number",
+                    "unit": "seconds",
+                    "source": {
+                      "kind": "input",
+                      "port": "limit"
+                    }
+                  }
+                ],
+                "output": {
+                  "name": "message",
+                  "value_type": "text",
+                  "unit": "none"
+                },
+                "timeout_ms": 3000
+              },
+              {
+                "assignment_id": "reviewer",
+                "mode": "read_only",
+                "alias": "agent",
+                "inputs": [
+                  {
+                    "name": "limit",
+                    "value_type": "number",
+                    "unit": "seconds",
+                    "source": {
+                      "kind": "input",
+                      "port": "limit"
+                    }
+                  }
+                ],
+                "output": {
+                  "name": "message",
+                  "value_type": "text",
+                  "unit": "none"
+                },
+                "timeout_ms": 3000
+              }
+            ],
+            "join": "all",
+            "timeout_ms": 4000,
+            "on_timeout": "fail"
+          },
+          {
+            "kind": "transform",
+            "node_id": "format",
+            "effect": "none",
+            "operation": "format_document",
+            "inputs": [
+              {
+                "name": "worker",
+                "value_type": "text",
+                "unit": "none",
+                "source": {
+                  "kind": "output",
+                  "node_id": "worker",
+                  "port": "message"
+                }
+              },
+              {
+                "name": "reviewer",
+                "value_type": "text",
+                "unit": "none",
+                "source": {
+                  "kind": "output",
+                  "node_id": "reviewer",
+                  "port": "message"
+                }
+              }
+            ],
+            "output": {
+              "name": "summary",
+              "value_type": "document",
+              "unit": "none"
+            }
+          },
+          {
+            "kind": "stage",
+            "node_id": "preview",
+            "effect": "stage",
+            "alias": "workspace",
+            "document": {
+              "kind": "output",
+              "node_id": "format",
+              "port": "summary"
+            },
+            "expected_version": 1
+          },
+          {
+            "kind": "request_approval",
+            "node_id": "review",
+            "effect": "approval",
+            "staged_by": "preview",
+            "on_denied": "fail",
+            "timeout_ms": 60000,
+            "on_timeout": "pause"
+          },
+          {
+            "kind": "write",
+            "node_id": "save",
+            "effect": "write",
+            "alias": "workspace",
+            "expected_version": 1,
+            "staged_by": "preview",
+            "approved_by": "review"
+          },
+          {
+            "kind": "notify",
+            "node_id": "alert",
+            "effect": "notify",
+            "message": {
+              "kind": "output",
+              "node_id": "reviewer",
+              "port": "message"
+            }
+          },
+          {
+            "kind": "end",
+            "node_id": "finish",
+            "effect": "none",
+            "outputs": [
+              {
+                "name": "summary",
+                "value_type": "document",
+                "unit": "none",
+                "source": {
+                  "kind": "output",
+                  "node_id": "format",
+                  "port": "summary"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "permitted_operations": [
+        "read",
+        "consult",
+        "stage",
+        "approval",
+        "write",
+        "notify"
+      ],
+      "output_schema": [
+        {
+          "name": "summary",
+          "value_type": "document",
+          "unit": "none"
+        }
+      ],
+      "budgets": {
+        "steps": 100,
+        "loop_passes": 12,
+        "agent_calls": 4,
+        "read_retries": 2,
+        "repairs_per_failure": 1,
+        "reads": 10,
+        "captures": 3,
+        "approvals": 1,
+        "writes": 1,
+        "notifications": 3,
+        "deadline_ms": 3600000
+      },
+      "on_missing": "pause",
+      "on_failure": "fail"
+    },
+    {
+      "protocol_version": 3,
+      "plan_version": 1,
+      "plan_id": "fixture-plan",
+      "revision": 1,
+      "input_schema": [],
+      "trigger": {
+        "kind": "manual"
+      },
+      "resources": [],
+      "root": {
+        "nodes": [
+          {
+            "kind": "start",
+            "node_id": "start",
+            "effect": "none"
+          },
+          {
+            "kind": "repeat",
+            "node_id": "empty",
+            "effect": "none",
+            "rule": {
+              "kind": "fixed",
+              "count": 0
+            },
+            "body": {
+              "nodes": [
+                {
+                  "kind": "wait",
+                  "node_id": "delay",
+                  "effect": "wait",
+                  "signal": "time",
+                  "timeout_ms": 1000,
+                  "on_timeout": "continue"
+                }
+              ]
+            },
+            "max_passes": 1,
+            "deadline_ms": 5000,
+            "interval_ms": 0,
+            "on_limit": "fail"
+          },
+          {
+            "kind": "end",
+            "node_id": "end",
+            "effect": "none",
+            "outputs": []
+          }
+        ]
+      },
+      "permitted_operations": [],
+      "output_schema": [],
+      "budgets": {
+        "steps": 100,
+        "loop_passes": 12,
+        "agent_calls": 4,
+        "read_retries": 2,
+        "repairs_per_failure": 1,
+        "reads": 10,
+        "captures": 3,
+        "approvals": 1,
+        "writes": 1,
+        "notifications": 3,
+        "deadline_ms": 3600000
+      },
+      "on_missing": "pause",
+      "on_failure": "fail"
+    },
+    {
+      "protocol_version": 3,
+      "plan_version": 1,
+      "plan_id": "fixture-plan",
+      "revision": 1,
+      "input_schema": [],
+      "trigger": {
+        "kind": "goal",
+        "alias": "origin",
+        "active": "skip",
+        "missed": "skip",
+        "transition": "met"
+      },
+      "resources": [
+        {
+          "alias": "origin",
+          "kind": "goal",
+          "version": 1,
+          "grant_ref": "fixture-origin",
+          "ports": []
+        }
+      ],
+      "root": {
+        "nodes": [
+          {
+            "kind": "start",
+            "node_id": "start",
+            "effect": "none"
+          },
+          {
+            "kind": "end",
+            "node_id": "end",
+            "effect": "none",
+            "outputs": []
+          }
+        ]
+      },
+      "permitted_operations": [],
+      "output_schema": [],
+      "budgets": {
+        "steps": 100,
+        "loop_passes": 12,
+        "agent_calls": 4,
+        "read_retries": 2,
+        "repairs_per_failure": 1,
+        "reads": 10,
+        "captures": 3,
+        "approvals": 1,
+        "writes": 1,
+        "notifications": 3,
+        "deadline_ms": 3600000
+      },
+      "on_missing": "pause",
+      "on_failure": "fail"
+    },
+    {
+      "protocol_version": 3,
+      "plan_version": 1,
+      "plan_id": "fixture-plan",
+      "revision": 1,
+      "input_schema": [],
+      "trigger": {
+        "kind": "approved_event",
+        "alias": "origin",
+        "active": "skip",
+        "missed": "skip"
+      },
+      "resources": [
+        {
+          "alias": "origin",
+          "kind": "approved_event",
+          "version": 1,
+          "grant_ref": "fixture-origin",
+          "ports": []
+        }
+      ],
+      "root": {
+        "nodes": [
+          {
+            "kind": "start",
+            "node_id": "start",
+            "effect": "none"
+          },
+          {
+            "kind": "end",
+            "node_id": "end",
+            "effect": "none",
+            "outputs": []
+          }
+        ]
+      },
+      "permitted_operations": [],
+      "output_schema": [],
+      "budgets": {
+        "steps": 100,
+        "loop_passes": 12,
+        "agent_calls": 4,
+        "read_retries": 2,
+        "repairs_per_failure": 1,
+        "reads": 10,
+        "captures": 3,
+        "approvals": 1,
+        "writes": 1,
+        "notifications": 3,
+        "deadline_ms": 3600000
+      },
+      "on_missing": "pause",
+      "on_failure": "fail"
+    }
+  ],
+  "invalid": [
+    {
+      "protocol_version": 3,
+      "plan_version": 1,
+      "plan_id": "fixture-plan",
+      "revision": 1,
+      "input_schema": [],
+      "trigger": {
+        "kind": "manual"
+      },
+      "resources": [],
+      "root": {
+        "nodes": [
+          {
+            "kind": "start",
+            "node_id": "start",
+            "effect": "none",
+            "next": "start"
+          },
+          {
+            "kind": "end",
+            "node_id": "end",
+            "effect": "none",
+            "outputs": []
+          }
+        ]
+      },
+      "permitted_operations": [],
+      "output_schema": [],
+      "budgets": {
+        "steps": 100,
+        "loop_passes": 12,
+        "agent_calls": 4,
+        "read_retries": 2,
+        "repairs_per_failure": 1,
+        "reads": 10,
+        "captures": 3,
+        "approvals": 1,
+        "writes": 1,
+        "notifications": 3,
+        "deadline_ms": 3600000
+      },
+      "on_missing": "pause",
+      "on_failure": "fail"
+    },
+    {
+      "protocol_version": 3,
+      "plan_version": 1,
+      "plan_id": "fixture-plan",
+      "revision": 1,
+      "input_schema": [],
+      "trigger": {
+        "kind": "manual"
+      },
+      "resources": [],
+      "root": {
+        "nodes": [
+          {
+            "kind": "start",
+            "node_id": "start",
+            "effect": "none"
+          },
+          {
+            "kind": "repeat",
+            "node_id": "empty",
+            "effect": "none",
+            "rule": {
+              "kind": "fixed",
+              "count": 0
+            },
+            "body": {
+              "nodes": [
+                {
+                  "kind": "wait",
+                  "node_id": "delay",
+                  "effect": "wait",
+                  "signal": "time",
+                  "timeout_ms": 1000,
+                  "on_timeout": "continue"
+                }
+              ]
+            },
+            "max_passes": 13,
+            "deadline_ms": 5000,
+            "interval_ms": 0,
+            "on_limit": "fail"
+          },
+          {
+            "kind": "end",
+            "node_id": "end",
+            "effect": "none",
+            "outputs": []
+          }
+        ]
+      },
+      "permitted_operations": [],
+      "output_schema": [],
+      "budgets": {
+        "steps": 100,
+        "loop_passes": 12,
+        "agent_calls": 4,
+        "read_retries": 2,
+        "repairs_per_failure": 1,
+        "reads": 10,
+        "captures": 3,
+        "approvals": 1,
+        "writes": 1,
+        "notifications": 3,
+        "deadline_ms": 3600000
+      },
+      "on_missing": "pause",
+      "on_failure": "fail"
+    },
+    {
+      "protocol_version": 3,
+      "plan_version": 1,
+      "plan_id": "fixture-plan",
+      "revision": 1,
+      "input_schema": [],
+      "trigger": {
+        "kind": "manual"
+      },
+      "resources": [],
+      "root": {
+        "nodes": [
+          {
+            "kind": "start",
+            "node_id": "start",
+            "effect": "none"
+          },
+          {
+            "kind": "end",
+            "node_id": "end",
+            "effect": "upload",
+            "outputs": []
+          }
+        ]
+      },
+      "permitted_operations": [],
+      "output_schema": [],
+      "budgets": {
+        "steps": 100,
+        "loop_passes": 12,
+        "agent_calls": 4,
+        "read_retries": 2,
+        "repairs_per_failure": 1,
+        "reads": 10,
+        "captures": 3,
+        "approvals": 1,
+        "writes": 1,
+        "notifications": 3,
+        "deadline_ms": 3600000
+      },
+      "on_missing": "pause",
+      "on_failure": "fail"
+    },
+    {
+      "protocol_version": 3,
+      "plan_version": 2,
+      "plan_id": "fixture-plan",
+      "revision": 1,
+      "input_schema": [],
+      "trigger": {
+        "kind": "manual"
+      },
+      "resources": [],
+      "root": {
+        "nodes": [
+          {
+            "kind": "start",
+            "node_id": "start",
+            "effect": "none"
+          },
+          {
+            "kind": "end",
+            "node_id": "end",
+            "effect": "none",
+            "outputs": []
+          }
+        ]
+      },
+      "permitted_operations": [],
+      "output_schema": [],
+      "budgets": {
+        "steps": 100,
+        "loop_passes": 12,
+        "agent_calls": 4,
+        "read_retries": 2,
+        "repairs_per_failure": 1,
+        "reads": 10,
+        "captures": 3,
+        "approvals": 1,
+        "writes": 1,
+        "notifications": 3,
+        "deadline_ms": 3600000
+      },
+      "on_missing": "pause",
+      "on_failure": "fail"
+    },
+    {
+      "protocol_version": 3,
+      "plan_version": 1,
+      "plan_id": "fixture-plan",
+      "revision": 1,
+      "input_schema": [],
+      "trigger": {
+        "kind": "manual"
+      },
+      "resources": [],
+      "root": {
+        "nodes": [
+          {
+            "kind": "start",
+            "node_id": "start",
+            "effect": "none"
+          },
+          {
+            "kind": "repeat",
+            "node_id": "empty",
+            "effect": "none",
+            "rule": {
+              "kind": "fixed",
+              "count": 0
+            },
+            "body": {
+              "nodes": [
+                {
+                  "kind": "wait",
+                  "node_id": "delay",
+                  "effect": "wait",
+                  "signal": "time",
+                  "timeout_ms": 1000,
+                  "on_timeout": "continue"
+                }
+              ]
+            },
+            "max_passes": 1,
+            "interval_ms": 0,
+            "on_limit": "fail"
+          },
+          {
+            "kind": "end",
+            "node_id": "end",
+            "effect": "none",
+            "outputs": []
+          }
+        ]
+      },
+      "permitted_operations": [],
+      "output_schema": [],
+      "budgets": {
+        "steps": 100,
+        "loop_passes": 12,
+        "agent_calls": 4,
+        "read_retries": 2,
+        "repairs_per_failure": 1,
+        "reads": 10,
+        "captures": 3,
+        "approvals": 1,
+        "writes": 1,
+        "notifications": 3,
+        "deadline_ms": 3600000
+      },
+      "on_missing": "pause",
+      "on_failure": "fail"
+    }
+  ],
+  "semanticInvalid": [
+    {
+      "reason": "dangling_output",
+      "plan": {
+        "protocol_version": 3,
+        "plan_version": 1,
+        "plan_id": "fixture-plan",
+        "revision": 1,
+        "input_schema": [],
+        "trigger": {
+          "kind": "manual"
+        },
+        "resources": [],
+        "root": {
+          "nodes": [
+            {
+              "kind": "start",
+              "node_id": "start",
+              "effect": "none"
+            },
+            {
+              "kind": "end",
+              "node_id": "end",
+              "effect": "none",
+              "outputs": [
+                {
+                  "name": "message",
+                  "value_type": "text",
+                  "unit": "none",
+                  "source": {
+                    "kind": "output",
+                    "node_id": "missing",
+                    "port": "message"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "permitted_operations": [],
+        "output_schema": [
+          {
+            "name": "message",
+            "value_type": "text",
+            "unit": "none"
+          }
+        ],
+        "budgets": {
+          "steps": 100,
+          "loop_passes": 12,
+          "agent_calls": 4,
+          "read_retries": 2,
+          "repairs_per_failure": 1,
+          "reads": 10,
+          "captures": 3,
+          "approvals": 1,
+          "writes": 1,
+          "notifications": 3,
+          "deadline_ms": 3600000
+        },
+        "on_missing": "pause",
+        "on_failure": "fail"
+      }
+    },
+    {
+      "reason": "unit_mismatch",
+      "plan": {
+        "protocol_version": 3,
+        "plan_version": 1,
+        "plan_id": "fixture-plan",
+        "revision": 1,
+        "input_schema": [
+          {
+            "name": "limit",
+            "value_type": "number",
+            "unit": "seconds"
+          }
+        ],
+        "trigger": {
+          "kind": "manual"
+        },
+        "resources": [],
+        "root": {
+          "nodes": [
+            {
+              "kind": "start",
+              "node_id": "start",
+              "effect": "none"
+            },
+            {
+              "kind": "end",
+              "node_id": "end",
+              "effect": "none",
+              "outputs": [
+                {
+                  "name": "time",
+                  "value_type": "number",
+                  "unit": "minutes",
+                  "source": {
+                    "kind": "input",
+                    "port": "limit"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "permitted_operations": [],
+        "output_schema": [
+          {
+            "name": "time",
+            "value_type": "number",
+            "unit": "minutes"
+          }
+        ],
+        "budgets": {
+          "steps": 100,
+          "loop_passes": 12,
+          "agent_calls": 4,
+          "read_retries": 2,
+          "repairs_per_failure": 1,
+          "reads": 10,
+          "captures": 3,
+          "approvals": 1,
+          "writes": 1,
+          "notifications": 3,
+          "deadline_ms": 3600000
+        },
+        "on_missing": "pause",
+        "on_failure": "fail"
+      }
+    },
+    {
+      "reason": "budget_overflow",
+      "plan": {
+        "protocol_version": 3,
+        "plan_version": 1,
+        "plan_id": "fixture-plan",
+        "revision": 1,
+        "input_schema": [],
+        "trigger": {
+          "kind": "manual"
+        },
+        "resources": [],
+        "root": {
+          "nodes": [
+            {
+              "kind": "start",
+              "node_id": "start",
+              "effect": "none"
+            },
+            {
+              "kind": "repeat",
+              "node_id": "empty",
+              "effect": "none",
+              "rule": {
+                "kind": "fixed",
+                "count": 0
+              },
+              "body": {
+                "nodes": [
+                  {
+                    "kind": "wait",
+                    "node_id": "delay",
+                    "effect": "wait",
+                    "signal": "time",
+                    "timeout_ms": 1000,
+                    "on_timeout": "continue"
+                  }
+                ]
+              },
+              "max_passes": 1,
+              "deadline_ms": 5000,
+              "interval_ms": 0,
+              "on_limit": "fail"
+            },
+            {
+              "kind": "end",
+              "node_id": "end",
+              "effect": "none",
+              "outputs": []
+            }
+          ]
+        },
+        "permitted_operations": [],
+        "output_schema": [],
+        "budgets": {
+          "steps": 2,
+          "loop_passes": 12,
+          "agent_calls": 4,
+          "read_retries": 2,
+          "repairs_per_failure": 1,
+          "reads": 10,
+          "captures": 3,
+          "approvals": 1,
+          "writes": 1,
+          "notifications": 3,
+          "deadline_ms": 3600000
+        },
+        "on_missing": "pause",
+        "on_failure": "fail"
+      }
+    },
+    {
+      "reason": "missing_input",
+      "plan": {
+        "protocol_version": 3,
+        "plan_version": 1,
+        "plan_id": "fixture-plan",
+        "revision": 1,
+        "input_schema": [],
+        "trigger": {
+          "kind": "manual"
+        },
+        "resources": [],
+        "root": {
+          "nodes": [
+            {
+              "kind": "start",
+              "node_id": "start",
+              "effect": "none"
+            },
+            {
+              "kind": "end",
+              "node_id": "end",
+              "effect": "none",
+              "outputs": [
+                {
+                  "name": "message",
+                  "value_type": "text",
+                  "unit": "none",
+                  "source": {
+                    "kind": "input",
+                    "port": "message"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "permitted_operations": [],
+        "output_schema": [
+          {
+            "name": "message",
+            "value_type": "text",
+            "unit": "none"
+          }
+        ],
+        "budgets": {
+          "steps": 100,
+          "loop_passes": 12,
+          "agent_calls": 4,
+          "read_retries": 2,
+          "repairs_per_failure": 1,
+          "reads": 10,
+          "captures": 3,
+          "approvals": 1,
+          "writes": 1,
+          "notifications": 3,
+          "deadline_ms": 3600000
+        },
+        "on_missing": "pause",
+        "on_failure": "fail"
+      }
+    }
+  ]
+}
