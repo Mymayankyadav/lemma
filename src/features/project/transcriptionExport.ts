@@ -12,20 +12,34 @@ function texEscape(text:string):string{
   '$':'\\$','&':'\\&','_':'\\_','~':'\\textasciitilde{}','^':'\\textasciicircum{}',
  } as Record<string,string>)[ch]);
 }
+function texProse(text:string):string{
+ // Only a dollar with an unpaired preceding backslash is escaped in Markdown.
+ return texEscape(text.replace(/\\[\\$]/g,pair=>pair==='\\$'?'$':pair));
+}
 function texPlain(text:string):string{
  return text.split(/\r?\n/).map(line=>{
   const heading=/^(#{1,3})\s+(.+)$/.exec(line);
-  if(heading)return '\\'+(['section','subsection','subsubsection'][heading[1].length-1])+'*{'+texEscape(heading[2])+'}';
+  if(heading)return '\\'+(['section','subsection','subsubsection'][heading[1].length-1])+'*{'+texProse(heading[2])+'}';
   const bullet=/^\s*[-*]\s+(.+)$/.exec(line);
-  if(bullet)return '\\par\\textbullet\\ '+texEscape(bullet[1]);
-  return line.trim()?texEscape(line):'\\par';
+  if(bullet)return '\\par\\textbullet\\ '+texProse(bullet[1]);
+  return line.trim()?texProse(line):'\\par';
  }).join('\n');
 }
 /** Convert Markdown prose to LaTeX while preserving all supported math delimiters. */
 export function sourceTex(title:string,pages:readonly TranscribedSourcePage[]):string{
  const chunks=ordered(pages).map(p=>{
-  const blocks=p.body.split(/(\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$[^$\n]+\$)/g);
-  return '% page '+p.page+'\n'+blocks.map((block,i)=>i%2?block:texPlain(block)).join('')+'\n';
+  // Consume prose escape pairs before looking for math. Inside dollar math,
+  // a backslash and the following character belong to the formula together.
+  const tokens=/\\[\\$]|(\$\$(?:\\[\s\S]|(?!\$\$)[^\\])*\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$(?:\\[^\n]|[^\\$\n])+\$)/g;
+  const blocks:string[]=[];
+  let from=0;
+  for(const match of p.body.matchAll(tokens)){
+   if(!match[1])continue;
+   blocks.push(texPlain(p.body.slice(from,match.index)),match[1]);
+   from=match.index+match[1].length;
+  }
+  blocks.push(texPlain(p.body.slice(from)));
+  return '% page '+p.page+'\n'+blocks.join('')+'\n';
  });
  return '\\documentclass{article}\n\\usepackage{amsmath,amssymb}\n'+
   '\\title{'+texEscape(title)+'}\n\\begin{document}\n\\maketitle\n'+
