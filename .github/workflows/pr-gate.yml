@@ -2,7 +2,9 @@ name: PR gate
 # The fast gate every PR must pass. Required check: `fast-gate` (aggregates everything below).
 # Also runnable by workflow_dispatch (inputs pr/base) so CI-opened PRs (revert, calibration) get the
 # exact same check names attached to their head commit.
-# v4: on pull_request events the jobs run only when the PR carries the `ready` label (the builder adds it with Ready);
+# A non-draft integration PR runs the complete suite before Ready. Task PRs
+# still require Ready, use the affected selection and run all selected shards.
+# v4: on task pull_request events the jobs run only when the PR carries the `ready` label (the builder adds it with Ready);
 # without it every job, fast-gate included, is skipped, and the merge bot never merges on a skipped fast-gate. Adding
 # the label dispatches this workflow on the PR's head (ready-label.yml), so other label changes never re-run it.
 on:
@@ -24,11 +26,12 @@ concurrency:
   cancel-in-progress: true
 env:
   LEMMA_PERF: 'off'
+  CORE_FINAL: ${{ github.event_name == 'pull_request' && github.head_ref == 'integration/lemma' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
   CI_JUNIT_DIR: ${{ github.workspace }}/junit
 
 jobs:
   changes:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ready')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ready') || (github.head_ref == 'integration/lemma' && github.base_ref == 'main' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -59,7 +62,7 @@ jobs:
         with:
           node-version: 22
       - id: reuse
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && env.CORE_FINAL != 'true' && github.base_ref != 'integration/lemma'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -81,6 +84,17 @@ jobs:
           ALL: ${{ steps.aff.outputs.all || 'false' }}
         run: node scripts/ci/e2e-plan.mjs
 
+      - name: Full core integration PR ${{ github.event.pull_request.number }} at ${{ github.event.pull_request.head.sha }}
+        if: env.CORE_FINAL == 'true'
+        env:
+          ALL: ${{ steps.aff.outputs.all }}
+          SQL: ${{ steps.aff.outputs.sql }}
+          MODE: ${{ steps.plan.outputs.mode }}
+          SHARDS: ${{ steps.plan.outputs.shards }}
+        run: |
+          test "$ALL" = true && test "$SQL" = true && test "$MODE" = full || exit 1
+          jq -e '. == [range(1;17)]' <<< "$SHARDS"
+
   typecheck-lint:
     needs: changes
     if: needs.changes.outputs.reuse != 'true'
@@ -94,6 +108,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc -b
+      - name: Build the full integration
+        if: env.CORE_FINAL == 'true'
+        run: npm run build
       - run: node scripts/ci/lint.mjs
       - name: Block v7 token, contrast and colour-blind regressions
         run: node scripts/v7/check-kit.mjs
@@ -303,6 +320,9 @@ jobs:
             echo "Reusing an earlier green fast-gate: the PR's own changes are unchanged."
           else
             must='["changes","typecheck-lint","smoke-e2e","ui-audit"]'
+            if [ "$CORE_FINAL" = true ]; then
+              must=$(jq -c '. + ["unit-affected","sql"]' <<< "$must")
+            fi
             case "$(jq -r '.changes.outputs.e2e_selected' <<< "$NEEDS")" in
               true) must=$(jq -c '. + ["e2e-affected"]' <<< "$must") ;;
               false) ;;
