@@ -69,3 +69,11 @@ including the server projection, owner pause and resume, and pinned read.
 The second packet retains original active-run head `c51628919f9b1c4122b0f40bfa70c95ecab03a6f` and merges editor head `821bc68e382e51d46d3801763428a18ed1da34e2`. The editor contains the latest interpreter, storage and host revisions. Pause, Resume, Stop, decision links and recovery continue to use the same owner projection and exact version checks. No decision can be signed on the web. The only update beyond inherited files is this task record.
 
 The merged workflow and Life selection passed 148/148 cases across 12 files in each of three consecutive runs. Generated contracts, the full TypeScript build, the strict standalone check for both active-run test files and lint over 3,991 files all exited 0. The suite uses synthetic owner responses. The actual enrolled phone and native decision handoff remain platform checks.
+
+## Signed workflow delivery
+
+Merge `5415dda86427d6a0195c509919b6712a58a09cb9` retains active-run revision `f879aaf625dcb9fabc15902dbf0add8916b77254` and includes editor revision `84dbe0c4ee3ed26b65380d19c443d8ebdd328915`. That revision contains OS-L71 `6f0f75ec5ec5a793539edf73d4b1b9a0b2a30e4e` and signed OS-L70 `05564b389cd3439658c050e665250befebb3cc9f`. The merge required no conflict resolution. The active-run UI, owner checks, repair comparisons and test cases are unchanged.
+
+The native handoff still requires a current owner projection and matching Inbox row. It opens the existing Drive request on the phone. The web page cannot approve or sign. A pending Stop still needs a confirmed terminal state. The web checks use synthetic owner responses and cannot establish device delivery, signing or notification timing.
+
+The workflow and Life suite passed 150/150 tests in twelve files on each of three runs. Full TypeScript compilation, strict standalone compilation of both active-run test files with the ambient declarations, generated contract verification and lint over 4,004 files all exited 0.
