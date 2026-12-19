@@ -136,3 +136,8 @@ the combined editor, storage and phone handoff.
 Device enrollment, lock and recovery, live manager admission and concurrent
 server sessions remain for integrated verification. No real owner data,
 live host or production credential was used.
+
+The final merge combines the tested phone implementation `4530e5fa480a43154aaf33574b7cb82ac5a6918c`
+with the editor `84dbe0c4ee3ed26b65380d19c443d8ebdd328915`.
+The final merge changed only the inherited task records and this note.
+The source, tests and all other tracked files match the three verified rounds.
