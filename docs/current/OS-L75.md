@@ -129,3 +129,13 @@ tests to the previous focused set. The default public entry point is covered
 through availability, approval, aggregate reading and removal without a test
 host override. Native Android linkage and published-head CI remain outstanding;
 these checks do not claim an integrated APK or a device run.
+
+The replacement then true-merged actual integration
+`2dcbdda7c531df3146944c8545c5a9346e7dd51c`, including Reader
+`8f00e01e38768a811b3bca0febdfe7664084b138`. All 19 inherited changed
+paths match that public integration exactly. On the combined source tree,
+the full TypeScript check and contract generation passed, lint checked 3,955
+files, and three focused runs each passed 108 tests in 16 files. These runs
+include the six new Reader, transcription and Money regression files as well
+as the native measure, platform and existing account-boundary tests. The
+earlier packet and all ordered merge parents remain preserved.
