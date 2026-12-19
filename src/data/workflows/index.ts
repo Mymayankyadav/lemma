@@ -1,3 +1,5 @@
+import { controlReceipt, counter, runViews, type WorkflowControlReceipt, type WorkflowRunView } from './controls'
+export type { WorkflowControlReceipt, WorkflowRunView } from './controls'
 import { isFlagOn } from '../../flags'
 import { validatePlan, type PlanRevision } from '../../workflows/plan'
 import { authGeneration, authOwner } from '../authBoundary'
@@ -31,8 +33,11 @@ export function workflowStore(task: string) {
   const generation = authGeneration()
   if (!owner || !ref.test(task)) throw new Error('Workflow owner and task required')
 
-  async function call(name: 'workflow_publish' | 'workflow_start' | 'workflow_stop' | 'workflow_saved' | 'workflow_set_enabled', args: Record<string, unknown>) {
-    const withdrawal = name === 'workflow_stop' || (name === 'workflow_set_enabled' && args.p_enabled === false)
+  async function call(name: 'workflow_publish' | 'workflow_start' | 'workflow_stop' | 'workflow_saved' | 'workflow_set_enabled' |
+    'workflow_run_views' | 'workflow_set_paused' | 'workflow_control_receipt', args: Record<string, unknown>) {
+    const withdrawal = name === 'workflow_stop' || name === 'workflow_run_views' || name === 'workflow_saved' ||
+      (name === 'workflow_set_enabled' && args.p_enabled === false) ||
+      (name === 'workflow_set_paused' && args.p_paused === true)
     function check() {
       if (getMode() !== 'live' || authOwner() !== owner || authGeneration() !== generation ||
         (!withdrawal && !isFlagOn('workflows'))) throw new Error('Workflow unavailable')
@@ -92,6 +97,23 @@ export function workflowStore(task: string) {
       })
       if (typeof run !== 'string' || !id.test(run)) throw new Error('Invalid run receipt')
       return run
+    },
+    async runs(runId?: string): Promise<WorkflowRunView[]> {
+      if (runId !== undefined && !id.test(runId)) throw new Error('Invalid run')
+      return runViews(await call('workflow_run_views',{p_run:runId ?? null}),runId)
+    },
+    async setPaused(runId: string, epoch: number, version: number, paused: boolean): Promise<void> {
+      if (!id.test(runId) || !counter(epoch) || !counter(version) || typeof paused!=='boolean') {
+        throw new Error('Invalid workflow control')
+      }
+      if (await call('workflow_set_paused',{p_run:runId,p_epoch:epoch,p_version:version,p_paused:paused})!==true) {
+        throw new Error('Workflow control refused')
+      }
+    },
+    async controlReceipt(runId: string, fromVersion: number): Promise<WorkflowControlReceipt | null> {
+      if (!id.test(runId) || !counter(fromVersion)) throw new Error('Invalid control request')
+      const result = await call('workflow_control_receipt',{p_run:runId,p_from_version:fromVersion})
+      return controlReceipt(result,runId,fromVersion)
     },
     async stop(run: string) {
       if (!id.test(run)) throw new Error('Invalid run')

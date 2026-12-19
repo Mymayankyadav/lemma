@@ -81,3 +81,83 @@ describe('OS-L70 workflow owner session', () => {
     await expect(workflowStore(task).start(input)).rejects.toThrow()
   })
 })
+
+describe('OS-L70 owner projection and controls', () => {
+  const projection = {
+    run_id:run,plan_id:'fixture-plan',revision:1,epoch:1,generation:4,version:2,
+    state:'pending',node_id:'review',loop_path:[0],deadline:'2030-01-02T00:00:00Z',
+    next_wake:null,stale:false,owner_paused:false,can_resume:false,
+    events:[{version:2,at:'2029-01-01T01:00:00Z',state:'pending',node_id:'review'}],
+    effects:[{node_id:'preview',operation:'stage',state:'received',result_ref:'fixture-result'}],
+    decision:{id:'request-ref',revision:2,digest:'c'.repeat(64)},
+  }
+  const checkpoints = {state:'pending',node_id:'review',loop_path:[0],steps:5,value_ref:'checkpoint-ref'}
+  const receipt = {run_id:run,generation:4,epoch:1,from_version:2,version:4,checkpoint:checkpoints,
+    controls:[{version:3,kind:'owner_pause',epoch:1},{version:4,kind:'owner_resume',epoch:1}]}
+  beforeEach(()=>{
+    state.rpc.mockReset()
+    state.owner='fixture-owner'
+    state.generation=1
+    state.beta=true
+  })
+  it('offers owner history, scoped read, pause and Stop when rollout is withdrawn, keeping Resume gated',async()=>{
+    const store=workflowStore(task)
+    state.beta=false
+    state.rpc.mockResolvedValueOnce({data:[projection]}).mockResolvedValueOnce({data:[]})
+      .mockResolvedValueOnce({data:[{plan:valid(),enabled:true}]}).mockResolvedValueOnce({data:true}).mockResolvedValueOnce({data:2})
+    expect(await store.runs(run)).toEqual([projection])
+    expect(await store.runs()).toEqual([])
+    expect(await store.read('fixture-plan',1)).toEqual({plan:valid(),enabled:true})
+    await store.setPaused(run,1,2,true)
+    await expect(store.setPaused(run,1,3,false)).rejects.toThrow()
+    expect(await store.stop(run)).toBe(2)
+    expect(state.rpc.mock.calls[0]).toEqual(['workflow_run_views',{p_task:task,p_run:run}])
+    expect(state.rpc.mock.calls[1]).toEqual(['workflow_run_views',{p_task:task,p_run:null}])
+    expect(state.rpc.mock.calls[3]).toEqual(['workflow_set_paused',{p_task:task,p_run:run,p_epoch:1,p_version:2,p_paused:true}])
+    expect(state.rpc).toHaveBeenCalledTimes(5)
+  })
+  it('accepts only current owner run and exact projection fields without unconfirmed outputs',async()=>{
+    const store=workflowStore(task)
+    for (const bad of [
+      {...projection,run_id:run.slice(0,-1)+'5'},
+      {...projection,input_ref:'snapshot-1'},
+      {...projection,decision:{...projection.decision,digest:'wrong'}},
+      {...projection,decision:{...projection.decision,profile:'private'}},
+      {...projection,stale:true},
+      {...projection,effects:[{...projection.effects[0],state:'claimed'}]},
+      {...projection,events:[{...projection.events[0],command:{}}]},
+    ]) {
+      state.rpc.mockResolvedValueOnce({data:[bad]})
+      await expect(store.runs(run)).rejects.toThrow()
+    }
+    state.rpc.mockImplementationOnce(async()=>{state.generation++;return {data:[projection]}})
+    await expect(store.runs(run)).rejects.toThrow()
+  })
+  it('requires an exact pause/resume receipt or null, rejects gaps, stale epochs and worker transitions',async()=>{
+    const store=workflowStore(task)
+    state.rpc.mockResolvedValueOnce({data:receipt}).mockResolvedValueOnce({data:null})
+    expect(await store.controlReceipt(run,2)).toEqual(receipt)
+    expect(state.rpc).toHaveBeenLastCalledWith('workflow_control_receipt',{p_task:task,p_run:run,p_from_version:2})
+    expect(await store.controlReceipt(run,2)).toBeNull()
+    for (const bad of [
+      {...receipt,version:5}, {...receipt,epoch:2}, {...receipt,from_version:0},
+      {...receipt,checkpoint:{...checkpoints,state:'paused'}},
+      {...receipt,controls:[{...receipt.controls[0],kind:'worker'},receipt.controls[1]]},
+      {...receipt,controls:[receipt.controls[0],{...receipt.controls[1],version:5}]},
+    ]) {
+      state.rpc.mockResolvedValueOnce({data:bad})
+      await expect(store.controlReceipt(run,2)).rejects.toThrow()
+    }
+  })
+  it('validates command identity and counters and rejects stale controls',async()=>{
+    const store=workflowStore(task)
+    await expect(store.runs('wrong')).rejects.toThrow()
+    await expect(store.controlReceipt(run,-1)).rejects.toThrow()
+    await expect(store.setPaused(run,-1,0,true)).rejects.toThrow()
+    await expect(store.setPaused(run,0,1.5,true)).rejects.toThrow()
+    expect(state.rpc).not.toHaveBeenCalled()
+    state.rpc.mockResolvedValueOnce({data:false}).mockResolvedValueOnce({data:true})
+    await expect(store.setPaused(run,1,0,false)).rejects.toThrow()
+    await expect(store.setPaused(run,1,1,false)).resolves.toBeUndefined()
+  })
+})

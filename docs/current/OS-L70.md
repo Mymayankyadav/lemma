@@ -35,3 +35,28 @@ The full TypeScript check, generated contract check and lint passed with Node 24
 PGlite serializes statements. The local suite proves rollback on a later invalid insert. CI uses the existing isolated PostgreSQL fixture to require actual blocking between two connections, terminate a backend before commit and verify recovery on the original command.
 
 The workflows flag remains off by default and on in Beta. Stop and schedule pause remain callable after flag rollback. This task adds no host registration, agent invocation, UI or device dispatch. End-to-end, native host, deployed migration and real concurrent server checks remain outside local verification.
+
+## Owner projection and checkpoint controls
+
+The additive `20261224000703_os_l70_owner_controls.sql` migration supplies the owner and device contract used by OS-L73 and A42. It follows the original storage migration. The new RPCs accept only authenticated first-party sessions.
+
+- `workflowStore(task).runs(runId?)` returns scoped run state, revision, cursor, upcoming wake, deadline, owner pause status, timeline and effects. Only a confirmed delivery exposes an output reference. Command bodies, input references and worker leases stay out of this projection. An approval link requires a unique pending assignment matching both the durable Personal request and the owner's live Drive Inbox row at its exact revision and digest. A private, missing, ambiguous or stale request has no link.
+- `setPaused(runId, epoch, version, paused)` serializes against the task and run, compares both counters, clears the worker lease and adds one event without changing the checkpoint. Owner resume requires the original task generation and participant epoch, valid Main and client, unexpired grant and deadline, enabled workflows and no unresolved stage, write or notification. A native pause cannot be resumed from this API. The worker needs a fresh lease.
+- `controlReceipt(runId, fromVersion)` returns null unless every intervening version is an alternating owner pause or resume event with the same generation, cancellation epoch and complete checkpoint, ending in a resumable state. The receipt includes that checkpoint for exact comparison by the trusted device. It carries no authority to restart native work or to dispatch an effect. A gap, worker event, Stop, expired grant or changed checkpoint prevents the bridge.
+- A trigger retains whether a wake was claimed before cancellation. For older cancelled rows that cannot be distinguished, unresolved external effects remain uncertain. No automatic retry follows from an uncertain outcome. With the rollout off, history, saved revisions, pause and Stop remain available.
+
+The first carry fixture exited 1 at SQLSTATE `23514` on `settings_connector_secret_check`. An independent check found the fixture used 48 characters outside the hexadecimal alphabet. Its replacement uses 48 synthetic hex characters. The production constraint and prior tests are unchanged.
+
+```sh
+node_modules/.bin/vitest run tests/unit/workflows/os-l70-store.test.ts tests/unit/contracts/{os-l68-workflow-plan,osl1-contracts,os-l63-drive-task,os-l64-security}.test.ts tests/unit/flags.test.ts
+node --import tsx --test tests/mcp/drive/{workflows,records,events}.test.mjs tests/node/account-delete-drive.test.mjs
+node tests/mcp/sql/os-l70-workflows.mjs
+node_modules/.bin/tsc -b
+node contracts/generate.mjs --check
+node scripts/ci/lint.mjs
+git diff --check
+```
+
+The carry exercises stale owners, OAuth and role exclusion, stale version and epoch, missed controls, native pause protection, pending output masking, grant expiry, worker fencing and Stop. PGlite replays 358 non-storage migrations and the ACL checks. It does not exercise native PostgreSQL contention or a live device. Real decision handoff and device lifecycle checks are deferred to Mayank's beta testing.
+
+All three carry suites exited 0 on three consecutive runs with 143/143 unit tests, 25/25 Node tests and 118/118 database assertions each time. The TypeScript build, generator, lint of 3,947 files and diff checks also passed.
