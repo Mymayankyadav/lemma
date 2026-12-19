@@ -59,6 +59,8 @@ export const FLAG_DEFAULTS = {
   ciSelfTest: false,
   /** N198: first study and scoped review use the shared server release control. */
   uiRepairV1: true,
+  /** OS-L78: bounded custom calculations. Each source still needs its own grant. */
+  customViews: false,
   /** Manual copy/paste tutoring is a default-off, demo-only preview. */
   tutorManualDemo: false,
   /** Owner-requested tutor page. Live writes also require the server release capability. */
@@ -134,6 +136,7 @@ const betaDefaults = {...FLAG_DEFAULTS, aiInbox:true, v8Look:true, v12Look:true,
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 Object.assign(betaDefaults, {habitGoals:true});
 Object.assign(betaDefaults, {universalSearch:true});
+Object.assign(betaDefaults, {customViews:true});
 
 export type FlagEnv = {
   /** Whether overrides may apply at all (false in production builds). */
