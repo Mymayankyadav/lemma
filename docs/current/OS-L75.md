@@ -139,3 +139,20 @@ files, and three focused runs each passed 108 tests in 16 files. These runs
 include the six new Reader, transcription and Money regression files as well
 as the native measure, platform and existing account-boundary tests. The
 earlier packet and all ordered merge parents remain preserved.
+
+## Actual landed workflow-language base
+
+After OS-L68 landed, this task true-merged integration
+`d004d231557ac530787bf26eb9b31aa9cf703e71` while preserving
+`22a44726fa197d3dfef53179a4d6b707523efe14`. The only manual merge
+resolution combines `workflows` and `habitGoals` in the Beta flag fixture.
+Both parents' exact assertions remain. The measures runtime, native client,
+SQL migration and fixtures are unchanged by this carry.
+
+The full TypeScript build and contract generation passed; lint checked 3,959
+files. Three focused runs each passed 229 tests in 21 files. This adds all
+five workflow-language and existing Drive/companion contract files to the
+108-test native/Reader/Money selection, together with the new workflow flag
+case. These are actual results on the combined source. The previous packet
+remains immutable and held; publication requires the replacement receipt and
+the normal published-head gates.
