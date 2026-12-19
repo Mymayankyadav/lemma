@@ -1,4 +1,4 @@
-import type { WorkflowCheckpoint, WorkflowOperation, WorkflowState } from '../../contracts'
+import type { WorkflowCheckpoint, WorkflowOperation, WorkflowState } from '../../contracts/index.ts'
 
 type RunState = WorkflowState | 'stopped'
 export interface WorkflowRunView {

@@ -1,3 +1,4 @@
+import { exercisePhone } from './fixtures/os-l70-native.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile, readdir } from 'node:fs/promises'
@@ -289,6 +290,7 @@ async function exercise() {
   await denied(advance(command(old)))
   if (db.native) await contend(nativeRun)
   await ownerControls(run,expired)
+  await exercisePhone({db,q,call,value,owner,other,client,sessions,task,member,plan,signedIn,service,equal,denied,command})
   await db.exec('reset role')
   await q("update lemma_life.drive_task_participants set epoch=epoch+1 where ref=$1", [member])
   await service()
@@ -299,7 +301,7 @@ async function exercise() {
   await denied(claim(waiting))
   await call('lemma_purge_account_rows', [owner])
   await db.exec('reset role')
-  for (const table of ['plans','schedules','occurrences','runs','events','assignments','wakes','effect_receipts']) {
+  for (const table of ['plans','schedules','occurrences','runs','events','assignments','wakes','effect_receipts','phone_inputs','candidates']) {
     equal(await count(table), 0, 'purged ' + table)
   }
 }
