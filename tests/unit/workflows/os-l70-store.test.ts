@@ -41,6 +41,35 @@ describe('OS-L70 workflow owner session', () => {
       p_due: new Date(input.due_ms).toISOString(), p_grant_expires: new Date(input.grant_expires_ms).toISOString(),
     })
   })
+  it('discovers only current owner-approved Drive sessions and strips unrelated metadata',async () => {
+    const context={browser_session_ref:run,participant_ref:'main-current',generation:4,
+      expires_at:new Date(Date.now()+60000).toISOString()}
+    state.rpc.mockResolvedValueOnce({data:{...context,page:'omit'}}).mockResolvedValueOnce({data:null})
+      .mockResolvedValueOnce({data:{...context,expires_at:'2020-01-01T00:00:00Z'}})
+    const store=workflowStore(task)
+    expect(await store.phoneContext()).toEqual(context)
+    expect(state.rpc.mock.calls[0]).toEqual(['workflow_phone_context',{p_task:task}])
+    expect(await store.phoneContext()).toBeNull()
+    await expect(store.phoneContext()).rejects.toThrow()
+    state.beta=false
+    await expect(store.phoneContext()).rejects.toThrow()
+    expect(state.rpc).toHaveBeenCalledTimes(3)
+  })
+  it('hands off one frozen input set only on an explicit manual start',async () => {
+    state.rpc.mockResolvedValue({data:run})
+    const store=workflowStore(task)
+    const inputs={limit:10,again:false}
+    const result=store.start({...input,inputs})
+    inputs.limit=99
+    expect(await result).toBe(run)
+    expect(state.rpc.mock.calls[0][0]).toBe('workflow_start_inputs')
+    expect(state.rpc.mock.calls[0][1].p_inputs).toEqual({limit:10,again:false})
+    expect(state.rpc.mock.calls[0][1]).not.toHaveProperty('p_scheduled')
+    await expect(store.start({...input,inputs,scheduled:true})).rejects.toThrow()
+    await expect(store.start({...input,inputs:{limit:NaN}})).rejects.toThrow()
+    await expect(store.start({...input,inputs:{label:' '.repeat(32)}})).rejects.toThrow()
+    expect(state.rpc).toHaveBeenCalledTimes(1)
+  })
   it('reads immutable revisions and pauses schedules independently of publishing', async () => {
     const store = workflowStore(task)
     const record = { plan: valid(), enabled: false }

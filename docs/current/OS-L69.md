@@ -42,3 +42,9 @@ The second packet keeps the original interpreter head `c014f2116785cfd24ee91925a
 The offline host checks use the installed `node_modules/.bin/vitest run` for the same four paths above, `node contracts/generate.mjs --check`, `node_modules/.bin/tsc -b` and `node scripts/ci/lint.mjs`. The temporary directory is the existing workspace tools/tmp directory. The focused set includes all 26 interpreter cases and 127 related cases. No Android, live decision or end-to-end run is part of these host checks.
 
 The merged host run passed 153/153. Generated contracts, full TypeScript compilation and lint over 3,949 files all exited 0. The Android replay data still contains three programs, six histories and 47 timed events.
+
+## Landed workflow language
+
+Merge `a602a65e0dd8a1236e4c7c40735053a8a1e99be9` keeps the previous interpreter revision `6bd155bf457c86164159a2e81136c6a5f2308d13` and includes the landed language revision `d004d231557ac530787bf26eb9b31aa9cf703e71`. The merge required no conflict resolution. The interpreter, Android vectors, flag defaults and their tests match the previous interpreter revision byte for byte.
+
+On the landed language, the four-file offline Vitest command above passed 153/153 tests on all three runs. Generated contracts, the full TypeScript build and lint over 3,957 files all exited 0. These host tests use the replay fixtures and perform no device actions.
