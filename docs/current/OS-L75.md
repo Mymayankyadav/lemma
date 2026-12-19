@@ -97,3 +97,62 @@ the total to 57 passing tests across seven files on each of three runs.
 Each run also passed the three Node tests, all 23 measures SQL assertions
 after 357 non-storage migrations and both Money SQL suites.
 Published-head CI and owner checks on an integrated device remain outstanding.
+
+## Native application consumer
+
+The public `approveMeasure` entry point now resolves the actual Android
+`LemmaLife.localMeasure` promise method when a local source has no explicit
+host override. Existing goal, workflow and widget callers keep their exact
+scope and separate owner action. Discovery does not approve or read a source.
+The shared platform port requires the trusted top-level app origin, an Android
+native runtime and the advertised promise method. Web, demo, disabled and
+unsupported hosts report unavailable.
+
+Protocol version 1 carries the current owner and session on every availability,
+approval, read and removal request. Replies must match that identity and their
+exact envelope. The adapter rechecks the account generation, first-party session
+and original transport around asynchronous work. Capability discovery expires
+after 30 seconds; no reading is cached. The existing broker validates returned
+aggregate coverage, freshness, unit and projection. Android still owns exact
+source selection, native consent, retention, platform permission and revocation.
+Source removal remains usable after a feature is disabled or the same owner's
+session refreshes. It creates no replacement read permission.
+
+The first full typecheck found TS2454 in the discovery task's self-reference.
+An independent lane diagnosed the immediate async body and the correction
+defers it through a promise continuation, preserving the account and pending
+task guards. The raw first failure is retained with the packet evidence.
+The corrected feature passed `node_modules/.bin/tsc -b`, contract generation
+and lint over 3,947 files. Three consecutive focused runs passed 79 tests in
+ten files, adding the real native header gate, platform port and phone-data
+tests to the previous focused set. The default public entry point is covered
+through availability, approval, aggregate reading and removal without a test
+host override. Native Android linkage and published-head CI remain outstanding;
+these checks do not claim an integrated APK or a device run.
+
+The replacement then true-merged actual integration
+`2dcbdda7c531df3146944c8545c5a9346e7dd51c`, including Reader
+`8f00e01e38768a811b3bca0febdfe7664084b138`. All 19 inherited changed
+paths match that public integration exactly. On the combined source tree,
+the full TypeScript check and contract generation passed, lint checked 3,955
+files, and three focused runs each passed 108 tests in 16 files. These runs
+include the six new Reader, transcription and Money regression files as well
+as the native measure, platform and existing account-boundary tests. The
+earlier packet and all ordered merge parents remain preserved.
+
+## Actual landed workflow-language base
+
+After OS-L68 landed, this task true-merged integration
+`d004d231557ac530787bf26eb9b31aa9cf703e71` while preserving
+`22a44726fa197d3dfef53179a4d6b707523efe14`. The only manual merge
+resolution combines `workflows` and `habitGoals` in the Beta flag fixture.
+Both parents' exact assertions remain. The measures runtime, native client,
+SQL migration and fixtures are unchanged by this carry.
+
+The full TypeScript build and contract generation passed; lint checked 3,959
+files. Three focused runs each passed 229 tests in 21 files. This adds all
+five workflow-language and existing Drive/companion contract files to the
+108-test native/Reader/Money selection, together with the new workflow flag
+case. These are actual results on the combined source. The previous packet
+remains immutable and held; publication requires the replacement receipt and
+the normal published-head gates.
