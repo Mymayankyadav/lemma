@@ -1459,6 +1459,292 @@ export interface OwnerMessageV2 {
 
 export type PlainProjectionText = string
 
+export type PlanActivePolicy = "skip" | "keep_one"
+
+export interface PlanAssignment {
+  readonly assignment_id: PlanId
+  readonly mode: "read_only"
+  readonly alias: PlanId
+  readonly inputs: ReadonlyArray<PlanBinding>
+  readonly output: PlanPort
+  readonly timeout_ms: number
+}
+
+export interface PlanBinding {
+  readonly name: PlanId
+  readonly value_type: PlanType
+  readonly unit: PlanUnit
+  readonly source: PlanSource
+}
+
+export interface PlanBlock {
+  readonly nodes: ReadonlyArray<PlanNode>
+}
+
+export interface PlanBranch {
+  readonly kind: "branch"
+  readonly node_id: PlanId
+  readonly effect: "none"
+  readonly predicate: PlanPredicate
+  readonly then_block: PlanBlock
+  readonly else_block: PlanBlock
+}
+
+export interface PlanBudgets {
+  readonly steps: number
+  readonly loop_passes: number
+  readonly agent_calls: number
+  readonly read_retries: number
+  readonly repairs_per_failure: number
+  readonly reads: number
+  readonly captures: number
+  readonly approvals: number
+  readonly writes: number
+  readonly notifications: number
+  readonly deadline_ms: number
+}
+
+export interface PlanCalendarTrigger {
+  readonly kind: "calendar"
+  readonly zone: string
+  readonly weekdays: ReadonlyArray<number>
+  readonly minute_of_day: number
+  readonly latest_minute: number
+  readonly active: PlanActivePolicy
+  readonly missed: PlanMissedPolicy
+}
+
+export type PlanComparison = "is_true" | "is_false" | "eq" | "ne" | "lt" | "le" | "gt" | "ge"
+
+export interface PlanConsult {
+  readonly kind: "consult"
+  readonly node_id: PlanId
+  readonly effect: "consult"
+  readonly alias: PlanId
+  readonly inputs: ReadonlyArray<PlanBinding>
+  readonly outputs: ReadonlyArray<PlanPort>
+  readonly timeout_ms: number
+  readonly on_timeout: PlanPolicy
+}
+
+export interface PlanEnd {
+  readonly kind: "end"
+  readonly node_id: PlanId
+  readonly effect: "none"
+  readonly outputs: ReadonlyArray<PlanBinding>
+}
+
+export interface PlanEventTrigger {
+  readonly kind: "approved_event"
+  readonly alias: PlanId
+  readonly active: PlanActivePolicy
+  readonly missed: PlanMissedPolicy
+}
+
+export interface PlanFixed {
+  readonly kind: "fixed"
+  readonly count: number
+}
+
+export type PlanGoalTransition = "met" | "missed"
+
+export interface PlanGoalTrigger {
+  readonly kind: "goal"
+  readonly alias: PlanId
+  readonly transition: PlanGoalTransition
+  readonly active: PlanActivePolicy
+  readonly missed: PlanMissedPolicy
+}
+
+export type PlanId = string
+
+export interface PlanInputRef {
+  readonly kind: "input"
+  readonly port: PlanId
+}
+
+export interface PlanIterationRef {
+  readonly kind: "iteration"
+  readonly node_id: PlanId
+}
+
+export type PlanLimitPolicy = "continue" | "pause" | "fail"
+
+export interface PlanManualTrigger {
+  readonly kind: "manual"
+}
+
+export type PlanMissedPolicy = "skip" | "keep_one"
+
+export type PlanNode = PlanStart | PlanObserve | PlanTransform | PlanBranch | PlanRepeat | PlanWait | PlanConsult | PlanParallel | PlanStage | PlanRequestApproval | PlanWrite | PlanNotify | PlanEnd
+
+export interface PlanNotify {
+  readonly kind: "notify"
+  readonly node_id: PlanId
+  readonly effect: "notify"
+  readonly message: PlanSource
+}
+
+export interface PlanObserve {
+  readonly kind: "observe"
+  readonly node_id: PlanId
+  readonly effect: PlanReadEffect
+  readonly alias: PlanId
+  readonly outputs: ReadonlyArray<PlanPort>
+  readonly retries: number
+}
+
+export type PlanOperation = "read" | "capture" | "consult" | "stage" | "approval" | "write" | "notify"
+
+export interface PlanOutputRef {
+  readonly kind: "output"
+  readonly node_id: PlanId
+  readonly port: PlanId
+}
+
+export interface PlanParallel {
+  readonly kind: "parallel"
+  readonly node_id: PlanId
+  readonly effect: "consult"
+  readonly assignments: ReadonlyArray<PlanAssignment>
+  readonly join: "all"
+  readonly timeout_ms: number
+  readonly on_timeout: PlanPolicy
+}
+
+export type PlanPolicy = "pause" | "fail"
+
+export interface PlanPort {
+  readonly name: PlanId
+  readonly value_type: PlanType
+  readonly unit: PlanUnit
+}
+
+export interface PlanPredicate {
+  readonly left: PlanSource
+  readonly compare: PlanComparison
+  readonly right?: PlanSource
+  readonly on_unknown: PlanUnknownPolicy
+}
+
+export type PlanReadEffect = "read" | "capture"
+
+export interface PlanRepeat {
+  readonly kind: "repeat"
+  readonly node_id: PlanId
+  readonly effect: "none"
+  readonly rule: PlanRepeatRule
+  readonly body: PlanBlock
+  readonly max_passes: number
+  readonly deadline_ms: number
+  readonly interval_ms: number
+  readonly on_limit: PlanLimitPolicy
+}
+
+export type PlanRepeatRule = PlanFixed | PlanWhile
+
+export interface PlanRequestApproval {
+  readonly kind: "request_approval"
+  readonly node_id: PlanId
+  readonly effect: "approval"
+  readonly staged_by: PlanId
+  readonly on_denied: PlanPolicy
+  readonly timeout_ms: number
+  readonly on_timeout: PlanPolicy
+}
+
+export interface PlanResource {
+  readonly alias: PlanId
+  readonly kind: PlanResourceKind
+  readonly version: number
+  readonly grant_ref: PlanId
+  readonly ports: ReadonlyArray<PlanPort>
+}
+
+export type PlanResourceKind = "tab" | "file" | "workspace" | "signal" | "agent" | "approved_event" | "goal"
+
+export interface PlanRevision {
+  readonly protocol_version: 3
+  readonly plan_version: 1
+  readonly plan_id: PlanId
+  readonly revision: number
+  readonly input_schema: ReadonlyArray<PlanPort>
+  readonly trigger: PlanTrigger
+  readonly resources: ReadonlyArray<PlanResource>
+  readonly root: PlanBlock
+  readonly permitted_operations: ReadonlyArray<PlanOperation>
+  readonly output_schema: ReadonlyArray<PlanPort>
+  readonly budgets: PlanBudgets
+  readonly on_missing: PlanPolicy
+  readonly on_failure: PlanPolicy
+}
+
+export type PlanSignal = "time" | "value_change" | "page_ready" | "resource" | "owner" | "agent"
+
+export type PlanSource = PlanInputRef | PlanOutputRef | PlanIterationRef
+
+export interface PlanStage {
+  readonly kind: "stage"
+  readonly node_id: PlanId
+  readonly effect: "stage"
+  readonly alias: PlanId
+  readonly document: PlanSource
+  readonly expected_version: number
+}
+
+export interface PlanStart {
+  readonly kind: "start"
+  readonly node_id: PlanId
+  readonly effect: "none"
+}
+
+export interface PlanTransform {
+  readonly kind: "transform"
+  readonly node_id: PlanId
+  readonly effect: "none"
+  readonly operation: PlanTransformKind
+  readonly inputs: ReadonlyArray<PlanBinding>
+  readonly output: PlanPort
+}
+
+export type PlanTransformKind = "map_fields" | "filter" | "combine" | "format_document"
+
+export type PlanTrigger = PlanManualTrigger | PlanCalendarTrigger | PlanEventTrigger | PlanGoalTrigger
+
+export type PlanType = "boolean" | "number" | "text" | "record" | "table" | "document" | "capture"
+
+export type PlanUnit = "none" | "count" | "seconds" | "milliseconds" | "minutes" | "minor_inr" | "percent" | "meters" | "degrees"
+
+export type PlanUnknownPolicy = "pause" | "fail" | "otherwise"
+
+export interface PlanWait {
+  readonly kind: "wait"
+  readonly node_id: PlanId
+  readonly effect: "wait"
+  readonly signal: PlanSignal
+  readonly alias?: PlanId
+  readonly timeout_ms: number
+  readonly on_timeout: PlanWaitPolicy
+}
+
+export type PlanWaitPolicy = "continue" | "pause" | "fail"
+
+export interface PlanWhile {
+  readonly kind: "while"
+  readonly predicate: PlanPredicate
+  readonly next_left?: PlanSource
+}
+
+export interface PlanWrite {
+  readonly kind: "write"
+  readonly node_id: PlanId
+  readonly effect: "write"
+  readonly alias: PlanId
+  readonly expected_version: number
+  readonly staged_by: PlanId
+  readonly approved_by: PlanId
+}
+
 export type PolicyError = "denied" | "unsupported" | "stale_ref" | "offline" | "expired" | "owner_required" | "invalid_request"
 
 export interface PrivateCompanionCaptionV2 {
