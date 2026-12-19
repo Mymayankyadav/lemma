@@ -70,3 +70,19 @@ only after replacing the grant. Replay has no mechanism for external actions.
   other than civil Money and manual entries. Event projections require
   explicit host support. The engine never invents events from totals.
 - Standard CI and the downstream Progress and Android journeys remain.
+
+## Integration check with the updated measures dependency
+
+This update retains the original goal engine at
+`9b30055f14e13297bcd504e26ab39394ad8cedce` and the OS-L78 calculation
+contract. It merges the OS-L75 update `34d599177842a7a51efe5951bc470faf06b899ab`,
+which includes published Core integration
+`4135231ddfa8d5d0bbc79ebe5e3aa656faf583db`. All incoming files match the
+OS-L75 parent. The goal implementation, migration and tests are unchanged.
+
+On merged code `a2c285bbd43e2a50592ef73d9083d36871e21651`,
+`node_modules/.bin/tsc -b` passed. With the workspace temporary directory
+and shared build lock, the Vitest command above passed 109 tests in 11
+files on each of three runs. The goals SQL command passed 16 assertions
+after 358 non-storage migrations in each run. Published CI and integrated
+Progress and Android checks remain after the lower tasks land.
