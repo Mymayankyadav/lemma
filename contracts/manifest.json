@@ -201,12 +201,20 @@
           "fixtures": "v3/browser-opening.fixtures.json"
         },
         {
+          "schema": "v3/measure.schema.json",
+          "fixtures": "v3/measure.fixtures.json"
+        },
+        {
           "schema": "v3/device-capabilities.schema.json",
           "fixtures": "v3/device-capabilities.fixtures.json"
         },
         {
           "schema": "v3/workflow-plan.schema.json",
           "fixtures": "v3/workflow-plan.fixtures.json"
+        },
+        {
+          "schema": "v3/workflow-advance.schema.json",
+          "fixtures": "v3/workflow-advance.fixtures.json"
         }
       ]
     }

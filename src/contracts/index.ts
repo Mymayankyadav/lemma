@@ -1178,6 +1178,32 @@ export interface FixedSiteRule {
   readonly decision: "blocked"
 }
 
+export type HabitMeasureAggregation = "total" | "observation"
+
+export type HabitMeasureCoverage = "complete" | "partial" | "stale" | "unavailable" | "denied" | "hidden"
+
+export interface HabitMeasureDescriptor {
+  readonly protocol_version: 3
+  readonly version: 1
+  readonly measure_id: HabitMeasureId
+  readonly unit: HabitMeasureUnit
+  readonly aggregation: HabitMeasureAggregation
+  readonly windows: ReadonlyArray<HabitMeasureWindow>
+  readonly required_grant: HabitMeasureGrantKind
+  readonly sensitivity: HabitMeasureSensitivity
+  readonly coverage: HabitMeasureCoverage
+}
+
+export type HabitMeasureGrantKind = "owner" | "local" | "foreground"
+
+export type HabitMeasureId = "money.expense" | "study.completed" | "focus.seconds" | "manual.checkins" | "time.logs" | "device.app_seconds" | "device.location_match" | "site.visits" | "site.active_seconds"
+
+export type HabitMeasureSensitivity = "private" | "money" | "device" | "site"
+
+export type HabitMeasureUnit = "minor_inr" | "count" | "seconds" | "boolean"
+
+export type HabitMeasureWindow = "day" | "week" | "rolling" | "once"
+
 export type HandoffTurnStateV2 = "open" | "claimed" | "answered" | "expired"
 
 export interface HandoffTurnV2 {
@@ -2615,3 +2641,45 @@ export interface VisibleLookupSource {
 }
 
 export type WireUuid = string
+
+export interface WorkflowAdvance {
+  readonly protocol_version: 3
+  readonly run_id: string
+  readonly binding_id: string
+  readonly revision: number
+  readonly epoch: number
+  readonly expected_version: number
+  readonly lease_id: string
+  readonly event_id: string
+  readonly checkpoint: WorkflowCheckpoint
+  readonly requests: ReadonlyArray<WorkflowRequest>
+  readonly receipts: ReadonlyArray<WorkflowReceipt>
+}
+
+export interface WorkflowCheckpoint {
+  readonly state: WorkflowState
+  readonly node_id: string
+  readonly loop_path: ReadonlyArray<number>
+  readonly steps: number
+  readonly value_ref: string
+}
+
+export type WorkflowOperation = "read" | "capture" | "consult" | "stage" | "write" | "approval" | "notify" | "transform" | "wait"
+
+export interface WorkflowReceipt {
+  readonly delivery_id: string
+  readonly result_ref: string
+}
+
+export interface WorkflowRequest {
+  readonly node_id: string
+  readonly loop_path: ReadonlyArray<number>
+  readonly ordinal: number
+  readonly attempt: number
+  readonly operation: WorkflowOperation
+  readonly input_ref: string
+  readonly delay_ms: number
+  readonly ttl_ms: number
+}
+
+export type WorkflowState = "running" | "waiting" | "needs_owner" | "pending" | "paused" | "needs_reconciliation" | "done" | "failed" | "expired"
