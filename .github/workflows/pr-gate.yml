@@ -289,6 +289,10 @@ jobs:
           ln -s "$harness/node_modules/@electric-sql/pglite" node_modules/@electric-sql/pglite
           ln -s "$harness/node_modules/pg" node_modules/pg
           node --input-type=module -e "await import('@electric-sql/pglite'); await import('pg')"
+      - name: Prepare the pinned Life embedding database image
+        if: needs.changes.outputs.sql == 'true'
+        timeout-minutes: 3
+        run: node scripts/ci/sql-image.mjs
       - name: SQL tests (all blocking scripts; the timing check notif1b-stress runs in perf-report)
         if: needs.changes.outputs.sql == 'true'
         shell: bash
