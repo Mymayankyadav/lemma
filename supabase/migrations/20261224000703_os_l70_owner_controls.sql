@@ -2,14 +2,21 @@
 -- pause fences an old writer. A native pause never has an owner resume state.
 alter table lemma_life.workflow_runs add column owner_resume_state text
   check(owner_resume_state in ('running','waiting','pending','needs_owner'));
-alter table lemma_life.workflow_wakes add column was_claimed boolean not null default false;
--- For pre-migration cancellations, conservatively preserve any unknown handoff.
-update lemma_life.workflow_wakes set was_claimed=true where state in ('claimed','received','cancelled');
+-- NULL means the wake predates claim tracking. Its state is the only evidence
+-- we have. A legacy cancellation cannot rule out a handoff before Stop.
+alter table lemma_life.workflow_wakes add column was_claimed boolean;
+
+create function lemma_life.workflow_wake_claimed(marker boolean, prior_state text)
+returns boolean language sql immutable set search_path='' as $$
+  select coalesce(marker, prior_state in ('claimed','received','cancelled'))
+$$;
+revoke all on function lemma_life.workflow_wake_claimed(boolean,text) from public,anon,authenticated,service_role;
 
 create function lemma_life.workflow_track_claim()
 returns trigger language plpgsql set search_path='' as $$
 begin
-  new.was_claimed:=new.state in ('claimed','received') or (tg_op='UPDATE' and old.was_claimed);
+  new.was_claimed:=new.state in ('claimed','received') or
+    (tg_op='UPDATE' and lemma_life.workflow_wake_claimed(old.was_claimed,old.state));
   return new;
 end $$;
 revoke all on function lemma_life.workflow_track_claim() from public,anon,authenticated,service_role;
@@ -20,7 +27,8 @@ create function lemma_life.workflow_unresolved(p_run uuid)
 returns boolean language sql stable security definer set search_path='' as $$
   select exists(select from lemma_life.workflow_assignments a
     join lemma_life.workflow_wakes w on (w.task_id,w.run_id,w.assignment_id)=(a.task_id,a.run_id,a.id)
-    where a.run_id=p_run and a.operation in ('stage','write','notify') and w.was_claimed
+    where a.run_id=p_run and a.operation in ('stage','write','notify')
+      and lemma_life.workflow_wake_claimed(w.was_claimed,w.state)
       and not exists(select from lemma_life.workflow_effect_receipts r where r.assignment_id=a.id))
 $$;
 revoke all on function lemma_life.workflow_unresolved(uuid) from public,anon,authenticated,service_role;
@@ -151,7 +159,8 @@ begin
       'node_id',coalesce(e.command#>>'{checkpoint,node_id}',r.checkpoint->>'node_id')) order by e.version),'[]')
       into activity from lemma_life.workflow_events e where e.run_id=r.run_id;
     select coalesce(jsonb_agg(jsonb_build_object('node_id',a.node_id,'operation',a.operation,
-      'state',case when w.was_claimed and a.operation in ('stage','write','notify') and c.result_ref is null
+      'state',case when lemma_life.workflow_wake_claimed(w.was_claimed,w.state)
+        and a.operation in ('stage','write','notify') and c.result_ref is null
         then 'uncertain' else w.state end,'result_ref',case when w.state='received' then c.result_ref end)
       order by w.due_at,w.delivery_id),'[]'),
       min(w.due_at) filter(where w.state='queued' and w.expires_at>clock_timestamp())
