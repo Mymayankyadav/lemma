@@ -42,7 +42,8 @@ function fixture({failPath,rootData=roots,failRoots=false}={}){
      return {data:[...found.values()].sort((a,b)=>a.name.localeCompare(b.name)).slice(offset,offset+limit),error:null};
     },
     remove:async paths=>{
-     events.push('remove:'+bucket+':'+paths[0]);
+     assert.ok(paths.length > 0 && paths.length <= 100);
+     events.push('remove:'+bucket+':'+paths[0]+':'+paths.length);
      if(failing&&paths.some(p=>p.startsWith(failing+'/'))){failing=null;return {error:Error('Storage unavailable')};}
      for(const path of paths)objects.get(bucket).delete(path);
      return {error:null};
@@ -70,7 +71,13 @@ test('permanent deletion sweeps both Drive roots and legacy UUID paths before ro
  await deleteOwnerAccount(f.admin,owner);
  assertIsolation(f);
  assert.deepEqual(f.events.slice(0,2),['lemma_begin_account_delete','lemma_account_drive_storage_roots']);
- assert.ok(f.events.includes('list:drive-workspace:'+roots[0]+'/file_fixture:100'),'second listing page was swept');
+ // Removing the first 100 entries moves the remaining version to offset zero.
+ // Require both real removals in order, including the last item on page two.
+ const folder='drive-workspace:'+roots[0]+'/file_fixture';
+ assert.deepEqual(f.events.filter(event=>event.includes(folder)),[
+  'list:'+folder+':0','remove:'+folder+'/v000:100',
+  'list:'+folder+':0','remove:'+folder+'/v100:1',
+ ]);
  assert.deepEqual(f.events.slice(-2),['lemma_purge_account_rows','auth-delete']);
 });
 

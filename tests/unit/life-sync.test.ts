@@ -1359,6 +1359,41 @@ function deferred<T>() {
   return {promise, resolve};
 }
 
+it.each([
+  ['list-quota', 429, 'quota', false],
+  ['list-server', 503, 'error', false],
+  ['list-timeout', 408, 'error', false],
+  ['list-network', 0, 'error', false],
+  ['list-body', 200, 'error', false],
+  ['list-invalid', 400, 'error', true],
+  ['detail-invalid', 400, 'error', false],
+  ['token-invalid', 400, 'error', false],
+  ['list-auth', 401, 'needs_auth', false],
+] as const)('marks only a rejected continued Gmail list as an invalid cursor: %s', async (fault, status, outcome, invalid) => {
+  const source: Job = {owner: 'verified-owner', provider: 'gmail', config: {}, job: 'continued-lease',
+    refresh: 'fixture-refresh', continuation: 'next-page'};
+  const finish = vi.fn<SyncDependencies['finish']>(async () => true);
+  const worker = deps({claim: async () => [source], finish, fetch: fetchMock(url => {
+    const stage = url.pathname === '/token' ? 'token' : url.pathname.endsWith('/messages') ? 'list' : 'detail';
+    if (stage === 'list') expect(url.searchParams.get('pageToken')).toBe(source.continuation);
+    if (fault.startsWith(stage + '-')) {
+      if (fault === 'list-network') throw new TypeError('Synthetic connection failure');
+      if (fault === 'list-body') return new Response('{incomplete', {status});
+      return Response.json({error: 'synthetic-response'}, {status});
+    }
+    if (stage === 'token') return Response.json({access_token: 'fixture-access', refresh_token: 'fixture-rotated'});
+    if (stage === 'list') return Response.json({messages: [{id: 'message-one'}]});
+    throw new Error('Unexpected detail request');
+  })});
+  expect(await (await handleLifeSync(post({action: 'sync'}, {'X-Lemma-Life-Sync': cronSecret}), worker)).json())
+    .toEqual({processed: 1});
+  expect(finish).toHaveBeenCalledOnce();
+  const result = finish.mock.calls[0][1];
+  expect(result.status).toBe(outcome);
+  expect(result.invalidContinuation === true).toBe(invalid);
+  expect(result.refresh).toBe(fault === 'token-invalid' ? undefined : 'fixture-rotated');
+});
+
 it.each(['token', 'list', 'detail-batch'] as const)(
   'starts no further Gmail reads after disconnect during a pending %s response', async pause => {
     let connected = true;

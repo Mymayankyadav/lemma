@@ -1,0 +1,3 @@
+{
+  "imports": { "marked": "npm:marked@18.1.2" }
+}
