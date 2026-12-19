@@ -1,0 +1,72 @@
+# OS-L76 · Compound goal periods and corrections
+
+## Contract and storage
+
+The `habitGoals` flag enables the signed-in data adapter. Apply the additive
+revision migration after the measure migration. The server resolves its
+first-party owner, enforces owner RLS and serializes writes per owner and
+rule. Only the next version can be appended. Each immutable revision stores
+the effective civil day, zone, rollover hour, cycle, eligible weekdays,
+coverage and streak policies, typed source bindings and condition tree.
+Reading a rule grants no data access. An owner can remove history with the
+flag off. The existing account purge covers the new user_id table.
+
+`saveGoal` defaults to a future edit. If the zone changes late in the day,
+the first unopened period in the new zone wins. Pause and resume apply to
+the current period. Historical edits require a confirmed backfill and the
+first affected period. Prior versions remain available for explanation.
+
+`openGoal` creates a local `GoalHistory` from the authorized revisions.
+Call `refresh(day, now)` for each visible period, passing the civil date and
+an instant in milliseconds. The history retains the period, rule version,
+source versions and condition results in memory. It clears on close or a
+device session change. No observations, site history or resulting streak
+are persisted. Reopening requires current source grants.
+
+## Evaluation
+
+The existing study clock resolves each half-open period in its own zone.
+A week has a configured first weekday. A rolling window includes its anchor
+day and up to 30 prior civil days. The anchor determines eligibility. A
+closed strict limit compares integer minor units directly. While open it
+reports within or at-or-above. Other open results stay provisional.
+
+The condition tree allows 12 levels and 64 nodes. All fails on a known
+false and Any succeeds on a known true. Otherwise a missing deciding input
+returns unknown. A denied or hidden source suppresses the whole trace and
+streak. An eligible miss resets the streak. Paused or ineligible periods are
+neutral. Missing eligible history suspends confirmation until resolved or
+a later miss resets it.
+
+`approvedGoalReads` checks the exact digest, alias, purpose, placement, zone
+and dates before requesting an OS-L75 total. Totals cannot authorize ordered
+events. The host must supply a separately approved event projection for
+sequences. Event IDs contribute once at their newest version. Deletions
+remove earlier versions. Time ties use stable IDs. Sequence matches consume
+each event once. Clipped duration intervals are unioned before counting.
+Custom boolean leaves use the OS-L78 worker and its `customViews` gate.
+A disabled worker or failed calculation yields unknown.
+
+A refresh checks source versions and values again before materializing
+results. Conflicts return unknown without retaining mixed evidence.
+`apply` replays affected revisions. Use `correct(alias, changedDay, now)` for
+each corrected civil day, including both days of a moved entry. This
+invalidates every intersecting trailing window before reading again.
+`revoke` cancels in-flight work and removes traces immediately. Reauthorize
+only after replacing the grant. Replay has no mechanism for external actions.
+
+## Verification and limits
+
+- `npm run typecheck` passed.
+- `node_modules/.bin/vitest run tests/unit/habits/ tests/unit/widgets/ tests/unit/flags.test.ts tests/unit/lib/derive.test.ts tests/unit/study-goals/ tests/unit/time-log/n121-local-time.test.ts`
+  passed 109 tests in 11 files on three consecutive runs. The 17 new cases
+  cover 23- and 25-hour days, midnight, threshold equality, ordering, overlap,
+  mixed versions, masking, replay after reversal, pause, deletion and backfill.
+- `node tests/mcp/sql/os-l76-goals.mjs` passed all 16 assertions three times
+  using the CI-pinned PGlite harness with non-storage migrations. Cases include
+  two owners, expired sessions, immutable writes, conflicts and deletion.
+- Host integrations must refresh after corrections and forward loss of
+  access. Non-midnight v1 aggregate reads are unavailable for sources
+  other than civil Money and manual entries. Event projections require
+  explicit host support. The engine never invents events from totals.
+- Standard CI and the downstream Progress and Android journeys remain.
