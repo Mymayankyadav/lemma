@@ -1,0 +1,4 @@
+.workflow-run a { color: var(--link); text-decoration: underline; }
+.workflow-run table { table-layout: fixed; inline-size: 100%; border-collapse: collapse; }
+.workflow-run :is(th, td) { text-align: start; padding-block: .5em; border-block-end: 1px solid var(--border); }
+.workflow-run pre { white-space: pre-wrap; font: inherit; font-family: var(--font-num); overflow-wrap: anywhere; }
