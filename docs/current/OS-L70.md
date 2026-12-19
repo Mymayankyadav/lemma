@@ -60,3 +60,11 @@ git diff --check
 The carry exercises stale owners, OAuth and role exclusion, stale version and epoch, missed controls, native pause protection, pending output masking, grant expiry, worker fencing and Stop. PGlite replays 358 non-storage migrations and the ACL checks. It does not exercise native PostgreSQL contention or a live device. Real decision handoff and device lifecycle checks are deferred to Mayank's beta testing.
 
 All three carry suites exited 0 on three consecutive runs with 143/143 unit tests, 25/25 Node tests and 118/118 database assertions each time. The TypeScript build, generator, lint of 3,947 files and diff checks also passed.
+
+## Published language revision
+
+The third packet preserves the owner-controls head `547e5bf13629e07b64dc69051459e6cedd0a556e` as first parent and merges the published OS-L68 head `03cd901acfb86319214d0d117a2edf8fb39b4ddf` as second parent. Integration `4135231ddfa8d5d0bbc79ebe5e3aa656faf583db` comes through that revision. Beyond the inherited files, the only change is this task record. The SQL migrations, controls, receipts, ACLs, account-deletion behavior, wire fixtures, tests and flags retain their original contents.
+
+The merged verification uses the three owner-control suites above, the full TypeScript build, generated contracts and lint. The local database harness uses the installed disposable PGlite module. Two-connection lock contention and backend termination remain with isolated PostgreSQL in CI.
+
+On the merged source, each of three consecutive runs passed 143/143 unit cases, 25/25 Node cases and 118/118 PGlite assertions with 358 non-storage migrations and ACL checks. The generator, full TypeScript build and lint over 3,949 files exited 0. Before the first test run, an external shell helper was extended while its previous version was executing. The wrapper exited 127 after its three successful build checks. The focused suites then ran through a fixed, hashed copy of the same commands. No application or assertion changed.

@@ -34,3 +34,11 @@ npm test -- tests/unit/workflows/os-l69-interpreter.test.ts \
 The initial focused typecheck exposed a timeout union that also admitted the wait-only continue policy. The pending-operation guard now excludes waits. The focused TypeScript check and full `npm run typecheck` then passed. `node scripts/ci/lint.mjs` passed on 3,947 files.
 
 The workflows flag from OS-L68 remains off by default and on in Beta. There are no flag or wire changes. Runtime capability, native decisions, persistence and device conformance are separate checks. No end-to-end or device suite ran locally.
+
+## Published language revision
+
+The second packet keeps the original interpreter head `c014f2116785cfd24ee91925a5ef6aff1082f6a0` as first parent and merges the published OS-L68 head `03cd901acfb86319214d0d117a2edf8fb39b4ddf` as second parent. That revision includes integration `4135231ddfa8d5d0bbc79ebe5e3aa656faf583db`. Only this task record changes beyond the inherited files. Compiler, transitions, simulator, Android vectors, flags and assertions are byte-for-byte unchanged.
+
+The offline host checks use the installed `node_modules/.bin/vitest run` for the same four paths above, `node contracts/generate.mjs --check`, `node_modules/.bin/tsc -b` and `node scripts/ci/lint.mjs`. The temporary directory is the existing workspace tools/tmp directory. The focused set includes all 26 interpreter cases and 127 related cases. No Android, live decision or end-to-end run is part of these host checks.
+
+The merged host run passed 153/153. Generated contracts, full TypeScript compilation and lint over 3,949 files all exited 0. The Android replay data still contains three programs, six histories and 47 timed events.

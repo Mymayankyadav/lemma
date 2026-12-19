@@ -65,3 +65,9 @@ a trigger. Enabling or pausing a trigger is a separate explicit action.
 - Unit tests used synthetic owners, task rows and publication responses.
   Real workspace access, device scaling, TalkBack and the Back journey
   remain for standard CI and owner checks. No run or live trigger was sent.
+
+## Verified workflow dependencies
+
+The second packet starts at editor revision `2fc6bdf2f61ba848d2896fe7a66fcd32b090ede8`. Three consecutive two-parent merges inherit the actual interpreter `6bd155bf457c86164159a2e81136c6a5f2308d13`, storage `4e44df6f5fe16935cf17e5df3b60ce160b97d5e4` and host `f704434a95c637ceed0a40acc1184176b799f1b7` heads. They include published OS-L68 `03cd901acfb86319214d0d117a2edf8fb39b4ddf`. The editor implementation, plan validation, data projection and tests retain their original content. This update grants no workflow, host or device capability.
+
+The merged focused set above passed 135/135 across ten files in each of three consecutive runs. Four additional owner-control tests come from the updated storage contract. Generated contracts, the full TypeScript build, the standalone strict typecheck with both ambient declarations and lint over 3,982 files all exited 0. No live workspace, phone or end-to-end suite ran locally.
