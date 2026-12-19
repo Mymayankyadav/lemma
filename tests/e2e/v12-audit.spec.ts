@@ -1,5 +1,6 @@
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {expect, test, type Page} from '@playwright/test';
+import {observeImports} from './helpers/v12-import-observation';
 import {setBetaTesting} from './helpers/beta';
 import {V12_FLAGS, auditV12, type V12Finding} from './helpers/v12-audit';
 
@@ -82,13 +83,24 @@ const sizes = [{name: 'phone', width: 390, height: 844}, {name: 'wide', width: 1
 const parts = 4, perPart = Math.ceil(screens.length / parts);
 test.use({deviceScaleFactor: 1, locale: 'en-IN', timezoneId: 'Asia/Kolkata'});
 
-async function open(page: Page, screen: Screen) {
+async function open(page: Page, screen: Screen, ordinal: number,
+  observer?: Awaited<ReturnType<typeof observeImports>>) {
   // A distinct query per screen makes every visit a fresh load (a hash change alone would keep the old screen).
-  await page.goto(`./?demo=${screen.demo ?? '1'}&flags=${V12_FLAGS}&audit=${encodeURIComponent(screen.path)}#${screen.path}`);
-  await expect(page.locator('html'), screen.path).toHaveAttribute('data-v12', '', {timeout: 15_000});
-  const bar = screen.tier === 'sheet' ? page.locator('dialog[open] .v12-sheet-head').first()
-    : page.locator(screen.tier === 'any' ? 'header.v12-appbar' : `header.v12-appbar[data-tier="${screen.tier}"]`).first();
-  await expect(bar, `${screen.path}: ${screen.tier} bar`).toBeVisible({timeout: 15_000});
+  const url = `./?demo=${screen.demo ?? '1'}&flags=${V12_FLAGS}&audit=${encodeURIComponent(screen.path)}#${screen.path}`;
+  observer?.visit(url, ordinal, screen.path);
+  await page.goto(url);
+  let predicate: 'marker' | 'bar' = 'marker';
+  try {
+    await expect(page.locator('html'), screen.path).toHaveAttribute('data-v12', '', {timeout: 15_000});
+    predicate = 'bar';
+    const bar = screen.tier === 'sheet' ? page.locator('dialog[open] .v12-sheet-head').first()
+      : page.locator(screen.tier === 'any' ? 'header.v12-appbar' : `header.v12-appbar[data-tier="${screen.tier}"]`).first();
+    await expect(bar, `${screen.path}: ${screen.tier} bar`).toBeVisible({timeout: 15_000});
+    observer?.passed();
+  } catch (error) {
+    observer?.fail(predicate, error);
+    throw error;
+  }
 }
 
 test('the v12 audit covers the live router table', async ({page}) => {
@@ -110,50 +122,54 @@ for (const viewport of sizes) for (const scheme of ['light', 'dark'] as const) f
     await page.setViewportSize(viewport);
     await page.emulateMedia({colorScheme: scheme, reducedMotion: 'reduce'});
     const report: Array<V12Finding & {route: string}> = [];
-    for (const screen of screens.slice(part * perPart, (part + 1) * perPart)) {
-      await open(page, screen);
-      await page.waitForTimeout(600);
-      for (const finding of await auditV12(page)) report.push({route: screen.path, ...finding});
-      // OS-F10B: test the actual frontmost element, not merely whether the nav exists.
-      const navigation = await page.evaluate(() => {
-        const nav=document.querySelector<HTMLElement>('.v12-nav,.v12-rail');
-        if(!nav?.checkVisibility({visibilityProperty:true}))return null;
-        const targets=[...nav.querySelectorAll<HTMLElement>('.v12-nav-label,.v12-fab')];
-        return {labels:nav.querySelectorAll('.v12-nav-label').length,covered:targets.flatMap(target=>{
-          const box=target.getBoundingClientRect();
-          const hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
-          return hit&&nav.contains(hit)?[]:[{label:target.textContent,hit:hit?.outerHTML.slice(0,200)}];
-        })};
-      });
-      if(screen.tier==='hub')expect(navigation,screen.path+' navigation').not.toBeNull();
-      if(navigation){
-        expect(navigation.labels,screen.path).toBe(5);
-        expect(navigation.covered,screen.path+' covered navigation').toEqual([]);
-      }
-      if(screen.tier==='hub'){
-        await page.evaluate(()=>{
-          document.documentElement.style.setProperty('--safe-area-inset-top','40px');
-          // Short/empty hubs also need enough scroll range to exercise their fixed header.
-          const root=document.scrollingElement!;
-          if(root.scrollHeight-root.clientHeight<240){
-            const tail=document.createElement('div');tail.style.height='100vh';tail.setAttribute('aria-hidden','true');document.body.append(tail);
-          }
-          window.scrollTo(0,240);
+    const observer = name === 'wide-day-4' ? await observeImports(page, testInfo.project.use.baseURL, testInfo.retry) : undefined;
+    let ordinal = part * perPart;
+    try {
+      for (const screen of screens.slice(part * perPart, (part + 1) * perPart)) {
+        await open(page, screen, ++ordinal, observer);
+        await page.waitForTimeout(600);
+        for (const finding of await auditV12(page)) report.push({route: screen.path, ...finding});
+        // OS-F10B: test the actual frontmost element, not merely whether the nav exists.
+        const navigation = await page.evaluate(() => {
+          const nav=document.querySelector<HTMLElement>('.v12-nav,.v12-rail');
+          if(!nav?.checkVisibility({visibilityProperty:true}))return null;
+          const targets=[...nav.querySelectorAll<HTMLElement>('.v12-nav-label,.v12-fab')];
+          return {labels:nav.querySelectorAll('.v12-nav-label').length,covered:targets.flatMap(target=>{
+            const box=target.getBoundingClientRect();
+            const hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
+            return hit&&nav.contains(hit)?[]:[{label:target.textContent,hit:hit?.outerHTML.slice(0,200)}];
+          })};
         });
-        await expect.poll(()=>page.evaluate(()=>window.scrollY),{message:screen.path+' scrolled'}).toBeGreaterThan(0);
-        const bar=page.locator('header.v12-appbar[data-tier="hub"]').first();
-        const pinned=await bar.evaluate(el=>{
-          const rect=el.getBoundingClientRect(),style=getComputedStyle(el);
-          const hit=document.elementFromPoint(rect.x+rect.width/2,20);
-          return {top:rect.top,padding:parseFloat(style.paddingTop),background:style.backgroundColor,position:style.position,front:!!hit&&el.contains(hit)};
-        });
-        expect(pinned.position,screen.path).toBe('fixed');
-        expect(Math.abs(pinned.top),screen.path).toBeLessThan(1);
-        expect(pinned.padding,screen.path).toBeGreaterThanOrEqual(40);
-        expect(pinned.background,screen.path).not.toBe('rgba(0, 0, 0, 0)');
-        expect(pinned.front,screen.path+' status band').toBe(true);
+        if(screen.tier==='hub')expect(navigation,screen.path+' navigation').not.toBeNull();
+        if(navigation){
+          expect(navigation.labels,screen.path).toBe(5);
+          expect(navigation.covered,screen.path+' covered navigation').toEqual([]);
+        }
+        if(screen.tier==='hub'){
+          await page.evaluate(()=>{
+            document.documentElement.style.setProperty('--safe-area-inset-top','40px');
+            // Short/empty hubs also need enough scroll range to exercise their fixed header.
+            const root=document.scrollingElement!;
+            if(root.scrollHeight-root.clientHeight<240){
+              const tail=document.createElement('div');tail.style.height='100vh';tail.setAttribute('aria-hidden','true');document.body.append(tail);
+            }
+            window.scrollTo(0,240);
+          });
+          await expect.poll(()=>page.evaluate(()=>window.scrollY),{message:screen.path+' scrolled'}).toBeGreaterThan(0);
+          const bar=page.locator('header.v12-appbar[data-tier="hub"]').first();
+          const pinned=await bar.evaluate(el=>{
+            const rect=el.getBoundingClientRect(),style=getComputedStyle(el);
+            const hit=document.elementFromPoint(rect.x+rect.width/2,20);
+            return {top:rect.top,padding:parseFloat(style.paddingTop),background:style.backgroundColor,position:style.position,front:!!hit&&el.contains(hit)};
+          });
+          expect(pinned.position,screen.path).toBe('fixed');
+          expect(Math.abs(pinned.top),screen.path).toBeLessThan(1);
+          expect(pinned.padding,screen.path).toBeGreaterThanOrEqual(40);
+          expect(pinned.background,screen.path).not.toBe('rgba(0, 0, 0, 0)');
+          expect(pinned.front,screen.path+' status band').toBe(true);
+        }
       }
-    }
+    } finally { observer?.close(); }
     mkdirSync('test-results/v12-audit', {recursive: true});
     const path = `test-results/v12-audit/${name}.json`;
     writeFileSync(path, JSON.stringify(report, null, 1) + '\n');
