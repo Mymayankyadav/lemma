@@ -41,6 +41,7 @@ import {tutorConnectorHref, tutorConnectorStatus} from './TutorConnector';
 import {MathInput, WritingAid} from './TutorInput';
 import {providerNames, securityTitles, settingSections, settingsGroups, settingsSectionAvailable, settingsSectionValue, type SettingSection} from './settingsIndex';
 
+const WorkflowHosts = retryNamed(() => import('../WorkflowHosts'), module => module.default);
 const LifeIntegrations = retryNamed(() => import('../v7/LifeIntegrations'), module => module.default);
 const PhoneAbout = retryNamed(() => import('../v7/PhoneSettings'), module => module.PhoneAbout);
 const integrationsIndex = '/settings?section=integrations';
@@ -218,7 +219,7 @@ export default function SettingsV8({beta}: {beta: boolean}) {
     if (current === 'security') return <SecurityCentre />;
     if (current === 'privacy') return <SearchPrivacy v8 />;
     if (current === 'browser') return <Browser {...browser} />;
-    if (current === 'integrations') return <Suspense fallback={<Skeleton label="Loading integrations" />}><LifeIntegrations /></Suspense>;
+    if (current === 'integrations') return <Suspense fallback={<Skeleton label="Loading integrations" />}><LifeIntegrations />{!providerTitle && <WorkflowHosts />}</Suspense>;
     if (!data) return settings.isError ? <Banner kind="error" title="Could not load settings" onRetry={() => {void settings.refetch();}} /> : <Skeleton />;
     switch (current) {
       case 'appearance': return <div className="v7-settings-body"><Appearance settings={data} />{life && <TodaySetting />}</div>;
@@ -249,6 +250,7 @@ export default function SettingsV8({beta}: {beta: boolean}) {
         <DataAccount demo={getMode() === 'demo'} signingOut={signOut.isPending} onSignOut={() => {
           void signOut.signOut().then(done => {if (done) go('/sign-in');}, () => snackbar.show({message: 'Could not sign out.'}));
         }} />
+        {!life && <Suspense fallback={null}><WorkflowHosts /></Suspense>}
         {isFlagOn('lifeCapture') && <CaptureTokens searchTarget={captureSearchTarget} />}
         {isNative() && <Suspense fallback={null}><PhoneAbout /></Suspense>}
       </div>;
