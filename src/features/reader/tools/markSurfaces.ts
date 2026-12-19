@@ -1,5 +1,6 @@
 import type {ReaderLayer, ReaderQuoteAnchor} from '../../../data/reader';
 import {maxQuoteLength, quoteAnchor} from './markAnchors';
+import {normalizedGroups} from './normalizedGroups';
 
 export const markSurfaceSelector = '[data-reader-mark-layer]';
 const ignored = '.reader-interactive, .reader-caption:empty, script, style, button, nav, input, textarea, select, ' +
@@ -118,17 +119,6 @@ function surfaceAnchor(surface: MarkSurface, from: number, to: number) {
   const bounds = page && surfacePageBounds(surface, page);
   return bounds ? quoteAnchor(surface.text.slice(bounds.from, bounds.to), from - bounds.from, to - bounds.from, page) :
     quoteAnchor(surface.text, from, to);
-}
-
-const graphemes = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
-
-// Graphemes cover combining accents and composing Hangul Jamo. Walk lazily;
-// unchanged text runs need no normalization mapping at all.
-function* normalizedGroups(raw: string): Generator<{0: string; index: number}> {
-  for (const chunk of raw.matchAll(/\s+|\S+/gu)) {
-    if (/^\s/u.test(chunk[0])) {yield chunk; continue;}
-    for (const part of graphemes.segment(chunk[0])) yield {0: part.segment, index: chunk.index + part.index};
-  }
 }
 
 function textPoint(run: TextRun, relative: number, edge: 'start' | 'end'): Point {
