@@ -201,6 +201,10 @@
           "fixtures": "v3/browser-opening.fixtures.json"
         },
         {
+          "schema": "v3/measure.schema.json",
+          "fixtures": "v3/measure.fixtures.json"
+        },
+        {
           "schema": "v3/device-capabilities.schema.json",
           "fixtures": "v3/device-capabilities.fixtures.json"
         }

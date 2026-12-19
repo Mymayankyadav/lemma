@@ -33,6 +33,8 @@ export const FLAG_DEFAULTS = {
   phoneDataEntry: false,
   /** OS-L49: desktop Open beside, iPad link hint and floating study views. */
   popOut: false,
+  /** OS-L75: approved habit measures. Source consent is always separate. */
+  habitGoals: false,
   /** N261: Money is Build work. Each capability needs its own release qualification. */
   money: false,
   moneySupplies: false,
@@ -130,6 +132,7 @@ export const FLAG_DEFAULTS = {
 const betaDefaults = {...FLAG_DEFAULTS, aiInbox:true, v8Look:true, v12Look:true, reader:true, researchRuns:true, driveTasks:true, browserLinks:true, miniBrowser:true, phoneDataEntry:true, popOut:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
+Object.assign(betaDefaults, {habitGoals:true});
 Object.assign(betaDefaults, {universalSearch:true});
 
 export type FlagEnv = {

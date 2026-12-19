@@ -1,0 +1,82 @@
+# OS-L75 · Approved habit measures
+
+`listMeasures` exposes the v3 `HabitMeasureDescriptor` registry. It describes the
+unit, aggregation, supported windows, grant, sensitivity, coverage and version.
+Discovery never reads a source. The `habitGoals` flag is off by default and on
+for Beta devices. An enabled flag gives no permission to read an aggregate.
+
+| Measure | Unit | Projection |
+| --- | --- | --- |
+| money.expense | minor_inr | Gross posted INR expenses by civil valueOn date |
+| study.completed | count | Saved, non-voided study entries linked to checkpoints |
+| focus.seconds | seconds | Saved focus intervals clipped to the period, less per-entry exclusions, with overlaps counted once |
+| manual.checkins | count | Distinct checked days for the approved alias |
+| time.logs | count | Saved non-voided Time log entries by save instant |
+| device.app_seconds | seconds | Independent local app total |
+| device.location_match | boolean | One foreground observation, derived value only |
+| site.visits | count | On-device total for a local alias |
+| site.active_seconds | seconds | On-device active time for a local alias |
+
+## Read and revoke
+
+A trusted host calls `approveMeasure` after confirming an exact scope. The
+scope identifies the measure, unit, alias, civil period, zone, window, purpose,
+placement and digest of the bound rule, workflow or widget. Day and week
+windows span one and seven civil dates. Rolling windows span 1–31 days.
+Bounds are half-open. Expiry is at most 31 days. A weekly approval returns
+only its aggregate. Changing the scope requires separate approval.
+
+The app uses the existing first-party session client. Server functions resolve
+the owner and live session, reject OAuth or expired sessions and bind each
+grant to its original scope. Both new tables have owner RLS, cascading Auth
+foreign keys and public user_id columns covered by the existing account purge.
+No app-supplied owner or service credentials are accepted.
+
+Each `access.read()` checks the account generation, session, expiry and
+visibility around the read. There is no aggregate cache. Only complete
+readings expose a typed value, opaque source version and as-of time. A
+complete empty period returns zero. Missing coverage, stale data, denied
+access, hidden amounts and unsupported sources carry no value. Readings
+older than 60 seconds or dated in the future are stale. Callers must refresh
+before displaying derived results and discard them on loss of access.
+
+`access.remove()` invalidates the handle immediately, including pending
+reads. It returns false if deletion was not confirmed and supports retry.
+`remove(true)` also clears the alias's source grants and manual check-ins
+or requests a device erase. It preserves original ledger and study records.
+`setManualCheckin` accepts one alias and civil day, with repeat writes
+idempotent. Removal remains available with the feature disabled.
+
+## Privacy and deployment
+
+Apply the additive migration before enabling reads. The Money projection uses
+the existing trusted Entry representation once per current primary key and
+version. It counts the absolute signed expense amount once, ignores splits,
+credits, transfers, drafts, reversed originals and linked reversals, and
+never sends entries to widgets. A locked or hidden host, absent visibility
+predicate, masked server settings or unavailable source suppresses derived
+amounts. The host can use `useMoneyMeasureVisibility` for live visibility.
+Server masking remains authoritative even during a local reveal.
+
+Device and site sources require an installed, consenting local provider.
+Without it their descriptor reports unavailable. The app sends no device
+or site data through the server RPCs. On-device collection, retention and
+foreground permission enforcement belong to the Android hosts. The broker
+does not persist grant references across remounts. A new host must obtain
+fresh approval. Source summaries are provisional until the goal period closes.
+
+## Verification
+
+- `node contracts/generate.mjs --check` and `npm run typecheck` passed.
+- `node_modules/.bin/vitest run tests/unit/habits/ tests/unit/flags.test.ts tests/unit/money/session.test.ts tests/unit/money/app-lock.test.tsx tests/unit/money/n302-amount-reveal.test.ts`
+  passed 41 tests in six files on three consecutive runs.
+- `node --test tests/node/habit-measure-contract.test.mjs tests/node/companion-contracts.test.mjs`
+  passed three tests on each of three runs.
+- `node tests/mcp/sql/os-l75-measures.mjs` passed 23 SQL assertions on each
+  of three runs with the CI-pinned PGlite harness and non-storage migrations.
+  The fixture covers two owners, expired grants and sessions, scope changes,
+  masking, an empty day, a split expense, a later reversal, interval overlap,
+  manual correction, RLS and erase.
+- `node tests/mcp/sql/money.mjs` passed the existing ledger and interaction
+  suites three times. Standard CI and integrated Android checks remain.
+  No live owner database, browser or device suite was used.

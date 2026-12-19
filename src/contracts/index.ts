@@ -1178,6 +1178,32 @@ export interface FixedSiteRule {
   readonly decision: "blocked"
 }
 
+export type HabitMeasureAggregation = "total" | "observation"
+
+export type HabitMeasureCoverage = "complete" | "partial" | "stale" | "unavailable" | "denied" | "hidden"
+
+export interface HabitMeasureDescriptor {
+  readonly protocol_version: 3
+  readonly version: 1
+  readonly measure_id: HabitMeasureId
+  readonly unit: HabitMeasureUnit
+  readonly aggregation: HabitMeasureAggregation
+  readonly windows: ReadonlyArray<HabitMeasureWindow>
+  readonly required_grant: HabitMeasureGrantKind
+  readonly sensitivity: HabitMeasureSensitivity
+  readonly coverage: HabitMeasureCoverage
+}
+
+export type HabitMeasureGrantKind = "owner" | "local" | "foreground"
+
+export type HabitMeasureId = "money.expense" | "study.completed" | "focus.seconds" | "manual.checkins" | "time.logs" | "device.app_seconds" | "device.location_match" | "site.visits" | "site.active_seconds"
+
+export type HabitMeasureSensitivity = "private" | "money" | "device" | "site"
+
+export type HabitMeasureUnit = "minor_inr" | "count" | "seconds" | "boolean"
+
+export type HabitMeasureWindow = "day" | "week" | "rolling" | "once"
+
 export type HandoffTurnStateV2 = "open" | "claimed" | "answered" | "expired"
 
 export interface HandoffTurnV2 {
