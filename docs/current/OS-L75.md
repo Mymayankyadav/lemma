@@ -156,3 +156,68 @@ five workflow-language and existing Drive/companion contract files to the
 case. These are actual results on the combined source. The previous packet
 remains immutable and held; publication requires the replacement receipt and
 the normal published-head gates.
+
+## Stopping native workflow measures
+
+The owner Stop action can call
+`stopNativeWorkflowMeasures(owner, generation)` from
+`src/data/habits/native.ts`. The caller supplies the account and generation
+captured for the active workflow. A stale caller cannot change another
+account's access. For the current live owner the function immediately
+retires local workflow permits and invalidates pending approvals and reads.
+This happens before the first asynchronous operation, including when the
+feature has just been switched off. Goal and widget grants remain separate.
+A later workflow needs new approval.
+
+The broker captures the workflow window before discovery. Each approved
+native workflow permit is held in memory with the session, owner, exact
+scope and expiry. A read needs the same live permit both before dispatch
+and after the response. Unknown tokens, stale selections and late results
+yield no value. Source removal remains an independent action.
+
+The existing `LemmaLife.localMeasure` method receives protocol version 1,
+the authenticated owner, the active session ID and `action: 'stop_workflow'`.
+The request contains no grant, alias, site or measurement. Only the exact
+matching response with `ok` and `stopped` both true confirms native Stop.
+An absent host, rejected call or invalid response returns false. Local
+invalidation persists in each case. The caller must issue the server
+workflow Stop independently without awaiting this acknowledgement.
+
+### Core verification
+
+The implementation and 11 new synthetic boundary tests are at
+`94c3b7a16cd907a18cd500cd5328f6619f3995d3`, preserving
+`fc88a1cdefeabb36adadd66c02120d5f152a10d5`. The tests cover feature
+rollback, owner changes, delayed discovery, approval and reading,
+withdrawal, strict receipt validation and an unavailable phone. They also
+exercise fresh workflow approval and independent goal and widget grants.
+The focused suite, project TypeScript and strict standalone TypeScript
+checks passed on the first run.
+
+```bash
+node_modules/.bin/vitest run tests/unit/habits/os-l75-stop.test.ts
+node_modules/.bin/tsc -b
+node_modules/.bin/tsc --strict --noEmit --skipLibCheck --allowImportingTsExtensions \
+  --target ESNext --module ESNext --moduleResolution Bundler --jsx react-jsx \
+  src/data/adaptive/shared.d.ts src/vite-env.d.ts tests/unit/habits/os-l75-stop.test.ts
+node_modules/.bin/vitest run tests/unit/habits/ tests/unit/flags.test.ts \
+  tests/unit/money/{session.test.ts,app-lock.test.tsx,n302-amount-reveal.test.ts} \
+  tests/unit/ci/guard-core-route.test.ts tests/unit/platform/{port,phone-data}.test.ts \
+  tests/unit/money/bug-2104.test.tsx \
+  tests/unit/project/{transcription-dollar-escapes,transcription-literal-dollars}.test.ts \
+  tests/unit/reader/{canonical-native-range,canonical-search-spans,pdf-canonical-hindi-search}.test.ts \
+  tests/unit/contracts/{os-l68-workflow-plan,osl1-contracts,os-l63-drive-task,os-l64-security,os-l66-private-companion}.test.ts
+node --test tests/node/habit-measure-contract.test.mjs tests/node/companion-contracts.test.mjs
+node tests/mcp/sql/os-l75-measures.mjs
+node tests/mcp/sql/money.mjs
+node contracts/generate.mjs --check
+node scripts/ci/lint.mjs
+git diff --check
+```
+
+All three combined runs passed 240 unit tests across 22 files, three
+Node contract tests and 23 measure assertions on disposable PGlite after
+357 non-storage migrations. The Money ledger and interaction SQL suites
+also passed three times. Integrated workflow UI, Android provider, device
+and published-head CI verification remain separate.
+Contract generation, lint of 3,960 files and diff checks passed.
