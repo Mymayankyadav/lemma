@@ -42,3 +42,23 @@ test('OS-L74 never delegates the owner handle as transition data, host input or 
   assert.deepEqual(await callWorkflow(db,caller,randomUUID(),'workflow.report',{...fields,request_id:randomUUID(),
     lease_id:randomUUID(),revision:1,epoch:0,outcome:'ok',result_ref:input_ref},signal),{code:'refused'})
 })
+
+test('OS-L74 keeps initial routine handles and signed phone snapshots behind independent checks', async () => {
+  const initial = await worker(checkpoint).claim(batch.run_id,0)
+  assert.equal('inputs' in initial,false)
+  const inputs = {ready:false,count:0,document:'document-1'}
+  const claim = patch => workflowWorker({}, {action:'workflow_claim',
+    relay:async () => ({...initial,inputs,...patch})}, task, batch.binding_id, signal).claim(batch.run_id,0)
+  assert.deepEqual(await claim({}), {...initial,inputs})
+  for (const malformed of [null,[],{nested:{token:'invalid'}},{number:Infinity},{text:'x'.repeat(513)}]) {
+    await assert.rejects(claim({inputs:malformed}), /Invalid input snapshot/)
+  }
+  for (const patch of [{checkpoint:{...checkpoint,steps:1}},{checkpoint:{...checkpoint,loop_path:[1]}},
+    {checkpoint:{...checkpoint,value_ref:'rt1_invalid'}},{pending:[{}]}]) {
+    await assert.rejects(claim(patch), /Invalid routine entry/)
+  }
+  const relay = async () => assert.fail('Unexpected signed transition')
+  const signed = workflowWorker({}, {action:'workflow_advance',relay},task,batch.binding_id,signal)
+  await assert.rejects(signed.advance({...batch,checkpoint}), /cannot be delegated/)
+  await assert.rejects(signed.advance({...batch,binding_id:'other-binding'}), /binding mismatch/)
+})

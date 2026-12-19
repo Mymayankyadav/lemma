@@ -3,7 +3,7 @@ import type {PlanRevision} from '../../../src/contracts'
 import {publishAuth} from '../../../src/data/authBoundary'
 import type {WorkflowOccurrence, WorkflowRunView} from '../../../src/data/workflows'
 import {beginCapture} from '../../../src/data/workflows/capture'
-import {startByName, takeRoutineInputs} from '../../../src/data/workflows/routines'
+import {phonePlan, startByName, startOnPhone, takeRoutineInputs} from '../../../src/data/workflows/routines'
 import {blankPlan, newStep, replaceRows, resource, rows} from '../../../src/features/workflows/outline'
 import {preview} from '../../../src/features/workflows/preview'
 import {initialFields, propose} from '../../../src/features/workflows/proposal'
@@ -210,5 +210,77 @@ describe('fresh start', () => {
       await expect(takeRoutineInputs(ref,lease,async()=>cause !== 'denied',f.access)).rejects.toThrow()
       await expect(takeRoutineInputs(ref,lease,async()=>true,f.access)).rejects.toThrow()
     }
+  })
+})
+
+describe('explicit signed phone start', () => {
+  const phone = {browser_session_ref:binding, participant_ref:participant, generation:1, expires_at:future}
+  it('sends frozen, fresh typed values only to the chosen phone without a workspace',async () => {
+    history.replaceState(null,'','/?flags=workflows,-workflowHosts')
+    const f = fixture()
+    f.replace(shell)
+    const store = {...f.backend,phoneContext:vi.fn(async () => phone)}
+    for (const [i,ready] of [false,true].entries()) {
+      const values = {ready}
+      const result = startOnPhone(task,phone,shell,values,store)
+      values.ready = !ready
+      await expect(result).resolves.toBe(run)
+      const occurrence = store.start.mock.calls[i][0]
+      expect(occurrence).toMatchObject({plan_id:shell.plan_id,revision:1,binding_id:binding,participant,
+        inputs:{ready},input_ref:expect.stringMatching(/^rt1_/),slot:expect.stringMatching(/^manual:/)})
+      expect(occurrence.grant_expires_ms).toBeLessThanOrEqual(occurrence.due_ms+shell.budgets.deadline_ms)
+      expect(Object.isFrozen(occurrence.inputs)).toBe(true)
+      await expect(takeRoutineInputs(occurrence.input_ref,lease,async()=>true,f.access)).rejects.toThrow('Inputs unavailable')
+    }
+    const [a,b] = store.start.mock.calls
+    expect(a[0].slot).not.toEqual(b[0].slot)
+    expect(a[0].input_ref).not.toEqual(b[0].input_ref)
+    expect(store.phoneContext).toHaveBeenCalledTimes(2)
+  })
+  it('hands off one uploaded candidate without an approval and refuses a repeated write',async () => {
+    const step: Action = {kind:'write',step:1,value_type:'document',unit:'none',version:6,delay:0,uncertain:false}
+    const single = propose([step],[true]).plan
+    const repeated = propose([step,step],[true,true]).plan
+    expect(phonePlan(single)).toBe(true)
+    expect(phonePlan(repeated)).toBe(false)
+    const f = fixture()
+    f.replace(single)
+    const store = {...f.backend,phoneContext:async () => phone}
+    await startOnPhone(task,phone,single,{input1:'uploaded-version-7'},store)
+    expect(store.start.mock.calls[0][0].inputs).toEqual({input1:'uploaded-version-7'})
+    expect(store.start.mock.calls[0][0]).not.toHaveProperty('approved')
+  })
+  it('refuses stale destinations, changed saved revisions and sign-out during verification',async () => {
+    const f = fixture()
+    f.replace(shell)
+    for (const seat of [null,{...phone,participant_ref:'other-member'},{...phone,browser_session_ref:run},
+      {...phone,generation:2},{...phone,expires_at:'2000-01-01T00:00:00Z'}]) {
+      await expect(startOnPhone(task,phone,shell,{ready:true},{...f.backend,phoneContext:async () => seat})).rejects.toThrow()
+    }
+    const store = {...f.backend,phoneContext:async () => phone}
+    f.replace(plan)
+    await expect(startOnPhone(task,phone,shell,{ready:true},store)).rejects.toThrow('changed')
+    f.replace(shell)
+    await expect(startOnPhone(task,phone,shell,{ready:true},{...store,phoneContext:async () => {
+      publishAuth(null)
+      return phone
+    }})).rejects.toThrow('unavailable')
+    expect(store.start).not.toHaveBeenCalled()
+  })
+  it('blocks unsupported operations, previous approvals, invalid types, local handles and flag rollback',async () => {
+    const f = fixture()
+    f.replace(shell)
+    const store = {...f.backend,phoneContext:async () => phone}
+    expect(phonePlan(plan)).toBe(false)
+    await expect(startOnPhone(task,phone,plan,{ready:true},store)).rejects.toThrow('executor')
+    for (const values of [{},{ready:null},{ready:true,approved:true},{ready:'true'}] as Values[]) {
+      await expect(startOnPhone(task,phone,shell,values,store)).rejects.toThrow()
+    }
+    const doc = {...shell,input_schema:[{name:'file',value_type:'document' as const,unit:'none' as const}]}
+    await expect(startOnPhone(task,phone,doc,{file:'rt1_'+crypto.randomUUID()},store)).rejects.toThrow('fresh')
+    history.replaceState(null,'','/?flags=-workflows,workflowHosts')
+    await expect(startOnPhone(task,phone,shell,{ready:true},store)).rejects.toThrow('unavailable')
+    expect(store.read).not.toHaveBeenCalled()
+    expect(store.start).not.toHaveBeenCalled()
   })
 })

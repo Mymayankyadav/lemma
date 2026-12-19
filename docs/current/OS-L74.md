@@ -42,24 +42,50 @@ stores the validated revision without enabling a schedule or starting it.
 
 ## Starting a saved revision
 
-Run beside a saved title requests fresh values, selects a verified
-workspace and checks the task, participant, expiry and exact saved revision
-again. Both `workflows` and `workflowHosts` must be enabled. Each manual
-occurrence has a new slot and random owner input reference. The server
-receives that reference only. Owner arguments remain in the originating
-page's memory for one use, at most five minutes. A local trusted runner
-must present the matching task, run, binding, plan and revision, verify
-the current run, and recheck its resource policy before taking them.
-Leaving the page or losing the owner invalidates access. No cross-device
-argument transport is available here.
+Run beside a saved title requests fresh values for that exact revision.
+Changing the destination clears the form. The client checks the signed-in
+owner, session generation, flags, current destination and immutable plan
+again before registering an occurrence. Every run has a new slot and
+random input reference. A registration receipt confirms only the start.
+Check active runs before repeating an unconfirmed request.
 
-The existing MCP runner allows the opaque reference only on an initial
-empty checkpoint. It refuses delegation through a delivery, advancement,
-receipt or host report. No additional MCP permission or tool is introduced.
-The start receipt confirms registration only. It does not establish
-delivery, target access, current selector validity or approval to write.
-Grant resolution, execution and the decision sheet remain trusted runtime
-operations.
+### Connected Drive phone
+
+Enable workflows and open the selected task in Drive. Choose the connected
+phone explicitly, review the effects, enter this run's values and select
+Send to selected phone. The task must have a current, owner-signed Drive
+session and an active Main participant. Workspace access is independent.
+Choose the registered run on that phone within five minutes or before
+the grant or plan deadline, whichever comes first.
+
+The owner RPC stores the typed input snapshot and occurrence atomically.
+Only a fresh signed claim for the bound run can retrieve the snapshot.
+The form never places it in browser storage or a local runner's cache.
+A changed participant, session, generation or revision stops the handoff.
+A failed phone check never sends these values to a workspace.
+
+Phone plans support structured control flow, time and page-ready waits,
+and at most one staged document write. Use an offered version reference
+for the candidate document. For a file, workspace or tab, replace the
+resource placeholder in the editor with `g` followed by the current Drive
+grant reference and pin its version. The existing grant, signed
+decision and manager admission are separate checks. The form cannot
+upload content, issue an approval or guarantee delivery. Plans that
+need unsupported operations stay unavailable on the phone.
+
+### Verified workspace
+
+This path requires both workflows and workflowHosts. The server receives
+an opaque reference only. Arguments stay in the originating page's
+memory for one use, at most five minutes. A trusted local runner must
+present the matching task, run, binding, plan and revision, verify
+the current run and recheck its resource policy before taking them.
+Leaving the page or losing the owner invalidates access.
+
+The MCP runner accepts an owner input handle only on an empty initial
+checkpoint. It refuses delegation through a delivery, advancement,
+receipt or host report. Signed phone claims also validate their typed
+snapshot before projecting it. No additional MCP tool is introduced.
 
 ## Verification
 
@@ -77,3 +103,36 @@ operations.
 - Standard CI and the enrolled-device path remain. Verify delivery,
   grant withdrawal, accessible scaling, TalkBack and both themes on a
   supported device. No live provider or production data was used here.
+
+## Signed phone verification
+
+The original history work at `1603a5ba721e2df9058b14bc29b9ee4a850dcd38`
+retains the editor and phone handoff through merges `909ddda154a754aba704d82599600b5f1c7f5bb9`
+and `99e77d7f546e20e009485208e0402a2bc8830e24`. The overlap in
+`supabase/functions/mcp/drive/workflows.ts` keeps both the owner handle
+restriction and the signed snapshot check. The advance route checks both
+delegation and binding. Merge `9c62e0ba1b28ce3abad351e5f2094bdad50473d5`
+also carries the signed storage revision on landed Core.
+
+All commands used local installed tools. The following results apply to
+the combined editor, storage and phone handoff.
+
+- Three runs of the Vitest command above passed 158 of 158 across 12 files.
+  New checks cover deliberate selection with workspace access off, cancellation,
+  clearing values on destination changes, fresh immutable values, changed
+  grants or revisions, sign-out, flag rollback and one staged document.
+  The form rejects repeated writes and unsupported operations on the phone.
+- `node --import tsx --test tests/mcp/drive/{os-l74-routines,workflow-phone,workflows,records,events}.test.mjs tests/mcp/life/{workflow-hosts,profile}.test.mjs`
+  passed 62 of 62 three times. The signed claim rejects malformed inputs
+  independently of nonempty routine checkpoints. Wrong bindings and
+  forwarded handles are rejected before dispatch.
+- `node tests/mcp/sql/os-l70-workflows.mjs` and `node tests/mcp/sql/os-l71-hosts.mjs`
+  each replayed 360 non-storage migrations and ACL checks. All three rounds
+  passed 261 storage and 63 host assertions on PGlite.
+- `node_modules/.bin/tsc -b`, `node contracts/generate.mjs --check`,
+  `node scripts/ci/lint.mjs` (4,006 files) and `git diff --check` passed.
+- `node_modules/.bin/tsc --strict --noEmit --skipLibCheck --allowImportingTsExtensions --target ESNext --module ESNext --moduleResolution Bundler --jsx react-jsx src/data/adaptive/shared.d.ts src/vite-env.d.ts supabase/functions/mcp/drive/owner-statements.ts tests/unit/workflows/os-l74-history.test.tsx tests/unit/workflows/os-l74-routines.test.ts` passed.
+
+Device enrollment, lock and recovery, live manager admission and concurrent
+server sessions remain for integrated verification. No real owner data,
+live host or production credential was used.

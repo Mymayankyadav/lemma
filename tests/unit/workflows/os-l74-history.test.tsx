@@ -172,3 +172,61 @@ it('clears captured metadata immediately when the signed-in owner changes',async
   expect(sessionStorage.length).toBe(0)
   expect(container.textContent).not.toContain('Trim actions')
 })
+
+const mobile = {browser_session_ref:'10000000-0000-4000-8000-000000000002',
+  participant_ref:'fixture-main',generation:1,expires_at:future}
+function withPhone() {
+  const original = rpc.getMockImplementation()!
+  let current = mobile
+  rpc.mockImplementation(async (name:string,fields: Record<string,unknown>) => {
+    if (name === 'workflow_saved') return {data:[{plan:shell,enabled:false}]}
+    if (name === 'workflow_phone_context') return {data:current}
+    if (name === 'workflow_start_inputs') return {data:run}
+    return original(name,fields)
+  })
+  return () => {current = {...current,generation:current.generation+1}}
+}
+
+it('requires a deliberate phone choice, clears old values and submits a typed snapshot only once',async () => {
+  history.replaceState(null,'','/?flags=workflows,-workflowHosts')
+  withPhone()
+  await mount()
+  await click('Run Original v1')
+  await set('ready · boolean','true')
+  expect(button('Start once').disabled).toBe(true)
+  await set('Run on','phone')
+  expect(button('Send to selected phone').disabled).toBe(true)
+  await set('ready · boolean','true')
+  await click('Cancel start')
+  expect(rpc.mock.calls.some(([name]) => name === 'workflow_start_inputs')).toBe(false)
+  await click('Run Original v1')
+  await set('Run on','phone')
+  expect(button('Send to selected phone').disabled).toBe(true)
+  await set('ready · boolean','false')
+  await click('Send to selected phone')
+  expect(container.textContent).toContain('Select this run on the connected phone')
+  const starts = rpc.mock.calls.filter(([name]) => name === 'workflow_start_inputs')
+  expect(starts).toHaveLength(1)
+  expect(starts[0][1]).toMatchObject({p_plan:'Original',p_revision:1,p_task:task,p_binding:mobile.browser_session_ref,
+    p_participant:mobile.participant_ref,p_inputs:{ready:false},p_input_ref:expect.stringMatching(/^rt1_/)})
+  expect(starts[0][1]).not.toHaveProperty('p_scheduled')
+  expect(rpc.mock.calls.filter(([name]) => name === 'workflow_phone_context')).toHaveLength(3)
+  expect(rpc.mock.calls.some(([name]) => ['workflow_host_status','workflow_start'].includes(name))).toBe(false)
+  expect(JSON.stringify(localStorage)+JSON.stringify(sessionStorage)).not.toContain(mobile.browser_session_ref)
+})
+
+it('forgets arguments across destinations, and never falls back to a workspace when the phone changes',async () => {
+  const movePhone = withPhone()
+  await mount()
+  await click('Run Original v1')
+  await set('Run on','10000000-0000-4000-8000-000000000001')
+  await set('ready · boolean','true')
+  expect(button('Start once').disabled).toBe(false)
+  await set('Run on','phone')
+  expect(button('Send to selected phone').disabled).toBe(true)
+  await set('ready · boolean','false')
+  movePhone()
+  await click('Send to selected phone')
+  expect(container.textContent).toContain('Start unconfirmed')
+  expect(rpc.mock.calls.some(([name]) => name.startsWith('workflow_start'))).toBe(false)
+})
