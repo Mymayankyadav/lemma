@@ -108,3 +108,19 @@ this source. All three rounds passed 171 unit tests, 50 Node tests and
 261 SQL assertions with 359 migrations per round. Contract generation,
 the project and standalone TypeScript checks, lint of 3,971 files and
 diff checks also passed. No permissions, flags or deployment gates changed.
+
+## Upgrade with existing wakes
+
+Migration 703 adds a nullable claim marker without updating stored wakes.
+For older rows the previous state supplies the evidence of a handoff. A
+cancelled write without a known outcome stays uncertain. When Stop cancels
+work known to be queued, the trigger records that no handoff occurred. The
+owner view and resume check use the same interpretation. Migration 704 is
+unchanged.
+
+The populated 701 to 703 regression failed on the previous migration. The
+repaired SQL suite passed three times with 274 PGlite assertions and three
+times with 282 PostgreSQL 17.12 assertions, including competing claims and
+interruption before commit. Both modes exercised 359 non-storage migrations
+and ACL checks. Each round of the related unit and Node suites above passed
+171 and 50 tests respectively. The generated contracts and lint passed.

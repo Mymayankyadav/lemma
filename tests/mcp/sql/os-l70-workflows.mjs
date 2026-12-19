@@ -50,9 +50,17 @@ async function setup() {
   await db.exec(authJwt)
   await db.exec(oauthProviderSchemaSql)
   const files = (await readdir(new URL('supabase/migrations/', root))).filter(f => f.endsWith('.sql') && !f.includes('_storage')).sort()
-  for (const file of files) await db.exec(await read('supabase/migrations/' + file))
+  for (const file of files) {
+    const sql = await read('supabase/migrations/' + file)
+    if (file === '20261224000703_os_l70_owner_controls.sql') await upgradeOwnerControls(sql)
+    await db.exec(sql)
+  }
   await db.exec(await read('supabase/tests/os_l70_workflows.sql'))
   console.log('OS-L70 migrations and ACL checks passed', files.length)
+  await seedTask()
+}
+
+async function seedTask() {
   for (const [user, session] of sessions) {
     await q('insert into auth.users(id) values ($1)', [user])
     await q('insert into auth.sessions(id,user_id) values ($1,$2)', [session, user])
@@ -84,6 +92,56 @@ const command = (lease, fields = {}) => ({
   event_id: randomUUID(), ...fields,
 })
 const count = table => value('select count(*)::integer as result from lemma_life.workflow_' + table)
+
+// Upgrade a populated 701 database, then roll back the fixture and DDL together
+// so the normal clean-install, ACL and concurrency checks still run unchanged.
+async function upgradeOwnerControls(sql) {
+  await db.exec('begin')
+  try {
+    await seedTask()
+    await q('insert into public.settings(user_id,connector_secret,flags) values($1,$2,$3)',
+      [owner, 'a'.repeat(48), '{"workflows":true,"driveTasks":true}'])
+    await signedIn(owner)
+    await call('workflow_publish', [task, JSON.stringify(plan)])
+    const queued = await start('old-queue'), claimed = await start('old-claim')
+    const cancelled = await start('old-stop'), received = await start('old-receipt')
+    await service()
+    for (const run of [queued, claimed, cancelled, received]) {
+      const batch = await advance(command(await claim(run), {
+        checkpoint: {...issue.checkpoint, node_id: 'save'},
+        requests: [{...issue.requests[0], node_id: 'save', operation: 'write'}],
+      }))
+      if (run === claimed) await claim(run)
+      if (run === received) await advance(command(await claim(run), {
+        checkpoint: finish.checkpoint, requests: [],
+        receipts: [{delivery_id: batch.deliveries[0], result_ref: 'old-receipt'}],
+      }))
+    }
+    await signedIn(owner)
+    await call('workflow_stop', [task, cancelled])
+    await db.exec('reset role')
+    await db.exec(sql)
+    equal(await value('select count(*)::int as result from lemma_life.workflow_wakes where was_claimed is null'),
+      4, 'the upgrade must leave existing rows untouched')
+    await signedIn(owner)
+    const view = async run => (await call('workflow_run_views', [task, run]))[0]
+    const effect = async run => (await view(run)).effects[0]
+    equal((await effect(queued)).state, 'queued')
+    equal((await effect(claimed)).state, 'uncertain')
+    equal((await effect(cancelled)).state, 'uncertain', 'legacy cancellation cannot rule out delivery')
+    equal((await effect(received)).result_ref, 'old-receipt')
+    for (const run of [claimed, queued]) {
+      equal(await call('workflow_set_paused', [task, run, 0, 1, true]), true)
+      equal((await view(run)).can_resume, run === queued)
+      equal(await call('workflow_set_paused', [task, run, 0, 2, false]), run === queued)
+      await call('workflow_stop', [task, run])
+      equal((await effect(run)).state, run === queued ? 'cancelled' : 'uncertain',
+        'first update retains knowledge of the pre-upgrade handoff')
+    }
+  } finally {
+    await db.exec('rollback')
+  }
+}
 
 async function ownerControls(completed,expired) {
   const inspect = run => call('workflow_run_views',[task,run])
