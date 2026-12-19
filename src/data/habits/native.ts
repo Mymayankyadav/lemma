@@ -9,16 +9,13 @@ import type {LocalMeasures} from './index'
 import {measures, validScope, type MeasureScope} from './registry'
 
 type Identity = Readonly<{owner: string; sessionId: string}>
-type NativeRequest = {protocol_version: 1; owner: string; sessionId: string} & (
+type Operation =
   {action: 'availability'} |
+  {action: 'stop_workflow'} |
   {action: 'approve'; scope: MeasureScope; expiresAt: number} |
   {action: 'read'; scope: MeasureScope; grant: string} |
   {action: 'remove'; scope: MeasureScope; grant: string; erase: boolean}
-)
-type Operation = Omit<Extract<NativeRequest, {action: 'availability'}>, keyof Identity | 'protocol_version'> |
-  Omit<Extract<NativeRequest, {action: 'approve'}>, keyof Identity | 'protocol_version'> |
-  Omit<Extract<NativeRequest, {action: 'read'}>, keyof Identity | 'protocol_version'> |
-  Omit<Extract<NativeRequest, {action: 'remove'}>, keyof Identity | 'protocol_version'>
+type NativeRequest = Identity & {protocol_version: 1} & Operation
 type Transport = {nativePromise(plugin: 'LemmaLife', method: 'localMeasure', request: NativeRequest): Promise<unknown>}
 type Reply = Record<string, unknown> & {protocol_version: 1; owner: string; sessionId: string; ok: boolean}
 
@@ -61,26 +58,66 @@ function live() {
     cached.until > Date.now() && cached.host === host && cached.send === host?.nativePromise ? cached : undefined
 }
 
-async function call(identity: Identity, operation: Operation): Promise<Reply | null> {
-  const generation = authGeneration(), host = transport(), send = host?.nativePromise
-  if (!host || !send || getMode() !== 'live' || identity.owner !== authOwner() || !identity.sessionId) return null
-  if (operation.action !== 'remove' && !enabled()) return null
+// Stop fences the full approval path, including time spent resolving the
+// current session or discovering a provider before dispatching an approval.
+let workflowEpoch = 0
+type WorkflowPermit = Identity & {scope: MeasureScope; expiresAt: number}
+const workflowPermits = new Map<string, WorkflowPermit>()
+function retireWorkflowMeasures() {
+  workflowEpoch++
+  workflowPermits.clear()
+}
+export function workflowMeasureWindow(): () => boolean {
+  const epoch = workflowEpoch
+  return () => epoch === workflowEpoch
+}
+function matches(permit: WorkflowPermit, identity: Identity, scope: MeasureScope) {
+  const own = permit.scope
+  return permit.owner === identity.owner && permit.sessionId === identity.sessionId &&
+    own.measure_id === scope.measure_id && own.unit === scope.unit && own.alias === scope.alias &&
+    own.start_on === scope.start_on && own.end_on === scope.end_on && own.zone === scope.zone &&
+    own.window === scope.window && own.purpose === scope.purpose && own.placement === scope.placement &&
+    own.binding === scope.binding
+}
+
+async function call(identity: Identity | Pick<Identity, 'owner'>, operation: Operation,
+  active: () => boolean = () => true): Promise<Reply | null> {
   try {
+    const generation = authGeneration(), owner = identity.owner
+    const host = transport(), send = host?.nativePromise
+    const cleanup = operation.action === 'remove' || operation.action === 'stop_workflow'
+    if (!host || !send || getMode() !== 'live' || !owner || owner !== authOwner() || !active()) return null
+    if (!cleanup && !enabled()) return null
     const session = await getMoneyOwnerSession()
-    if (session.owner !== identity.owner || session.sessionId !== identity.sessionId) return null
+    const sessionId = session.sessionId
+    if (!sessionId || session.owner !== owner || (operation.action !== 'stop_workflow' &&
+        (!('sessionId' in identity) || sessionId !== identity.sessionId))) return null
     session.assertCurrent()
     const key = moneySessionKey()
-    const current = () => generation === authGeneration() && identity.owner === authOwner() && key === moneySessionKey() &&
-      transport() === host && host.nativePromise === send && (operation.action === 'remove' || enabled())
+    const current = () => active() && generation === authGeneration() && owner === authOwner() &&
+      getMode() === 'live' && !!key && key === moneySessionKey() && transport() === host &&
+      host.nativePromise === send && (cleanup || enabled())
     if (!current()) return null
     const raw = await send.call(host, 'LemmaLife', 'localMeasure', {
-      ...operation, protocol_version: 1, owner: identity.owner, sessionId: identity.sessionId,
-    } as NativeRequest)
+      ...operation, protocol_version: 1, owner, sessionId,
+    })
     session.assertCurrent()
     const reply = record(raw)
-    return current() && reply?.protocol_version === 1 && reply.owner === identity.owner &&
-      reply.sessionId === identity.sessionId && typeof reply.ok === 'boolean' ? reply as Reply : null
+    return current() && reply?.protocol_version === 1 && reply.owner === owner &&
+      reply.sessionId === sessionId && typeof reply.ok === 'boolean' ? reply as Reply : null
   } catch { return null }
+}
+
+/** Invalidate locally before awaiting the native acknowledgement. The caller
+ * independently sends workflow_stop and never waits on a phone to do so. */
+export async function stopNativeWorkflowMeasures(owner: string, generation: number): Promise<boolean> {
+  try {
+    if (!owner || owner !== authOwner() || generation !== authGeneration() || getMode() !== 'live') return false
+    retireWorkflowMeasures()
+    const reply = await call({owner}, {action: 'stop_workflow'})
+    return reply?.ok === true && keys(reply, ['protocol_version', 'owner', 'sessionId', 'ok', 'stopped']) &&
+      reply.stopped === true
+  } catch { return false }
 }
 
 /** Discovery advertises runtime support only. It neither creates a native grant nor reads a measure. */
@@ -128,17 +165,33 @@ export const nativeLocalMeasures: LocalMeasures = Object.freeze({
     if (!validScope(requested) || !localId(requested.measure_id) || !live()?.ids.has(requested.measure_id) ||
       !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || expiresAt > Date.now() + 31 * 86_400_000) return null
     const scope = Object.freeze({...requested})
-    const reply = await call(identity, {action: 'approve', scope, expiresAt})
-    return reply?.ok === true && keys(reply, ['protocol_version', 'owner', 'sessionId', 'ok', 'grant']) && token(reply.grant) ? reply.grant : null
+    const session = Object.freeze({...identity})
+    const active = scope.purpose === 'workflow' ? workflowMeasureWindow() : () => true
+    const reply = await call(session, {action: 'approve', scope, expiresAt}, active)
+    if (!active() || expiresAt <= Date.now() || reply?.ok !== true ||
+        !keys(reply, ['protocol_version', 'owner', 'sessionId', 'ok', 'grant']) || !token(reply.grant)) return null
+    if (scope.purpose === 'workflow') {
+      for (const [id, permit] of workflowPermits) if (permit.expiresAt <= Date.now()) workflowPermits.delete(id)
+      workflowPermits.set(reply.grant, {...session, scope, expiresAt})
+    }
+    return reply.grant
   },
   async read(identity: Identity, requested: MeasureScope, grant: string) {
     if (!validScope(requested) || !localId(requested.measure_id) || !token(grant)) return {coverage: 'denied'}
-    const reply = await call(identity, {action: 'read', scope: Object.freeze({...requested}), grant})
+    const scope = Object.freeze({...requested})
+    const permit = workflowPermits.get(grant)
+    const active = () => scope.purpose !== 'workflow' || !!permit && permit.expiresAt > Date.now() &&
+      workflowPermits.get(grant) === permit && matches(permit, identity, scope)
+    if (!active()) return {coverage: 'denied'}
+    const reply = await call(identity, {action: 'read', scope, grant}, active)
+    if (!active()) return {coverage: 'denied'}
     if (reply?.ok === true && keys(reply, ['protocol_version', 'owner', 'sessionId', 'ok', 'reading'])) return reply.reading
     return {coverage: reply?.reason === 'denied' ? 'denied' : 'unavailable'}
   },
   async remove(identity: Identity, requested: MeasureScope, grant: string, erase: boolean) {
     if (!validScope(requested) || !localId(requested.measure_id) || !token(grant) || typeof erase !== 'boolean') return false
+    const permit = workflowPermits.get(grant)
+    if (permit && matches(permit, identity, requested)) workflowPermits.delete(grant)
     const reply = await call(identity, {action: 'remove', scope: Object.freeze({...requested}), grant, erase})
     return reply?.ok === true && keys(reply, ['protocol_version', 'owner', 'sessionId', 'ok', 'removed']) && reply.removed === true
   },
@@ -155,4 +208,4 @@ export function subscribeNativeMeasures(listener: () => void): () => void {
     if (!observers.size && typeof document !== 'undefined') document.removeEventListener('visibilitychange', foreground)
   }
 }
-onAccountChange(() => { clear(); if (observers.size) void refreshNativeMeasures() })
+onAccountChange(() => { retireWorkflowMeasures(); clear(); if (observers.size) void refreshNativeMeasures() })
