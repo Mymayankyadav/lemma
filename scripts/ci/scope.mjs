@@ -12,7 +12,7 @@ import { CORE, INTEGRATION, checkTaskBase, finalCandidate, integrationHistory, t
 import { loadBoard, boardTaskFor, scopeFindings, CONTROL_REPO } from './board.mjs';
 
 const MAX_OPEN_PRS = 20; // v2.6 (Owner): was 12
-const MAX_PRS_PER_AGENT = 3; // v2.0: start the next item while CI checks the first; v2.6 (Owner): was 2
+const MAX_PRS_PER_AGENT = 20; // 19 Dec 2026 (Owner): lifted from 3 so core tasks can land as a stack; the 20-open total still applies
 const NEXT = 'NEXT.md';
 const CALIBRATION = 'ci/perf-calibration.md';
 
@@ -314,14 +314,14 @@ async function getText(path, ref) {
   } catch (e) { if (e instanceof GhError && e.status === 404) return ''; throw e; }
 }
 
-async function scopeContext(pr, files, board, boardError, historical = false, base = pr.base.sha) {
+export async function scopeContext(pr, files, board, boardError, historical = false, base = pr.base.sha, open = null) {
   const number = pr.number, cls = classifyTitle(pr.title);
   const next = files.some(f => f.filename === NEXT || f.previous_filename === NEXT) || cls.kind === 'item';
   const ctx = {
     board, boardError, number, pr,
     title: pr.title, body: pr.body || '', files,
     baseNext: next ? await getText(NEXT, base) : '', headNext: next ? await getText(NEXT, pr.head.sha) : '', createdAt: pr.created_at,
-    openPrs: historical ? [] : (await paginate(repoPath('/pulls?state=open'))).filter((p) => p.number !== number).map((p) => ({ number: p.number, body: p.body || '' })),
+    openPrs: historical ? [] : (open ?? await paginate(repoPath('/pulls?state=open'))).filter((p) => p.number !== number).map((p) => ({ number: p.number, body: p.body || '' })),
     protectedCfg: readJson('ci/protected.json'),
     existingFunctions: existingFunctionNames(), // from the checked-out BASE branch
     headSha: pr.head.sha,

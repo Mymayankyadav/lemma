@@ -27,6 +27,8 @@ export const FLAG_DEFAULTS = {
   driveTasks: false,
   /** OS-L68: enable workflow surfaces. Resource grants remain explicit. */
   workflows: false,
+  /** OS-L71: only verified installation modes may pick up scoped requests. */
+  workflowHosts: false,
   /** OS-L39: workspace links and Search can open the Android browser on Beta testing devices. */
   browserLinks: false,
   /** OS-L48: open links in Android's mini browser from the workspace. */
@@ -35,6 +37,8 @@ export const FLAG_DEFAULTS = {
   phoneDataEntry: false,
   /** OS-L49: desktop Open beside, iPad link hint and floating study views. */
   popOut: false,
+  /** OS-L75: approved habit measures. Source consent is always separate. */
+  habitGoals: false,
   /** N261: Money is Build work. Each capability needs its own release qualification. */
   money: false,
   moneySupplies: false,
@@ -133,8 +137,9 @@ export const FLAG_DEFAULTS = {
 /** Beta testing devices get features in Build. */
 const betaDefaults = {...FLAG_DEFAULTS, aiInbox:true, v8Look:true, v12Look:true, reader:true, researchRuns:true, driveTasks:true, browserLinks:true, miniBrowser:true, phoneDataEntry:true, popOut:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
 
-Object.assign(betaDefaults, {workflows:true});
+Object.assign(betaDefaults, {workflows:true, workflowHosts:true});
 export type FlagName = keyof typeof FLAG_DEFAULTS;
+Object.assign(betaDefaults, {habitGoals:true});
 Object.assign(betaDefaults, {universalSearch:true});
 Object.assign(betaDefaults, {customViews:true});
 

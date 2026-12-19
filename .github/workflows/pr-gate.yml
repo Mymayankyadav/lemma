@@ -22,8 +22,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pr-gate-${{ github.event.pull_request.number || inputs.pr || github.ref }}
-  cancel-in-progress: true
+  # A new integration head must leave all earlier focused slots running.
+  group: pr-gate-${{ github.event.pull_request.number || inputs.pr || github.ref }}-${{ github.head_ref == 'integration/lemma' && github.base_ref == 'main' && github.event.pull_request.head.sha || 'normal' }}
+  cancel-in-progress: ${{ !(github.head_ref == 'integration/lemma' && github.base_ref == 'main') }}
 env:
   LEMMA_PERF: 'off'
   CORE_FINAL: ${{ github.event_name == 'pull_request' && github.head_ref == 'integration/lemma' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
@@ -39,6 +40,7 @@ jobs:
       pull-requests: read
       checks: read
     outputs:
+      final: ${{ env.CORE_FINAL }}
       # v2.0: reuse=true when only CURRENT.md / NEXT.md changed since the PR's last green fast-gate, or (v2.1) when the
       # PR's own changes are identical and the rest came from main; every test job below is then skipped and fast-gate
       # passes on that earlier result (scripts/ci/reuse.mjs).
@@ -107,6 +109,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check core CI planning and proof rules
+        run: node --test scripts/ci/test/*.mjs
       - run: npx tsc -b
       - name: Build the full integration
         if: env.CORE_FINAL == 'true'
@@ -143,9 +147,29 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  core-final-focus:
+    needs: [changes, typecheck-lint, unit-affected, sql]
+    # A test failure is a result. Finish collecting evidence on the same
+    # attempt even if the final gate must stay red. Never run on a bad plan.
+    if: >-
+      always() && !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.final == 'true' &&
+      (needs.typecheck-lint.result == 'success' || needs.typecheck-lint.result == 'failure') &&
+      (needs.unit-affected.result == 'success' || needs.unit-affected.result == 'failure') &&
+      (needs.sql.result == 'success' || needs.sql.result == 'failure')
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      actions: read
+      issues: read
+    uses: ./.github/workflows/core-focused.yml
+    with:
+      final: true
+
   smoke-e2e:
-    needs: changes
-    if: needs.changes.outputs.reuse != 'true'
+    needs: [changes, core-final-focus]
+    if: needs.changes.outputs.reuse != 'true' && always() && !cancelled() && needs.changes.result == 'success' && (needs.changes.outputs.final != 'true' || needs.core-final-focus.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -176,8 +200,8 @@ jobs:
           retention-days: 7
 
   e2e-affected:
-    needs: changes
-    if: needs.changes.outputs.e2e_selected == 'true'
+    needs: [changes, core-final-focus]
+    if: needs.changes.outputs.e2e_selected == 'true' && always() && !cancelled() && needs.changes.result == 'success' && (needs.changes.outputs.final != 'true' || needs.core-final-focus.result == 'success')
     name: e2e-affected-${{ matrix.shard }}-of-${{ needs.changes.outputs.e2e_total }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -265,6 +289,10 @@ jobs:
           ln -s "$harness/node_modules/@electric-sql/pglite" node_modules/@electric-sql/pglite
           ln -s "$harness/node_modules/pg" node_modules/pg
           node --input-type=module -e "await import('@electric-sql/pglite'); await import('pg')"
+      - name: Prepare the pinned Life embedding database image
+        if: needs.changes.outputs.sql == 'true'
+        timeout-minutes: 3
+        run: node scripts/ci/sql-image.mjs
       - name: SQL tests (all blocking scripts; the timing check notif1b-stress runs in perf-report)
         if: needs.changes.outputs.sql == 'true'
         shell: bash
@@ -295,15 +323,15 @@ jobs:
           retention-days: 7
 
   ui-audit:
-    needs: changes
-    if: needs.changes.outputs.reuse != 'true'
+    needs: [changes, core-final-focus]
+    if: needs.changes.outputs.reuse != 'true' && always() && !cancelled() && needs.changes.result == 'success' && (needs.changes.outputs.final != 'true' || needs.core-final-focus.result == 'success')
     uses: ./.github/workflows/ui-audit.yml
     with:
       base-ref: ${{ github.event.pull_request.base.sha || format('origin/{0}', inputs.base || 'main') }}
 
   fast-gate:
     name: fast-gate
-    needs: [changes, typecheck-lint, unit-affected, smoke-e2e, e2e-affected, sql, ui-audit]
+    needs: [changes, typecheck-lint, unit-affected, smoke-e2e, e2e-affected, sql, ui-audit, core-final-focus]
     # skipped as a whole (not failed) when `changes` was skipped for want of the ready label
     if: always() && needs.changes.result != 'skipped'
     runs-on: ubuntu-latest
@@ -321,7 +349,7 @@ jobs:
           else
             must='["changes","typecheck-lint","smoke-e2e","ui-audit"]'
             if [ "$CORE_FINAL" = true ]; then
-              must=$(jq -c '. + ["unit-affected","sql"]' <<< "$must")
+              must=$(jq -c '. + ["unit-affected","sql","core-final-focus"]' <<< "$must")
             fi
             case "$(jq -r '.changes.outputs.e2e_selected' <<< "$NEEDS")" in
               true) must=$(jq -c '. + ["e2e-affected"]' <<< "$must") ;;

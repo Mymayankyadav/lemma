@@ -1,5 +1,6 @@
 // CORE-ROUTE. This module only reads public PR, commit and tree data. The trusted
 // callers select the route from live refs, never a PR checkbox or a label.
+import { FOCUS_MARKER, earlierFinals, taskRounds, threeRounds } from './focused-proof.mjs';
 import { api, paginate, parseLine1, repoPath } from './gh.mjs';
 import { boardTaskFor, commitTrailers, orderApprovals, scopeFindings } from './board.mjs';
 import { matchesAny, stripFooter, validAgentName } from './lib.mjs';
@@ -18,7 +19,12 @@ const requireProof = (ok, msg) => { if (!ok) throw new Error(msg); };
 export const finalCandidate = p => p?.head?.ref === INTEGRATION || p?.title === FINAL_TITLE;
 
 export function taskIdentity(p, board) {
-  if (!p || !native(p) || p.base.ref !== INTEGRATION || !/^task\/.+/.test(p.head.ref)) return null;
+  return p?.base?.ref === INTEGRATION ? taskBranchIdentity(p, board) : null;
+}
+
+// A verified task branch can be a preview level. Only taskIdentity admits a landing.
+export function taskBranchIdentity(p, board) {
+  if (!p || !native(p) || !/^task\/.+/.test(p.head.ref)) return null;
   const id = boardTaskFor(p.number, p.title, board)?.id;
   const task = board?.[id];
   const line = parseLine1(p.body);
@@ -179,7 +185,7 @@ function direct(c) {
 
 // The aggregate result alone cannot prove the full suite. Match the immutable
 // PR number/head step in the plan and every member of one completed attempt.
-export async function fullCycle(number, head, many = list) {
+export async function fullCycle(number, head, many = list, focus = null) {
   if (!Number.isSafeInteger(number) || !SHA.test(head)) return null;
   const runs = await many(`/actions/runs?head_sha=${head}&event=pull_request`, 'workflow_runs');
   const run = runs.filter(r => r.workflow_id === 406408827 && r.head_sha === head &&
@@ -187,10 +193,16 @@ export async function fullCycle(number, head, many = list) {
   if (!run || !Number.isSafeInteger(run.id) || !(run.run_attempt > 0) ||
       run.path !== '.github/workflows/pr-gate.yml' || !core(run.repository) || !core(run.head_repository) ||
       run.status !== 'completed' || !['success','failure','timed_out'].includes(run.conclusion)) return null;
+  if (focus && !await earlierFinals(number,head,runs,run.id,many)) return null;
   const jobs = await many(`/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, 'jobs');
   const matrix = Array.from({length:16}, (_,i) => `e2e-affected-${i+1}-of-16`);
   const ui = Array.from({length:4}, (_,i) => `ui-audit / chromium UI gates (${i+1}/4)`);
   const required = ['changes','typecheck-lint','unit-affected','smoke-e2e','sql','fast-gate', ...matrix, ...ui];
+  const proof = focus && threeRounds({number,head,role:'final',body:focus.body,run,jobs});
+  // A failed focused run withholds the full suite. It cannot authorize an
+  // integration repair. Post-sync cycles need three passes and every suite.
+  if (focus && proof?.state !== 'green') return null;
+  const suites = new Set(['smoke-e2e',...matrix,...ui]);
   const selected = [];
   for (const name of required) {
     const rows = jobs.filter(j => j.name === name);
@@ -198,6 +210,15 @@ export async function fullCycle(number, head, many = list) {
     if (rows.length !== 1 || job.run_id !== run.id || job.run_attempt !== run.run_attempt ||
         job.head_sha !== head || job.status !== 'completed' ||
         !['success','failure','timed_out'].includes(job.conclusion)) return null;
+    if (proof) {
+      if (suites.has(name) || name === 'fast-gate') {
+        if (!(Date.parse(job.started_at) >= proof.end)) return null;
+      } else {
+        if (!(Date.parse(job.started_at) <= Date.parse(job.completed_at) &&
+            Date.parse(job.completed_at) <= proof.from)) return null;
+        if (name === 'changes' && job.conclusion !== 'success') return null;
+      }
+    }
     selected.push(job);
   }
   if (selected[0].conclusion !== 'success' || !selected[0].steps?.some(s =>
@@ -259,7 +280,7 @@ export async function integrationHistory(p, board, replay, protectedPaths, get =
       lastMain = await mainSync(c, previous, lastMain, p.base.sha, h, protectedPaths);
     } else if (!matches.length) {
       requireProof(tasks.size && direct(c) && !rows.some(r => r.head?.sha === c.sha || r.merge_commit_sha === c.sha) &&
-        await fullCycle(p.number, previous, many), 'A repair requires the exact Agent and a completed full cycle on its parent.');
+        await fullCycle(p.number, previous, many, (await h.files(previous)).has(FOCUS_MARKER) ? {} : null), 'A repair requires the exact Agent and a completed full cycle on its parent.');
       await repair(c, previous, tasks, board, protectedPaths, replay, h, get);
     } else {
       requireProof(lastMain !== INITIAL && (await h.files(lastMain)).has('scripts/ci/core-route.mjs') &&
@@ -283,6 +304,11 @@ export async function integrationHistory(p, board, replay, protectedPaths, get =
       const checks = await many(`/commits/${task.head.sha}/check-runs?filter=all`, 'check_runs');
       const states = coreChecks(checks, task.head.sha, headAt, merged);
       for (const name of ['fast-gate', 'scope']) requireProof(states[name] === 'success', 'Missing original green ' + name + '.');
+      // Historical landings before the approved rules sync are immutable.
+      // Every task after that sync needs all three original steps before merge.
+      if ((await h.files(previous)).has(FOCUS_MARKER)) {
+        requireProof(await taskRounds(task,checks,headAt,merged,many), 'Missing original three focused passes.');
+      }
       const files = await many(`/pulls/${task.number}/files`);
       const error = taskFiles(task, files, board[id], id);
       requireProof(!error, error);
