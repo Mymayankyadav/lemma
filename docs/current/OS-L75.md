@@ -97,3 +97,35 @@ the total to 57 passing tests across seven files on each of three runs.
 Each run also passed the three Node tests, all 23 measures SQL assertions
 after 357 non-storage migrations and both Money SQL suites.
 Published-head CI and owner checks on an integrated device remain outstanding.
+
+## Native application consumer
+
+The public `approveMeasure` entry point now resolves the actual Android
+`LemmaLife.localMeasure` promise method when a local source has no explicit
+host override. Existing goal, workflow and widget callers keep their exact
+scope and separate owner action. Discovery does not approve or read a source.
+The shared platform port requires the trusted top-level app origin, an Android
+native runtime and the advertised promise method. Web, demo, disabled and
+unsupported hosts report unavailable.
+
+Protocol version 1 carries the current owner and session on every availability,
+approval, read and removal request. Replies must match that identity and their
+exact envelope. The adapter rechecks the account generation, first-party session
+and original transport around asynchronous work. Capability discovery expires
+after 30 seconds; no reading is cached. The existing broker validates returned
+aggregate coverage, freshness, unit and projection. Android still owns exact
+source selection, native consent, retention, platform permission and revocation.
+Source removal remains usable after a feature is disabled or the same owner's
+session refreshes. It creates no replacement read permission.
+
+The first full typecheck found TS2454 in the discovery task's self-reference.
+An independent lane diagnosed the immediate async body and the correction
+defers it through a promise continuation, preserving the account and pending
+task guards. The raw first failure is retained with the packet evidence.
+The corrected feature passed `node_modules/.bin/tsc -b`, contract generation
+and lint over 3,947 files. Three consecutive focused runs passed 79 tests in
+ten files, adding the real native header gate, platform port and phone-data
+tests to the previous focused set. The default public entry point is covered
+through availability, approval, aggregate reading and removal without a test
+host override. Native Android linkage and published-head CI remain outstanding;
+these checks do not claim an integrated APK or a device run.

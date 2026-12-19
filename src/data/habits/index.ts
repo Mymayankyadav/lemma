@@ -6,6 +6,7 @@ import {authGeneration, authOwner} from '../authBoundary'
 import {getMode} from '../mode'
 import {getMoneyOwnerSession} from '../money/session'
 import {measures, validAlias, validDay, validScope, type MeasureScope} from './registry'
+import {nativeLocalMeasures, refreshNativeMeasures} from './native'
 
 export {measures, type MeasureScope} from './registry'
 
@@ -58,7 +59,8 @@ function blocked(spec: HabitMeasureDescriptor, host: MeasureHost): Blocked | nul
 
 /** Discovery does not authorize a read or manufacture coverage for a missing adapter. */
 export function listMeasures(host: MeasureHost = {}): HabitMeasureDescriptor[] {
-  return Object.values(measures).map(spec => ({...spec, coverage: blocked(spec, host)?.coverage ?? 'denied'}))
+  const resolved = host.local ? host : {...host, local: nativeLocalMeasures}
+  return Object.values(measures).map(spec => ({...spec, coverage: blocked(spec, resolved)?.coverage ?? 'denied'}))
 }
 
 function project(raw: unknown, scope: MeasureScope): MeasureReading {
@@ -91,14 +93,22 @@ export async function approveMeasure(
   if (!validScope(scope) || !Number.isSafeInteger(expiresAt) ||
     expiresAt <= Date.now() || expiresAt > Date.now() + 31 * dayMs) return deny()
   const spec = measures[scope.measure_id]
-  const stop = blocked(spec, host)
-  if (stop) return deny(stop)
+  if (!enabled()) return deny(unavailable)
   const generation = authGeneration()
   const owner = authOwner()
   if (!owner) return deny()
   const local = spec.required_grant !== 'owner'
-  const device = host.local
   const current = () => generation === authGeneration() && owner === authOwner()
+  // All real consumers already use this confirmed-scope entry point. Resolve the native host
+  // here instead of requiring each screen or renderer to install an unrelated adapter.
+  if (local && !host.local) {
+    await refreshNativeMeasures()
+    if (!current()) return deny()
+    host = {...host, local: nativeLocalMeasures}
+  }
+  const stop = blocked(spec, host)
+  if (stop) return deny(stop)
+  const device = host.local
   let sessionId: string
   let grant: string
   try {
