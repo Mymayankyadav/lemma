@@ -68,3 +68,43 @@ The third packet preserves the owner-controls head `547e5bf13629e07b64dc69051459
 The merged verification uses the three owner-control suites above, the full TypeScript build, generated contracts and lint. The local database harness uses the installed disposable PGlite module. Two-connection lock contention and backend termination remain with isolated PostgreSQL in CI.
 
 On the merged source, each of three consecutive runs passed 143/143 unit cases, 25/25 Node cases and 118/118 PGlite assertions with 358 non-storage migrations and ACL checks. The generator, full TypeScript build and lint over 3,949 files exited 0. Before the first test run, an external shell helper was extended while its previous version was executing. The wrapper exited 127 after its three successful build checks. The focused suites then ran through a fixed, hashed copy of the same commands. No application or assertion changed.
+
+## Signed Android handoff
+
+The 19 December carry uses the existing Life first-party device endpoint and Drive P-256 transport. The server resolves Main from the authenticated task and verifies the current Android enrollment, capability, owner-signed session, Personal tab and generation. It compiles the stored revision with OS-L69 and returns exact program bytes plus a SHA-256 digest. A lease stays with one device, browser session and tab version. The service role never travels to the phone.
+
+An explicit `workflow_start_inputs` call creates a manual run and privately records one bounded set of fresh typed values in the same transaction. Only the signed claim for that session can obtain them. A first transition or Stop clears the values. An unused snapshot stops authorizing access after at most five minutes and is cleared on subsequent signed access or task deletion. History, events, and assignment telemetry contain opaque handles. Existing reference-only and workspace starts never become phone grants.
+
+A calendar alarm is a hint. The server derives the slot from the owner-enabled immutable revision, calendar zone and permitted window. Only supported empty-input plans can start this way. A typed plan reports `needs_input`. The current owner controls, device capability and grants are checked on each call. Notification eligibility uses the existing live reminder preference and quiet-hour calculation. Android still checks its own opt-in and OS permissions.
+
+A file write requires an existing approved Drive grant, the exact current destination version, and the next uploaded candidate offered by Main. A tab or workspace grant named in a plan uses `g` followed by its actual Drive grant reference. The phone can stage one owner-selected document argument, classify the Personal tab, then use the existing native signer to approve the bound candidate digest. Only the independent workspace manager using the existing byte-verifying admission path can commit that version. A confirmed result links its immutable admitted version and actual receipt. A signed reconciliation retrieves the fact without repeating dispatch. Losing the lease, grant, generation, current version, capability, or approval blocks admission. No manager or staged bytes means no write capability.
+
+This path does not generate document bytes from a transform, grant a browser action, or implement arbitrary effects. Unsupported programs stay unavailable. The live host and first-party phone handoffs remain separate. The current native device and platform checks remain integration work.
+
+### Native verification on published integration
+
+The authored checkpoint `19eaf5b8c230588cc011e16a47f931c43ed3b56a` follows the L69 compiler merge. The subsequent true merge `b1b804bf60125b9d1e344fb3b69c0a96a9301867` includes published Core `2dcbdda7c531df3146944c8545c5a9346e7dd51c`. All checks below used the installed offline tools with a shared build lock and workspace temporary directory.
+
+- `node contracts/generate.mjs --check`, `node scripts/ci/lint.mjs` (3,971 files), and `node_modules/.bin/tsc -b` passed.
+- `node_modules/.bin/tsc --strict --noEmit --skipLibCheck --allowImportingTsExtensions --target ESNext --module ESNext --moduleResolution Bundler supabase/functions/mcp/drive/owner-statements.ts tests/unit/workflows/os-l70-store.test.ts src/vite-env.d.ts --jsx react-jsx src/data/adaptive/shared.d.ts` passed. The initial standalone command omitted the project's JSX option and existing adaptive declarations. It reported TS6142 on Toast and TS7016 on fsrs.js. Independent review confirmed the missing compiler inputs. No application guard, ambient type, or assertion was changed for this error.
+- `node tests/mcp/sql/os-l70-workflows.mjs` passed 261 assertions in each of three runs with 359 non-storage migrations and ACL checks. The signed route uses transient synthetic keys, owner and OAuth denial cases, and actual SQL tables and functions. Fixtures include session changes, grants, replay, late controls, slot identity, a staged file, classified decision, separate manager admission, confirmed reconciliation and account deletion.
+- `node_modules/.bin/vitest run tests/unit/workflows/{os-l69-interpreter,os-l70-store}.test.ts tests/unit/contracts/{os-l68-workflow-plan,osl1-contracts,os-l63-drive-task,os-l64-security}.test.ts tests/unit/flags.test.ts` passed 171 cases in seven files in each of three runs.
+- `node --import tsx --test tests/mcp/drive/{workflow-phone,workflows,records,decisions,workspace,events}.test.mjs tests/node/account-delete-drive.test.mjs` passed 50 cases in each of three runs. The shared Android approval fixture pins the 558-byte statement SHA-256 `c88f7a3a50a7517035568e916139933f1063b9fc475a15df29b07f36f66bd5b9`. Synthetic signed context, initial lease and due-slot receipts were also captured for Android interoperability.
+
+The SQL harness simulates Storage object metadata. The workspace tests exercise byte checks with synthetic storage. Real multi-connection PostgreSQL races and backend interruption belong to CI. Live device enrollment, alarm delivery, lock and takeover, manager upload, accessibility and actual storage admission still require integrated beta verification. No production account or service credential was used.
+
+### Landed workflow language and compiler
+
+The native head `5268dfdd7decd2de464ee39ff34a25967818206c` now includes
+Core `d004d231557ac530787bf26eb9b31aa9cf703e71` through merge
+`8c846140463e1707ab217f5c18a8c08519089f78`. Both branches contained the same
+workflow plan declaration in `contracts/manifest.json`. The resolution
+kept one plan entry and the existing advance entry. The resulting tree
+was byte-identical to the native head. The compiler carry
+`aa61e79009f02117489276dde834a7d5e676a2f1` then changed only its own task record.
+
+The commands in the preceding verification section passed again on
+this source. All three rounds passed 171 unit tests, 50 Node tests and
+261 SQL assertions with 359 migrations per round. Contract generation,
+the project and standalone TypeScript checks, lint of 3,971 files and
+diff checks also passed. No permissions, flags or deployment gates changed.

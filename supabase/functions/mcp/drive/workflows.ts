@@ -2,7 +2,7 @@ import schema from '../../../../contracts/v3/workflow-advance.schema.json' with 
 import type { WorkflowAdvance, WorkflowCheckpoint } from '../../../../src/contracts/index.ts'
 import type { LifeDatabase } from '../life-gateway.ts'
 import type { OAuthCaller } from '../life-profile.ts'
-import { isObject, matchesInput, uuid, type InputSchema } from '../life-schema.ts'
+import { isObject, matchesInput, uuid, type JsonObject, type InputSchema } from '../life-schema.ts'
 import { driveCaller, driveRpc, requireDriveMember } from './records.ts'
 import { driveRef, isDriveRef } from './refs.ts'
 
@@ -33,20 +33,23 @@ function delivery(row: unknown) {
 
 /** The authenticated adapter supplies task and binding separately from any
  * worker payload. No direct rows, agent invocation or Inbox lease is exposed. */
-export function workflowWorker(db: LifeDatabase, caller: OAuthCaller, task: string, binding: string, signal: AbortSignal) {
+type SignedRelay = {action:'workflow_claim'|'workflow_advance';relay:()=>Promise<unknown>}
+export function workflowWorker(db: LifeDatabase, caller: OAuthCaller | SignedRelay, task: string, binding: string, signal: AbortSignal) {
   driveRef(binding)
-  async function authorize() {
+  async function invoke(action: SignedRelay['action'], args: JsonObject) {
+    if ('relay' in caller) {
+      if (caller.action !== action) throw new Error('Workflow operation mismatch')
+      return caller.relay()
+    }
     await requireDriveMember(db, caller, task, signal, ['main'])
-    return driveCaller(caller, task)
+    return driveRpc(db, action, {...driveCaller(caller, task), ...args}, signal)
   }
 
   return {
     async claim(run: string, epoch: number) {
       identifier(run)
       if (!int(epoch)) throw new Error('Invalid workflow epoch')
-      const row = await driveRpc(db, 'workflow_claim', {
-        ...await authorize(), p_run: run, p_binding: binding, p_epoch: epoch,
-      }, signal)
+      const row = await invoke('workflow_claim', { p_run: run, p_binding: binding, p_epoch: epoch })
       if (row === null) return null
       if (!isObject(row) || row.run_id !== run || row.epoch !== epoch || row.binding_id !== binding ||
         !int(row.version) || !int(row.revision) || row.revision === 0 ||
@@ -56,7 +59,12 @@ export function workflowWorker(db: LifeDatabase, caller: OAuthCaller, task: stri
         !matchesInput(checkpointShape, row.checkpoint) || !Array.isArray(row.pending)) {
         throw new Error('Invalid workflow lease')
       }
+      if ('relay' in caller && (!isObject(row.inputs) || Object.values(row.inputs).some(value =>
+        !(typeof value === 'string' && value.length <= 512 || typeof value === 'boolean' || Number.isFinite(value))))) {
+        throw new Error('Invalid input snapshot')
+      }
       return {
+        ...('relay' in caller ? {inputs:row.inputs} : {}),
         run_id: run, plan_id: row.plan_id, binding_id: binding, revision: row.revision, version: row.version, epoch,
         lease_id: identifier(row.lease_id), lease_until: row.lease_until, deadline: row.deadline,
         checkpoint: row.checkpoint as WorkflowCheckpoint, pending: row.pending.map(delivery),
@@ -66,7 +74,7 @@ export function workflowWorker(db: LifeDatabase, caller: OAuthCaller, task: stri
       if (!matchesInput(advanceShape, value)) throw new Error('Invalid workflow transition')
       const batch = structuredClone(value) as WorkflowAdvance
       if (batch.binding_id !== binding) throw new Error('Workflow binding mismatch')
-      const row = await driveRpc(db, 'workflow_advance', { ...await authorize(), p_batch: batch }, signal)
+      const row = await invoke('workflow_advance', { p_batch: batch })
       if (!isObject(row) || row.run_id !== batch.run_id || row.epoch !== batch.epoch ||
           row.version !== batch.expected_version + 1 || row.event_id !== batch.event_id ||
           !Array.isArray(row.deliveries) || row.deliveries.length !== batch.requests.length) {
