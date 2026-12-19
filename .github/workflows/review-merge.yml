@@ -12,7 +12,7 @@ on:
   issue_comment:
     types: [created]
   workflow_run:
-    workflows: ['PR gate', 'scope']
+    workflows: ['PR gate', 'scope', 'Core focused runs']
     types: [completed]
   # v4.3 (Mayank, 7 Dec 2026): backstop sweep of every waiting PR (`ready` or `needs-review`). Incidents that CI closes
   # with GITHUB_TOKEN (signature reconcile, deploy recovery) start no workflow, so an approved PR could stay frozen.
