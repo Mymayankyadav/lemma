@@ -12,7 +12,7 @@ import { CORE, INTEGRATION, checkTaskBase, finalCandidate, integrationHistory, t
 import { loadBoard, boardTaskFor, scopeFindings, CONTROL_REPO } from './board.mjs';
 
 const MAX_OPEN_PRS = 20; // v2.6 (Owner): was 12
-const MAX_PRS_PER_AGENT = 3; // v2.0: start the next item while CI checks the first; v2.6 (Owner): was 2
+const MAX_PRS_PER_AGENT = 20; // 19 Dec 2026 (Owner): lifted from 3 so core tasks can land as a stack; the 20-open total still applies
 const NEXT = 'NEXT.md';
 const CALIBRATION = 'ci/perf-calibration.md';
 
