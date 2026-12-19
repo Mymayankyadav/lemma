@@ -6,7 +6,7 @@ import {authGeneration, authOwner} from '../authBoundary'
 import {getMode} from '../mode'
 import {getMoneyOwnerSession} from '../money/session'
 import {measures, validAlias, validDay, validScope, type MeasureScope} from './registry'
-import {nativeLocalMeasures, refreshNativeMeasures} from './native'
+import {nativeLocalMeasures, refreshNativeMeasures, workflowMeasureWindow} from './native'
 
 export {measures, type MeasureScope} from './registry'
 
@@ -98,7 +98,8 @@ export async function approveMeasure(
   const owner = authOwner()
   if (!owner) return deny()
   const local = spec.required_grant !== 'owner'
-  const current = () => generation === authGeneration() && owner === authOwner()
+  const active = local && scope.purpose === 'workflow' ? workflowMeasureWindow() : () => true
+  const current = () => active() && generation === authGeneration() && owner === authOwner()
   // All real consumers already use this confirmed-scope entry point. Resolve the native host
   // here instead of requiring each screen or renderer to install an unrelated adapter.
   if (local && !host.local) {
