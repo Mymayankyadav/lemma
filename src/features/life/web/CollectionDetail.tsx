@@ -1,4 +1,5 @@
 import {ArrowDown, ArrowUp, BookOpenCheck, Check, Circle, Download, ExternalLink, GripVertical, Trash2} from 'lucide-react';
+import {v12On} from '../../../ui/v12/flag';
 import {useEffect, useRef, useState, type PointerEvent} from 'react';
 import {lifeHttpUrl} from '../../../data/life/prefill';
 import {Banner, IconButton, ListRow, useUndo} from '../../../ui/v8';
@@ -125,10 +126,15 @@ export function CollectionDetail({collection, demo, offline, back}: {collection:
     if (dx >= 8 && dx > Math.abs(event.clientY - point.y) * 1.3) blockLinkClick.current = point.position;
   }
 
-  return <LifePanel page="web" label="Web collection" onBack={back} actions={[
-    {label: 'Export CSV', icon: <Download/>, onClick: () => exportCollection(collection)},
-  ]}>
-    <h2 className="life-v8-title">{collection.title}</h2>
+  // V12 (frame life-web-collection): the collection names the bar over "Web", and Export CSV sits in its menu.
+  const v12 = v12On();
+  const exportAction = {label: 'Export CSV', icon: <Download/>, onClick: () => exportCollection(collection)};
+  return <LifePanel page="web" label="Web collection" onBack={back} title={collection.title} parent="Web"
+    actions={v12 ? [] : [exportAction]} menu={v12 ? [exportAction] : undefined} menuLabel="Collection actions">
+    {v12 ? <header className="life-v12-head">
+      <p className="v12-kicker">Life · Web collection</p>
+      <p className="v12-support">Open a related reading or review its preparation status.</p>
+    </header> : <h2 className="life-v8-title">{collection.title}</h2>}
     {offline && <Banner kind="offline" detail="Showing your last loaded collection."/>}
     <section className="life-v8-group" aria-labelledby="life-saved-references">
       <h3 id="life-saved-references">Saved references</h3>

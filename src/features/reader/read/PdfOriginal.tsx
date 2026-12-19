@@ -4,9 +4,44 @@ import {AnnotationType, getDocument, GlobalWorkerOptions, TextLayer} from 'pdfjs
 import type {PageViewport, PDFDocumentProxy, PDFPageProxy} from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import {useStudyLookupAvailable} from '../../mini/studyLookup';
+import {restorePassageText} from '../ask/anchors';
+import type {Passage} from '../ask/model';
 import './pdfText.css';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
+
+/** Recreate the original selectable text even when Ask has replaced the PDF pane. */
+export async function readPdfPassage(loadUrl: () => Promise<string | null>, passage: Passage, signal: AbortSignal) {
+  const number = passage.anchor.page;
+  if (!number) return null;
+  const url = await loadUrl();
+  signal.throwIfAborted();
+  if (!url) return null;
+  const task = getDocument({url, useSystemFonts: true, disableRange: true});
+  const cancel = () => {void task.destroy().catch(() => {});};
+  signal.addEventListener('abort', cancel, {once: true});
+  try {
+    const pdf = await task.promise;
+    if (number > pdf.numPages) return null;
+    const page = await pdf.getPage(number);
+    const content = await page.getTextContent();
+    signal.throwIfAborted();
+    const root = document.createElement('div');
+    const pane = root.appendChild(document.createElement('div'));
+    pane.className = 'textLayer';
+    pane.dataset.readerPassage = 'original';
+    pane.dataset.readerPage = String(number);
+    // PDF.js creates a selectable span for each nonempty text item. Preserve
+    // those boundaries so saved offsets use the same spaces as a selection.
+    for (const item of content.items) {
+      if ('str' in item && item.str) pane.appendChild(document.createElement('span')).textContent = item.str;
+    }
+    return restorePassageText(root, passage) ?? null;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    await task.destroy();
+  }
+}
 
 type PageProps = {
   loadUrl: () => Promise<string | null>;

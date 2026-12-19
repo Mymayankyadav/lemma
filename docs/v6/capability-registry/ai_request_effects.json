@@ -1,0 +1,48 @@
+{
+  "table": "ai_request_effects",
+  "version": 1,
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F11 Part K SQL commands and the ai_intake connector tool (settings flag aiIntake, default off); no direct MCP table access",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "request_id": {
+      "classification": "derived",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F11 Part K SQL commands and the ai_intake connector tool (settings flag aiIntake, default off); no direct MCP table access",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "effect": {
+      "classification": "derived",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F11 Part K SQL commands and the ai_intake connector tool (settings flag aiIntake, default off); no direct MCP table access",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "undo_until": {
+      "classification": "derived",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F11 Part K SQL commands and the ai_intake connector tool (settings flag aiIntake, default off); no direct MCP table access",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "undone_at": {
+      "classification": "derived",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F11 Part K SQL commands and the ai_intake connector tool (settings flag aiIntake, default off); no direct MCP table access",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F11 Part K SQL commands and the ai_intake connector tool (settings flag aiIntake, default off); no direct MCP table access",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    }
+  }
+}

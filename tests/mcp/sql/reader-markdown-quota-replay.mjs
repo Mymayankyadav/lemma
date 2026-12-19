@@ -112,13 +112,17 @@ try {
       const first = db.db.transaction(async connection => {
         await connection.query('set local role service_role');
         const receipt = await write(connection, requestId);
-        ready.resolve();
+        ready.resolve((await connection.query('select pg_backend_pid() as pid')).rows[0].pid);
         await release.promise;
         return receipt;
       });
-      await Promise.race([ready.promise, first]);
+      const writer = await Promise.race([ready.promise, first]);
       const second = db.db.transaction(async connection => {
-        await connection.query('set local role service_role');
+        // The Markdown RPC runs as the service role. The direct slot store
+        // uses the same local database role as slotStore(db.q) above. A plain
+        // cluster-wide test service_role can reject that insert before it
+        // reaches the final-slot conflict, unlike the deployed receipt store.
+        if (contender !== 'arxiv') await connection.query('set local role service_role');
         pid.resolve((await connection.query('select pg_backend_pid() as pid')).rows[0].pid);
         if (contender === 'arxiv') {
           return reserveImport(slotStore(async (query, args) => (await connection.query(query, args)).rows), race.owner);
@@ -129,7 +133,7 @@ try {
         const backend = await Promise.race([pid.promise, second]);
         let blocked = false;
         for (let attempt = 0; attempt < 250 && !blocked; attempt++) {
-          blocked = await db.value('select cardinality(pg_blocking_pids($1)) > 0 as value', [backend]);
+          blocked = await db.value('select $2::int = any(pg_blocking_pids($1)) as value', [backend, writer]);
           if (!blocked) await delay(20);
         }
         assert(blocked, contender + ' contender must wait for the first writer');

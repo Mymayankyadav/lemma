@@ -1,28 +1,35 @@
+import privateContract from '../../../contracts/v2/private-companion.schema.json' with {type:'json'};
+import messageContract from '../../../contracts/v2/owner-message.schema.json' with {type:'json'};
 import captureContract from '../../../contracts/v2/owner-capture.schema.json' with {type:'json'};
 import mediaContract from '../../../contracts/v2/media-info.schema.json' with {type:'json'};
 import turnContract from '../../../contracts/v2/handoff-turn.schema.json' with {type:'json'};
 import viewStepContract from '../../../contracts/v2/browser-view-step.schema.json' with {type:'json'};
 import {validateOwnerCaptureSemantics} from '../../../contracts/v2/owner-capture.validate.ts';
-import type {HandoffTurnV2,MediaInfoV2,OwnerCaptureV2} from '../../../src/contracts/index.ts';
+import {companionTabsSemantics} from '../../../contracts/v2/companion-turn.validate.ts';
+import type {CompanionNoAnswerV2,HandoffTurnV2,MediaInfoV2,OwnerCaptureImageV2,OwnerCaptureV2,OwnerMessageV2} from '../../../src/contracts/index.ts';
 import {browserContractSchemas} from './browser-contract-schema.ts';
-import {matchesInput,type InputSchema} from './life-schema.ts';
+import {isObject,matchesInput,type InputSchema} from './life-schema.ts';
 
-const inline = browserContractSchemas([captureContract,mediaContract,turnContract,viewStepContract]);
+const inline = browserContractSchemas([captureContract,mediaContract,turnContract,viewStepContract,messageContract,privateContract]);
+const privateSchema = inline(privateContract as unknown as InputSchema,privateContract.$id);
+export const validPrivateCompanionUploadShape = (wire: unknown) => matchesInput(privateSchema,wire);
 const captureSchema = inline(captureContract as InputSchema,captureContract.$id);
 const mediaSchema = inline(mediaContract as InputSchema,mediaContract.$id);
 const turnSchema = inline(turnContract as InputSchema,turnContract.$id);
+const messageSchema = inline(messageContract as InputSchema,messageContract.$id);
+const noAnswerSchema = inline(messageContract.$defs.NoAnswer as InputSchema,messageContract.$id);
 const timestamp: InputSchema = {type:'string',format:'date-time'};
 const turnFields = ['question','capture_ids','url','title'] as const;
 const turnUploadSchema: InputSchema = {
   type:'object',additionalProperties:false,required:[...turnFields,'turn_id','sent_at'],
   properties:{
     ...Object.fromEntries(turnFields.map(field => [field,turnSchema.properties![field]])),
-    turn_id:{$ref:'#/$defs/id'},sent_at:timestamp,
+    tabs:turnSchema.properties!.tabs,turn_id:{$ref:'#/$defs/id'},sent_at:timestamp,
   },
   $defs:{id:inline({$ref:'../v1/common.schema.json#/$defs/WireUuid'},turnContract.$id)},
 };
 
-export type HandoffUpload = Pick<HandoffTurnV2,typeof turnFields[number]> & {turn_id:string;sent_at:string};
+export type HandoffUpload = Pick<HandoffTurnV2,typeof turnFields[number] | 'tabs'> & {turn_id:string;sent_at:string};
 export const validCobrowseTimestamp = (wire: unknown): wire is string => matchesInput(timestamp,wire);
 
 const outlineTags = new Set('h1 h2 h3 h4 h5 h6 p ul ol li table thead tbody tr th td a code pre figure figcaption img'.split(' '));
@@ -62,22 +69,30 @@ function validOutline(outline: string): boolean {
   return open.length === 0;
 }
 
-export function validOwnerCapture(wire: unknown): wire is OwnerCaptureV2 {
+export function validOwnerCapture(wire: unknown): wire is OwnerCaptureV2 & Pick<HandoffTurnV2,'tabs'> {
   if (!matchesInput(captureSchema,wire) || !validateOwnerCaptureSemantics(wire)) return false;
-  const {outline} = wire as OwnerCaptureV2;
-  return outline === undefined || validOutline(outline);
+  const {outline,tabs} = wire as OwnerCaptureV2 & Pick<HandoffTurnV2,'tabs'>;
+  return companionTabsSemantics(tabs) && (outline === undefined || validOutline(outline));
+}
+
+export function validOwnerMessage(wire: unknown): wire is OwnerMessageV2 {
+  return matchesInput(messageSchema,wire) && companionTabsSemantics((wire as OwnerMessageV2).tabs);
+}
+
+export function validCompanionNoAnswer(wire: unknown): wire is CompanionNoAnswerV2 {
+  return matchesInput(noAnswerSchema,wire) && companionTabsSemantics((wire as CompanionNoAnswerV2).tabs);
 }
 
 export function validHandoffTurn(wire: unknown): wire is HandoffTurnV2 {
   if (!matchesInput(turnSchema,wire)) return false;
-  const {url} = wire as HandoffTurnV2;
-  return url === '' || safeLink(url);
+  const {url,tabs} = wire as HandoffTurnV2;
+  return (url === '' || safeLink(url)) && companionTabsSemantics(tabs);
 }
 
 export function validHandoffUpload(wire: unknown): wire is HandoffUpload {
   if (!matchesInput(turnUploadSchema,wire)) return false;
-  const {url} = wire as HandoffUpload;
-  return url === '' || safeLink(url);
+  const {url,tabs} = wire as HandoffUpload;
+  return (url === '' || safeLink(url)) && companionTabsSemantics(tabs);
 }
 
 const linkLikeText = /\/\/|\b(?:www\.|https?:|ftp:|blob:|data:|javascript:)/iu;
@@ -145,4 +160,23 @@ export function projectMediaInfo(wire: unknown): MediaInfoV2 | null {
       captions:captions.map(({lang,kind}) => ({kind,lang:safeMediaLabel(lang) ?? 'und'})),
     };
   })};
+}
+
+/** Private captures have no object-store reference. Reuse all the normal
+ * capture checks with a synthetic reference that never leaves this validator. */
+export type PrivateCapture = Omit<OwnerCaptureV2,'private'|'image'> & {
+  private:true;image?:Omit<OwnerCaptureImageV2,'blob'>;
+};
+
+export function validPrivateCapture(wire: unknown): wire is PrivateCapture {
+  if (!isObject(wire) || wire.private !== true || typeof wire.url !== 'string' || wire.url.length > 2048) return false;
+  const {image,...fields} = wire;
+  if (image !== undefined && (!isObject(image) || Object.hasOwn(image,'blob') ||
+      image.mime !== 'image/jpeg' || typeof image.bytes !== 'number' || image.bytes > 1_000_000)) return false;
+  return validOwnerCapture({...fields,private:false,...(image !== undefined && {image:{...image,blob:'live-only'}})});
+}
+
+export function validPrivateHandoffUpload(wire: unknown): wire is HandoffUpload {
+  return validHandoffUpload(wire) && wire.title.length <= 300 && wire.url.length <= 2048 &&
+    wire.capture_ids.length <= 12 && new Set(wire.capture_ids).size === wire.capture_ids.length;
 }

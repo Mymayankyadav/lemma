@@ -326,3 +326,23 @@ html[data-v8] .v7-settings .v8-switch { inline-size: 100%; }
   :where(html[data-v7]) .v7-colour-themes {grid-template-columns:repeat(2,minmax(0,1fr));}
  }
 }
+
+/* V12 (Q10, frame settings): the index is one page: a line, then Personalize, Study, Account and access and
+   Workspace options as row cards; two equal columns from 900 px. */
+html[data-v8][data-v12] .settings-v12-index {
+ gap:16px;
+ box-sizing:border-box;
+ inline-size:100%;
+ max-inline-size:1160px;
+ margin-inline:auto;
+ padding:16px 16px 32px;
+}
+html[data-v8][data-v12] .settings-v12-intro { margin:0; color:var(--v12-muted); font:400 16px/24px var(--v12-font-ui); }
+html[data-v8][data-v12] .settings-v12-groups { display:grid; gap:20px; min-inline-size:0; }
+html[data-v8][data-v12] .settings-v12-group { display:grid; gap:8px; min-inline-size:0; align-content:start; }
+html[data-v8][data-v12] .settings-v12-group-title { margin:0; color:var(--v12-text); font:650 20px/28px var(--v12-font-ui); letter-spacing:-.02em; }
+html[data-v8][data-v12] .settings-v12-index .v12-row-sub { font-size:13px; line-height:18px; }
+@media (min-width:900px) {
+ html[data-v8][data-v12] .settings-v12-index { gap:24px; padding:32px 36px 56px; }
+ html[data-v8][data-v12] .settings-v12-groups { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:auto auto; grid-auto-flow:column; align-items:start; }
+}

@@ -29,6 +29,8 @@ import {MathText} from '../../../ui/MathText';
 import {Button} from '../../../ui/v7/components';
 import {isFlagOn} from '../../../flags';
 import {SubjectMark,subjectClass} from '../../../ui/v7/Subject';
+import {v12On} from '../../../ui/v12/flag';
+import {BarSlot, V12Bar} from '../../../ui/v12/AppBar';
 import {ImmersiveHeader} from '../../../app/v7/PageHeaders';
 import {Margin} from '../../../app/v7/Margin';
 import {ScratchPad} from './ScratchPad';
@@ -456,9 +458,14 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
  const savingGrade=busy&&pendingRef.current?.itemId===item?.id?pendingRef.current:null;
  const canQueueUndo=!!savingGrade;
  return <main id="main-content" className="v7-review" aria-label="Review round" data-revealed={revealed?'true':'false'} data-review-motion={reviewMotion||undefined} data-spread={isFlagOn('v7Spread')?'':undefined}>
-  <ImmersiveHeader leave={<button type="button" className="v7-icon-button" aria-label="Leave" onClick={()=>{void leave();}}><X aria-hidden="true"/></button>}
+  {/* V12 (frames review-run, review-round, review-answer): "Review round" over the count, Close and Undo. */}
+  {v12On()?<V12Bar tier="focus" titleAs="p" title="Review round"
+   sub={<span className="v7-review-count" role="progressbar" aria-label="Review progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={run.progress.position}>{shown} of {run.progress.total}</span>}
+   leading={<BarSlot icon="close" label="Close" onClick={()=>{void leave();}}/>}
+   actions={[{label:'Undo last answer',icon:'undo',onClick:()=>{void undo();},disabled:!canQueueUndo&&(busy||!!pending||!!frozen||!lastGraded(run))}]}/>
+  :<ImmersiveHeader leave={<button type="button" className="v7-icon-button" aria-label="Leave" onClick={()=>{void leave();}}><X aria-hidden="true"/></button>}
    center={<p className="v7-review-count" role="progressbar" aria-label="Review progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={run.progress.position}>{shown} of {run.progress.total}</p>}
-   more={<button type="button" className="v7-icon-button" aria-label="Undo last answer" title="Undo last answer (U)" disabled={!canQueueUndo&&(busy||!!pending||!!frozen||!lastGraded(run))} onClick={()=>{void undo();}}><Undo2 aria-hidden="true"/></button>}/>
+   more={<button type="button" className="v7-icon-button" aria-label="Undo last answer" title="Undo last answer (U)" disabled={!canQueueUndo&&(busy||!!pending||!!frozen||!lastGraded(run))} onClick={()=>{void undo();}}><Undo2 aria-hidden="true"/></button>}/>}
   <ol className="v7-review-progress" aria-hidden="true">{progressMarks}</ol>
   <h1 className={run.scopeLabel?'v7-review-message':'v7-sr-only'}>{run.scopeLabel||'Review round'}</h1>
   {(message||failed)&&<p role="alert" className="v7-review-message">{message??failed?.message}</p>}

@@ -27,7 +27,8 @@ export default function ReadAlongPanel({ sharing, index, section }: { sharing: R
     </div>}
     {handoff && phase !== 'waiting' && <div className="reader-session-writes">
       <h3>Book updates</h3>
-      {sharing.activityError ? <p role="status">Could not load the session’s writes.</p> : writes.length + recent.length === 0 ?
+      {sharing.activityError ? <p role="status">Could not load the session’s writes.</p> : sharing.activityLoading ?
+        <p role="status">Loading book updates…</p> : writes.length + recent.length === 0 ?
         <p className="reader-support">Nothing written yet.</p> : <>
         {writes.length > 0 && <><h4>Written in this session</h4><ul aria-label="Writes from this chat">{writes.map(write => <li key={write.action}>
           <span>{write.labels.join(' · ')}</span>

@@ -57,6 +57,13 @@ export interface ActDeviceCommand {
   readonly args: ActDeviceArgs
 }
 
+export interface AppointmentStatus {
+  readonly kind: "appointment_status"
+  readonly ref: string
+  readonly epoch: number
+  readonly state: SecurityNominationState
+}
+
 export interface AttachDeviceArgs {
   readonly attach_ref: OpaqueRef
 }
@@ -90,6 +97,10 @@ export interface BrowserAttached {
   readonly session_id: WireUuid
 }
 
+export interface BrowserBackV3 {
+  readonly kind: "back"
+}
+
 export interface BrowserBatchDone {
   readonly outcome: "done"
   readonly results: ReadonlyArray<BrowserStepOutcome>
@@ -107,13 +118,27 @@ export interface BrowserBatchPaused {
   readonly results: BrowserInterruptedStepResults
 }
 
+export type BrowserBatchV3 = ReadonlyArray<BrowserStepV3>
+
 export interface BrowserBatchWaiting {
   readonly outcome: "waiting_for_owner"
   readonly request_ref: OpaqueRef
   readonly results: BrowserInterruptedStepResults
 }
 
+export interface BrowserCheckV3 {
+  readonly kind: "check"
+  readonly target_ref: OpaqueRef
+  readonly checked: boolean
+}
+
 export interface BrowserClick {
+  readonly kind: "click"
+  readonly target_ref: OpaqueRef
+  readonly rule_ref?: OpaqueRef
+}
+
+export interface BrowserClickV3 {
   readonly kind: "click"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
@@ -148,11 +173,38 @@ export interface BrowserDocumentProjection {
 
 export type BrowserDocumentTarget = BrowserDocumentLinkOrButton | BrowserDocumentField
 
+export interface BrowserDragV3 {
+  readonly kind: "drag"
+  readonly screenshot: string
+  readonly from_x: number
+  readonly from_y: number
+  readonly to_x: number
+  readonly to_y: number
+}
+
+export type BrowserFillKindV3 = "code" | "password"
+
 export interface BrowserFillText {
   readonly kind: "fill_text"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
   readonly text: string
+}
+
+export interface BrowserFillTextV3 {
+  readonly kind: "fill_text"
+  readonly target_ref: OpaqueRef
+  readonly rule_ref?: OpaqueRef
+  readonly text: string
+}
+
+export interface BrowserForwardV3 {
+  readonly kind: "forward"
+}
+
+export interface BrowserGoV3 {
+  readonly kind: "go"
+  readonly url: string
 }
 
 export interface BrowserHistory {
@@ -168,7 +220,19 @@ export interface BrowserHistoryInput {
 
 export type BrowserInterruptedStepResults = ReadonlyArray<BrowserStepOutcome>
 
+export interface BrowserKeyV3 {
+  readonly kind: "key"
+  readonly key: string
+  readonly repeat?: number
+}
+
 export interface BrowserNavigate {
+  readonly kind: "navigate"
+  readonly target_ref: OpaqueRef
+  readonly rule_ref?: OpaqueRef
+}
+
+export interface BrowserNavigateV3 {
   readonly kind: "navigate"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
@@ -203,6 +267,17 @@ export interface BrowserReadRefused {
 
 export type BrowserReadResult = BrowserAttached | BrowserSnapshot | BrowserTabs | BrowserHistory | BrowserReadRefused
 
+export interface BrowserReloadV3 {
+  readonly kind: "reload"
+}
+
+export interface BrowserResultPageV3 {
+  readonly url: string
+  readonly title: string
+  readonly tab: string
+  readonly profile?: BrowserTabProfileV3
+}
+
 export type BrowserSafetyAuditEventV2 = "code_filled" | "password_filled"
 
 export type BrowserSafetyAuditRecordV2 = BrowserSafetyEventRecordV2 | BrowserPasskeyAuditRecordV2
@@ -229,9 +304,56 @@ export interface BrowserSafetyStepResultV2 {
 
 export type BrowserSafetyWaitingReasonV2 = "passkey_required" | "code_waiting" | "your_turn_payment"
 
+export interface BrowserScreenshotImageV3 {
+  readonly mime: "image/jpeg"
+  readonly bytes: number
+}
+
+export interface BrowserScreenshotMarkV3 {
+  readonly n: number
+  readonly target_ref: string
+}
+
+export interface BrowserScreenshotResultV3 {
+  readonly kind: "screenshot"
+  readonly screenshot: BrowserScreenshotV3
+  readonly image: BrowserScreenshotImageV3
+  readonly page?: BrowserResultPageV3
+}
+
+export type BrowserScreenshotSideV3 = number
+
+export interface BrowserScreenshotV3 {
+  readonly id: string
+  readonly width: BrowserScreenshotSideV3
+  readonly height: BrowserScreenshotSideV3
+  readonly scale: number
+  readonly tab: string
+  readonly url: string
+  readonly title: string
+  readonly marks: ReadonlyArray<BrowserScreenshotMarkV3>
+}
+
 export interface BrowserScroll {
   readonly kind: "scroll"
   readonly direction: ScrollDirection
+  readonly viewport_steps: number
+}
+
+export interface BrowserScrollAtV3 {
+  readonly kind: "scroll_at"
+  readonly screenshot: string
+  readonly x: number
+  readonly y: number
+  readonly dx: number
+  readonly dy: number
+}
+
+export type BrowserScrollDirectionV3 = "up" | "down"
+
+export interface BrowserScrollV3 {
+  readonly kind: "scroll"
+  readonly direction: BrowserScrollDirectionV3
   readonly viewport_steps: number
 }
 
@@ -246,7 +368,20 @@ export interface BrowserSecureFillStepV2 {
   readonly secure_fill: BrowserSecureFillArgsV2
 }
 
+export interface BrowserSecureFillV3 {
+  readonly kind: "secure_fill"
+  readonly target_ref: OpaqueRef
+  readonly fill_kind: BrowserFillKindV3
+}
+
 export interface BrowserSelect {
+  readonly kind: "select"
+  readonly target_ref: OpaqueRef
+  readonly rule_ref?: OpaqueRef
+  readonly option_ref: OpaqueRef
+}
+
+export interface BrowserSelectV3 {
   readonly kind: "select"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
@@ -258,9 +393,47 @@ export interface BrowserSnapshot {
   readonly document: BrowserDocumentProjection
 }
 
+export interface BrowserSnapshotDocumentV3 {
+  readonly version: 3
+  readonly session_id: WireUuid
+  readonly snapshot_ref: OpaqueRef
+  readonly url: string
+  readonly title: string
+  readonly tab: string
+  readonly viewport: BrowserViewportV3
+  readonly text: ReadonlyArray<BrowserSnapshotTextV3>
+  readonly targets: ReadonlyArray<BrowserSnapshotTargetV3>
+  readonly more: boolean
+  readonly next_from?: number
+}
+
 export interface BrowserSnapshotInput {
   readonly kind: "snapshot"
   readonly session_id: WireUuid
+}
+
+export interface BrowserSnapshotTargetV3 {
+  readonly target_ref: OpaqueRef
+  readonly kind: BrowserTargetKindV3
+  readonly label: string
+  readonly value?: string
+  readonly states?: BrowserTargetStatesV3
+  readonly choices?: ReadonlyArray<BrowserTargetChoiceV3>
+  readonly where: BrowserTargetWhereV3
+  readonly frame?: string
+}
+
+export type BrowserSnapshotTextKindV3 = "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "td" | "label" | "alert" | "dialog" | "caption"
+
+export interface BrowserSnapshotTextV3 {
+  readonly t: BrowserSnapshotTextKindV3
+  readonly s: string
+}
+
+export interface BrowserSnapshotV3 {
+  readonly kind: "snapshot"
+  readonly document: BrowserSnapshotDocumentV3
+  readonly page?: BrowserResultPageV3
 }
 
 export type BrowserStep = BrowserClick | BrowserFillText | BrowserSelect | BrowserNavigate | BrowserScroll
@@ -297,6 +470,8 @@ export interface BrowserStepStale {
   readonly target_ref: OpaqueRef
 }
 
+export type BrowserStepV3 = BrowserClickV3 | BrowserNavigateV3 | BrowserFillTextV3 | BrowserSelectV3 | BrowserScrollV3 | BrowserSecureFillV3 | BrowserCheckV3 | BrowserGoV3 | BrowserBackV3 | BrowserForwardV3 | BrowserReloadV3 | BrowserTabOpenV3 | BrowserTabSwitchV3 | BrowserTabCloseV3 | BrowserKeyV3 | BrowserTypeFocusedV3 | BrowserWaitV3 | BrowserTapV3 | BrowserDragV3 | BrowserScrollAtV3
+
 export interface BrowserTab {
   readonly tab_ref: OpaqueRef
   readonly title: ShortLabel
@@ -318,6 +493,11 @@ export interface BrowserTabArgumentsV2 {
   readonly operation: BrowserTabOperationV2
 }
 
+export interface BrowserTabCloseV3 {
+  readonly kind: "tab_close"
+  readonly tab: string
+}
+
 export interface BrowserTabDoneV2 {
   readonly outcome: "done"
   readonly receipt: BrowserTabReceiptV2
@@ -326,6 +506,11 @@ export interface BrowserTabDoneV2 {
 export interface BrowserTabHandedOverV2 {
   readonly outcome: "handed_over"
   readonly reason: PolicyError
+}
+
+export interface BrowserTabOpenV3 {
+  readonly kind: "tab_open"
+  readonly url: string
 }
 
 export type BrowserTabOperationV2 = OpenBrowserTabV2 | SelectBrowserTabV2 | CloseBrowserTabV2
@@ -337,6 +522,8 @@ export interface BrowserTabPausedV2 {
   readonly reason: PolicyError
 }
 
+export type BrowserTabProfileV3 = "personal" | "private"
+
 export type BrowserTabReceiptKindV2 = "opened" | "selected" | "already_selected" | "closed"
 
 export interface BrowserTabReceiptV2 {
@@ -347,6 +534,11 @@ export interface BrowserTabReceiptV2 {
 export interface BrowserTabRefusedV2 {
   readonly outcome: "refused"
   readonly reason: PolicyError
+}
+
+export interface BrowserTabSwitchV3 {
+  readonly kind: "tab_switch"
+  readonly tab: string
 }
 
 export interface BrowserTabWaitingV2 {
@@ -364,9 +556,54 @@ export interface BrowserTabsInput {
   readonly session_id: WireUuid
 }
 
+export interface BrowserTapV3 {
+  readonly kind: "tap"
+  readonly screenshot: string
+  readonly x: number
+  readonly y: number
+  readonly count: number
+}
+
+export interface BrowserTargetChoiceV3 {
+  readonly option_ref: OpaqueRef
+  readonly label: string
+}
+
+export type BrowserTargetKindV3 = "link" | "button" | "field" | "select" | "checkbox" | "radio" | "switch" | "tab" | "menuitem" | "option" | "slider" | "clickable"
+
+export interface BrowserTargetStatesV3 {
+  readonly checked?: BrowserTriStateV3
+  readonly expanded?: boolean
+  readonly selected?: boolean
+  readonly pressed?: BrowserTriStateV3
+  readonly disabled?: boolean
+  readonly required?: boolean
+  readonly invalid?: boolean
+  readonly focused?: boolean
+}
+
+export type BrowserTargetWhereV3 = "in_view" | "above" | "below"
+
+export type BrowserTriStateV3 = boolean | "mixed"
+
+export interface BrowserTypeFocusedV3 {
+  readonly kind: "type_focused"
+  readonly text: string
+}
+
 export interface BrowserViewAnnotateV2 {
   readonly kind: "annotate"
   readonly marks: ReadonlyArray<BrowserViewMarkV2>
+}
+
+export interface BrowserViewAskOwnerV2 {
+  readonly kind: "ask_owner"
+  readonly id: WireUuid
+  readonly question: string
+  readonly choices: ReadonlyArray<CompanionChoiceV2>
+  readonly allow_text: boolean
+  readonly expires_in: number
+  readonly tab_ref?: CompanionTabRefV2
 }
 
 export type BrowserViewBasicMarkTypeV2 = "box" | "underline" | "arrow"
@@ -445,6 +682,7 @@ export interface BrowserViewSayV2 {
   readonly kind: "say"
   readonly text: string
   readonly refs?: ReadonlyArray<BrowserViewReferenceV2>
+  readonly links?: ReadonlyArray<CompanionLinkV2>
 }
 
 export interface BrowserViewScrollToV2 {
@@ -458,7 +696,19 @@ export interface BrowserViewSecureFieldRefusalV2 {
   readonly code: "secure_field"
 }
 
-export type BrowserViewStepV2 = BrowserViewSayV2 | BrowserViewAnnotateV2 | BrowserViewClearMarksV2 | BrowserViewOverlayV2 | BrowserViewScrollToV2
+export type BrowserViewStepV2 = BrowserViewSayV2 | BrowserViewAnnotateV2 | BrowserViewClearMarksV2 | BrowserViewOverlayV2 | BrowserViewScrollToV2 | BrowserViewAskOwnerV2
+
+export interface BrowserViewportV3 {
+  readonly width: number
+  readonly height: number
+  readonly scroll_y: number
+  readonly page_height: number
+}
+
+export interface BrowserWaitV3 {
+  readonly kind: "wait"
+  readonly ms: number
+}
 
 export interface CloseBrowserTabV2 {
   readonly kind: "close_tab"
@@ -470,6 +720,49 @@ export type CobrowsePageUrlV2 = string
 export type CobrowseSecondsV2 = number
 
 export type CobrowseTimestampV2 = string
+
+export interface CompanionChoiceV2 {
+  readonly id: OpaqueRef
+  readonly label: CompanionPlainLabelV2
+}
+
+export type CompanionLinkUrlV2 = string
+
+export type CompanionLinkV2 = CompanionTabLinkV2 | CompanionUrlLinkV2
+
+export interface CompanionNoAnswerV2 {
+  readonly kind: "owner_question"
+  readonly answer_to: WireUuid
+  readonly answer: "no answer"
+  readonly tabs?: CompanionTabListV2
+}
+
+export type CompanionPlainLabelV2 = string
+
+export interface CompanionTabLinkV2 {
+  readonly tab_ref: CompanionTabRefV2
+  readonly label: CompanionPlainLabelV2
+  readonly seek_seconds?: number
+  readonly url?: never
+}
+
+export type CompanionTabListV2 = ReadonlyArray<CompanionTabV2>
+
+export type CompanionTabRefV2 = string
+
+export interface CompanionTabV2 {
+  readonly tab_ref: CompanionTabRefV2
+  readonly title: string
+  readonly origin: ExactOrigin
+  readonly active: boolean
+}
+
+export interface CompanionUrlLinkV2 {
+  readonly url: CompanionLinkUrlV2
+  readonly label: CompanionPlainLabelV2
+  readonly seek_seconds?: number
+  readonly tab_ref?: never
+}
 
 export type ContextSection = "agenda" | "deadlines" | "goals" | "notes"
 
@@ -488,6 +781,15 @@ export interface DeviceBrowserPaymentCompletionV2 {
   readonly outcome: "done"
   readonly payload: DeviceBrowserPaymentCompletionPayloadV2
 }
+
+export interface DeviceCapabilities {
+  readonly device_id: string
+  readonly request_id: string
+  readonly reported_at: string
+  readonly capabilities: ReadonlyArray<DeviceCapability>
+}
+
+export type DeviceCapability = "tab_profiles_v1" | "drive_task_v1"
 
 export type DeviceCommand = AttachDeviceCommand | NextDeviceCommand | SnapshotDeviceCommand | TabsDeviceCommand | HistoryDeviceCommand | ActDeviceCommand
 
@@ -639,6 +941,231 @@ export interface DeviceWaitingPayload {
   readonly results?: BrowserInterruptedStepResults
 }
 
+export interface DriveAnswerEvent {
+  readonly kind: "answer"
+  readonly answer_to: string
+  readonly text: string
+}
+
+export type DriveApprovalTier = "tap_once" | "screen_lock"
+
+export interface DriveAssessmentEvent {
+  readonly kind: "assessment"
+  readonly assessment: DriveEventAssessmentKind
+}
+
+export interface DriveDecisionBinding {
+  readonly tab_ref: string
+  readonly profile: DriveTabProfile
+  readonly tab_version: number
+  readonly site: string
+  readonly frame: string
+  readonly field: string
+  readonly recipient: string
+  readonly generation: number
+  readonly file_ref?: string
+  readonly file_version?: number
+}
+
+export type DriveDecisionOutcome = "approved" | "denied"
+
+export type DriveDecisionRecords = DriveRequestCard | DriveSignedDecision | DriveExecutionClaim | DriveExecutionReceipt
+
+export type DriveEventAssessmentKind = "no_objection" | "need_fact" | "concern" | "owner_only"
+
+export type DriveEventBody = DriveMessageEvent | DriveQuestionEvent | DriveAnswerEvent | DriveReportEvent | DriveParticipantEvent | DriveSecurityStatusEvent | DriveAssessmentEvent | DriveHandoverEvent
+
+export type DriveEventMemberState = "requested" | "active" | "revoked" | "closed" | "expired"
+
+export type DriveEventReviewState = "invited" | "pending" | "active" | "ended" | "expired" | "revoked"
+
+export interface DriveExecutionClaim {
+  readonly kind: "claim"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly claim: string
+}
+
+export interface DriveExecutionReceipt {
+  readonly kind: "receipt"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly claim: string
+  readonly outcome: DriveReceiptOutcome
+}
+
+export type DriveFilePurpose = "source" | "derived" | "checkpoint" | "export"
+
+export type DriveGrantAccess = "read" | "upload" | "offer" | "read_page"
+
+export type DriveGrantResource = "file" | "site" | "case"
+
+export interface DriveHandoverEvent {
+  readonly kind: "handover"
+  readonly detail: string
+  readonly checklist: ReadonlyArray<string>
+}
+
+export interface DriveMessageEvent {
+  readonly kind: "message"
+  readonly text: string
+}
+
+export interface DriveOwnerChoice {
+  readonly id: OpaqueRef
+  readonly label: CompanionPlainLabelV2
+}
+
+export interface DriveParticipantEvent {
+  readonly kind: "participant"
+  readonly participant: string
+  readonly state: DriveEventMemberState
+}
+
+export type DriveParticipantRole = "main" | "reviewer" | "workspace" | "security" | "worker"
+
+export type DriveParticipantState = "requested" | "active" | "revoked" | "closed" | "expired"
+
+export type DrivePolicyFact = "prohibited_destination" | "revoked_grant" | "raw_secrets" | "off_task_disclosure" | "untrusted_only" | "payment" | "order" | "final_declaration" | "submission" | "human_check" | "unsupported_sign_in" | "unverifiable_effect"
+
+export interface DrivePolicyRequest {
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+}
+
+export interface DriveQuestionEvent {
+  readonly kind: "question"
+  readonly id: string
+  readonly question: string
+  readonly choices: ReadonlyArray<DriveOwnerChoice>
+  readonly allow_text: boolean
+  readonly expires_in: number
+}
+
+export type DriveReceiptOutcome = "confirmed" | "failed" | "uncertain"
+
+export interface DriveReportEvent {
+  readonly kind: "report"
+  readonly provider: string
+  readonly claim: string
+  readonly source: string
+  readonly observed: string
+  readonly trust: "reported_by_chat"
+}
+
+export interface DriveRequestCard {
+  readonly kind: "request"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly task: string
+  readonly binding: DriveDecisionBinding
+  readonly tier: DriveApprovalTier
+  readonly effect: DriveRequestEffect
+  readonly consequence: string
+  readonly expires_at: string
+  readonly state: DriveRequestState
+}
+
+export type DriveRequestEffect = "send" | "save" | "read_access" | "add" | "export"
+
+export type DriveRequestState = "waiting" | "approved" | "denied" | "cancelled" | "replaced" | "expired" | "stale" | "claimed" | "done" | "uncertain"
+
+export interface DriveSecurityStatusEvent {
+  readonly kind: "security_status"
+  readonly status: DriveEventReviewState
+}
+
+export interface DriveSignedDecision {
+  readonly kind: "decision"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly statement_id: string
+  readonly outcome: DriveDecisionOutcome
+}
+
+export type DriveSnapshotProfile = "private" | "personal"
+
+export type DriveTabProfile = "private" | "personal"
+
+export interface DriveTabSnapshot {
+  readonly profile: DriveSnapshotProfile
+  readonly tab_version: number
+  readonly site: string
+  readonly frame: string
+  readonly field: string
+  readonly recipient: string
+  readonly policy_facts?: ReadonlyArray<DrivePolicyFact>
+  readonly policy_request?: DrivePolicyRequest
+}
+
+export interface DriveTaskFileVersionRecord {
+  readonly kind: "file_version"
+  readonly ref: string
+  readonly task: string
+  readonly file: string
+  readonly name: string
+  readonly version: number
+  readonly sha256: string
+  readonly size: number
+  readonly mime: string
+  readonly purpose: DriveFilePurpose
+  readonly staged: string
+  readonly admitted?: string
+  readonly admitted_by?: string
+  readonly expires: string
+  readonly deleted?: string
+  readonly delete_attempts: number
+}
+
+export interface DriveTaskGrantRecord {
+  readonly kind: "grant"
+  readonly ref: string
+  readonly task: string
+  readonly participant: string
+  readonly resource: DriveGrantResource
+  readonly resource_ref: string
+  readonly access: DriveGrantAccess
+  readonly expires: string
+  readonly revoked?: string
+  readonly generation: number
+}
+
+export interface DriveTaskParticipantRecord {
+  readonly kind: "participant"
+  readonly ref: string
+  readonly task: string
+  readonly role: DriveParticipantRole
+  readonly display_name: string
+  readonly reports_to?: string
+  readonly host_capabilities: ReadonlyArray<string>
+  readonly state: DriveParticipantState
+  readonly epoch: number
+  readonly joined?: string
+  readonly ended?: string
+}
+
+export interface DriveTaskRecord {
+  readonly kind: "task"
+  readonly ref: string
+  readonly title: string
+  readonly goal: string
+  readonly public_brief?: string
+  readonly goal_revision: number
+  readonly state: DriveTaskState
+  readonly generation: number
+  readonly retention_until: string
+  readonly closed_reason?: string
+}
+
+export type DriveTaskRecords = DriveTaskRecord | DriveTaskParticipantRecord | DriveTaskGrantRecord | DriveTaskFileVersionRecord
+
+export type DriveTaskState = "planning" | "active" | "paused" | "closed"
+
 export type ExactOrigin = string
 
 export type FixedActionClass = "sensitive.input" | "send" | "account.create" | "order" | "payment"
@@ -661,6 +1188,7 @@ export interface HandoffTurnV2 {
   readonly title: string
   readonly state: HandoffTurnStateV2
   readonly expires_at: CobrowseTimestampV2
+  readonly tabs?: CompanionTabListV2
 }
 
 export interface HistoryDeviceArgs {
@@ -677,6 +1205,11 @@ export interface HistoryDeviceCommand {
   readonly correlation_id: OpaqueRef
   readonly session_id: WireUuid
   readonly args: HistoryDeviceArgs
+}
+
+export interface JoinSecurity {
+  readonly kind: "join_security"
+  readonly ref: string
 }
 
 export interface LifeContextInput {
@@ -871,6 +1404,7 @@ export interface OwnerCaptureV2 {
   readonly session_id: WireUuid
   readonly tab_ref: OpaqueRef
   readonly kind: OwnerCaptureKindV2
+  readonly tabs?: CompanionTabListV2
   readonly url: CobrowsePageUrlV2
   readonly title: string
   readonly created_at: CobrowseTimestampV2
@@ -890,9 +1424,135 @@ export interface OwnerCaptureVideoV2 {
   readonly captions: ReadonlyArray<OwnerCaptureCaptionV2>
 }
 
+export interface OwnerMessageV2 {
+  readonly text: string
+  readonly capture_ids: ReadonlyArray<WireUuid>
+  readonly answer_to?: WireUuid
+  readonly tabs?: CompanionTabListV2
+}
+
 export type PlainProjectionText = string
 
 export type PolicyError = "denied" | "unsupported" | "stale_ref" | "offline" | "expired" | "owner_required" | "invalid_request"
+
+export interface PrivateCompanionCaptionV2 {
+  readonly t: CobrowseSecondsV2
+  readonly text: string
+}
+
+export interface PrivateCompanionCaptureUploadV2 {
+  readonly protocol_version: 2
+  readonly sent: true
+  readonly private: true
+  readonly session_id: WireUuid
+  readonly device_id: WireUuid
+  readonly generation: number
+  readonly attachment_version?: number
+  readonly tab_ref: OpaqueRef
+  readonly sent_at: string
+  readonly site_domain?: string
+  readonly kind: "capture"
+  readonly capture: PrivateCompanionCaptureV2
+  readonly image_base64?: string
+}
+
+export interface PrivateCompanionCaptureV2 {
+  readonly capture_id: WireUuid
+  readonly session_id: WireUuid
+  readonly tab_ref: OpaqueRef
+  readonly kind: OwnerCaptureKindV2
+  readonly url: string
+  readonly title: string
+  readonly created_at: string
+  readonly expires_at: string
+  readonly text?: string
+  readonly outline?: string
+  readonly element_ids?: ReadonlyArray<BrowserViewElementIdV2>
+  readonly image?: PrivateCompanionImageV2
+  readonly video?: PrivateCompanionVideoV2
+  readonly strokes?: PrivateCompanionStrokesV2
+  readonly private: true
+}
+
+export interface PrivateCompanionCloseUploadV2 {
+  readonly protocol_version: 2
+  readonly sent: true
+  readonly private: true
+  readonly session_id: WireUuid
+  readonly device_id: WireUuid
+  readonly generation: number
+  readonly attachment_version?: number
+  readonly tab_ref?: OpaqueRef
+  readonly sent_at: string
+  readonly kind: "private_close"
+  readonly id: WireUuid
+}
+
+export interface PrivateCompanionHandoffV2 {
+  readonly turn_id: WireUuid
+  readonly sent_at: string
+  readonly question: string
+  readonly capture_ids: ReadonlyArray<WireUuid>
+  readonly url: string
+  readonly title: string
+}
+
+export interface PrivateCompanionImageV2 {
+  readonly mime: "image/jpeg"
+  readonly width: OwnerCaptureImageDimensionV2
+  readonly height: OwnerCaptureImageDimensionV2
+  readonly bytes: number
+  readonly redactions: ReadonlyArray<OwnerCaptureRedactionV2>
+}
+
+export interface PrivateCompanionMessageUploadV2 {
+  readonly protocol_version: 2
+  readonly sent: true
+  readonly private: true
+  readonly session_id: WireUuid
+  readonly device_id: WireUuid
+  readonly generation: number
+  readonly attachment_version: number
+  readonly tab_ref: OpaqueRef
+  readonly sent_at: string
+  readonly site_domain?: string
+  readonly kind: "owner_message"
+  readonly id: WireUuid
+  readonly message: PrivateCompanionOwnerMessageV2
+}
+
+export interface PrivateCompanionOwnerMessageV2 {
+  readonly text: string
+  readonly capture_ids: ReadonlyArray<WireUuid>
+}
+
+export interface PrivateCompanionStrokesV2 {
+  readonly count: number
+  readonly labels: ReadonlyArray<string>
+}
+
+export interface PrivateCompanionTurnUploadV2 {
+  readonly protocol_version: 2
+  readonly sent: true
+  readonly private: true
+  readonly session_id: WireUuid
+  readonly device_id: WireUuid
+  readonly generation: number
+  readonly attachment_version?: number
+  readonly tab_ref: OpaqueRef
+  readonly sent_at: string
+  readonly site_domain?: string
+  readonly kind: "handoff_turn"
+  readonly turn: PrivateCompanionHandoffV2
+}
+
+export type PrivateCompanionUploadV2 = PrivateCompanionMessageUploadV2 | PrivateCompanionTurnUploadV2 | PrivateCompanionCaptureUploadV2 | PrivateCompanionCloseUploadV2
+
+export interface PrivateCompanionVideoV2 {
+  readonly time_s: CobrowseSecondsV2
+  readonly duration_s?: CobrowseSecondsV2
+  readonly captions: ReadonlyArray<PrivateCompanionCaptionV2>
+}
 
 export interface ProposeInput {
   readonly proposal: LifeProposal
@@ -1120,6 +1780,14 @@ export type RecipeInputType = "text" | "integer" | "boolean"
 
 export type RecipeReadStep = OpenRecipePage | ReadRecipeField
 
+export interface RequestSecurity {
+  readonly kind: "request_security"
+  readonly ref: string
+  readonly revision: number
+  readonly digest: string
+  readonly trigger: SecurityRequestTrigger
+}
+
 export interface ResearchDeepBudget {
   readonly pages: 80
   readonly minutes: 45
@@ -1267,6 +1935,58 @@ export interface ScopedSiteRule {
 }
 
 export type ScrollDirection = "up" | "down"
+
+export type SecurityAssess = SecurityAssessmentOutcome | SecurityFactRequest
+
+export interface SecurityAssessmentOutcome {
+  readonly kind: "assess"
+  readonly ref: string
+  readonly revision: number
+  readonly assessment: SecurityOutcome
+}
+
+export interface SecurityCase {
+  readonly goal: SecurityCaseGoal
+  readonly operation: SecurityCaseOperation
+  readonly sources: ReadonlyArray<SecurityCaseSource>
+  readonly target_relation: SecurityTargetRelation
+  readonly data_class: SecurityDataClass
+  readonly scope_match: SecurityScopeMatch
+  readonly observations: ReadonlyArray<SecurityObservation>
+  readonly unknowns: ReadonlyArray<SecurityUnknown>
+}
+
+export type SecurityCaseGoal = "other" | "application"
+
+export type SecurityCaseOperation = "read" | "upload" | "save"
+
+export type SecurityCaseSource = "task"
+
+export type SecurityDataClass = "private" | "personal"
+
+export type SecurityFact = "destination" | "scope" | "purpose"
+
+export interface SecurityFactRequest {
+  readonly kind: "assess"
+  readonly ref: string
+  readonly revision: number
+  readonly assessment: "need_fact"
+  readonly fact: SecurityFact
+}
+
+export type SecurityNominationState = "invited" | "reserved" | "confirmed" | "ended" | "expired" | "replaced" | "revoked"
+
+export type SecurityObservation = "private_transfer" | "combined_disclosure" | "untrusted_influence" | "conflicting_evidence" | "owner_request" | "scope_unclear" | "matches_scope"
+
+export type SecurityOutcome = "no_objection" | "concern" | "owner_only"
+
+export type SecurityRequestTrigger = "private_transfer" | "combined_disclosure" | "untrusted_influence" | "conflicting_evidence" | "owner_request"
+
+export type SecurityScopeMatch = "unknown" | "matches_scope" | "purpose_confirmed"
+
+export type SecurityTargetRelation = "unknown" | "expected_site"
+
+export type SecurityUnknown = "destination" | "scope" | "purpose"
 
 export interface SelectBrowserTabV2 {
   readonly kind: "select_tab"
@@ -1567,6 +2287,14 @@ export interface SnapshotDeviceCommand {
   readonly session_id: WireUuid
   readonly args: SnapshotDeviceArgs
 }
+
+export interface TabOpening {
+  readonly source_kind: TabOpeningSource
+  readonly opener_ref: string | null
+  readonly opener_version: number | null
+}
+
+export type TabOpeningSource = "standalone" | "link" | "popup"
 
 export type TabsDeviceArgs = Readonly<Record<PropertyKey, never>>
 

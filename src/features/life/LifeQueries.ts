@@ -3,7 +3,7 @@ import {useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type Quer
 import {authGeneration} from '../../data/authBoundary';
 import {
   getLifeMail, getLifeReviewQueue, LIFE_PAGE_SIZE, listActivity, listMail, listNeedsReview, type ActivityGroup, type ActivityItem,
-  type LifeReviewQueue, type MailFilter, type MailMessage,
+  type LifeReviewQueue, type MailFilter, type MailMessage, type MailRuleKind,
 } from '../../data/life/feed';
 import {markLifeMailRead} from '../../data/life/mailRead';
 import {nextLifeSnooze} from '../../data/life/rowActions';
@@ -27,13 +27,14 @@ export async function waitForLifeSnoozeCheck(client: QueryClient, demo: boolean)
   await client.fetchQuery(options).catch(() => undefined);
 }
 
-export function useLifeMailFeed(demo: boolean, filter: MailFilter, search = '') {
+export function useLifeMailFeed(demo: boolean, filter: MailFilter, search = '', tags: readonly MailRuleKind[] = []) {
   const client = useQueryClient();
   return useInfiniteQuery({
-    queryKey: [...mailKey(demo), filter, search], initialPageParam: 0,
+    queryKey: [...mailKey(demo), filter, search, ...(tags.length ? [tags] : [])], initialPageParam: 0,
     queryFn: async ({pageParam}) => {
       await waitForLifeSnoozeCheck(client, demo);
-      return listMail(demo, filter, pageParam, true, search);
+      return tags.length ? listMail(demo, filter, pageParam, true, search, tags)
+        : listMail(demo, filter, pageParam, true, search);
     },
     getNextPageParam: nextPage,
   });
@@ -144,7 +145,8 @@ export async function cancelLifeReads(client: QueryClient, demo: boolean, kind: 
 
 export function useLifeSnoozeWake(demo: boolean) {
   const client = useQueryClient();
-  const {data} = useQuery(snoozeQuery(demo));
+  const snooze = useQuery(snoozeQuery(demo));
+  const {data} = snooze;
   const previousWake = useRef<string | null>(null);
   useEffect(() => {
     const wake = data ? Date.parse(data) : NaN;
@@ -188,6 +190,7 @@ export function useLifeSnoozeWake(demo: boolean) {
       document.removeEventListener('visibilitychange', check);
     };
   }, [client, demo, data]);
+  return snooze;
 }
 
 type FeedRow = ActivityItem | MailMessage;

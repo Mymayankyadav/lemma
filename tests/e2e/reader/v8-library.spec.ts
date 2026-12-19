@@ -78,7 +78,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1180, height: 820 
 
       test('shows a single resume action, real row metadata, a dock-safe list, and the import sheet', async ({ page }, info) => {
         await fixture(page, mode);
-        await page.goto(`/lemma/?demo=0&flags=${V8_FLAGS}#/read`);
+        await page.goto(`/lemma/?demo=0&flags=${V8_FLAGS},-v12Look#/read`);
         await expect(page.locator('html')).toHaveAttribute('data-v8', '');
         const library = page.locator('#main-content');
         await expect(library.locator('.v8-primary')).toHaveCount(1);
@@ -134,7 +134,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1180, height: 820 
         payload.reader_layers = [];
         payload.reader_positions = [];
         payload.reader_progress = [];
-        await page.goto(`/lemma/?demo=0&flags=${V8_FLAGS}#/read`);
+        await page.goto(`/lemma/?demo=0&flags=${V8_FLAGS},-v12Look#/read`);
         await expect(page.getByRole('heading', { name: 'No reading material yet' })).toBeVisible();
         await expect(page.locator('#main-content .v8-primary')).toHaveCount(1);
         await expect(page.getByRole('link', { name: /Manage path sources/ })).toBeVisible();
@@ -158,7 +158,7 @@ test('imports a public Markdown URL through the existing file and structure flow
     return route.fulfill({ headers: { 'access-control-allow-origin': '*', 'content-type': 'text/markdown' },
       body: '# Linked reading\n\nA finite subcover can cover the space.' });
   });
-  await page.goto(`/lemma/?demo=1&flags=${V8_FLAGS}#/read`);
+  await page.goto(`/lemma/?demo=1&flags=${V8_FLAGS},-v12Look#/read`);
   await page.getByRole('button', { name: 'Add material', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Add reading material' });
   await sheet.getByText('arXiv / URL', { exact: true }).click();

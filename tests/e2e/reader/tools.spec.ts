@@ -1,30 +1,10 @@
 import {readFile} from 'node:fs/promises';
 import {expect, test, type Locator, type Page} from '@playwright/test';
-import {readerFixture, readerUrl} from './fixture';
+import {readerFixture, readerPdf, readerUrl} from './fixture';
 
 const reading = (page: Page) => page.getByRole('region', {name: /The winding number|Cauchy's theorem|Compactness/});
 const selectedQuote = 'Each small change in angle adds to the count.';
 const noteText = 'Review how the change in angle builds the winding number.';
-
-function searchPdf(pages: readonly (readonly string[])[], {height = 792, y = height - 72} = {}) {
-  const font = 3 + pages.length * 2;
-  const kids = pages.map((_, index) => (3 + index * 2) + ' 0 R').join(' ');
-  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [' + kids + '] /Count ' + pages.length + ' >>'];
-  for (const [index, lines] of pages.entries()) {
-    const stream = 'BT /F1 14 Tf 72 ' + y + ' Td\n' + lines.map((line, at) =>
-      (at ? '0 -22 Td\n' : '') + '(' + line.replace(/[\\()]/g, '\\$&') + ') Tj\n').join('') + 'ET\n';
-    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 ' + height + '] /Resources << /Font << /F1 ' + font + ' 0 R >> >> /Contents ' +
-      (4 + index * 2) + ' 0 R >>', '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream');
-  }
-  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
-  let pdf = '%PDF-1.7\n';
-  const offsets = [0];
-  objects.forEach((object, index) => {offsets.push(pdf.length); pdf += (index + 1) + ' 0 obj\n' + object + '\nendobj\n';});
-  const start = pdf.length;
-  pdf += 'xref\n0 ' + offsets.length + '\n0000000000 65535 f \n' + offsets.slice(1).map(at => String(at).padStart(10, '0') + ' 00000 n \n').join('') +
-    'trailer\n<< /Size ' + offsets.length + ' /Root 1 0 R >>\nstartxref\n' + start + '\n%%EOF\n';
-  return Buffer.from(pdf);
-}
 
 async function expectSearchRangeInPane(native: Locator) {
   await expect.poll(() => native.evaluate(element => {
@@ -166,7 +146,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
 
   test('reveals the exact native search range near the bottom of a tall PDF page', async ({page}) => {
     await page.setViewportSize({...layout.viewport, height: 390});
-    const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf(
+    const fixture = await readerFixture({textbookTools: true, pdfOverride: readerPdf(
       [['First page.'], ['Bottommost native search passage.'], ['Last page.']], {height: 1800, y: 72},
     )});
     await fixture.install(page);
@@ -188,7 +168,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
     ]}, {query: '(4.12)', painted: 'x^2 + y^2 = 1 (4.12)', pages: [
       ['With x = 1, we obtain (4.12)'], ['x^2 + y^2 = 1 (4.12)'],
     ]}]) test('jumps to native PDF ' + target.query + ' ahead of earlier mentions in both scopes', async ({page}) => {
-    const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf(target.pages)});
+    const fixture = await readerFixture({textbookTools: true, pdfOverride: readerPdf(target.pages)});
     await fixture.install(page);
     await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
     await expect(page.getByRole('heading', {level: 1, name: 'Compactness'})).toBeVisible();
@@ -219,7 +199,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
     ]}, {query: '(4.12)', declaration: 'x^2 + y^2 = 1 (4.12)', pages: [
       '2 Compactness\nWith x = 1, we obtain (4.12)', 'x^2 + y^2 = 1 (4.12)',
     ]}]) test('jumps to OCR-only ' + target.query + ' ahead of a sentence mention in both scopes', async ({page}) => {
-    const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf([[], []]), pdfTranscription: target.pages});
+    const fixture = await readerFixture({textbookTools: true, pdfOverride: readerPdf([[], []]), pdfTranscription: target.pages});
     await fixture.install(page);
     await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
     for (const library of [false, true]) {
@@ -651,7 +631,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
 
   test('exports and makes a card with the current page of a relocated PDF highlight', async ({page}) => {
     const quote = 'Every compact set has a finite subcover.';
-    const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf([
+    const fixture = await readerFixture({textbookTools: true, pdfOverride: readerPdf([
       ['Preface.'], ['The original statement has moved.'], [quote],
     ])});
     const id = '88888888-8888-4888-8888-000000000389';
@@ -680,7 +660,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
   });
 
   test('paints each page of a repaginated PDF quote without changing its saved anchor', async ({page}) => {
-    const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf([
+    const fixture = await readerFixture({textbookTools: true, pdfOverride: readerPdf([
       ['Preface.'], ['A continuous example. The continuous'], ['function is bounded. Another function.'],
     ])});
     const id = '88888888-8888-4888-8888-000000000390';

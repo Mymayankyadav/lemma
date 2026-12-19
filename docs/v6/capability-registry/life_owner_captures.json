@@ -107,6 +107,13 @@
       "mcpPath": "No connector exposure.",
       "exportPolicy": "Excluded from portable account export.",
       "deletionPolicy": "Purged with the capture."
+    },
+    "tabs": {
+      "classification": "command-managed",
+      "appPath": "The signed phone upload may include an ordered list of up to 20 tabs for this capture.",
+      "mcpPath": "The audited capture response includes the list for an authorized connector. An absent list is omitted.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the capture."
     }
   }
 }

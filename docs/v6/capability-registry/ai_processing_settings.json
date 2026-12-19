@@ -1,0 +1,48 @@
+{
+  "table": "ai_processing_settings",
+  "version": 1,
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "paused": {
+      "classification": "command-managed",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "defaults_seeded_at": {
+      "classification": "derived",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "updated_at": {
+      "classification": "derived",
+      "appPath": "src/data/approval-inbox.ts (owner-scoped read of approval_inbox; no direct writes)",
+      "mcpPath": "OS-F10 Part K SQL commands; connector calls not registered yet (no direct MCP table access)",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "excluded_merchants": {
+      "classification": "command-managed",
+      "appPath": "src/features/settings/v8/AiSettings.tsx via ai_set_money_exclusions (first-party owner only)",
+      "mcpPath": "Owner-only preference, checked at write time by the AI proposal and decision commands. Never sent to a connector.",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    },
+    "excluded_account_ids": {
+      "classification": "command-managed",
+      "appPath": "src/features/settings/v8/AiSettings.tsx via ai_set_money_exclusions (first-party owner only)",
+      "mcpPath": "Owner-only preference, checked at write time by the AI proposal and decision commands. Never sent to a connector.",
+      "exportPolicy": "owner-scoped AI intake record (OS-F10 Part K); mail bodies are never stored",
+      "deletionPolicy": "account purge via owner cascade (auth.users on delete cascade)"
+    }
+  }
+}

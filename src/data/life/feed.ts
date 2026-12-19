@@ -42,6 +42,13 @@ export type MailMessage = {
   expires_at?: string | null;
   activity: Pick<ActivityItem, 'id' | 'title' | 'kind' | 'occurred_at' | 'summary' | 'schedule_precision' | 'schedule_date' | 'external_url'> | null;
 };
+export type MailRuleKind = 'deadline' | 'delivery' | 'seminar' | 'order';
+export const mailRuleKinds = ['deadline', 'delivery', 'seminar', 'order'] as const;
+export function mailRuleKind(row: MailMessage): MailRuleKind | undefined {
+  const kind = row.mail_kind ?? row.activity?.kind;
+  return mailRuleKinds.find(tag => tag === kind);
+}
+
 export type MailFilter = 'Important' | 'All' | 'IMSc' | 'Gmail' | 'Deadlines' | 'Deliveries' | 'Seminars' | 'Unread';
 
 export function isCalendarItem(item: Pick<ActivityItem, 'kind'>) {
@@ -165,10 +172,11 @@ function demoMail(now: Date, triage: boolean): MailMessage[] {
     }));
 }
 
-export async function listMail(demo: boolean, filter: MailFilter, offset: number, triage = false, search = ''): Promise<MailMessage[]> {
+export async function listMail(demo: boolean, filter: MailFilter, offset: number, triage = false, search = '', tags: readonly MailRuleKind[] = []): Promise<MailMessage[]> {
   if (filter === 'Unread' && !triage) return [];
   const term = triage ? search.trim().slice(0, 240) : '';
   if (demo) return demoMail(new Date(), triage).filter(row => acceptMailFilter(row, filter))
+    .filter(row => !triage || !tags.length || tags.some(tag => tag === mailRuleKind(row)))
     .filter(row => !term || [row.subject, row.snippet, row.sender, row.source?.label].join(' ').toLocaleLowerCase().includes(term.toLocaleLowerCase()))
     .slice(offset, offset + LIFE_PAGE_SIZE + 1);
   const db = liveClient();
@@ -181,6 +189,7 @@ export async function listMail(demo: boolean, filter: MailFilter, offset: number
   if (filter === 'Deliveries') query = query.in(triage ? 'mail_kind' : 'activity_kind', ['order', 'delivery']);
   if (filter === 'Seminars') query = query.eq('activity_kind', 'seminar');
   if (filter === 'Unread') query = query.eq('unread', true);
+  if (triage && tags.length) query = query.in('mail_kind', [...tags]);
   if (term) query = query.ilike('search_text', '%' + term.replace(/[\\%_]/g, '\\$&') + '%');
   if (triage) query = query.order('snoozed_until', {ascending: false, nullsFirst: false});
   const {data, error} = await query.order('received_at', {ascending: false}).order('id').range(offset, offset + LIFE_PAGE_SIZE);

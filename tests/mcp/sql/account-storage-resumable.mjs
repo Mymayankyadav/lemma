@@ -1,15 +1,33 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {stripTypeScriptTypes} from 'node:module';
+import {deleteOwnerAccount} from '../../../supabase/functions/account-delete/purge.ts';
 
-// The Edge entry point imports Deno packages and starts a server when loaded.
-// Run its actual Storage helper against deterministic Storage API responses.
-const source = await readFile(new URL('../../../supabase/functions/account-delete/index.ts', import.meta.url), 'utf8');
-const start = source.indexOf('function safeName(');
-const end = source.indexOf('Deno.serve(');
-assert(start >= 0 && end > start);
-const helper = stripTypeScriptTypes(source.slice(start, end) + '\nexport {purgeOwnerStorage};');
-const {purgeOwnerStorage} = await import('data:text/javascript,' + encodeURIComponent(helper));
+// Drive introduced a separate purge module. Exercise the public cleanup path
+// and verify that failed Storage work never reaches row or Auth deletion.
+async function purgeOwnerStorage({storage}, userId) {
+  const calls = [];
+  try {
+    await deleteOwnerAccount({
+      storage,
+      async rpc(name, args) {
+        assert.deepEqual(args, {p_owner: userId});
+        calls.push(name);
+        if (name === 'lemma_begin_account_delete') return {data: null, error: null};
+        assert.equal(name, 'lemma_purge_account_rows');
+        return {data: {status: 'purged'}, error: null};
+      },
+      auth: {admin: {async deleteUser(id, soft) {
+        assert.equal(id, userId);
+        assert.equal(soft, false);
+        calls.push('delete-user');
+        return {error: null};
+      }}},
+    }, userId);
+  } catch (error) {
+    assert.deepEqual(calls, ['lemma_begin_account_delete']);
+    throw error;
+  }
+  assert.deepEqual(calls, ['lemma_begin_account_delete', 'lemma_purge_account_rows', 'delete-user']);
+}
 
 const owner = '12345678-1234-1234-1234-123456789abc';
 const leaf = i => String(i).padStart(8, '0') + '.pdf';

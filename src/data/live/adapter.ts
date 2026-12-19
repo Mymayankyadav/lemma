@@ -1113,9 +1113,23 @@ export class LiveAdapter implements LemmaApi {
   checked(result)
  }
  async addComment(...args: Parameters<LemmaApi['addComment']>): ReturnType<LemmaApi['addComment']> {
-  const [no,body]=args,db=liveClient(),uid=await owner(db)
-  const note=checked(await db.from('notes').select('id').eq('user_id',uid).eq('no',no).single()) as Row
-  return commentRow(checked(await db.from('card_comments').insert({user_id:uid,note_id:note.id,body}).select('*').single()) as Row)
+  const [no,body,guard]=args,db=liveClient(),generation=authGeneration(),initialOwner=authOwner()
+  const checkAccount=(uid=initialOwner)=>{
+   if(authGeneration()!==generation||authSignedOut()||(initialOwner!==null&&uid!==initialOwner)||
+     (guard&&(uid!==guard.ownerId||initialOwner!==guard.ownerId||generation!==guard.generation)))
+    throw new LemmaError('auth','The card account changed.')
+  }
+  checkAccount()
+  const uid=await owner(db)
+  checkAccount(uid)
+  let lookup=db.from('notes').select('id').eq('user_id',uid).eq('no',no)
+  if(guard)lookup=lookup.eq('id',guard.noteId)
+  const note=checked(await lookup.single()) as Row
+  checkAccount(uid)
+  if(guard&&note.id!==guard.noteId)throw new LemmaError('conflict','The selected card changed.')
+  const saved=checked(await db.from('card_comments').insert({user_id:uid,note_id:note.id,body}).select('*').single()) as Row
+  checkAccount(uid)
+  return commentRow(saved)
  }
  async dismissComment(...args: Parameters<LemmaApi['dismissComment']>): ReturnType<LemmaApi['dismissComment']> {
   const [no]=args,db=liveClient(),uid=await owner(db)

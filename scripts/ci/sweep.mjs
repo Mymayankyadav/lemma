@@ -14,6 +14,7 @@ import { readJson, commentAgent, stripFooter, agentKey, baseName, chatParts, val
 import { forHead, parseVerdict, needsReviewWanted } from './verdicts.mjs';
 import { loadSessions, saveSessions, checkSession, touchSession } from './sessions.mjs';
 import { checkConflict } from './conflicts.mjs';
+import { INTEGRATION, finalCandidate } from './core-route.mjs';
 import { loadBoard, boardTaskFor } from './board.mjs';
 
 const NO_PROGRESS = /^No progress:\s*(?:·\s*)?Agent:\s*([^·\n]+?)\s*(?:·|$)/;
@@ -276,7 +277,9 @@ async function main() {
     if (labels.has('lease-expired')) await dropLabel(i.number, 'lease-expired');
     if (line1 && chatParts(line1.agent) && !sessions) sessions = await loadSessions();
     const anyAuthor = !!boardTaskFor(i.number, i.title, board); // board tasks: a continuation builder may post Ready
-    const want = needsReviewWanted({ authorKey: line1 ? agentKey(line1.agent) : null, comments: signals, headAt, headSha: pr.head.sha, anyAuthor, checks, labels, draft: pr.draft, isCi, sessions: sessions?.map || {}, now });
+    // review-merge owns the final label, including locked-task approvals.
+    if (finalCandidate(pr)) { await checkConflict(i.number, { pr, tries: 1 }); continue; }
+    const want = pr.base.ref !== INTEGRATION && !anyAuthor && needsReviewWanted({ authorKey: line1 ? agentKey(line1.agent) : null, comments: signals, headAt, headSha: pr.head.sha, anyAuthor, checks, labels, draft: pr.draft, isCi, sessions: sessions?.map || {}, now });
     if (want && !labels.has('needs-review')) { await addLabels(i.number, ['needs-review']); console.log(`needs-review #${i.number}`); }
     if (!want && labels.has('needs-review')) await dropLabel(i.number, 'needs-review');
     // merge conflicts appear when main moves (no PR event), so the sweep re-checks every open PR

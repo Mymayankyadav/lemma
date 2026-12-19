@@ -1,6 +1,7 @@
-import {CalendarPlus, Check, Clock3, ExternalLink, ListPlus, X} from 'lucide-react';
+import {CalendarPlus, Check, Clock3, ExternalLink, List, ListPlus, X} from 'lucide-react';
 import {useEffect, useRef, useState, type PointerEvent, type ReactNode} from 'react';
-import {ListRow, type ListRowAction} from '../../ui/v8';
+import {ListRow, type MenuAction} from '../../ui/v8';
+import {ActionMenu} from '../../ui/v8/ActionMenu';
 
 const moveThreshold = 8;
 const swipeThreshold = 64;
@@ -14,10 +15,11 @@ function isRowButton(target: EventTarget, row: HTMLLIElement) {
 }
 
 export function LifeActionRow({title, subtitle, leading, disabled = false, onOpen, onDone, onSnooze, onDismiss,
-  onTask, onCalendar}: {
+  onTask, onCalendar, compact}: {
   title: string;
   subtitle: ReactNode;
   leading: ReactNode;
+  compact?: ReactNode;
   disabled?: boolean;
   onOpen: () => void;
   onDone: () => void;
@@ -85,7 +87,7 @@ export function LifeActionRow({title, subtitle, leading, disabled = false, onOpe
     if (dx <= -swipeThreshold) onSnooze();
   }
 
-  const actions: readonly ListRowAction[] = [
+  const actions: readonly MenuAction[] = [
     {label: 'Done', icon: <Check/>, disabled, onClick: onDone},
     {label: 'Snooze', icon: <Clock3/>, disabled, onClick: onSnooze},
     {label: 'Dismiss', icon: <X/>, disabled, onClick: onDismiss},
@@ -118,7 +120,20 @@ export function LifeActionRow({title, subtitle, leading, disabled = false, onOpe
       {offset > 0 ? <><Check size={18}/>Done</> : <><Clock3 size={18}/>Snooze</>}
     </span>}
     <div className="life-v8-gesture-body" style={offset ? {transform: `translateX(${offset}px)`} : undefined}>
-      <ListRow title={title} subtitle={subtitle} leading={leading} menuLabel={`Actions for ${title}`} onOpen={onOpen} actions={actions}/>
+      {compact ? <div className="v8-list-row life-mail-compact-row" onKeyDown={event => {
+        if (event.defaultPrevented || !(event.target instanceof Element)
+          || event.target.closest('dialog') !== event.currentTarget.closest('dialog')) return;
+        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+          event.preventDefault();
+          const row = event.currentTarget.closest('li');
+          if (row) openMenu(row);
+        }
+      }}>
+        <button type="button" className="v8-control v8-list-main life-mail-open" aria-keyshortcuts="Shift+F10 ContextMenu"
+          onClick={onOpen}>{compact}</button>
+        <ActionMenu label={`Actions for ${title}`} items={actions} icon={<List/>}
+          className="life-mail-menu-trigger" keyboardShortcut="Shift+F10 ContextMenu"/>
+      </div> : <ListRow title={title} subtitle={subtitle} leading={leading} menuLabel={`Actions for ${title}`} onOpen={onOpen} actions={actions}/>}
     </div>
   </li>;
 }

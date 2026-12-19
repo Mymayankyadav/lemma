@@ -2,7 +2,7 @@ import {v7ScreenFor} from '../v7Kit';
 import {isFlagOn} from '../../flags';
 
 export function v8WorkspaceNavigationEnabled(){
- return isFlagOn('v7Shell')&&isFlagOn('v8Look')&&isFlagOn('osNav');
+ return isFlagOn('v7Shell')&&isFlagOn('v8Look')&&(isFlagOn('osNav')||isFlagOn('v12Look'));
 }
 
 export function isImmersiveWorkspace(path:string){

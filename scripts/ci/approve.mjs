@@ -1,3 +1,7 @@
+// CORE-ROUTE: a verified board task goes only to integration/lemma after
+// current-head Ready, Scope and PR checks. The integration PR reports signed
+// final approvals to Mayank and can never enter the automatic merge path.
+// Legacy non-board PRs retain their existing approval rules.
 // CI merges, agents do not. Reviewers comment exactly
 //     Approve · Agent: <name>
 // or  Changes requested · Agent: <name>: <what to change>
@@ -25,7 +29,8 @@
 // the default branch and never runs PR code. Without CI_BOT_TOKEN it refuses to merge.
 import { readFileSync } from 'node:fs';
 import { api, paginate, repoPath, addLabels, parseLine1, GhError, REPO, appendSummary } from './gh.mjs';
-import { classifyTitle } from './scope.mjs';
+import { CORE, INTEGRATION, FINAL_TITLE, coreChecks, currentReady, finalCandidate, finalReadiness, fullCycle, taskIdentity, taskMessage } from './core-route.mjs';
+import { classifyTitle, verifyIntegration, verifyTask } from './scope.mjs';
 import { botToken, botOpts, requiredStates, classifyMergeError } from './automerge.mjs';
 import { renderFeedback, upsertFeedback } from './feedback.mjs';
 import { agentKey, validAgentName, NAME_FORMATS, chatParts, orderSigned } from './lib.mjs';
@@ -79,6 +84,8 @@ export function e2eMode(checkRuns) {
  */
 export function evaluateMerge(ctx) {
   const { pr } = ctx;
+  if (pr.headRef === INTEGRATION || pr.title === FINAL_TITLE) return finalReadiness(ctx);
+  const intoIntegration = pr.baseRef === INTEGRATION;
   const reasons = [];
   const kind = classifyTitle(pr.title).kind;
   const line1 = parseLine1(pr.body);
@@ -90,7 +97,14 @@ export function evaluateMerge(ctx) {
   if (kind === 'task' && !ctx.board) reasons.push(`the task board could not be read (${ctx.boardError || 'no board'}); the next event retries`);
   if (pr.state !== 'open') reasons.push('the PR is not open');
   if (pr.draft) reasons.push('the PR is a draft');
-  if (pr.baseRef !== ctx.defaultBranch) reasons.push(`the base branch is ${pr.baseRef}, not ${ctx.defaultBranch}`);
+  if (intoIntegration) {
+    if (ctx.repo !== CORE || pr.headRepo !== CORE || !task || task.done !== false ||
+        !['task', 'item', 'bug'].includes(kind) || taskIdentity(ctx.raw, ctx.board) !== found?.id ||
+        ctx.raw?.head.sha !== pr.headSha || ctx.raw?.title !== pr.title || ctx.raw?.body !== pr.body ||
+        ctx.raw?.number !== pr.number || ctx.raw?.head.ref !== pr.headRef) reasons.push('a live same-repository board task with its exact Task and Agent is required');
+  } else if (ctx.repo === CORE && (task || kind === 'task' || (line1?.task && ['item','bug'].includes(kind) && !ctx.board))) {
+    reasons.push('core board tasks can only land on integration/lemma');
+  } else if (pr.baseRef !== ctx.defaultBranch) reasons.push(`the base branch is ${pr.baseRef}, not ${ctx.defaultBranch}`);
   if (pr.headRepo && pr.headRepo !== ctx.repo) reasons.push('the head branch is in another repository');
   if (!['item', 'bug', 'incident', 'task'].includes(kind) || (kind === 'task' && !task)) reasons.push(`a "${kind ?? 'unknown'}" PR is not merged by CI (only board tasks, N<id>, bug #n and incident #n PRs are; the Owner or Control merges rules: PRs)`);
   if (!line1) reasons.push('line 1 of the PR body is not "Task: <ID> · Agent: <name>"');
@@ -105,13 +119,13 @@ export function evaluateMerge(ctx) {
   const legacyApprovals = standing.filter((x) => x.kind === 'approve' && x.key !== authorKey && x.format !== 'order');
   // v4.2 (Mayank, 7 Dec 2026): an `incident #<n>` fix PR is not on the board, but its reviewer is started by an
   // order in lemma-control and signs order-style; that approval counts too (#2024 sat approved behind its own S0).
-  const approvals = task ? signed() : kind === 'incident' ? [...signed(), ...legacyApprovals] : legacyApprovals;
-  const needed = task?.lock ? 2 : 1;
+  const approvals = intoIntegration ? [] : task ? signed() : kind === 'incident' ? [...signed(), ...legacyApprovals] : legacyApprovals;
+  const needed = intoIntegration ? 0 : task?.lock ? 2 : 1;
   const selfApprovals = standing.filter((x) => x.kind === 'approve' && x.key === authorKey);
   const changes = standing.filter((x) => x.kind === 'changes');
   const addChangesLabel = changes.length > 0 && !labels.has('changes-requested');
 
-  const ready = authorKey ? validReady({ comments, headAt, authorKey, headSha: pr.headSha, anyAuthor: !!task, sessions: ctx.sessions || {}, now }) : null;
+  const ready = intoIntegration ? currentReady(comments, pr.headSha, headAt, ctx.sessions, now) : authorKey ? validReady({ comments, headAt, authorKey, headSha: pr.headSha, anyAuthor: !!task, sessions: ctx.sessions || {}, now }) : null;
   if (!ready) {
     reasons.push(task ? `there is no "Ready · Head: ${pr.headSha}" comment (with "Agent: <name>" on the next line) after the last push`
       : `the author has not commented exactly "Ready · Agent: ${line1?.agent ?? '<author>'}" after the last push with the current Head footer`);
@@ -134,7 +148,7 @@ export function evaluateMerge(ctx) {
       reasons.push(`the approval by "${x.agent}" is ignored: ${why}`);
     }
     if (stale.length) reasons.push(`the approval by ${stale.pop().agent} is void: it names another head or predates the last push`);
-  } else if (!approvals.length) {
+  } else if (!intoIntegration && !approvals.length) {
     for (const s of selfApprovals) reasons.push(`the approval by "${s.agent}" is ignored: it has the same Agent name as the PR author`);
     // the valid formats and the lock message are explained once, in the agent-names comment
     for (const n of v.invalid) reasons.push(`the verdict by "${n}" is ignored: not a valid Agent name (see the agent-names comment)`);
@@ -156,17 +170,17 @@ export function evaluateMerge(ctx) {
       reasons.push(failing.length
         ? `the approval by ${failing[0].agent} reports E2E ${failing[0].claim.passed}/${failing[0].claim.total} passed, so CI runs every affected e2e shard (${FULL_LABEL}) before merging`
         : `CI ran one audit e2e shard on ${pr.headSha.slice(0, 7)}, and no approval on it carries a passing "E2E: <passed>/<total> passed" line; CI runs every affected shard (${FULL_LABEL}) before merging`);
-      fullE2e = approvals.length >= needed && ctx.checks['fast-gate'] === 'success' && !labels.has(FULL_LABEL);
+      fullE2e = (!intoIntegration || (!!ready && !reasons.slice(0, -1).length)) && approvals.length >= needed && ctx.checks['fast-gate'] === 'success' && !labels.has(FULL_LABEL);
     }
   }
   for (const n of ['fast-gate', 'scope']) if (ctx.checks[n] !== 'success') reasons.push(`${n} is ${ctx.checks[n] ?? 'missing'} on the current head (it must be green)`);
   const own = (ctx.s0 || []).some((n) => new RegExp(`^incident #${n}\\b`).test(pr.title));
   if ((ctx.s0 || []).length && !own) reasons.push(`merges are frozen by S0 incident(s) ${ctx.s0.map((n) => '#' + n).join(', ')}; only the incident's own fix PR ("incident #<n> …") merges`);
 
-  const needsReview = pr.state === 'open' && needsReviewWanted({ authorKey, comments, headAt, headSha: pr.headSha, anyAuthor: !!task, checks: ctx.checks, labels, draft: pr.draft, isCi: authorKey === 'ci', sessions: ctx.sessions || {}, now });
+  const needsReview = !intoIntegration && !(ctx.repo === CORE && task) && pr.state === 'open' && needsReviewWanted({ authorKey, comments, headAt, headSha: pr.headSha, anyAuthor: !!task, checks: ctx.checks, labels, draft: pr.draft, isCi: authorKey === 'ci', sessions: ctx.sessions || {}, now });
   return {
     merge: reasons.length === 0 && !!ready && approvals.length >= needed,
-    reviewRequired: true, task: found?.id ?? null,
+    intoIntegration, reviewRequired: !intoIntegration, task: found?.id ?? null,
     reasons, approval: approvals[0] || null, approvals, ready: ready || null, addChangesLabel, attempted: v.attempted,
     ignored: { invalid: v.invalid, locked: v.locked }, needsReview, fullE2e,
   };
@@ -174,6 +188,9 @@ export function evaluateMerge(ctx) {
 
 // Produce success text only after both current signals have passed the gate.
 export function mergeTexts(res, prBody) {
+  if (res.merge && res.intoIntegration && res.ready?.format === 'v4' && res.task && parseLine1(prBody)?.item === res.task) {
+    return { commitMessage: taskMessage(res.task, prBody), note: 'Squashed to integration/lemma after Ready and green core checks.' };
+  }
   if (!res.merge || !res.ready || !res.approval) throw new Error('Ready and approval required');
   const author = parseLine1(prBody || '')?.agent ?? 'unknown';
   const names = (res.approvals?.length ? res.approvals : [res.approval]).map((a) => a.agent).join(', ');
@@ -186,8 +203,10 @@ async function loadContext(number) {
   const pr = await api('GET', repoPath(`/pulls/${number}`));
   const comments = await paginate(repoPath(`/issues/${number}/comments`));
   const headAt = Date.parse((await api('GET', repoPath(`/commits/${pr.head.sha}`))).commit.committer.date);
-  const checks = await requiredStates(pr.head.sha);
-  const e2e = e2eMode(await paginate(repoPath(`/commits/${pr.head.sha}/check-runs`), 'check_runs'));
+  const routed = pr.base.ref === INTEGRATION || finalCandidate(pr);
+  const runs = await paginate(repoPath(`/commits/${pr.head.sha}/check-runs${routed ? '?filter=all' : ''}`), 'check_runs');
+  const checks = routed ? coreChecks(runs, pr.head.sha, headAt) : await requiredStates(pr.head.sha);
+  const e2e = e2eMode(runs);
 
   const incidents = await paginate(repoPath('/issues?state=open&labels=S0,incident'));
   const line1 = parseLine1(pr.body || '');
@@ -198,12 +217,19 @@ async function loadContext(number) {
   let orders = new Set();
   let trailers = new Set();
   try { board = await loadBoard(); } catch (e) { boardError = e.message; console.log(`::warning::${e.message}`); }
-  if (boardTaskFor(number, pr.title, board) || classifyTitle(pr.title).kind === 'incident') {
+  let history, cycle;
+  if (finalCandidate(pr)) {
+    if (pr.state === 'open' && !pr.draft && pr.base.ref === 'main' && pr.head.ref === INTEGRATION && pr.title === FINAL_TITLE) {
+      history = await verifyIntegration(pr, board);
+      cycle = await fullCycle(number, pr.head.sha);
+      orders = await reviewerOrderIds(api);
+    }
+  } else if (pr.base.ref !== INTEGRATION && (boardTaskFor(number, pr.title, board) || classifyTitle(pr.title).kind === 'incident')) {
     orders = await reviewerOrderIds(api);
     trailers = commitTrailers(await paginate(repoPath(`/pulls/${number}/commits`)));
   }
   return {
-    board, boardError, orders, trailers,
+    board, boardError, orders, trailers, history, fullCycle: cycle, raw: pr,
     pr: { number, title: pr.title, body: pr.body || '', draft: pr.draft, state: pr.state, baseRef: pr.base.ref, headSha: pr.head.sha, headRef: pr.head.ref, headRepo: pr.head.repo?.full_name, labels: pr.labels.map((l) => l.name) },
     defaultBranch: process.env.DEFAULT_BRANCH || (await api('GET', repoPath(''))).default_branch,
     repo: REPO, comments, headCommitDate: new Date(headAt).toISOString(), checks, e2eMode: e2e,
@@ -225,6 +251,11 @@ async function explainNames(number, res, ctx) {
   if (items.length) await upsertFeedback({ pr: number, gate: 'agent-names', text: renderFeedback({ gate: 'agent-names', sha: ctx.pr.headSha, ok: false, items }) });
 }
 
+function messageForOwner(ctx, res, message) {
+  return renderFeedback({ gate: 'final-review', sha: ctx.pr.headSha, ok: res.ownerReady,
+    items: [message], note: message });
+}
+
 async function handle(number) {
   const ctx = await loadContext(number);
   const res = evaluateMerge(ctx);
@@ -244,6 +275,14 @@ async function handle(number) {
   if (res.addChangesLabel) { await addLabels(number, ['changes-requested']); console.log(`#${number}: changes-requested added`); }
   if (res.needsReview && !labels.has('needs-review')) { await addLabels(number, ['needs-review']); console.log(`#${number}: needs-review added`); }
   if (!res.needsReview && labels.has('needs-review')) await dropLabel(number, 'needs-review');
+  if (res.final) {
+    const message = res.ownerReady
+      ? `Final review complete for ${ctx.pr.headSha}. Only Mayank merges this integration.`
+      : 'Only Mayank merges this integration. ' + res.reasons.join(' ');
+    console.log(message);
+    if (!ctx.pr.draft) await upsertFeedback({ pr: number, gate: 'final-review', text: messageForOwner(ctx, res, message) });
+    return res;
+  }
   if (res.fullE2e) {
     // The dispatched planner can read the PR immediately. Publish its full-run
     // input before dispatch, and allow the next sweep to retry a refused dispatch.
@@ -270,6 +309,24 @@ async function handle(number) {
     await upsertFeedback({ pr: number, gate: 'merge', text });
     return { ...res, merge: false };
   }
+  if (res.intoIntegration) {
+    await verifyTask(ctx.raw, ctx.board, ctx.sessions);
+    // Tree verification can take time. Refresh all mutable approvals, holds,
+    // incidents, checks and the board before the final live PR comparison.
+    const fresh = await loadContext(number);
+    const decision = evaluateMerge(fresh);
+    if (!decision.merge || !decision.intoIntegration || decision.task !== res.task ||
+        decision.ready?.id !== res.ready.id || fresh.pr.headSha !== ctx.pr.headSha ||
+        JSON.stringify(fresh.board[res.task]) !== JSON.stringify(ctx.board[res.task])) {
+      throw new Error('The task changed during verification. Re-evaluate on the next event.');
+    }
+    const live = await api('GET', repoPath(`/pulls/${number}`));
+    const labels = new Set(live.labels.map(l => l.name));
+    if (taskIdentity(live, ctx.board) !== res.task || live.state !== 'open' || live.draft ||
+        live.head.sha !== ctx.pr.headSha || live.head.ref !== ctx.pr.headRef || live.base.sha !== ctx.raw.base.sha ||
+        live.title !== ctx.pr.title || live.body !== ctx.pr.body || !labels.has('ready') || labels.has('hold') ||
+        labels.has('changes-requested')) throw new Error('The task changed during verification. Re-evaluate on the next event.');
+  }
   const texts = mergeTexts(res, ctx.pr.body);
   try {
     await api('PUT', repoPath(`/pulls/${number}/merge`), {
@@ -277,7 +334,7 @@ async function handle(number) {
       commit_message: texts.commitMessage,
     }, botOpts());
     console.log(`#${number}: squash-merged`);
-    const fixed = issueClosedByMerge(ctx.pr.title);
+    const fixed = res.intoIntegration ? null : issueClosedByMerge(ctx.pr.title);
     if (fixed) {
       try {
         await api('POST', repoPath(`/issues/${fixed}/comments`), { body: `Fixed by #${number}, merged by CI. Closing automatically (v2.8), which also lifts an S0 merge freeze this issue held. Reopen with evidence if the problem is still there.` });
@@ -339,14 +396,14 @@ async function main() {
     const r = await handle(n);
     done.add(n);
     lifted ||= !!r.liftedFreeze;
-    lines.push(`- #${n}: ${r.merge ? 'merged' : 'not merged'}${r.needsReview ? ' · needs-review' : ''}${r.reasons.length ? ' — ' + r.reasons.join('; ') : ''}`);
+    lines.push(`- #${n}: ${r.final ? (r.ownerReady ? 'final review passed, Mayank merges' : 'awaiting final review') : r.merge ? 'merged' : 'not merged'}${r.needsReview ? ' · needs-review' : ''}${r.reasons.length ? ' — ' + r.reasons.join('; ') : ''}`);
   }
   // v4.3 (Mayank, 7 Dec 2026): merging an incident fix closes its issue and lifts the S0 freeze; GITHUB_TOKEN closes
   // start no workflow, so re-evaluate every waiting PR now instead of leaving approved PRs frozen until main is green.
   if (lifted) {
     for (const n of (await allWaiting()).filter((x) => !done.has(x))) {
       const r = await handle(n);
-      lines.push(`- #${n} (after the freeze lifted): ${r.merge ? 'merged' : 'not merged'}${r.reasons.length ? ' — ' + r.reasons.join('; ') : ''}`);
+      lines.push(`- #${n} (after the freeze lifted): ${r.final ? (r.ownerReady ? 'final review passed, Mayank merges' : 'awaiting final review') : r.merge ? 'merged' : 'not merged'}${r.reasons.length ? ' — ' + r.reasons.join('; ') : ''}`);
     }
   }
   if (!numbers.length) lines.push('- no pull request for this event');

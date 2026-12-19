@@ -18,6 +18,8 @@ import {Loader} from '../../../ui/v7/Loader';
 import {ProofEnd} from '../../../ui/v7/ProofEnd';
 import {DetailHeader} from '../../../app/v7/PageHeaders';
 import {haptic} from '../../../ui/v7/haptics';
+import {SCENE_FOR, V12Art} from '../../../ui/v12/Artwork';
+import {v12On} from '../../../ui/v12/flag';
 
 const allFilter:QueueFilter={decks:[],sessionId:null,conceptSlug:null,includeNew:true,newOnly:false};
 const grades:(keyof GradeSplit)[]=['again','hard','good','easy'];
@@ -56,7 +58,7 @@ export default function RoundCompleteV7(){
  const showBar=!!summary&&summary.counted>0;
  return <main id="main-content" className="v7-page v7-rc" aria-label="Review results">
   <DetailHeader title="Review results" back="/review"/>
-  {run?.progress.done?<ProofEnd large/>
+  {v12On()?<V12Art scene={SCENE_FOR.roundDone} size="hero"/>:run?.progress.done?<ProofEnd large/>
    :<span className="v7-rc-proof" aria-hidden="true"><Check/></span>}
   <h1 className="v7-rc-title">{run&&!run.progress.done?'Round paused':id?'Round complete':'Review results'}</h1>
   {error&&<p role="alert" className="v7-rv-note">{error}</p>}
