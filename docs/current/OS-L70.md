@@ -92,3 +92,19 @@ The authored checkpoint `19eaf5b8c230588cc011e16a47f931c43ed3b56a` follows the L
 - `node --import tsx --test tests/mcp/drive/{workflow-phone,workflows,records,decisions,workspace,events}.test.mjs tests/node/account-delete-drive.test.mjs` passed 50 cases in each of three runs. The shared Android approval fixture pins the 558-byte statement SHA-256 `c88f7a3a50a7517035568e916139933f1063b9fc475a15df29b07f36f66bd5b9`. Synthetic signed context, initial lease and due-slot receipts were also captured for Android interoperability.
 
 The SQL harness simulates Storage object metadata. The workspace tests exercise byte checks with synthetic storage. Real multi-connection PostgreSQL races and backend interruption belong to CI. Live device enrollment, alarm delivery, lock and takeover, manager upload, accessibility and actual storage admission still require integrated beta verification. No production account or service credential was used.
+
+### Landed workflow language and compiler
+
+The native head `5268dfdd7decd2de464ee39ff34a25967818206c` now includes
+Core `d004d231557ac530787bf26eb9b31aa9cf703e71` through merge
+`8c846140463e1707ab217f5c18a8c08519089f78`. Both branches contained the same
+workflow plan declaration in `contracts/manifest.json`. The resolution
+kept one plan entry and the existing advance entry. The resulting tree
+was byte-identical to the native head. The compiler carry
+`aa61e79009f02117489276dde834a7d5e676a2f1` then changed only its own task record.
+
+The commands in the preceding verification section passed again on
+this source. All three rounds passed 171 unit tests, 50 Node tests and
+261 SQL assertions with 359 migrations per round. Contract generation,
+the project and standalone TypeScript checks, lint of 3,971 files and
+diff checks also passed. No permissions, flags or deployment gates changed.
