@@ -80,3 +80,20 @@ fresh approval. Source summaries are provisional until the goal period closes.
 - `node tests/mcp/sql/money.mjs` passed the existing ledger and interaction
   suites three times. Standard CI and integrated Android checks remain.
   No live owner database, browser or device suite was used.
+
+## Published integration check
+
+The second packet preserves the original approved-measures head
+`8b0390c998e52c7c8e31bf025eae0c286fd1a227` as its first parent and merges
+`4135231ddfa8d5d0bbc79ebe5e3aa656faf583db` as its second parent.
+All ten routing files and the routing regression test match the published
+integration tree byte for byte. The measures implementation, migration,
+fixtures and assertions are unchanged.
+
+With the workspace temporary directory set, `node contracts/generate.mjs --check`
+and `node_modules/.bin/tsc -b` passed. Adding
+`tests/unit/ci/guard-core-route.test.ts` to the Vitest command above brought
+the total to 57 passing tests across seven files on each of three runs.
+Each run also passed the three Node tests, all 23 measures SQL assertions
+after 357 non-storage migrations and both Money SQL suites.
+Published-head CI and owner checks on an integrated device remain outstanding.
