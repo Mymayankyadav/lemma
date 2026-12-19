@@ -314,14 +314,14 @@ async function getText(path, ref) {
   } catch (e) { if (e instanceof GhError && e.status === 404) return ''; throw e; }
 }
 
-async function scopeContext(pr, files, board, boardError, historical = false, base = pr.base.sha) {
+export async function scopeContext(pr, files, board, boardError, historical = false, base = pr.base.sha, open = null) {
   const number = pr.number, cls = classifyTitle(pr.title);
   const next = files.some(f => f.filename === NEXT || f.previous_filename === NEXT) || cls.kind === 'item';
   const ctx = {
     board, boardError, number, pr,
     title: pr.title, body: pr.body || '', files,
     baseNext: next ? await getText(NEXT, base) : '', headNext: next ? await getText(NEXT, pr.head.sha) : '', createdAt: pr.created_at,
-    openPrs: historical ? [] : (await paginate(repoPath('/pulls?state=open'))).filter((p) => p.number !== number).map((p) => ({ number: p.number, body: p.body || '' })),
+    openPrs: historical ? [] : (open ?? await paginate(repoPath('/pulls?state=open'))).filter((p) => p.number !== number).map((p) => ({ number: p.number, body: p.body || '' })),
     protectedCfg: readJson('ci/protected.json'),
     existingFunctions: existingFunctionNames(), // from the checked-out BASE branch
     headSha: pr.head.sha,
