@@ -39,3 +39,9 @@ The seven unit files cover the two provider adapters, owner session changes, fla
 ## Remaining checks
 
 PGlite serializes database calls. Native database concurrency, a deployed edge runtime and live host entitlement, cadence and cancellation remain unverified. Do not activate a mode until the selected installation passes its own round trip. Owner checks for each available workspace, revocation with pending work visible, day/night appearance, accessible scaling and TalkBack are deferred to Mayank's beta testing.
+
+## Published language and scoped delivery controls
+
+The second packet keeps the original host-adapter head `dfb4a1481967d6b51dbc972087c0557d3046fd5c` and merges OS-L70 `4e44df6f5fe16935cf17e5df3b60ce160b97d5e4`. This imports owner controls and the published OS-L68 revision `03cd901acfb86319214d0d117a2edf8fb39b4ddf`. Only the task record changes beyond those inherited files. Provider checks, tool admission, lease handling, synthetic fixtures, settings and flags retain the original contents. No live provider entitlement or wake path was enabled.
+
+On the merged source, each of three consecutive runs passed 63/63 unit tests, 46/46 Node tests and 63/63 PGlite assertions. The four additional unit cases come from the inherited owner-control checks. Each database run applied 359 non-storage migrations and checked ACLs. Generated contracts, full TypeScript compilation and lint over 3,960 files exited 0. The existing OS-L56 integration tests still report React `act()` warnings. The database is serial and the host adapters used synthetic connections. Neither a native PostgreSQL concurrency result nor a live workspace round trip is claimed.

@@ -63,3 +63,9 @@ including the server projection, owner pause and resume, and pinned read.
   the enrolled phone and native denial remain platform checks. After
   integration pause a live run, reopen through Inbox, deny its staged
   change and confirm that Stop remains reachable.
+
+## Verified editor and host revisions
+
+The second packet retains original active-run head `c51628919f9b1c4122b0f40bfa70c95ecab03a6f` and merges editor head `821bc68e382e51d46d3801763428a18ed1da34e2`. The editor contains the latest interpreter, storage and host revisions. Pause, Resume, Stop, decision links and recovery continue to use the same owner projection and exact version checks. No decision can be signed on the web. The only update beyond inherited files is this task record.
+
+The merged workflow and Life selection passed 148/148 cases across 12 files in each of three consecutive runs. Generated contracts, the full TypeScript build, the strict standalone check for both active-run test files and lint over 3,991 files all exited 0. The suite uses synthetic owner responses. The actual enrolled phone and native decision handoff remain platform checks.
