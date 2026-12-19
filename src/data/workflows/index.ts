@@ -24,6 +24,8 @@ export interface WorkflowOccurrence {
   binding_id: string
   grant_expires_ms: number
   input_ref: string
+  /** Explicit phone handoff only. Omitting it keeps a reference-only start. */
+  inputs?: Readonly<Record<string, string | boolean | number>>
 }
 
 /** Bind the existing isolated session to this owner and auth generation.
@@ -33,7 +35,7 @@ export function workflowStore(task: string) {
   const generation = authGeneration()
   if (!owner || !ref.test(task)) throw new Error('Workflow owner and task required')
 
-  async function call(name: 'workflow_publish' | 'workflow_start' | 'workflow_stop' | 'workflow_saved' | 'workflow_set_enabled' |
+  async function call(name: 'workflow_publish' | 'workflow_start' | 'workflow_start_inputs' | 'workflow_phone_context' | 'workflow_stop' | 'workflow_saved' | 'workflow_set_enabled' |
     'workflow_run_views' | 'workflow_set_paused' | 'workflow_control_receipt', args: Record<string, unknown>) {
     const withdrawal = name === 'workflow_stop' || name === 'workflow_run_views' || name === 'workflow_saved' ||
       (name === 'workflow_set_enabled' && args.p_enabled === false) ||
@@ -65,6 +67,17 @@ export function workflowStore(task: string) {
 
   return {
     list: () => saved({}),
+    async phoneContext() {
+      const row = await call('workflow_phone_context', {})
+      if (row === null) return null
+      if (typeof row !== 'object' || !row || !('browser_session_ref' in row) || !('participant_ref' in row) ||
+        !('generation' in row) || !('expires_at' in row)) throw new Error('Invalid phone context')
+      const {browser_session_ref, participant_ref, generation, expires_at} = row
+      if (typeof browser_session_ref !== 'string' || !id.test(browser_session_ref) ||
+          typeof participant_ref !== 'string' || !ref.test(participant_ref) || !counter(generation) || !generation ||
+          typeof expires_at !== 'string' || !(Date.parse(expires_at) > Date.now())) throw new Error('Phone unavailable')
+      return {browser_session_ref, participant_ref, generation, expires_at}
+    },
     async read(planId: string, revision: number): Promise<SavedWorkflow | null> {
       const rows = await saved({ p_plan: planId, p_revision: revision })
       if (!rows.length) return null
@@ -90,10 +103,18 @@ export function workflowStore(task: string) {
           !/^[A-Za-z0-9_.:-]{1,128}$/.test(slot) || ![participant, binding_id, input_ref].every(value => ref.test(value)) ||
           !Number.isSafeInteger(due_ms) || !Number.isSafeInteger(grant_expires_ms) ||
           grant_expires_ms <= Math.max(due_ms, Date.now())) throw new Error('Invalid workflow occurrence')
-      const run = await call('workflow_start', {
+      const native = occurrence.inputs !== undefined
+      const snapshot = native ? structuredClone(occurrence.inputs) : undefined
+      if (native && (occurrence.scheduled || !snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) ||
+          Object.entries(snapshot).length > 32 || Object.entries(snapshot).some(([name,v]) =>
+            !/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(name) || !(typeof v === 'boolean' ||
+            typeof v === 'string' && v.trim().length > 0 && v.length <= 512 || Number.isFinite(v))))) {
+        throw new Error('Invalid phone handoff')
+      }
+      const run = await call(native ? 'workflow_start_inputs' : 'workflow_start', {
         p_plan: plan_id, p_revision: revision, p_slot: slot, p_due: new Date(due_ms).toISOString(),
         p_participant: participant, p_binding: binding_id, p_grant_expires: new Date(grant_expires_ms).toISOString(),
-        p_input_ref: input_ref, p_scheduled: occurrence.scheduled ?? false,
+        p_input_ref: input_ref, ...(native ? {p_inputs:snapshot} : {p_scheduled:occurrence.scheduled ?? false}),
       })
       if (typeof run !== 'string' || !id.test(run)) throw new Error('Invalid run receipt')
       return run
