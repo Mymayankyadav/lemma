@@ -14,7 +14,7 @@ Read CURRENT.md and the notes in docs/current/ before you change code.
 - Continuing an existing PR named in your spec: check out its branch; never open a second PR. PRs opened before v4 keep their title and line 1: the board names them as the task's PR, and `scope` and the merge bot apply the task's rules to them.
 - Legacy NEXT.md items that are not on the board keep the v3 signals (`Ready · Agent: <name>`, `Approve · Agent: <name>`, each with the `Head:` footer) until Control retires them.
 - Pushes without the `ready` label run only `scope`. Add `ready` when Done is met; then `fast-gate` runs.
-- Limits: 3 open PRs per agent, at most 20 open PRs in total.
+- Limits: 20 open PRs per agent, at most 20 open PRs in total.
 - Run affected tests locally. Full E2E runs on `main` after merge, in batches (see Review and merge).
 - Stay inside the task's Scope (read by `scope` from the spec). Anything else goes in a note for Control, not in the PR.
 - Never edit AGENTS.md, .github/**, ci/**, scripts/ci/**, test thresholds or budgets (the paths in ci/protected.json), and never delete, skip or loosen a test. Only `rules:` PRs by `Mymayankyadav` may. When `scope` or `fast-gate` fails, CI writes the exact failing rule and how to comply into one comment on the PR; use that comment.

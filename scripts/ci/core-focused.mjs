@@ -1,7 +1,7 @@
 // Core selectors are literal tracked paths. No shell, flags, regex, globs,
 // aggregate defaults or --passWithNoTests fallback are accepted.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, appendFileSync } from 'node:fs';
 
 const families = [
   ['vitest', /^tests\/unit\/.+\.test\.tsx?$/],
@@ -70,14 +70,35 @@ export function commands(paths) {
   });
 }
 
-export function runRound(paths, run = spawnSync) {
+// A missing runtime or invalid selector is a setup failure. Check the
+// actual selected tools before the three command groups can start.
+export function checkRunners(paths, run = execFileSync) {
+  const probes = {
+    vitest: ['node', 'node_modules/vitest/vitest.mjs', '--version'],
+    node: ['node', '--import', 'tsx', '-e', ''],
+    sql: ['node', '--input-type=module', '-e', "await import('@electric-sql/pglite'); await import('pg')"],
+    deno: ['deno', '--version'],
+    playwright: ['node', 'node_modules/@playwright/test/cli.js', '--version'],
+  };
+  for (const kind of new Set(paths.map(family))) {
+    const [program,...args] = probes[kind];
+    run(program,args,{stdio:'inherit',shell:false,timeout:30_000});
+  }
+}
+
+export function runRound(paths, run = spawnSync, completed = () => {}) {
   const failed = [];
+  let exited = true;
   for (const [program, ...args] of commands(paths)) {
     console.log('::group::' + [program,...args].join(' '));
-    const result = run(program, args, {stdio:'inherit', shell:false, timeout: 15 * 60_000});
+    const env = {...process.env};
+    delete env.GITHUB_OUTPUT;
+    const result = run(program, args, {stdio:'inherit', shell:false, env, timeout: 15 * 60_000});
     console.log('::endgroup::');
-    if (result.error || result.status !== 0) failed.push([program,...args].join(' '));
+    if (result.error || result.signal || ![0,1].includes(result.status)) exited = false;
+    if (result.error || result.signal || result.status !== 0) failed.push([program,...args].join(' '));
   }
+  if (exited) completed();
   if (failed.length) throw Error('Failed focused commands: ' + failed.join(', '));
 }
 
@@ -96,8 +117,11 @@ function main() {
         /\/ui-(?:baselines|design-lint|accessibility)\.spec\.ts$/.test(path))
       throw Error('This file runs only in its dedicated suite: ' + path);
   }
+  if (process.env.FOCUS_PREPARE === 'true') return checkRunners(paths);
   console.log('Testing', TESTED_HEAD, paths);
-  runRound(paths);
+  runRound(paths,spawnSync,() => {
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT,'exited=true\n');
+  });
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main();
