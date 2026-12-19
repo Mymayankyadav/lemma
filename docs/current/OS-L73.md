@@ -47,9 +47,19 @@ require a fresh run. Review changes no revision, cursor or grant.
 
 ## Verification
 
-- The injected owner-store suite passed all 138 tests in 11 files three
-  times. Twelve new cases cover stale links, expired or mismatched
-  approvals, disconnected writes, pending Stop, owner and device pauses,
-  safe cursor mapping, redaction, comparison and an account change.
-- Real owner projection integration, device delivery and TalkBack require
-  the lower store and platform checks.
+The `workflows` flag controls the Life library. A valid run link retains
+the owner Stop path when that flag is off. Workspace pickup and custom
+views are independent. The shipped route uses the OS-L70 owner store,
+including the server projection, owner pause and resume, and pinned read.
+
+- `node_modules/.bin/vitest run tests/unit/workflows/ tests/unit/flags.test.ts tests/unit/life-v8-ui.test.tsx tests/unit/v12/os-f8-life.test.tsx tests/unit/v12/os-f8-chrome.test.tsx tests/unit/settings/os-l71-workflow-hosts.test.tsx`
+  passed 148 of 148 tests in twelve files in three consecutive runs.
+  Thirteen new cases cover stale links, expired or mismatched approvals,
+  disconnected writes, pending Stop, owner and device pauses, safe cursor
+  mapping, redaction, comparison, account changes and the Life deep link
+  against the real store with synthetic owner RPC responses.
+- Direct local TypeScript build and strict checks of both OS-L73 test files passed.
+- Device delivery, TalkBack, day and night scaling, offline recovery on
+  the enrolled phone and native denial remain platform checks. After
+  integration pause a live run, reopen through Inbox, deny its staged
+  change and confirm that Stop remains reachable.
