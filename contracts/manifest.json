@@ -211,6 +211,10 @@
         {
           "schema": "v3/workflow-plan.schema.json",
           "fixtures": "v3/workflow-plan.fixtures.json"
+        },
+        {
+          "schema": "v3/workflow-advance.schema.json",
+          "fixtures": "v3/workflow-advance.fixtures.json"
         }
       ]
     }

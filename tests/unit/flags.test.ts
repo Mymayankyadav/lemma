@@ -12,7 +12,7 @@ describe('feature flags',()=>{
   expect(resolveFlags({allowOverrides:true,envFlags:'v8Look',search:'?flags=-v8Look'}).v8Look).toBe(false)
  })
  it('enables Build features for Beta devices and preserves explicit test overrides',()=>{
-  const beta={workflows:true,habitGoals:true,customViews:true,money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true,universalSearch:true}
+  const beta={workflows:true,workflowHosts:true,habitGoals:true,customViews:true,money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true,universalSearch:true}
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-moneyExecute'}))
    .toEqual({...FLAG_DEFAULTS,...beta,driveTasks:true,aiInbox:true,v8Look:true,v12Look:true,captureMenu:true,oauthConsent:true,reader:true,researchRuns:true,browserLinks:true,miniBrowser:true,phoneDataEntry:true,popOut:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
   for(const name of Object.keys(beta))expect(FLAG_DEFAULTS[name as keyof typeof beta],name).toBe(false)
@@ -82,6 +82,12 @@ describe('feature flags',()=>{
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-workflows'}).workflows).toBe(true)
   expect(resolveFlags({allowOverrides:true,search:'?flags=workflows'}).workflows).toBe(true)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-workflows'}).workflows).toBe(false)
+ })
+ it('OS-L71 enables host settings for Beta and keeps production overrides disabled',()=>{
+  expect(FLAG_DEFAULTS.workflowHosts).toBe(false)
+  expect(resolveFlags({allowOverrides:false,search:'?flags=workflowHosts'}).workflowHosts).toBe(false)
+  expect(resolveFlags({allowOverrides:false,betaTesting:true}).workflowHosts).toBe(true)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-workflowHosts'}).workflowHosts).toBe(false)
  })
  it('enables OS-L47 in Beta and requires a permitted override outside Beta',()=>{
   expect(FLAG_DEFAULTS.researchRuns).toBe(false)
