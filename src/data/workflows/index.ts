@@ -3,6 +3,7 @@ export type { WorkflowControlReceipt, WorkflowRunView } from './controls'
 import { isFlagOn } from '../../flags'
 import { validatePlan, type PlanRevision } from '../../workflows/plan'
 import { authGeneration, authOwner } from '../authBoundary'
+import { stopNativeWorkflowMeasures } from '../habits/native'
 import { getMode } from '../mode'
 import { getMoneyOwnerSession } from '../money/session'
 
@@ -45,6 +46,8 @@ export function workflowStore(task: string) {
         (!withdrawal && !isFlagOn('workflows'))) throw new Error('Workflow unavailable')
     }
     check()
+    // Fence local workflow reads now. A slow or missing phone must never delay the server Stop.
+    if (name === 'workflow_stop' && owner) void stopNativeWorkflowMeasures(owner, generation)
     const session = await getMoneyOwnerSession()
     check()
     if (session.owner !== owner || !session.sessionId) throw new Error('Workflow owner changed')

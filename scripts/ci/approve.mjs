@@ -29,6 +29,7 @@
 // the default branch and never runs PR code. Without CI_BOT_TOKEN it refuses to merge.
 import { readFileSync } from 'node:fs';
 import { api, paginate, repoPath, addLabels, parseLine1, GhError, REPO, appendSummary } from './gh.mjs';
+import { taskRounds } from './focused-proof.mjs';
 import { CORE, INTEGRATION, FINAL_TITLE, coreChecks, currentReady, finalCandidate, finalReadiness, fullCycle, taskIdentity, taskMessage } from './core-route.mjs';
 import { classifyTitle, verifyIntegration, verifyTask } from './scope.mjs';
 import { botToken, botOpts, requiredStates, classifyMergeError } from './automerge.mjs';
@@ -206,6 +207,10 @@ async function loadContext(number) {
   const routed = pr.base.ref === INTEGRATION || finalCandidate(pr);
   const runs = await paginate(repoPath(`/commits/${pr.head.sha}/check-runs${routed ? '?filter=all' : ''}`), 'check_runs');
   const checks = routed ? coreChecks(runs, pr.head.sha, headAt) : await requiredStates(pr.head.sha);
+  // Bind the live gate at both loadContext reads, including the refresh
+  // immediately before merge. The Ready label and Scope still stand alone.
+  if (pr.base.ref === INTEGRATION && checks['fast-gate'] === 'success' &&
+      !await taskRounds(pr,runs,headAt)) checks['fast-gate'] = 'missing three current focused passes';
   const e2e = e2eMode(runs);
 
   const incidents = await paginate(repoPath('/issues?state=open&labels=S0,incident'));
@@ -221,7 +226,7 @@ async function loadContext(number) {
   if (finalCandidate(pr)) {
     if (pr.state === 'open' && !pr.draft && pr.base.ref === 'main' && pr.head.ref === INTEGRATION && pr.title === FINAL_TITLE) {
       history = await verifyIntegration(pr, board);
-      cycle = await fullCycle(number, pr.head.sha);
+      cycle = await fullCycle(number, pr.head.sha, undefined, {body:pr.body ?? ''});
       orders = await reviewerOrderIds(api);
     }
   } else if (pr.base.ref !== INTEGRATION && (boardTaskFor(number, pr.title, board) || classifyTitle(pr.title).kind === 'incident')) {
