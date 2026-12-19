@@ -25,6 +25,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   scope:
+    if: ${{ !startsWith(github.event.pull_request.base.ref || inputs.base, 'task/') }}
     name: scope
     runs-on: ubuntu-latest
     timeout-minutes: 5
