@@ -5,17 +5,12 @@ import {authGeneration, authOwner, onAccountChange} from '../../data/authBoundar
 import {workflowStore, type SavedWorkflow} from '../../data/workflows'
 import {draftStore, type Draft} from '../../data/workflows/drafts'
 import {isFlagOn} from '../../flags'
+import type {WorkflowTaskContext as Context} from '../../workflows/hosts'
 import {validatePlan} from '../../workflows/plan'
 import {blankPlan, title} from './outline'
 import {Editor} from './Editor'
 import './editor.css'
 
-export type Context = {
-  task_ref: string
-  title: string
-  participant_ref: string | null
-  retention_until: string
-}
 type Backend = Pick<ReturnType<typeof workflowStore>, 'list' | 'publish' | 'setEnabled'>
 type Props = {
   discover: () => Promise<Context[]>
@@ -128,7 +123,12 @@ function OwnerLibrary({discover, store = workflowStore}: Props) {
   }
   const matches = (plan: PlanRevision) => title(plan.plan_id).toLowerCase().includes(search.trim().toLowerCase())
 
-  return <div className="workflow-library">
+  return <div className="workflow-library" onKeyDown={event => {
+    if (event.altKey && event.key.toLowerCase() === 'n' && !active && !busy && !event.repeat) {
+      event.preventDefault()
+      create()
+    }
+  }}>
     <p>Draft privately on this device. Choose a task when you are ready to publish.</p>
     {message && <p role="status">{message}</p>}
     <div className="workflow-fields">
@@ -149,7 +149,7 @@ function OwnerLibrary({discover, store = workflowStore}: Props) {
       change={plan => save({...active, plan})} close={() => open(undefined)} publish={publish}/> : <>
       {reason && <p>{reason}</p>}
       <label>Search workflows<input type="search" value={search} onChange={e => find(e.target.value)}/></label>
-      <button type="button" disabled={busy} onClick={() => create()}>New workflow</button>
+      <button type="button" aria-keyshortcuts="Alt+N" disabled={busy} onClick={() => create()}>New workflow</button>
       <h2>Drafts</h2>
       {!drafts.some(d => matches(d.plan)) && <p>No matching drafts on this device.</p>}
       <ul>{drafts.filter(d => matches(d.plan)).map(d => <li key={d.id}>

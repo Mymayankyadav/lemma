@@ -1,5 +1,5 @@
 import type {PlanNode, PlanRevision, PlanWait} from '../../contracts'
-import {Bindings, Count, Port, Ports, Predicate, Select, Source} from './Fields'
+import {Bindings, Count, Port, Ports, Predicate, reference, Select, Source} from './Fields'
 import {choices, condition, rows} from './outline'
 
 const policies = ['pause', 'fail'] as const
@@ -24,13 +24,32 @@ export function StepEditor({plan, node, set}: Props) {
     case 'branch': return <Predicate choices={available} value={node.predicate} set={predicate => set({...node, predicate})}/>
     case 'repeat': {
       const rule = node.rule
+      const seed = rule.kind === 'while' && available.find(c => reference(c.source) === reference(rule.predicate.left))
+      const feedback = node.body.nodes.flatMap(child => {
+        if (child.kind === 'parallel') return child.assignments.map(a => ({id: a.assignment_id, port: a.output}))
+        const ports = child.kind === 'transform' ? [child.output] :
+          child.kind === 'observe' || child.kind === 'consult' ? child.outputs : []
+        return ports.map(port => ({id: child.node_id, port}))
+      }).filter(item => seed && item.port.unit === seed.unit && item.port.value_type === seed.value_type)
       return <>
         <Select label="Repeat mode" value={rule.kind} options={['fixed', 'while'] as const}
           set={kind => set({...node, rule: kind === 'fixed' ? {kind, count: 1} : {kind, predicate: condition(available)}})}/>
         {rule.kind === 'fixed' ?
           <Count label="Passes" value={rule.count} set={count => set({...node, rule: {...rule, count}})}/> :
-          <Predicate choices={available} value={rule.predicate}
-            set={predicate => set({...node, rule: {...rule, predicate}})}/>}
+          <>
+            <Predicate choices={available} value={rule.predicate}
+              set={predicate => set({...node, rule: {kind: 'while', predicate}})}/>
+            <label>Next pass value
+              <select value={rule.next_left ? reference(rule.next_left) : ''} onChange={e => {
+                const item = feedback[Number(e.target.selectedIndex) - 1]
+                set({...node, rule: {kind: 'while', predicate: rule.predicate, ...(item &&
+                  {next_left: {kind: 'output' as const, node_id: item.id, port: item.port.name}})}})
+              }}>
+                <option value="">Reuse starting value</option>
+                {feedback.map(({id, port}) => <option key={id + ':' + port.name}>{id + ' · ' + port.name}</option>)}
+              </select>
+            </label>
+          </>}
         <Count label="Maximum passes" value={node.max_passes} set={max_passes => set({...node, max_passes})}/>
         <Count label="Loop deadline (ms)" value={node.deadline_ms} set={deadline_ms => set({...node, deadline_ms})}/>
         <Count label="Interval (ms)" value={node.interval_ms} set={interval_ms => set({...node, interval_ms})}/>

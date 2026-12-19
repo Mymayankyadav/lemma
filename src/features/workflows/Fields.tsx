@@ -5,10 +5,11 @@ import {binding, port, title, type Choice} from './outline'
 
 type Field<T> = {label: string; value: T; set: (value: T) => void}
 
-export function Select<T extends string>({label, value, set, options}: Field<T> & {options: readonly T[]}) {
+export function Select<T extends string>({label, value, set, options, describe = title}:
+  Field<T> & {options: readonly T[]; describe?: (item: T) => string}) {
   return <label>{label}<select value={value} onChange={event => set(event.target.value as T)}>
     {!options.includes(value) && <option value={value}>Choose {title(label).toLowerCase()}</option>}
-    {options.map((item, i) => <option key={i} value={item}>{title(item)}</option>)}
+    {options.map((item, i) => <option key={i} value={item}>{describe(item)}</option>)}
   </select></label>
 }
 
@@ -82,6 +83,10 @@ export function Predicate({value, set, choices}: Omit<Field<PlanPredicate>, 'lab
   const options = choices.filter(c => ['number', 'boolean', 'text'].includes(c.value_type))
   const left = options.find(c => reference(c.source) === reference(value.left))
   const right = options.filter(c => c.value_type === left?.value_type && c.unit === left?.unit)
+  const labels: Record<PlanComparison, string> = {
+    is_true: 'Is true', is_false: 'Is false', eq: 'Equals', ne: 'Does not equal',
+    lt: 'Less than', le: 'At most', gt: 'Greater than', ge: 'At least',
+  }
   const operations: PlanComparison[] = left?.value_type === 'number' ? ['lt', 'le', 'eq', 'ne', 'ge', 'gt'] :
     left?.value_type === 'boolean' ? ['is_true', 'is_false', 'eq', 'ne'] : ['eq', 'ne']
   function choose(compare: PlanComparison, first = value.left, second = value.right ?? right[0]?.source) {
@@ -91,7 +96,7 @@ export function Predicate({value, set, choices}: Omit<Field<PlanPredicate>, 'lab
   return <fieldset><legend>Condition</legend>
     <Source label="Value" value={value.left} choices={options} set={c =>
       choose(c.value_type === 'boolean' ? 'is_true' : 'eq', c.source, c.source)}/>
-    <Select label="Compare" value={value.compare} options={operations} set={compare => choose(compare)}/>
+    <Select label="Compare" value={value.compare} options={operations} describe={op => labels[op]} set={compare => choose(compare)}/>
     {!['is_true', 'is_false'].includes(value.compare) && <Source label="Against" choices={right}
       value={value.right ?? {kind: 'input', port: 'missing'}} set={c => set({...value, right: c.source})}/>}
     <Select label="If unknown" value={value.on_unknown} options={['pause', 'fail', 'otherwise'] as const}

@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import type {PlanNode, PlanRevision, PlanTransform} from '../../../src/contracts'
+import type {PlanRevision, PlanTransform} from '../../../src/contracts'
 import {authGeneration, publishAuth} from '../../../src/data/authBoundary'
 import {draftStore} from '../../../src/data/workflows/drafts'
 import WorkflowLibrary from '../../../src/features/workflows/Library'
@@ -178,6 +178,24 @@ describe('OS-L72 owner library', () => {
     expect(publish.mock.calls[1][0]).toMatchObject({revision: 2, trigger: {kind: 'manual'}})
     expect(published.trigger.kind).toBe('calendar')
     expect(store).toHaveBeenCalledWith(task.task_ref)
+  })
+
+  it('creates by keyboard, carries a nested step and refuses to publish after loss of permission', async () => {
+    await mount()
+    await change('Publishing task', task.task_ref)
+    await act(async () => { button('New workflow').dispatchEvent(new KeyboardEvent('keydown', {key: 'n', altKey: true, bubbles: true})) })
+    await click('Insert before end')
+    await click('Repeat')
+    await click('Insert before end')
+    await click('Transform')
+    await click('Move up step2_transform')
+    const draft = draftStore().list()[0]
+    expect(draft.plan.root.nodes.map(n => n.kind)).toEqual(['start', 'transform', 'repeat', 'end'])
+    expect(draft.plan.root.nodes[2]).toMatchObject({body: {nodes: [{node_id: 'step1_repeat_body'}]}})
+    expect(button('Publish v1').disabled).toBe(false)
+    flag(false)
+    await click('Publish v1')
+    expect(publish).not.toHaveBeenCalled()
   })
 
   it('keeps drafts editable while offline, hides them on switch and blocks flag-off publication', async () => {

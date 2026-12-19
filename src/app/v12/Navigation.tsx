@@ -60,6 +60,7 @@ export function v12HubSections(hub: string): HubSection[] {
     case 'Calendar': return [{to: '/tasks', label: 'Tasks'}];
     case 'Life': return [
       {to: '/life/mail', label: 'Mail'},
+      ...(isFlagOn('workflows') ? [{to: '/life?section=workflows', label: 'Workflows'}] : []),
       {to: isFlagOn('money') ? '/money' : '/life/money', label: 'Money'},
       ...(isFlagOn('money') ? [
         {to: '/money/spend', label: 'Spending'}, {to: '/money/budgets', label: 'Budgets'}, {to: '/money/bills', label: 'Bills'},
