@@ -110,3 +110,23 @@ migrations in PGlite. The transaction covers isolation, expired sessions,
 backfill, immutable revisions and deletion.
 
 Published CI and integrated Progress and Android checks remain pending.
+
+## Goal evaluation after workflow Stop
+
+The dependency update at `ea9a28e04dedf1f854a2104bac8e79bc3954eceb`
+includes OS-L75 `94c3b7a16cd907a18cd500cd5328f6619f3995d3`.
+Stopping an owner's workflow invalidates its existing local measure grants
+and pending reads. Goal and widget grants retain their independent checks.
+The goal rules, calculation worker and existing Beta expectations are unchanged.
+
+The previous Vitest command with `--maxWorkers=2` now includes eleven
+synthetic Stop cases. All 133 tests in 13 files passed in each of three
+runs. Each run also passed the 16 SQL assertions after 358 non-storage
+migrations in PGlite. Full TypeScript, strict checks for both native measure
+fixtures, contract generation and lint across 3,978 files passed.
+The tests use a simulated phone bridge. Integrated device behavior remains
+unverified.
+
+The final OS-L75 update at `d66bedbf920b82a2b97544d6ba8cc68aabd7caa3`
+changes only its verification note. The subsequent dependency merge
+preserves every tested production and fixture file.
