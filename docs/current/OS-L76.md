@@ -86,3 +86,27 @@ and shared build lock, the Vitest command above passed 109 tests in 11
 files on each of three runs. The goals SQL command passed 16 assertions
 after 358 non-storage migrations in each run. Published CI and integrated
 Progress and Android checks remain after the lower tasks land.
+
+## Verification with native measures and the published workflow language
+
+The dependency merges retain this task at
+`cff7f61788d1867acc3ca51bf7004e3417365df5`, add the OS-L78 worker at
+`598f2897c841b4f68ccedc50734128517b3a5c3c` and the OS-L75 native measure adapter at
+`fc88a1cdefeabb36adadd66c02120d5f152a10d5`. Both include the published Core integration
+`d004d231557ac530787bf26eb9b31aa9cf703e71`. The only merge conflict was
+the shared Beta expectation in `tests/unit/flags.test.ts`. It now includes
+`workflows`, `habitGoals` and `customViews` together. All three remain off by
+default. The existing override assertions and task implementation are unchanged.
+
+On merged source `7b4b5982781a635d937c67fc8773b7e9db39fa9c`,
+`node contracts/generate.mjs --check`, `node_modules/.bin/tsc -b`,
+strict standalone TypeScript checks for the native measure tests
+and `node scripts/ci/lint.mjs` all exited 0. The Vitest command above now
+includes the native measure fixture. It passed all 122 tests across 12
+files on each of three consecutive runs.
+Each round also passed all 16 assertions in
+`node tests/mcp/sql/os-l76-goals.mjs` after applying 358 non-storage
+migrations in PGlite. The transaction covers isolation, expired sessions,
+backfill, immutable revisions and deletion.
+
+Published CI and integrated Progress and Android checks remain pending.
