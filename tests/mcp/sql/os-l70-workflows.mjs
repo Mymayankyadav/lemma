@@ -1,0 +1,257 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { readFile, readdir } from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
+import { authJwt } from './fixtures/auth-jwt.mjs'
+import { openN191Postgres } from './fixtures/n191-pg-fixture.mjs'
+import { oauthProviderSchemaSql } from '../../fixtures/oauth-consent/provider-schema.mjs'
+
+const root = new URL('../../../', import.meta.url)
+const read = file => readFile(new URL(file, root), 'utf8')
+const plan = JSON.parse(await read('contracts/v3/workflow-plan.fixtures.json')).valid[0]
+const [issue, finish] = JSON.parse(await read('contracts/v3/workflow-advance.fixtures.json')).valid
+const native = process.env.NOTIF_TEST_DATABASE_URL
+const db = native ? await openN191Postgres(native) : new (await import(process.env.PGLITE_MODULE || '@electric-sql/pglite')).PGlite()
+const q = async (sql, args = [], conn = db) => (await conn.query(sql, args)).rows[0]
+const value = async (sql, args, conn) => (await q(sql, args, conn)).result
+const call = (name, args, conn = db) => value('select public.' + name + '(' +
+  args.map((_, i) => '$' + (i + 1)).join(',') + ') as result', args, conn)
+const owner = randomUUID(), other = randomUUID(), client = randomUUID()
+const sessions = new Map([[owner, randomUUID()], [other, randomUUID()]])
+const binding = 'binding-1'
+let task, member
+let checks = 0
+const equal = (actual, expected, why) => { assert.deepEqual(actual, expected, why); checks++ }
+async function denied(promise, code = '42501') {
+  await assert.rejects(promise, { code })
+  checks++
+}
+
+async function setup() {
+  for (const role of ['anon', 'authenticated', 'service_role']) {
+    if (!await value('select exists(select 1 from pg_roles where rolname=$1) as result', [role])) {
+      await db.exec('create role ' + role + (role === 'service_role' ? ' bypassrls' : ''))
+    }
+  }
+  await db.exec(`
+    create schema auth;
+    create schema extensions;
+    create table auth.users(id uuid primary key);
+    create table auth.sessions(id uuid primary key,user_id uuid,oauth_client_id uuid,not_after timestamptz);
+    create function auth.uid() returns uuid language sql as $$
+      select (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid
+    $$;
+    grant usage on schema auth to authenticated, service_role;
+    alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+  `)
+  await db.exec(db.native ? 'create extension pgcrypto with schema extensions' :
+    "create function extensions.gen_random_bytes(n int) returns bytea language sql as $$select decode(repeat('00',n),'hex')$$")
+  await db.exec(authJwt)
+  await db.exec(oauthProviderSchemaSql)
+  const files = (await readdir(new URL('supabase/migrations/', root))).filter(f => f.endsWith('.sql') && !f.includes('_storage')).sort()
+  for (const file of files) await db.exec(await read('supabase/migrations/' + file))
+  await db.exec(await read('supabase/tests/os_l70_workflows.sql'))
+  console.log('OS-L70 migrations and ACL checks passed', files.length)
+  for (const [user, session] of sessions) {
+    await q('insert into auth.users(id) values ($1)', [user])
+    await q('insert into auth.sessions(id,user_id) values ($1,$2)', [session, user])
+  }
+  await q('insert into auth.oauth_clients(id) values ($1)', [client])
+  await q("insert into public.life_clients(user_id,oauth_client_id,label,status) values ($1,$2,'Fixture','active')", [owner, client])
+  task = await value("select public.drive_task_create($1,'Fixture','Plan',null,clock_timestamp()+interval '1 day') as result", [owner])
+  const invite = await call('drive_task_invite', [owner, task, null, 'main', '{}', 'source', null])
+  member = await call('drive_task_join', [owner, task, client, invite, 'Main', '{}'])
+  await call('drive_task_confirm_participant', [owner, task, member, true])
+}
+
+async function signedIn(user, extra = {}) {
+  await db.exec('reset role')
+  const claims = { sub: user, session_id: sessions.get(user), role: 'authenticated', aud: 'authenticated',
+    iss: 'https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1', is_anonymous: false, ...extra }
+  await q("select set_config('request.jwt.claims',$1,false)", [JSON.stringify(claims)])
+  await db.exec('set role authenticated')
+}
+const service = () => db.exec('set role service_role')
+const start = (slot, due = 'now', scheduled = false) => call('workflow_start', [
+  task, plan.plan_id, 1, slot, due, member, binding, new Date(Date.now() + 1800000).toISOString(), 'snapshot-1', scheduled,
+])
+const claim = (run, conn = db, bind = binding, epoch = 0, user = owner, principal = client) =>
+  call('workflow_claim', [user, task, principal, run, bind, epoch], conn)
+const advance = (batch, conn = db) => call('workflow_advance', [owner, task, client, JSON.stringify(batch)], conn)
+const command = (lease, fields = {}) => ({
+  ...issue, run_id: lease.run_id, lease_id: lease.lease_id, expected_version: lease.version,
+  event_id: randomUUID(), ...fields,
+})
+const count = table => value('select count(*)::integer as result from lemma_life.workflow_' + table)
+
+async function exercise() {
+  await signedIn(owner)
+  equal(await call('workflow_publish', [task, JSON.stringify(plan)]), 1, 'publish')
+  equal(await call('workflow_publish', [task, JSON.stringify(plan)]), 1, 'publish replay')
+  await denied(call('workflow_publish', [task, JSON.stringify({ ...plan, on_failure: 'pause' })]), '23505')
+  const run = await start('scheduled:1')
+  equal(await start('scheduled:1'), run, 'one occurrence')
+  equal(await count('runs'), 1)
+  const saved = () => call('workflow_saved', [task, plan.plan_id, 1])
+  const toggle = enabled => call('workflow_set_enabled', [task, plan.plan_id, 1, enabled])
+  equal(await saved(), [{ plan, enabled: false }], 'publish does not enable')
+  await denied(start('calendar', 'now', true))
+  equal(await toggle(true), true)
+  equal(await saved(), [{ plan, enabled: true }])
+  const scheduled = await start('calendar', 'now', true)
+  equal(await toggle(false), false)
+  const later = await start('later', new Date(Date.now() + 600000).toISOString())
+  const stopped = await start('stop')
+  const expired = await start('expired')
+  const revoked = await start('revoked')
+  const waiting = await start('superseded')
+  const nativeRun = db.native && await start('native')
+  await denied(claim(run))
+  await denied(db.exec("update lemma_life.workflow_runs set version=4"))
+  await signedIn(other)
+  equal(await count('runs'), 0, 'foreign owner')
+  await denied(call('workflow_stop', [task, run]))
+  await signedIn(owner, { client_id: client })
+  equal(await count('plans'), 0, 'OAuth cannot read owner projections')
+  await service()
+  equal(await claim(scheduled), null, 'paused occurrence')
+  equal(await claim(later), null, 'future occurrence')
+  await denied(claim(run, db, binding, 0, other))
+  await denied(claim(run, db, binding, 0, owner, randomUUID()))
+  await denied(claim(run, db, 'wrong-binding'))
+  await denied(claim(run, db, binding, 1))
+  const lease = await claim(run)
+  equal(lease.version, 0)
+  equal(await claim(run), null, 'a second claimant gets no lease')
+  const cmd = command(lease)
+  for (const patch of [{ binding_id: 'wrong-binding' }, { epoch: 1 }, { expected_version: 1 },
+    { lease_id: randomUUID() }, { revision: 2 }]) await denied(advance({ ...cmd, ...patch }))
+  await denied(advance({ ...cmd, requests: [{ ...issue.requests[0], operation: 'write' }] }))
+  // A later item fails after the first insert. Neither the queue nor cursor may survive.
+  await denied(advance({ ...cmd, requests: [...cmd.requests, ...cmd.requests] }), '23505')
+  await signedIn(owner)
+  for (const table of ['events', 'assignments', 'wakes']) equal(await count(table), 0, 'rollback ' + table)
+  await service()
+  const result = await advance(cmd)
+  equal(await advance(cmd), result, 'lost response replay')
+  await denied(advance({ ...cmd, requests: [] }), '23505')
+  await signedIn(owner)
+  await toggle(true)
+  await service()
+  const active = await claim(scheduled)
+  equal(active.version, 0, 'enabled schedule can start')
+  await signedIn(owner)
+  await toggle(false)
+  await service()
+  equal((await advance(command(active))).version, 1, 'pausing a schedule leaves its active run independent')
+  const next = await claim(run)
+  equal(next.version, 1)
+  equal(next.pending[0].delivery_id, result.deliveries[0])
+  const retried = await advance(command(next, { requests: [{ ...issue.requests[0], attempt: 1 }] }))
+  const retryLease = await claim(run)
+  equal(retryLease.pending[0].assignment_id, next.pending[0].assignment_id, 'same logical effect')
+  equal(retryLease.pending[0].delivery_id !== next.pending[0].delivery_id, true, 'fresh attempt')
+  const done = command(retryLease, { checkpoint: finish.checkpoint, requests: [],
+    receipts: [{ delivery_id: retried.deliveries[0], result_ref: 'fixture-result' }] })
+  await denied(advance({ ...done, receipts: [{ ...done.receipts[0], delivery_id: result.deliveries[0] }] }))
+  await denied(advance({ ...done, receipts: [] }))
+  const durable = await advance(done)
+  equal(await advance(done), durable, 'idempotent completion')
+  equal(await claim(run), null, 'terminal run')
+  const stopLease = await claim(stopped)
+  await advance(command(stopLease))
+  const inFlight = await claim(stopped)
+  await signedIn(owner)
+  equal(await count('effect_receipts'), 1)
+  equal(await call('workflow_stop', [task, stopped]), 1)
+  equal(await call('workflow_stop', [task, stopped]), 1, 'idempotent stop')
+  equal(await value("select count(*)::int as result from lemma_life.workflow_wakes where state='cancelled'"), 1)
+  await service()
+  await denied(advance(command(inFlight)))
+  await denied(claim(stopped, db, binding, 1))
+  const old = await claim(waiting)
+  await db.exec('reset role')
+  await q("update lemma_life.workflow_runs set lease_until=clock_timestamp()-interval '1 second' where run_id=$1", [waiting])
+  await q("update lemma_life.workflow_runs set grant_expires=clock_timestamp()-interval '1 second' where run_id=$1", [expired])
+  await service()
+  await denied(claim(expired))
+  await denied(advance(command(old)))
+  const newer = await claim(waiting)
+  equal(newer.lease_id !== old.lease_id, true, 'expired lease replaced')
+  await denied(advance(command(old)))
+  if (db.native) await contend(nativeRun)
+  await db.exec('reset role')
+  await q("update lemma_life.drive_task_participants set epoch=epoch+1 where ref=$1", [member])
+  await service()
+  await denied(claim(revoked))
+  await db.exec('reset role')
+  await q('insert into public.account_deletion_requests(user_id) values ($1)', [owner])
+  await service()
+  await denied(claim(waiting))
+  await call('lemma_purge_account_rows', [owner])
+  await db.exec('reset role')
+  for (const table of ['plans','schedules','occurrences','runs','events','assignments','wakes','effect_receipts']) {
+    equal(await count(table), 0, 'purged ' + table)
+  }
+}
+
+// Only the CI fixture exposes independent sockets. Force actual lock overlap
+// and a backend crash while the outbox and cursor are still uncommitted.
+async function contend(run) {
+  const first = Promise.withResolvers(), release = Promise.withResolvers(), pid = Promise.withResolvers()
+  const writer = fn => db.transaction(async conn => {
+    await conn.query('set local role service_role')
+    return fn(conn)
+  })
+  const one = writer(async conn => {
+    const result = await claim(run, conn)
+    first.resolve()
+    await release.promise
+    return result
+  })
+  await Promise.race([first.promise, one])
+  const two = writer(async conn => {
+    pid.resolve(await value('select pg_backend_pid() as result', [], conn))
+    return claim(run, conn)
+  })
+  try {
+    const blocked = await Promise.race([pid.promise, two])
+    let waiting = false
+    for (let i = 0; i < 250 && !waiting; i++) {
+      waiting = await value('select cardinality(pg_blocking_pids($1))>0 as result', [blocked])
+      if (!waiting) await delay(20)
+    }
+    equal(waiting, true, 'real blocking on first claim')
+  } finally {
+    release.resolve()
+  }
+  const [won, lost] = await Promise.all([one, two])
+  equal(lost, null, 'no second lease')
+  const batch = command(won)
+  const prepared = Promise.withResolvers()
+  const dying = writer(async conn => {
+    conn.on('error', () => {}) // The terminated socket also emits a disconnect.
+    await advance(batch, conn)
+    prepared.resolve(await value('select pg_backend_pid() as result', [], conn))
+    await conn.query('select pg_sleep(10)')
+  })
+  const backend = await Promise.race([prepared.promise, dying])
+  const failed = assert.rejects(dying, /terminat|closed|connection/i)
+  await db.exec('reset role')
+  equal(await value('select pg_terminate_backend($1) as result', [backend]), true)
+  await failed
+  for (const table of ['events','assignments','wakes']) {
+    equal(await value('select count(*)::int as result from lemma_life.workflow_' + table + ' where run_id=$1', [run]), 0)
+  }
+  equal(await value('select version as result from lemma_life.workflow_runs where run_id=$1', [run]), 0)
+  await service()
+  equal((await advance(batch)).version, 1, 'original command still commits exactly once')
+}
+
+try {
+  await setup()
+  await exercise()
+  console.log('PASS OS-L70', checks, db.native ? 'PostgreSQL including two writers and interrupted transaction' : 'PGlite assertions')
+} finally {
+  await db.close()
+}
