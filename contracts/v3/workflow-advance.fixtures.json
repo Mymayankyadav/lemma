@@ -1,0 +1,205 @@
+{
+  "valid": [
+    {
+      "protocol_version": 3,
+      "run_id": "10000000-0000-4000-8000-000000000001",
+      "binding_id": "binding-1",
+      "revision": 1,
+      "epoch": 0,
+      "expected_version": 0,
+      "lease_id": "10000000-0000-4000-8000-000000000002",
+      "event_id": "10000000-0000-4000-8000-000000000003",
+      "checkpoint": {
+        "state": "pending",
+        "node_id": "read",
+        "loop_path": [
+          0
+        ],
+        "steps": 3,
+        "value_ref": "journal-1"
+      },
+      "requests": [
+        {
+          "node_id": "read",
+          "loop_path": [
+            0
+          ],
+          "ordinal": 0,
+          "attempt": 0,
+          "operation": "read",
+          "input_ref": "snapshot-1",
+          "delay_ms": 0,
+          "ttl_ms": 30000
+        }
+      ],
+      "receipts": []
+    },
+    {
+      "protocol_version": 3,
+      "run_id": "10000000-0000-4000-8000-000000000001",
+      "binding_id": "binding-1",
+      "revision": 1,
+      "epoch": 0,
+      "expected_version": 1,
+      "lease_id": "10000000-0000-4000-8000-000000000002",
+      "event_id": "10000000-0000-4000-8000-000000000004",
+      "checkpoint": {
+        "state": "done",
+        "node_id": "finish",
+        "loop_path": [],
+        "steps": 18,
+        "value_ref": "journal-2"
+      },
+      "requests": [],
+      "receipts": [
+        {
+          "delivery_id": "10000000-0000-4000-8000-000000000005",
+          "result_ref": "receipt-1"
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "protocol_version": 3,
+      "run_id": "10000000-0000-4000-8000-000000000001",
+      "binding_id": "binding-1",
+      "revision": 1,
+      "epoch": -1,
+      "expected_version": 0,
+      "lease_id": "10000000-0000-4000-8000-000000000002",
+      "event_id": "10000000-0000-4000-8000-000000000003",
+      "checkpoint": {
+        "state": "pending",
+        "node_id": "read",
+        "loop_path": [
+          0
+        ],
+        "steps": 3,
+        "value_ref": "journal-1"
+      },
+      "requests": [
+        {
+          "node_id": "read",
+          "loop_path": [
+            0
+          ],
+          "ordinal": 0,
+          "attempt": 0,
+          "operation": "read",
+          "input_ref": "snapshot-1",
+          "delay_ms": 0,
+          "ttl_ms": 30000
+        }
+      ],
+      "receipts": []
+    },
+    {
+      "protocol_version": 3,
+      "run_id": "10000000-0000-4000-8000-000000000001",
+      "binding_id": "binding-1",
+      "revision": 1,
+      "epoch": 0,
+      "expected_version": 0,
+      "lease_id": "10000000-0000-4000-8000-000000000002",
+      "event_id": "10000000-0000-4000-8000-000000000003",
+      "checkpoint": {
+        "state": "pending",
+        "node_id": "read",
+        "loop_path": [
+          0
+        ],
+        "steps": 3,
+        "value_ref": "journal-1"
+      },
+      "requests": [
+        {
+          "node_id": "read",
+          "loop_path": [
+            0
+          ],
+          "ordinal": 0,
+          "attempt": 0,
+          "operation": "custom",
+          "input_ref": "snapshot-1",
+          "delay_ms": 0,
+          "ttl_ms": 30000
+        }
+      ],
+      "receipts": []
+    },
+    {
+      "protocol_version": 3,
+      "run_id": "10000000-0000-4000-8000-000000000001",
+      "binding_id": "binding-1",
+      "revision": 1,
+      "epoch": 0,
+      "expected_version": 0,
+      "lease_id": "10000000-0000-4000-8000-000000000002",
+      "event_id": "10000000-0000-4000-8000-000000000003",
+      "checkpoint": {
+        "state": "pending",
+        "node_id": "read",
+        "loop_path": [
+          0
+        ],
+        "steps": 3,
+        "value_ref": "journal-1",
+        "text": "forbidden"
+      },
+      "requests": [
+        {
+          "node_id": "read",
+          "loop_path": [
+            0
+          ],
+          "ordinal": 0,
+          "attempt": 0,
+          "operation": "read",
+          "input_ref": "snapshot-1",
+          "delay_ms": 0,
+          "ttl_ms": 30000
+        }
+      ],
+      "receipts": []
+    },
+    {
+      "protocol_version": 3,
+      "run_id": "10000000-0000-4000-8000-000000000001",
+      "binding_id": "binding-1",
+      "revision": 1,
+      "epoch": 0,
+      "expected_version": 0,
+      "lease_id": "10000000-0000-4000-8000-000000000002",
+      "event_id": "10000000-0000-4000-8000-000000000003",
+      "checkpoint": {
+        "state": "pending",
+        "node_id": "read",
+        "loop_path": [
+          0
+        ],
+        "steps": 3,
+        "value_ref": "journal-1"
+      },
+      "requests": [
+        {
+          "node_id": "read",
+          "loop_path": [
+            0
+          ],
+          "ordinal": 0,
+          "attempt": 0,
+          "operation": "read",
+          "input_ref": "snapshot-1",
+          "delay_ms": 0,
+          "ttl_ms": 30000
+        }
+      ],
+      "receipts": [
+        {
+          "result_ref": "missing-id"
+        }
+      ]
+    }
+  ]
+}
