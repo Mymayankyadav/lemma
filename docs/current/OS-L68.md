@@ -41,3 +41,11 @@ Legacy coverage includes all registered Drive wire fixtures, generator drift che
 The workflows flag defaults off and is on for Beta devices. Tests exercise both states, allowed overrides and ignored production overrides. The flag provides no grants. This contract introduces no UI, execution, live resources, network access, database changes or dependencies.
 
 The interpreter and persistence are separate tasks. Cross-platform execution, native decisions, device capabilities, accessible rendering and end-to-end checks remain with their respective consumers and CI.
+
+## Actual integration carry
+
+The second packet preserves the original published source head `011841fa820ba53fb05b0fb7fb3f1f26c4a05ec0` and true-merges the published integration head `4135231ddfa8d5d0bbc79ebe5e3aa656faf583db`. That integration preserves `9eb4b755f5a8640288a8ea8cc6372d7c336fddaf` and approved main `9ff66a7cd63a5b6d93364c5db6720668d86840ba` as its ordered parents. Its tree equals approved main. The eleven routing and regression-test files are inherited without editing; this carry changes no workflow language code or test assertions.
+
+With `TMPDIR=/workspace/scratch/cd72f128d214/tools/tmp`, the installed Vitest command for the same six focused paths passed 136/136 on three consecutive runs after the true merge. `node contracts/generate.mjs --check` and the installed `node_modules/.bin/tsc -b` also exited 0. Published-head CI and the Ready action remain Control's work.
+
+The first local packet path filter omitted the approved `tests/unit/ci/guard-core-route.test.ts` file. Lane B independently checked the exact eleven paths, both parents and the equal approved tree before the filter was corrected. No source or Scope rule was relaxed. A manually launched test loop then omitted the required workspace TMPDIR, causing eight existing temporary-directory cases to fail with ENOENT for `/tmp`. An old-head run and the first merged-tree run recorded that same infrastructure failure. Lane A independently reproduced the missing system directory and a successful creation in the workspace directory. Only the environment changed before the final three passing runs; the failed logs remain in coordination evidence and are not passing carry evidence.
