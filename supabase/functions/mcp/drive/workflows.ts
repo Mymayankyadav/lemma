@@ -71,7 +71,8 @@ export function workflowWorker(db: LifeDatabase, caller: OAuthCaller, task: stri
     async advance(value: unknown) {
       if (!matchesInput(advanceShape, value)) throw new Error('Invalid workflow transition')
       const batch = structuredClone(value) as WorkflowAdvance
-      if (routineRef(batch.checkpoint.value_ref) || batch.requests.some(r => routineRef(r.input_ref))) {
+      if (routineRef(batch.checkpoint.value_ref) || batch.requests.some(r => routineRef(r.input_ref)) ||
+          batch.receipts.some(r => routineRef(r.result_ref))) {
         throw new Error('Owner inputs cannot be delegated')
       }
       if (batch.binding_id !== binding) throw new Error('Workflow binding mismatch')

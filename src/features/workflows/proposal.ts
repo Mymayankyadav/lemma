@@ -32,7 +32,7 @@ export function propose(trace: readonly Action[], include: readonly boolean[],
         timeout_ms: item.delay, on_timeout: 'continue'}]
       case 'observe': {
         const output = {...port('reading', item.value_type), unit: item.unit}
-        resources.push({...resource(alias, 'tab'), version: item.version, ports: [output]})
+        resources.push({...resource(alias, item.target ?? 'tab'), version: item.version, ports: [output]})
         return [{node_id, kind: 'observe', effect: 'read', alias, retries: 0, outputs: [output]}]
       }
       case 'transform': return [{node_id, kind: 'transform', effect: 'none', operation: 'map_fields',

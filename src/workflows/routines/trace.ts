@@ -10,6 +10,7 @@ export type Action = Readonly<{
   unit: PlanUnit
   delay: number
   version: number
+  target?: 'tab' | 'file'
   uncertain: boolean
 }>
 type Event = {
@@ -19,6 +20,7 @@ type Event = {
   secret: boolean
   related: boolean
   evidence: boolean
+  effectEvidence?: boolean
   node: string
   at: number
 }
@@ -40,8 +42,8 @@ function project(plan: PlanRevision, step: number, node: PlanNode, evidence: boo
     case 'wait': return {...base, kind: node.kind, delay: node.timeout_ms, uncertain: !evidence || node.signal !== 'time'}
     case 'observe': {
       const source = plan.resources.find(r => r.alias === node.alias)
-      if (!source || source.kind !== 'tab') return null
-      return {...base, kind: node.kind, version: source.version, uncertain: !evidence || node.outputs.length !== 1}
+      if (!source || (source.kind !== 'tab' && source.kind !== 'file')) return null
+      return {...base, kind: node.kind, target: source.kind, version: source.version, uncertain: !evidence || node.outputs.length !== 1}
     }
     case 'transform':
     case 'consult': return {...base, kind: node.kind, uncertain: !evidence || node.inputs.length !== 1 ||
@@ -68,7 +70,7 @@ export function recordWindow(owner: string, session: string, plan: PlanRevision,
   function discard() {
     trace.length = 0
     state = 'discarded'
-    storage.removeItem(key)
+    try { storage.removeItem(key) } catch { /* Drop the memory copy even if storage has been disabled. */ }
   }
   function append(event: Event) {
     const time = now()
@@ -79,7 +81,9 @@ export function recordWindow(owner: string, session: string, plan: PlanRevision,
         event.at < last || event.at > time) return false
     const index = nodes.findIndex(node => node.node_id === event.node)
     if (index < 0) return false
-    const action = project(plan, index, nodes[index], event.evidence === true)
+    const node = nodes[index]
+    const external = node.effect !== 'none' && node.effect !== 'wait'
+    const action = project(plan, index, node, event.evidence === true && (!external || event.effectEvidence === true))
     if (!action) return false
     last = event.at
     trace.push(Object.freeze(action))

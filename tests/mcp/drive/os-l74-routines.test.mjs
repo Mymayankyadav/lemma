@@ -31,7 +31,8 @@ test('OS-L74 accepts an opaque routine reference only on an empty initial checkp
   }
 })
 test('OS-L74 never delegates the owner handle as transition data, host input or host output', async () => {
-  for (const patch of [{checkpoint},{requests:[{...batch.requests[0],input_ref}]}]) {
+  for (const patch of [{checkpoint},{requests:[{...batch.requests[0],input_ref}]},
+    {receipts:[{delivery_id:randomUUID(),result_ref:input_ref}]}]) {
     await assert.rejects(worker(checkpoint).advance({...batch,...patch}), /cannot be delegated/)
   }
   const fields = {binding_id:randomUUID(),provider:'codex',mode:'pull',

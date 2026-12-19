@@ -8,7 +8,7 @@ import {validatePlan, type PlanRevision} from '../../workflows/plan'
 import {validRoutineRef} from '../../workflows/routines/handles'
 import {workflowStore} from './index'
 
-type Backend = Pick<ReturnType<typeof workflowStore>, 'read' | 'start'>
+type Backend = Pick<ReturnType<typeof workflowStore>, 'read' | 'start' | 'runs'>
 type Access = {
   store: (task: string) => Backend
   hosts: typeof listWorkflowHosts
@@ -60,7 +60,7 @@ export async function startByName(task: string, binding: string, displayed: Plan
     const v = values[p.name]
     if (v == null) return true
     if (typeof v !== 'string') return false
-    return p.value_type === 'text' ? !v.trim() || v.length > 512 : !validRef(v)
+    return p.value_type === 'text' ? !v.trim() || v.length > 512 : !validRef(v) || v.startsWith('rt1_')
   })) throw new Error('Fill every typed input with a fresh value.')
   const {store, participant, until} = await resolve(access, task, binding, plan)
   current(owner, generation)
@@ -92,6 +92,13 @@ export async function takeRoutineInputs(ref: string, lease: {
   const {owner, generation, task, binding, plan} = entry
   current(owner, generation)
   const receipt = await resolve(access, task, binding, plan)
+  const rows = await receipt.store.runs(entry.run)
+  const run = rows[0]
+  if (rows.length !== 1 || run.run_id !== entry.run || run.revision !== plan.revision ||
+      run.plan_id !== plan.plan_id || run.state !== 'running' || run.stale ||
+      run.node_id !== plan.root.nodes[0].node_id || run.epoch !== 0 ||
+      !(Date.parse(run.deadline) > Date.now())) throw new Error('Run no longer active.')
+  current(owner, generation)
   if (receipt.participant !== entry.participant || Date.now() >= entry.expires || await authorize(plan) !== true ||
       Date.now() >= Math.min(receipt.until, entry.expires)) throw new Error('Fresh grants required.')
   current(owner, generation)
