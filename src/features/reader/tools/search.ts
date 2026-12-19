@@ -2,6 +2,7 @@ import type {SectionContent} from '../shared/readingContent';
 import type {ReaderBook, ReadingLayer, ReadingTarget} from '../shared/readingModel';
 import type {ReaderBlock} from '../../../reader/doc';
 import {plainText} from '../../../reader/doc/document';
+import {normalizedGroups} from './normalizedGroups';
 
 export const SEARCH_QUERY_LIMIT = 240;
 export const SEARCH_PAGE_SIZE = 30;
@@ -202,6 +203,7 @@ export function groupSearchHits(hits: readonly ReaderSearchHit[]) {
 
 export function searchSpans(value: string, query: string, quote?: string, tex = isSearchTex(query), limit = 1000): SearchSpan[] {
   const boundaries = new Set<number>();
+  const canonical = tex ? value : value.normalize('NFC');
   const normalized = tex ? value.replace(/[\s{}$]+/gu, (gap, offset: number) => {
     // Keep a boundary between dollar-delimited formulas, including raw code.
     if (gap.indexOf('$') !== gap.lastIndexOf('$')) {
@@ -209,9 +211,9 @@ export function searchSpans(value: string, query: string, quote?: string, tex = 
       return '\0';
     }
     return '';
-  }) : value.replace(/\s+/gu, ' ').toLowerCase();
+  }) : canonical.replace(/\s+/gu, ' ').toLowerCase();
   for (const term of new Set([query, quote ?? ''])) {
-    const needle = tex ? normalizeSearchTex(term) : term.trim().replace(/\s+/gu, ' ').toLowerCase();
+    const needle = tex ? normalizeSearchTex(term) : term.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
     if (!needle) continue;
     const matches: SearchSpan[] = [];
     for (let start = normalized.indexOf(needle); start >= 0 && matches.length < limit; start = normalized.indexOf(needle, start + needle.length)) {
@@ -222,14 +224,27 @@ export function searchSpans(value: string, query: string, quote?: string, tex = 
     // per-character source map, even when whitespace or braces are removed.
     const mapped: SearchSpan[] = [];
     let at = 0, index = 0, begin = -1;
-    for (const group of value.matchAll(/\s+|[^\s]/gu)) {
+    const groups = canonical === value ? value.matchAll(/\s+|[^\s]/gu) : normalizedGroups(value);
+    for (const group of groups) {
       const raw = group[0];
-      const part = tex ? boundaries.has(group.index) ? '\0' : raw.replace(/[\s{}$]+/gu, '') : /^\s/u.test(raw) ? ' ' : raw.toLowerCase();
+      const nfc = canonical === value ? raw : raw.normalize('NFC');
+      const part = tex ? boundaries.has(group.index) ? '\0' : raw.replace(/[\s{}$]+/gu, '') : /^\s/u.test(raw) ? ' ' : nfc.toLowerCase();
       const after = at + part.length;
       while (matches[index] && after > matches[index].start && part) {
-        if (begin < 0) begin = group.index;
+        const start = Math.max(0, matches[index].start - at);
+        const end = Math.min(part.length, matches[index].end - at);
+        let rawStart = 0, rawEnd = raw.length;
+        if (!tex && (start > 0 || end < part.length)) {
+          if (nfc === raw && part.length === raw.length) {
+            rawStart = start;
+            rawEnd = end;
+          } else {
+            ({start: rawStart, end: rawEnd} = partialSourceSpan(raw, part, start, end));
+          }
+        }
+        if (begin < 0) begin = group.index + rawStart;
         if (after < matches[index].end) break;
-        mapped.push({start: begin, end: group.index + raw.length});
+        mapped.push({start: begin, end: group.index + rawEnd});
         begin = -1;
         index++;
       }
@@ -239,4 +254,34 @@ export function searchSpans(value: string, query: string, quote?: string, tex = 
     return mapped;
   }
   return [];
+}
+
+// NFC can compose, expand or reorder characters within a single grapheme.
+// Identical decomposed marks keep their occurrence order, even when other
+// marks move. Map only the requested part of this changed grapheme.
+function partialSourceSpan(raw: string, folded: string, start: number, end: number): SearchSpan {
+  const counts = new Map<string, {skip: number; take: number}>();
+  for (const letter of folded.slice(start, end).normalize('NFD')) {
+    const count = counts.get(letter) ?? {skip: 0, take: 0};
+    count.take++;
+    counts.set(letter, count);
+  }
+  for (const letter of folded.slice(0, start).normalize('NFD')) {
+    const count = counts.get(letter);
+    if (count) count.skip++;
+  }
+  let offset = 0, first = raw.length, last = 0;
+  for (const point of raw) {
+    for (const letter of point.toLowerCase().normalize('NFD')) {
+      const count = counts.get(letter);
+      if (count?.skip) count.skip--;
+      else if (count?.take) {
+        count.take--;
+        first = Math.min(first, offset);
+        last = offset + point.length;
+      }
+    }
+    offset += point.length;
+  }
+  return last ? {start: first, end: last} : {start: 0, end: raw.length};
 }

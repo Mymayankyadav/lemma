@@ -25,6 +25,8 @@ export const FLAG_DEFAULTS = {
   /** OS-L47: Research runs in the owner's Claude chat, with reports in the Reader. */
   researchRuns: false,
   driveTasks: false,
+  /** OS-L68: enable workflow surfaces. Resource grants remain explicit. */
+  workflows: false,
   /** OS-L39: workspace links and Search can open the Android browser on Beta testing devices. */
   browserLinks: false,
   /** OS-L48: open links in Android's mini browser from the workspace. */
@@ -133,6 +135,7 @@ export const FLAG_DEFAULTS = {
 /** Beta testing devices get features in Build. */
 const betaDefaults = {...FLAG_DEFAULTS, aiInbox:true, v8Look:true, v12Look:true, reader:true, researchRuns:true, driveTasks:true, browserLinks:true, miniBrowser:true, phoneDataEntry:true, popOut:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
 
+Object.assign(betaDefaults, {workflows:true});
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 Object.assign(betaDefaults, {habitGoals:true});
 Object.assign(betaDefaults, {universalSearch:true});

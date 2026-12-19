@@ -207,6 +207,10 @@
         {
           "schema": "v3/device-capabilities.schema.json",
           "fixtures": "v3/device-capabilities.fixtures.json"
+        },
+        {
+          "schema": "v3/workflow-plan.schema.json",
+          "fixtures": "v3/workflow-plan.fixtures.json"
         }
       ]
     }

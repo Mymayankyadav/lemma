@@ -95,3 +95,18 @@ controls are outside this task.
   network, persistent storage, DOM or dynamic script execution.
 - Full CI and any browser or device journeys remain with integration testing.
   The Node worker test and mocked host timers do not measure device performance.
+
+## Landed workflow language
+
+Merge `9368bd7c2d474f5eb1937743d6c514ca08f2dd4c` preserves calculation
+revision `be3e151178aa87f0965864c3de85f08492935e65` and includes the
+landed OS-L68 revision `d004d231557ac530787bf26eb9b31aa9cf703e71`.
+Only the expected Beta flag list required reconciliation. Both `workflows`
+and `customViews` default off, enable on Beta and retain their override checks.
+The calculation worker and its tests are unchanged.
+
+The focused Vitest command above passed 51 tests in four files in each of
+three runs, including the additional OS-L68 flag test.
+Full compiled-project type checks (`node_modules/.bin/tsc -b`), generated
+contract verification (`node contracts/generate.mjs --check`) and lint
+(`node scripts/ci/lint.mjs`, 3,958 files) all exited 0.
