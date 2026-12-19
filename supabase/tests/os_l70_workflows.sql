@@ -25,7 +25,8 @@ begin
   foreach proc in array array['public.workflow_publish(text,jsonb)','public.workflow_saved(text,text,integer)',
     'public.workflow_set_enabled(text,text,integer,boolean)',
     'public.workflow_start(text,text,integer,text,timestamptz,text,text,timestamptz,text,boolean)',
-    'public.workflow_stop(text,uuid)'] loop
+    'public.workflow_control_receipt(text,uuid,integer)','public.workflow_run_views(text,uuid)',
+    'public.workflow_set_paused(text,uuid,integer,integer,boolean)','public.workflow_stop(text,uuid)'] loop
     if not has_function_privilege('authenticated',proc,'execute') or has_function_privilege('anon',proc,'execute')
       or has_function_privilege('service_role',proc,'execute') then
       raise exception 'Unexpected owner privileges: %',proc;
