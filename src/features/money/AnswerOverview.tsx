@@ -20,7 +20,7 @@ export function AnswerOverview({ snapshot, invest, supplies, proposals, reviewCo
   const navigate = useNavigate();
   const { hidden, reveal, conceal } = useMoneyPrivacy();
   const redesigned = v12On();
-  const { balanceMinor, reserveMinor, safeToSpendMinor, dailyMinor, allowanceMinor, horizonOn } = moneyOverviewFigures(snapshot);
+  const { balanceMinor, reserveMinor, safeToSpendMinor, savedCertainty, dailyMinor, allowanceMinor, horizonOn } = moneyOverviewFigures(snapshot);
   const needs = moneyOverviewNeeds(snapshot);
   const pendingBill = usePendingBill(snapshot.mode);
   const bills = useBillCommitments(snapshot, pendingBill);
@@ -54,6 +54,7 @@ export function AnswerOverview({ snapshot, invest, supplies, proposals, reviewCo
       <div><dt>Balance</dt><dd><Amount minor={balanceMinor}/></dd></div>
       <div><dt>Reserve</dt><dd><Amount minor={reserveMinor}/></dd></div>
       <div className="money-answer-ceiling"><dt>Safe to spend</dt>{v12On() && snapshot.settings.reserveMinor === 0 && safeToSpendMinor == null ? <dd className="money-answer-context"><Link to="/money/settings">Set a reserve to see this</Link></dd> : <dd><ForecastCeiling minor={safeToSpendMinor}/></dd>}
+        {savedCertainty !== undefined && <dd className="money-answer-context">Saved · {savedCertainty}% confidence</dd>}
         {horizonOn && <dd className="money-answer-context">Through {moneyDate(horizonOn)}</dd>}
       </div>
       {allowanceMinor !== undefined && <div><dt>Allowance</dt><dd><Amount minor={allowanceMinor}/></dd>
