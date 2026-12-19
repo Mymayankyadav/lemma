@@ -23,7 +23,7 @@ describe('AGENTS.md v4.0 contract',()=>{
   expect(claim).toContain('body line 1 `Task: <ID> · Agent: <name>`')
   expect(claim).toContain('One open PR per task (`scope` enforces it).')
   expect(claim).toContain('Pushes without the `ready` label run only `scope`.')
-  expect(claim).toContain('- Limits: 3 open PRs per agent, at most 20 open PRs in total.')
+  expect(claim).toContain('- Limits: 20 open PRs per agent, at most 20 open PRs in total.')
   expect(claim).toContain('Tasks are never split by agents.')
   const review=section('## Review and merge','## Communication')
   expect(review).toContain('add the `ready` label and comment `Ready · Head: <full 40-character lowercase sha>` with `Agent: <name>` on the next line')
