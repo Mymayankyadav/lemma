@@ -130,3 +130,22 @@ unverified.
 The final OS-L75 update at `d66bedbf920b82a2b97544d6ba8cc68aabd7caa3`
 changes only its verification note. The subsequent dependency merge
 preserves every tested production and fixture file.
+
+## Verification after OS-L69 landed
+
+The merge at `629d9bf9a33891b6163ade5b1e54a6627507c79b` retains the goal
+engine at `e489b8f7baebeb0cdde9f97be71bfc7ca27b3bf7` and OS-L75 at
+`a63ece54efb6f4f5106e81eadd19f9842333183c`. All ten incoming files match
+the change from Core integration `d004d231` to `c534a107` in path, mode
+and contents. The goal implementation, SQL and grant behavior are unchanged.
+
+The previous focused Vitest command with `--maxWorkers=2` and the added
+`tests/unit/workflows/os-l69-interpreter.test.ts` passed 159 tests in 14
+files on each of three runs. Each run also passed the 16 SQL assertions
+with 358 non-storage migrations. Full TypeScript, strict compilation of
+the two native measure fixtures, generated contracts and lint over 3,987
+files passed. Only this verification note follows those checks.
+
+The actual OS-L75 provider case remains with Control and CI. These tests
+used synthetic native replies. The OS-L75 and OS-L78 integration landings,
+independent import and published-head checks still need verification.
