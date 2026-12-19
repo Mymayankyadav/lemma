@@ -97,25 +97,6 @@
     border-block-start: 1px solid var(--v8-border);
   }
 
-  .money-answer-actions {
-    position: sticky;
-    z-index: var(--v7-z-sticky);
-    inset-block-end: var(--dock-safe-area);
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: end;
-    gap: 8px;
-    padding-block: 8px;
-    background: var(--v8-page);
-  }
-
-  .money-answer-actions a {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    text-decoration: none;
-  }
-
   .money-answer-day {
     display: grid;
     margin: 0;
@@ -135,6 +116,34 @@
     font-weight: 650;
     text-align: end;
     font-variant-numeric: tabular-nums;
+  }
+
+  .v12-money-page .money-home-balances {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .v12-money-page .money-home-balances .money-answer-strip {
+    border: 0;
+    background: transparent;
+  }
+
+  .v12-money-page[data-v12-money="home"] .money-answer-chart {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .v12-money-page .money-home-balances .money-answer-daily {
+    margin: 0;
+  }
+
+  .v12-money-page [aria-label="Money areas"] .v12-row-end {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: auto;
   }
 
   @media (min-width: 540px) {

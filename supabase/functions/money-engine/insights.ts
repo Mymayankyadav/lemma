@@ -95,7 +95,8 @@ function suggestCategories(input: InsightInput, entries: InsightEntry[]): Insigh
 }
 
 function suggestSeries(input: InsightInput, entries: InsightEntry[]): InsightSuggestion[] {
-  const existing=new Set((input.series??[]).filter(row=>row.status!=='ended').map(row=>normaliseMerchant(row.label)))
+  const seriesKey=(kind:string,label:string)=>`${kind}:${normaliseMerchant(label)}`
+  const existing=new Set((input.series??[]).filter(row=>row.status!=='ended').map(row=>seriesKey(row.kind,row.label)))
   const occurrences=entries.filter(row=>row.merchant && ['purchase','expense','fee','income'].includes(row.kind) && row.amountMinor!==0).map(row=>{
     const decoded=decodeNarration(row.merchant??'')
     return {id:row.id,on:row.on,amountMinor:Math.abs(row.amountMinor),direction:row.amountMinor<0?'debit' as const:'credit' as const,
@@ -107,13 +108,14 @@ function suggestSeries(input: InsightInput, entries: InsightEntry[]): InsightSug
     const refId=proposal.occurrences[proposal.occurrences.length-1]
     const detail=details.get(refId)
     const name=cleanText(detail?.merchant??'',96)
-    if(!name||existing.has(normaliseMerchant(name))) return []
+    const kind=proposal.direction==='credit'?'income':'expense'
+    if(!name||existing.has(seriesKey(kind,name))) return []
     return [{
       kind:'series_confirm' as const,refId,label:'Possible recurring payment',
       detail:`Found ${proposal.occurrences.length} entries with a ${proposal.period.replace(/_/g,' ')} pattern.`,
       priority:3+proposal.confidence,meta:{
         series:{
-          label:name,kind:proposal.direction==='credit'?'income':'expense',amountMinor:proposal.amount.centerMinor,
+          label:name,kind,amountMinor:proposal.amount.centerMinor,
           nextOn:proposal.suggestedOn,...(detail?.accountId?{accountId:detail.accountId}:{}),
           ...(['weekly','monthly','yearly'].includes(proposal.period)?{cadence:proposal.period}:{}),
         },
@@ -123,6 +125,15 @@ function suggestSeries(input: InsightInput, entries: InsightEntry[]): InsightSug
       },
     }]
   }).slice(0,5)
+}
+
+function mandateTime(occurredAt?: string): [number, number] {
+  const milliseconds=Date.parse(occurredAt??'')
+  // Unknown times precede recorded times on the same value date.
+  if(!Number.isFinite(milliseconds)) return [-Infinity,0]
+  // PostgreSQL preserves six fractional digits. Date.parse keeps only the first three.
+  const fraction=occurredAt?.match(/\.\d{3}(\d{1,3})/)?.[1]??''
+  return [milliseconds,Number(fraction.padEnd(3,'0'))]
 }
 
 function subscriptionPriceChanges(entries: readonly InsightEntry[]): InsightSuggestion[] {
@@ -138,6 +149,13 @@ function subscriptionPriceChanges(entries: readonly InsightEntry[]): InsightSugg
   }
   return [...groups.values()].flatMap((history):InsightSuggestion[]=>{
     if(history.length<6) return []
+    history.sort((a,b)=>{
+      const byDay=a.on.localeCompare(b.on)
+      if(byDay) return byDay
+      const [aMs,aMicros]=mandateTime(a.occurredAt)
+      const [bMs,bMicros]=mandateTime(b.occurredAt)
+      return aMs-bMs||aMicros-bMicros||a.id.localeCompare(b.id)
+    })
     const amount=history.slice(0,-1).map(entry=>Math.abs(entry.amountMinor))
     const usual=median(amount)
     const latest=history[history.length-1]
@@ -192,7 +210,7 @@ export function moneyInsights(input: InsightInput): InsightSuggestion[] {
   const anomalies:InsightSuggestion[]=entryAnomalies(rows).filter(item=>item.type!=='fee').reverse().slice(0,5).map(item=>({
     kind:item.type==='possible_double_charge'?'duplicate_suspect':'category_uncertain',refId:item.ids[item.ids.length-1],
     label:item.type==='possible_double_charge'?'Possible duplicate charge':'Check an unusually large purchase',
-    detail:item.type==='possible_double_charge'?'Two posted amounts agree on date and payee but have different references.':
+    detail:item.type==='possible_double_charge'?'Two payments to the same payee for the same amount were posted within 24 hours with different references.':
       'The counterparty is new and the amount is high compared with prior purchases.',
     priority:item.type==='possible_double_charge'?5:4,meta:{entryIds:item.ids},
   }))

@@ -13,6 +13,7 @@ permissions:
 # workflow names, without dropping the second pending run on a third trigger.
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 80
     env:

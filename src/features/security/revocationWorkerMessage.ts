@@ -3,7 +3,7 @@ import type {SiteAccessEntry} from '../../contracts';
 import type {RevocationSession} from './revocationSession';
 import type {ScopedTutorGrant} from './tutorGrants';
 
-export type LifeRevocationOperation = {kind: 'life-connection'; clientId: string; signature: string};
+export type LifeRevocationOperation = {kind: 'life-connection'; clientId: string; signature: string; grantDigest?: string};
 export type MoneyRevocationOperation = {kind: 'money-grant'; id: string; signature: string};
 export type TutorRevocationOperation = {kind: 'tutor-grant'; grant: Pick<ScopedTutorGrant,
   'kind' | 'id' | 'turnId' | 'version' | 'targetId' | 'pathSlug' | 'expiresAt'>};

@@ -30,7 +30,7 @@ export function periodFor(range: EffortRange, now: Date, zone: string): EffortPe
   return { range, days, span: { start: dayBounds(first, zone).start, end: dayBounds(next, zone).start } };
 }
 
-function closedEntries(entries: StudyEntryRecord[]): EffortEntry[] {
+export function closedEntries(entries: StudyEntryRecord[]): EffortEntry[] {
   return entries.map(entry => ({
     id: entry.id, status: entry.status, subjectId: entry.subjectId, excludedIntervals:entry.excludedIntervals,
     intervals: entry.intervals.filter(interval => interval.end !== null)

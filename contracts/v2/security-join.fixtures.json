@@ -1,0 +1,37 @@
+{
+  "valid": [
+    {
+      "kind": "join_security",
+      "ref": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+  ],
+  "invalid": [
+    {
+      "kind": "join_security",
+      "ref": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "extra": "refused"
+    },
+    {
+      "ref": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "kind": "invalid",
+      "ref": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "kind": "join_security"
+    },
+    {
+      "kind": "join_security",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "kind": "join_security",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "kind": "join_security",
+      "ref": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+    }
+  ]
+}

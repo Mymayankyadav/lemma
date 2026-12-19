@@ -148,7 +148,7 @@ test('layer clears cannot borrow the content author’s handoff to claim a clear
   ]);
 });
 
-test('the SQL connector fixture retains current-handoff and independent standalone writes with their real journal boundary', async () => {
+test('the SQL connector fixture separates attached and independent standalone writes and clears by the action’s grant', async () => {
   const {fakeReaderConnector} = await import('../e2e/reader/ask-connector.ts');
   const connector = fakeReaderConnector('book', section.id, 'elsewhere');
   try {
@@ -168,8 +168,10 @@ test('the SQL connector fixture retains current-handoff and independent standalo
     assert.equal(standalone.length, 2);
     assert.ok(standalone.every(row => row.handoff === null));
     const index = indexSections([section]);
-    assert.deepEqual(sessionWrites(standalone, share.id, index), []);
-    assert.deepEqual(recentBookWrites(standalone, share.id, index).map(write => write.labels), [['Figure · 1.1'], ['Quick check']]);
+    assert.deepEqual(sessionWrites(standalone, share.id, index), [
+      {action: 90, labels: ['Figure · 1.1'], undoable: true},
+    ]);
+    assert.deepEqual(recentBookWrites(standalone, share.id, index).map(write => write.labels), [['Quick check']]);
 
     const command = newAsk('book', passage, 'Explain this passage.', 'turn');
     await request('rpc/reader_handoff_ask', {p: command, p_intent: 'explain'});
@@ -177,7 +179,7 @@ test('the SQL connector fixture retains current-handoff and independent standalo
     const journal = await request('action_changes?actions.tool=eq.study');
     const reply = sessionWrites(journal, share.id, index).find(write => write.labels.some(label => label.startsWith('Answer pinned')));
     assert.deepEqual(reply.labels, ['Answer pinned to p. 6', 'Figure · 1.1', 'Quick check · 1.1']);
-    assert.deepEqual(recentBookWrites(journal, share.id, index).map(write => write.labels), [['Figure · 1.1'], ['Quick check']]);
+    assert.deepEqual(recentBookWrites(journal, share.id, index).map(write => write.labels), [['Quick check']]);
 
     connector.clearLayer('explained', connector.code);
     connector.clearLayer('crash');
@@ -185,9 +187,10 @@ test('the SQL connector fixture retains current-handoff and independent standalo
     const clearRows = cleared.filter(row => row.cleared === 'true');
     assert.equal(clearRows.length, 2);
     assert.ok(clearRows.every(row => row.handoff === share.id));
-    assert.ok(sessionWrites(cleared, share.id, index).every(write => !write.labels.some(label => label.includes('cleared'))));
+    assert.deepEqual(sessionWrites(cleared, share.id, index).filter(write => write.labels.some(label => label.includes('cleared'))), [
+      {action: 92, labels: ['Explained cleared · 1.1'], undoable: true},
+    ]);
     assert.deepEqual(recentBookWrites(cleared, share.id, index).filter(write => write.labels.some(label => label.includes('cleared'))), [
-      {action: 92, labels: ['Explained cleared · 1.1'], undoable: false},
       {action: 93, labels: ['Crash cleared · 1.1'], undoable: false},
     ]);
   } finally {connector.close();}

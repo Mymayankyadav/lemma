@@ -42,7 +42,7 @@ export default function WeekV7() {
   const minutes = summary?.daily.map(day => day.minutes) ?? [];
   const range = formatShortDate(period.days[0], {zone}) + ' – ' + formatShortDate(period.days[period.days.length - 1], {zone});
   return <main id="main-content" className="v7-page v7-week" aria-label="The week">
-    <DetailHeader title="The week" back="/insights"/>
+    <DetailHeader title="The week" back="/insights" parent="Study"/>
     <header className="v7-week-head"><p className="v7-eyebrow">{range}</p><h1 className="v7-hub-title">Your week</h1></header>
     {failed && <div role="alert" className="v7-progress-error"><p>Erratum: the week didn’t load. Try again.</p><Button onClick={() => setReload(value => value + 1)}>Try again</Button></div>}
     {!failed && !summary && <Skeleton/>}

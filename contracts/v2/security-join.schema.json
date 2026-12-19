@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/security-join.schema.json",
+  "title": "JoinSecurity",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "const": "join_security"
+    },
+    "ref": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "kind",
+    "ref"
+  ],
+  "additionalProperties": false
+}

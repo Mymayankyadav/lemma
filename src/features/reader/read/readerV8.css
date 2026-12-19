@@ -9,7 +9,9 @@
   --reader-active: var(--v8-accent);
   --reader-passage-dock-bottom: max(76px, calc(68px + env(safe-area-inset-bottom)));
   position: relative;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  /* Keep a scroll target for the article even when both control bars wrap.
+     On very short screens each bar can scroll to its remaining controls. */
+  grid-template-rows: minmax(0, max-content) minmax(min(64px, 33%), 1fr) minmax(0, max-content);
   background: var(--reader-page);
   color: var(--reader-text);
   font-family: var(--v8-sans);
@@ -17,6 +19,8 @@
 .reader-v8[data-layout="wide"] { grid-template-rows: auto minmax(0, 1fr) auto; }
 .reader-v8 :is(.reader-icon, .reader-control, .reader-text-button) { min-height: 48px; min-width: 48px; }
 .reader-v8-chrome { position: relative; z-index: calc(var(--v7-z-base) + 2); background: var(--reader-page); }
+/* The collapsed bar's reveal button extends beyond its progress line. */
+.reader-v8[data-chrome-collapsed="false"] .reader-v8-chrome { overflow: auto; }
 .reader-v8-header-content { overflow: hidden; }
 .reader-v8 .v8-app-bar { padding-inline: 8px; }
 .reader-v8 .v8-app-bar-heading { min-width: 0; }
@@ -24,6 +28,16 @@
 .reader-v8-layers { padding: 4px 16px 10px; }
 .reader-v8-layers .v8-segmented { width: min(100%, 440px); margin-inline: auto; }
 .reader-v8-layers .v8-segment { flex: 1 1 max-content; justify-content: center; }
+@media (max-width: 359px) {
+  .reader-v8 .v8-app-bar-heading { flex-basis: 0; }
+  .reader-v8-layers { padding: 4px 8px; }
+}
+/* The v6 shell keeps its fixed navigation visible in short landscape. */
+@media (max-height: 480px) and (orientation: landscape) {
+  html[data-v6] #root:has(> nav[data-ui="main-navigation"]) .reader-v8 {
+    height: calc(100% - var(--lemma-nav-height));
+  }
+}
 .reader-v8-progress { height: 3px; background: var(--v8-border); }
 .reader-v8-progress > span { display: block; height: 100%; background: var(--v8-accent); }
 .reader-v8[data-chrome-collapsed="true"] .reader-v8-header-content { max-height: 0; visibility: hidden; }
@@ -53,7 +67,7 @@
 .reader-v8 :is(.reader-theorem, .reader-proof, .reader-illustration) { border-radius: var(--v8-radius); }
 .reader-v8 .reader-equation { padding: 12px; border-radius: var(--v8-radius); background: var(--v8-card); }
 .reader-v8-tools {
-  display: flex; flex-wrap: wrap; min-height: 0; overflow: hidden;
+  display: flex; flex-wrap: wrap; min-height: 0; overflow: auto;
   padding: 4px 8px max(6px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--v8-border); background: var(--v8-card);
 }
@@ -93,3 +107,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .reader-v8-header-content, .reader-v8-tools { transition: max-height 140ms ease, padding 140ms ease; }
 }
+
+.reader-mode-options{display:grid;gap:4px;}
+.reader-mode-options button{justify-content:flex-start;min-height:44px;}
+.reader-mode-options button[aria-pressed=true]{font-weight:700;}

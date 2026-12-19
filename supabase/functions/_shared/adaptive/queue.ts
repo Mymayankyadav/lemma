@@ -44,7 +44,7 @@ export function buildQueue(i:QueueInput):Queue{
       if(b.next.minutes>left)continue;
       q.items.push({type:'exam',ref:b.sittingId,est_minutes:b.next.minutes,reason_code:b.next.why});left-=b.next.minutes;
     }
-    if(!q.items.length)flags.push('post_deadline');
+    if(!q.items.length)flags.push(i.examBlocks?.length?'exam_block_does_not_fit':'post_deadline');
     else {q.minutes.available=Math.max(0,i.capacity-i.used);q.minutes.learning=q.minutes.available-left;}
     return q;
   }
@@ -100,9 +100,19 @@ export function buildQueue(i:QueueInput):Queue{
   if(avail===0&&!flags.length)flags.push('no_time_left_today');
   return q;
 }
+/** Explain why a positive gross capacity yielded zero queue capacity. */
+export function queueUnavailableReason(q:Queue):string|null{
+  if(q.minutes.available!==0)return null;
+  if(q.flags.includes('exam_block_does_not_fit'))return 'the exam preparation block does not fit in the time left';
+  if(q.flags.includes('post_deadline'))return 'every path is past its last study day or deadline';
+  if(q.flags.includes('capacity_unset'))return 'study capacity is not set';
+  if(q.flags.includes('zero_capacity'))return 'today has no configured study time left';
+  return 'today’s study capacity has already been used';
+}
 export function renderQueue(q:Queue,max=8):string{
   const line=(x:QueueItem,n:number)=>n+' '+x.type+' '+x.ref+' ~'+x.est_minutes+'m '+x.reason_code;
-  const lines=['QUEUE '+q.minutes.review+'m review, '+q.minutes.learning+'m learning of '+q.minutes.available+'m'];
+  const reason=queueUnavailableReason(q);
+  const lines=['QUEUE '+q.minutes.review+'m review, '+q.minutes.learning+'m learning of '+q.minutes.available+'m'+(reason?': '+reason:'')];
   q.items.slice(0,max).forEach((x,k)=>lines.push(line(x,k+1)));
   if(q.items.length>max)lines.push('+'+(q.items.length-max)+' more');
   if(q.tail.length)lines.push('if time permits: '+q.tail.map(x=>x.ref).join(', '));

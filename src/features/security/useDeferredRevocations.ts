@@ -3,7 +3,7 @@ import {useLocation} from 'react-router';
 import {authGeneration, authOwner} from '../../data/authBoundary';
 import {readDeviceSession} from '../../data/deviceSession';
 import {useSnackbar} from '../../ui/v8/Snackbar';
-import {canPrepareRevocationWorker, prepareRevocationWorker, sendRevocationToWorker} from './revocationBackground';
+import {canPrepareBackgroundRevocation, prepareRevocationWorker, sendBackgroundRevocation} from './revocationBackground';
 import type {RevocationSession} from './revocationSession';
 import type {RevocationWorkerResult, SecurityRevocationOperation} from './revocationWorkerMessage';
 
@@ -27,7 +27,7 @@ type PendingRevocation = Revocation & {
   phase: Phase;
   timer: number;
   dismiss: () => boolean;
-  background?: {worker: ServiceWorker; session: RevocationSession; operation: SecurityRevocationOperation};
+  background?: {worker: ServiceWorker | null; session: RevocationSession; operation: SecurityRevocationOperation};
 };
 
 function belongsToCurrentAccount(job: PendingRevocation) {
@@ -44,7 +44,7 @@ export function useDeferredRevocations(generation: number, enableBackground = fa
   const jobs = useRef(new Map<string, PendingRevocation>());
   const mounted = useRef(false);
   const [phases, setPhases] = useState(() => new Map<string, Phase>());
-  const supportsBackground = enableBackground && !!authOwner() && canPrepareRevocationWorker();
+  const supportsBackground = enableBackground && !!authOwner() && canPrepareBackgroundRevocation();
   const [background, setBackground] = useState<{generation: number; worker: ServiceWorker | null}>();
   const ready = !supportsBackground || background?.generation === generation;
 
@@ -82,7 +82,7 @@ export function useDeferredRevocations(generation: number, enableBackground = fa
     let outcome: Outcome;
     try {
       const handoff = job.background;
-      outcome = handoff ? await sendRevocationToWorker(handoff.worker, handoff.session, handoff.operation) : await job.commit();
+      outcome = handoff ? await sendBackgroundRevocation(handoff.worker, handoff.session, handoff.operation) : await job.commit();
     } catch {
       outcome = 'failed';
     }
@@ -123,7 +123,7 @@ export function useDeferredRevocations(generation: number, enableBackground = fa
     const worker = supportsBackground && background?.generation === generation ? background.worker : null;
     const job: PendingRevocation = {...revocation, generation, owner, phase: 'waiting',
       deadline: performance.now() + revokeUndoWindow, timer: 0, dismiss: () => false};
-    if (worker && revocation.operation) {
+    if (supportsBackground && revocation.operation && (worker || revocation.operation.kind === 'life-connection')) {
       const session = readDeviceSession();
       if (session?.ownerId !== owner) return;
       job.background = {worker, session, operation: revocation.operation};

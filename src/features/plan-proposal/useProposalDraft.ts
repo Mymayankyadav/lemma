@@ -25,6 +25,14 @@ export function useProposalDraft(id:string,data:object|null|undefined){
  const [problem,setProblem]=useState(''),[pending,setPending]=useState(false);
  const [conflict,setConflict]=useState<ProposalDraftConflict|null>(null),[reload,setReload]=useState(0);
  const loadedDraftKey=useRef('');
+ const editSession=useRef({revision:0});
+ function markEdited(){editSession.current.revision++;}
+ function editText(value:string){markEdited();setText(value);}
+ function acknowledgeSave(record:ProposalDraftRecord,submittedRevision:number){
+  setDraft(record);
+  if(editSession.current.revision!==submittedRevision)return;
+  setText(payloadText(record.payload));setEditor(false);
+ }
  const draftSupported=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
  const routeRef=useRef(id);
  // React Router reuses this route component between proposal IDs. An open
@@ -32,6 +40,7 @@ export function useProposalDraft(id:string,data:object|null|undefined){
  // proposal's independent approve/reject decision.
  useEffect(()=>{
   routeRef.current=id;
+  editSession.current={revision:0};
   // A -> B -> A navigation may return before B's draft load completes.
   // Invalidate the old key so revisiting A fetches its draft again.
   loadedDraftKey.current='';
@@ -83,37 +92,37 @@ export function useProposalDraft(id:string,data:object|null|undefined){
  },[id,data,reload,draftSupported]);
  async function create(){
   if(draft||!editor||pending||status!=='ready'||!data)return;
-  const createFor=id;
+  const session=editSession.current,submittedRevision=session.revision;
   setPending(true);setProblem('');setConflict(null);
   try{
    const payload=readPayload(text),api=getProposalDraftApi();
    const source=await api.getSource(id);
-   if(routeRef.current!==createFor)return;
+   if(editSession.current!==session)return;
    if(!source||source.proposalId!==id)
     throw new ProposalDraftError('not_found','No editable owner proposal target is available');
    const created=await api.createDraft({...source,payload});
-   if(routeRef.current!==createFor)return;
-   setDraft(created.record);setText(payloadText(created.record.payload));setEditor(false);
+   if(editSession.current!==session)return;
+   acknowledgeSave(created.record,submittedRevision);
   }catch(e){
-   if(routeRef.current!==createFor)return;
+   if(editSession.current!==session)return;
    if(e instanceof ProposalDraftError&&e.details)setConflict(e.details);
    setProblem(draftProblem(e,'Could not start your edit. Try again.'));
-  }finally{if(routeRef.current===createFor)setPending(false)}
+  }finally{if(editSession.current===session)setPending(false)}
  }
  async function save(){
   if(!draft||pending||!['draft','saved'].includes(draft.status))return;
-  const saveFor=id;
+  const session=editSession.current,submittedRevision=session.revision;
   setPending(true);setProblem('');setConflict(null);
   try{
    const candidate=readPayload(text);
    const result=await getProposalDraftApi().saveDraft(draft.id,draft.draftVersion,candidate);
-   if(routeRef.current!==saveFor)return;
-   setDraft(result.record);setText(payloadText(result.record.payload));setEditor(false);
+   if(editSession.current!==session)return;
+   acknowledgeSave(result.record,submittedRevision);
   }catch(e){
-   if(routeRef.current!==saveFor)return;
+   if(editSession.current!==session)return;
    if(e instanceof ProposalDraftError&&e.details)setConflict(e.details);
    setProblem(draftProblem(e,'Could not save your edit. Try again.'));
-  }finally{if(routeRef.current===saveFor)setPending(false)}
+  }finally{if(editSession.current===session)setPending(false)}
  }
  async function submit(){
   if(!draft||pending||draft.status!=='saved'||editor)return;
@@ -130,5 +139,5 @@ export function useProposalDraft(id:string,data:object|null|undefined){
    setProblem(draftProblem(e,'Could not send your edit. Try again.'));
   }finally{if(routeRef.current===submitFor)setPending(false)}
  }
- return {draft,editor,setEditor,text,setText,status,problem,setProblem,pending,setPending,conflict,setReload,draftSupported,routeRef,create,save,submit};
+ return {draft,editor,setEditor,text,setText:editText,markEdited,status,problem,setProblem,pending,setPending,conflict,setReload,draftSupported,routeRef,create,save,submit};
 }

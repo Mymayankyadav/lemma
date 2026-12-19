@@ -2,7 +2,8 @@ import {expect, test, type Page} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
 import {NOW} from './v7-scenes';
 
-const route = (path: string, flags = '') => '/lemma/?demo=1&flags=v7Shell,v6Shell,-v8Look,' + flags + '#' + path;
+// V12: this spec tests the v8 look with Beta testing on, so it pins -v12Look (as OS-L50 pinned -v8Look).
+const route = (path: string, flags = '') => '/lemma/?demo=1&flags=v7Shell,v6Shell,-v8Look,-v12Look,' + flags + '#' + path;
 const nav = (page: Page) => page.getByRole('navigation', {name: 'Main navigation'});
 const optionA = ['Today', 'Study', 'Calendar', 'Life', 'Progress'];
 const optionB = ['Today', 'Study', 'Money', 'Browser', 'More'];
@@ -125,6 +126,26 @@ test('Reader Library stays reachable with five OS destinations on mobile', async
   await expect(page.getByRole('heading', {name: 'Library', exact: true})).toBeVisible();
   await expect(nav(page).getByRole('link')).toHaveCount(5);
 });
+
+for (const mode of ['day', 'night'] as const) {
+  test(`Beta navigation separates the choices and marks the selected row in ${mode}`, async ({page}) => {
+    await page.setViewportSize({width: 1180, height: 820});
+    await setBetaTesting(page);
+    await page.addInitScript(mode => localStorage.setItem('lemma.ui', JSON.stringify({mode})), mode);
+    await page.goto(route('/settings?section=beta', '-v8Look'));
+    const choices = page.getByRole('radiogroup', {name: 'Main navigation layout'});
+    const a = choices.getByRole('radio', {name: /^Option A/});
+    const b = choices.getByRole('radio', {name: /^Option B/});
+    const [first, second] = await Promise.all([a.boundingBox(), b.boundingBox()]);
+    expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
+    await expect(b.locator('svg')).toBeVisible();
+    await expect(a.locator('svg')).toHaveCount(0);
+    await a.click();
+    await expect(a).toBeChecked();
+    await expect(a.locator('svg')).toBeVisible();
+    await expect(b.locator('svg')).toHaveCount(0);
+  });
+}
 
 test('Beta Settings defaults to Option B and keeps both explicit choices on the device', async ({page}) => {
   await setBetaTesting(page);

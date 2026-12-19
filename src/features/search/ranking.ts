@@ -79,3 +79,28 @@ export function groupSearchRows(rows: readonly SearchRow[], expanded: ReadonlySe
   }
   return groups;
 }
+
+/** Settled search shows each result group once, after providers complete. The legacy
+ * streaming presentation keeps its stable contiguous groups. */
+export function settledSearchRows(rows: readonly SearchRow[]): SearchRow[] {
+  const groups = new Map<SearchGroupName, SearchRow[]>();
+  for (const row of rows) {
+    const items = groups.get(row.group) ?? [];
+    items.push(row);
+    groups.set(row.group, items);
+  }
+  return [...groups.values()].flat();
+}
+export function settledIdleRows(scope: import('./types').SearchScope, due: number): SearchRow[] {
+  const rows: SearchRow[] = [];
+  if (scope === 'all' || scope === 'study') {
+    rows.push({id:'idle-paths',group:'Lemma',title:'Your paths',score:0,remember:false,action:{type:'navigate',to:'/projects'}});
+    if (due > 0) rows.push({id:'idle-review',group:'Lemma',title:'Review cards',score:0,remember:false,action:{type:'navigate',to:'/review'}});
+  }
+  if (scope === 'all' || scope === 'study' || scope === 'life') {
+    rows.push({id:'idle-ask',group:'Commands',title:'Ask Claude',score:0,remember:false,action:{type:'ask',query:''}},
+      {id:'idle-focus',group:'Commands',title:'Start a focus',score:0,remember:false,action:{type:'navigate',to:'/?quick=1'}});
+  }
+  if (scope === 'all' || scope === 'web') rows.push({id:'idle-web',group:'Web',title:'Search the web',score:0,remember:false,action:{type:'web',query:''}});
+  return rows;
+}

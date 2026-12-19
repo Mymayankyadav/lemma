@@ -54,8 +54,8 @@ test('date grid follows civil dates across month and year and commits only on se
   await page.setViewportSize({width:1024,height:768});
   await page.clock.setFixedTime(NOW);
   await page.goto(visit('/calendar?view=day&date=2026-11-26'));
-  await page.getByRole('button',{name:'Calendar actions',exact:true}).click();
-  await page.getByRole('menuitem',{name:'Choose date',exact:true}).click();
+  // OS-F10: the date in the row under the bar opens the date picker (no "Choose date" item in Calendar actions).
+  await page.getByRole('button',{name:/^Choose date, /}).click();
   const picker=page.getByRole('dialog',{name:'Choose a date'}),day=(key:string)=>picker.locator('[data-day="'+key+'"]');
   await expect(day('2026-11-26')).toBeFocused();
   await page.keyboard.press('ArrowDown');await expect(day('2026-12-03')).toBeFocused();
