@@ -8,14 +8,16 @@
 // Main's batched full suite (main-batch.yml) is the backstop for anything the claims and the audit shard miss.
 // Called by the `changes` job of pr-gate.yml; writes `mode`, `shards` (JSON) and `total` to $GITHUB_OUTPUT.
 import { appendFileSync } from 'node:fs';
+import { INTEGRATION } from './core-route.mjs';
 import { api, repoPath, parseLine1 } from './gh.mjs';
 
 export const FULL_LABEL = 'full-e2e';
 
 /** Pure. all: shared code changed (16 shards) or not (4); labels and agent of the PR (agent null when unknown). */
-export function planE2e({ all, labels = [], agent = null, headSha = '', pr = null }) {
+export function planE2e({ all, labels = [], agent = null, headSha = '', pr = null, integration = false }) {
   const total = all ? 16 : 4;
   const every = Array.from({ length: total }, (_, i) => i + 1);
+  if (integration) return { mode: 'full', shards: every, total, why: 'integration checks have no per-task reviewer claim' };
   if (!pr) return { mode: 'full', shards: every, total, why: 'no PR number' };
   if (labels.includes(FULL_LABEL)) return { mode: 'full', shards: every, total, why: `the ${FULL_LABEL} label` };
   if (!agent) return { mode: 'full', shards: every, total, why: 'no Agent on line 1' };
@@ -30,17 +32,19 @@ export function planE2e({ all, labels = [], agent = null, headSha = '', pr = nul
 async function main() {
   const pr = Number(process.env.PR_NUMBER) || null;
   let labels = [];
+  let integration = false;
   let agent = null;
   let headSha = process.env.HEAD_SHA || '';
   if (pr) {
     try {
       const data = await api('GET', repoPath(`/pulls/${pr}`));
+      integration = data.base?.ref === INTEGRATION || data.head?.ref === INTEGRATION;
       labels = data.labels.map((l) => l.name);
       agent = parseLine1(data.body || '')?.agent || null;
       headSha = headSha || data.head.sha;
     } catch (e) { console.log(`::warning::could not read PR #${pr} (${e.message.slice(0, 200)}); running every shard`); agent = null; }
   }
-  const plan = planE2e({ all: process.env.ALL === 'true', labels, agent, headSha, pr });
+  const plan = planE2e({ all: process.env.ALL === 'true', labels, agent, headSha, pr, integration });
   console.log(`e2e plan: ${plan.mode} ${JSON.stringify(plan.shards)} of ${plan.total} (${plan.why})`);
   const out = process.env.GITHUB_OUTPUT;
   const lines = `mode=${plan.mode}\nshards=${JSON.stringify(plan.shards)}\ntotal=${plan.total}\n`;
