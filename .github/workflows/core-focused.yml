@@ -1,0 +1,113 @@
+name: Core focused runs
+# Tasks start before Ready, even when the PR gate itself is still skipped.
+# The final integration calls this workflow after its initial checks pass.
+on:
+  pull_request:
+    branches: ['integration/lemma']
+    types: [opened, synchronize, edited, reopened, ready_for_review, unlabeled]
+  workflow_call:
+    inputs:
+      final:
+        type: boolean
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: core-focused-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: false
+env:
+  LEMMA_PERF: 'off'
+jobs:
+  focus-plan:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'hold') &&
+      !contains(github.event.pull_request.labels.*.name, 'changes-requested') &&
+      (inputs.final || startsWith(github.head_ref, 'task/')) &&
+      (github.event.action != 'unlabeled' || github.event.label.name == 'hold' || github.event.label.name == 'changes-requested')
+    outputs:
+      paths: ${{ steps.plan.outputs.paths }}
+      digest: ${{ steps.plan.outputs.digest }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      actions: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: integration/lemma
+          persist-credentials: false
+          path: integration-data
+          sparse-checkout: supabase/migrations
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ROLE: ${{ inputs.final && 'final' || 'task' }}
+          TESTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/focused-plan.mjs
+
+  core-focused:
+    name: core-focused-${{ matrix.slot }}
+    needs: [focus-plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [1, 2, 3]
+    if: always() && !cancelled() && needs.focus-plan.result == 'success' && needs.focus-plan.outputs.paths != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      TESTED_HEAD: ${{ github.event.pull_request.head.sha }}
+      FOCUS_PATHS: ${{ needs.focus-plan.outputs.paths }}
+      CI_JUNIT_NAME: core-focused-${{ matrix.slot }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TESTED_HEAD }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node scripts/v7/install-chromium.mjs
+        if: contains(env.FOCUS_PATHS, 'tests/e2e/')
+      - name: Install pinned isolated PostgreSQL harness
+        if: contains(env.FOCUS_PATHS, 'tests/mcp/sql/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          harness="$RUNNER_TEMP/lemma-mcp-sql-harness"
+          mkdir -p "$harness" node_modules/@electric-sql
+          printf '{"name":"lemma-mcp-sql-harness","private":true}\n' > "$harness/package.json"
+          npm install --prefix "$harness" --no-save --no-package-lock --ignore-scripts @electric-sql/pglite@0.5.13 pg@8.16.3
+          test ! -e node_modules/@electric-sql/pglite
+          test ! -e node_modules/pg
+          ln -s "$harness/node_modules/@electric-sql/pglite" node_modules/@electric-sql/pglite
+          ln -s "$harness/node_modules/pg" node_modules/pg
+          node --input-type=module -e "await import('@electric-sql/pglite'); await import('pg')"
+      - name: Validate focused paths and runners
+        id: prepared
+        env:
+          FOCUS_PREPARE: 'true'
+        run: node scripts/ci/core-focused.mjs
+      - name: Core ${{ inputs.final && 'final' || 'task' }} PR ${{ github.event.pull_request.number }} at ${{ github.event.pull_request.head.sha }} plan ${{ needs.focus-plan.outputs.digest }} slot ${{ matrix.slot }}
+        id: selected
+        if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+        run: node scripts/ci/core-focused.mjs
+      - name: Every selected command exited
+        if: ${{ !cancelled() && steps.selected.outputs.exited == 'true' }}
+        run: echo "Every selected command exited on this runner"
