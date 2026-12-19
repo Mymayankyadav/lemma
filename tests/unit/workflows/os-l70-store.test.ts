@@ -3,7 +3,8 @@ import { workflowStore } from '../../../src/data/workflows'
 import plans from '../../../contracts/v3/workflow-plan.fixtures.json'
 
 const state = vi.hoisted(() => ({ owner: 'fixture-owner', generation: 1, beta: true, rpc: vi.fn(), check: vi.fn() }))
-vi.mock('../../../src/data/authBoundary', () => ({
+vi.mock('../../../src/data/authBoundary', async original => ({
+  ...await original<typeof import('../../../src/data/authBoundary')>(),
   authGeneration: () => state.generation, authOwner: () => state.owner,
 }))
 vi.mock('../../../src/data/mode', () => ({ getMode: () => 'live' }))
