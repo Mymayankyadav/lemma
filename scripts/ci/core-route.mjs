@@ -18,7 +18,12 @@ const requireProof = (ok, msg) => { if (!ok) throw new Error(msg); };
 export const finalCandidate = p => p?.head?.ref === INTEGRATION || p?.title === FINAL_TITLE;
 
 export function taskIdentity(p, board) {
-  if (!p || !native(p) || p.base.ref !== INTEGRATION || !/^task\/.+/.test(p.head.ref)) return null;
+  return p?.base?.ref === INTEGRATION ? taskBranchIdentity(p, board) : null;
+}
+
+// A verified task branch can be a preview level. Only taskIdentity admits a landing.
+export function taskBranchIdentity(p, board) {
+  if (!p || !native(p) || !/^task\/.+/.test(p.head.ref)) return null;
   const id = boardTaskFor(p.number, p.title, board)?.id;
   const task = board?.[id];
   const line = parseLine1(p.body);

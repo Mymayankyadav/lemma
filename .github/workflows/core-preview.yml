@@ -1,0 +1,91 @@
+name: Core stacked preview
+# A stack can be tested before Ready. Only the scope planner reads API data.
+# This workflow has no write permissions and never issues landing checks.
+on:
+  pull_request:
+    branches: ['task/**']
+    types: [opened, synchronize, edited, reopened, ready_for_review, unlabeled]
+permissions:
+  contents: read
+concurrency:
+  group: core-preview-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: false
+env:
+  LEMMA_PERF: 'off'
+jobs:
+  preview-scope:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'task/') && !github.event.pull_request.draft &&
+      !contains(github.event.pull_request.labels.*.name, 'hold') &&
+      !contains(github.event.pull_request.labels.*.name, 'changes-requested') &&
+      (github.event.action != 'unlabeled' || github.event.label.name == 'hold' || github.event.label.name == 'changes-requested')
+    outputs:
+      paths: ${{ steps.plan.outputs.paths }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: integration/lemma
+          persist-credentials: false
+          path: integration-data
+          sparse-checkout: supabase/migrations
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          TESTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/core-preview.mjs
+
+  core-preview:
+    needs: [preview-scope]
+    if: always() && !cancelled() && needs.preview-scope.result == 'success' && needs.preview-scope.outputs.paths != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TESTED_HEAD: ${{ github.event.pull_request.head.sha }}
+      FOCUS_PATHS: ${{ needs.preview-scope.outputs.paths }}
+      CI_JUNIT_NAME: core-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TESTED_HEAD }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node scripts/v7/install-chromium.mjs
+        if: contains(env.FOCUS_PATHS, 'tests/e2e/')
+      - name: Install pinned isolated PostgreSQL harness
+        if: contains(env.FOCUS_PATHS, 'tests/mcp/sql/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          harness="$RUNNER_TEMP/lemma-mcp-sql-harness"
+          mkdir -p "$harness" node_modules/@electric-sql
+          printf '{"name":"lemma-mcp-sql-harness","private":true}\n' > "$harness/package.json"
+          npm install --prefix "$harness" --no-save --no-package-lock --ignore-scripts @electric-sql/pglite@0.5.13 pg@8.16.3
+          test ! -e node_modules/@electric-sql/pglite
+          test ! -e node_modules/pg
+          ln -s "$harness/node_modules/@electric-sql/pglite" node_modules/@electric-sql/pglite
+          ln -s "$harness/node_modules/pg" node_modules/pg
+          node --input-type=module -e "await import('@electric-sql/pglite'); await import('pg')"
+      - name: Run the stacked union once on the exact head
+        run: node scripts/ci/core-focused.mjs
