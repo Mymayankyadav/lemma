@@ -1,0 +1,36 @@
+# OS-L69 · Deterministic workflow simulation
+
+## Portable instructions
+
+Use `compilePlan(data)` from `src/workflows/interpreter` to check a Plan v1 revision and freeze a linear instruction list. Instruction version 1 uses zero-based offsets. Branches choose then_pc or else_pc. Repeat bodies return to their own test. End has no successor.
+
+The header retains the revision, schemas, resources, trigger, operations, policies and maximum costs. Only the compiler assigns offsets. Keep the compiled program pinned to its revision throughout the run.
+
+## Transitions and replay
+
+- `startRun(program, runId, inputs, clock)` pins typed inputs and a finite deadline. A missing input follows the declared policy. Null is an unavailable sample. Records, tables, documents and captures travel as opaque handles.
+- `transition(program, prior, event, clock)` returns a checkpoint and zero or more intents. A tick visits one instruction. Reuse the original run, revision, epoch and version stamp on replay. Duplicate reports and mismatched deliveries cannot advance the cursor.
+- Stop increments the epoch even if a concurrent transition advanced the cursor. It wins at the deadline. The deadline wins over an eligible signal or result. Success consumes the pending request. Only a confirmed safe read failure can retry.
+- The logical key encodes [run ID, node ID, loop index path, ordinal] as a compact JSON array. Attempts keep the key. Repeated passes use distinct paths. The host must atomically persist the checkpoint and outbox before dispatch and revalidate all target bindings.
+- A missing write receipt leaves the operation visible for reconciliation. Pause preserves the cursor. Wait timeouts follow their declared edge. A timer or signal never counts as a successful predicate.
+- `simulate(program, inputs, samples)` accepts synthetic replies by node or assignment ID. It returns the trace, checkpoint and maximum costs. A request without a sample stays pending. No phone, network or decision service is called.
+
+## Android vectors
+
+`tests/unit/workflows/os-l69-android-vectors.json` contains three compiled programs and six independent histories with 47 timed events. Start at start_ms with the named run and inputs. Feed each stamped event at its at_ms and compare the resulting projection with expect. Requests are ordered result IDs.
+
+The vectors cover zero trips, duplicate and stale signals, wait timeout, deadline, Stop, and a nested run with a retry, out-of-order join, approval and an interrupted write. The unit suite replays every suffix from a serialized checkpoint and compares complete checkpoints and intents.
+
+## Verification
+
+Node 24.24.0 and npm 11.21.3. Three consecutive focused runs passed 153/153 each. The totals include 26 interpreter, 47 Plan, 63 registry and 17 flag cases. The interpreter suite also covers unknown predicates, intervals, nested counts, denial and revision mismatch.
+
+```sh
+npm test -- tests/unit/workflows/os-l69-interpreter.test.ts \
+  tests/unit/contracts/os-l68-workflow-plan.test.ts \
+  tests/unit/contracts/osl1-contracts.test.ts tests/unit/flags.test.ts
+```
+
+The initial focused typecheck exposed a timeout union that also admitted the wait-only continue policy. The pending-operation guard now excludes waits. The focused TypeScript check and full `npm run typecheck` then passed. `node scripts/ci/lint.mjs` passed on 3,947 files.
+
+The workflows flag from OS-L68 remains off by default and on in Beta. There are no flag or wire changes. Runtime capability, native decisions, persistence and device conformance are separate checks. No end-to-end or device suite ran locally.
