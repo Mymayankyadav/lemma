@@ -12,7 +12,10 @@ import {Chip, IconButton, Sheet, useSnackbar, type MenuAction} from '../../ui/v8
 import {accountName} from './Accounts';
 import {Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, PrivateText} from './components';
 import {deleteEntryCommand, entryRange, groupLedgerDays, initialLedgerScope, ledgerEntries, ledgerWindow, monthRange, readLedgerWindow, type LedgerEntry, type LedgerScope} from './entryLedgerModel';
-import {entrySearchFilters} from './entrySearchAdapter';
+import {entrySearchFilters, type EntrySource} from './entrySearchAdapter';
+import {v12On} from '../../ui/v12/flag';
+import {useMoneyReviewQueue} from './ReviewQueue';
+import {reviewEntryIds} from './reviewQueueModel';
 import {formText, MoneyDateChoices, SelectField, shiftMoneyDay} from './forms';
 import {moneyDate, moneyViewDate} from './format';
 import {OfflineEntries} from './OfflineEntries';
@@ -78,6 +81,9 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
   const lastMonth = monthRange(shiftMoneyDay(currentMonth.fromOn, -1));
   const [scope, setScope] = useState(() => initialLedgerScope(snapshot, location.search, contextState ?? location.state));
   const [query, setQuery] = useState('');
+  const [toCheck, setToCheck] = useState(false);
+  const redesigned = v12On();
+  const review = useMoneyReviewQueue(snapshot, redesigned);
   const [visible, setVisible] = useState(pageSize);
   const [filter, setFilter] = useState<FilterKind | null>(null);
   const [range, setRange] = useState({fromOn: scope.fromOn, toOn: scope.toOn});
@@ -109,7 +115,8 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
     toOn: scope.periodSelected ? scope.toOn : parsed.toOn ?? scope.toOn,
   };
   const ledger = snapshot.mode === 'live' ? read.data ?? snapshot.entries : snapshot.entries;
-  const entries = ledgerEntries(ledger, scope, parsed, snapshot.mode, removedIds);
+  const checkIds = reviewEntryIds(review.items, ledger.filter(row => !removedIds.has(row.id)));
+  const entries = ledgerEntries(ledger, scope, parsed, snapshot.mode, removedIds).filter(row => !redesigned || !toCheck || checkIds.has(row.id));
   const {days, totals} = groupLedgerDays(entries);
   const visibleIds = new Set(entries.slice(0, visible).map(row => row.id));
   const canWrite = Boolean(deleteBinding && (online || snapshot.mode === 'demo'));
@@ -191,6 +198,10 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
   const closeEditor = () => setEditor(null);
 
   return <div className="money-dense-ledger">
+    {redesigned && <div className="money-stack">
+      {checkIds.size > 0 && <MoneyLink to="/money/to-review">{checkIds.size} {checkIds.size === 1 ? "entry" : "entries"} to check · Review</MoneyLink>}
+      {review.pending && <MoneyLoading/>}{review.error && <MoneyError retry={review.retry}>Could not load entries to check.</MoneyError>}
+    </div>}
     <div className="money-entry-search" role="search" aria-label="Entries">
       <Search aria-hidden="true" size={20}/>
       <input ref={searchField} type="search" className="v8-control" aria-label="Search entries" placeholder="Search entries"
@@ -201,7 +212,8 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
       <Chip selected={dateChanged || Boolean(parsed.fromOn || parsed.toOn)} aria-haspopup="dialog" onClick={() => startFilter('period')}>{period}<ChevronDown size={14} aria-hidden="true"/></Chip>
       <Chip selected={Boolean(account)} aria-haspopup="dialog" onClick={() => startFilter('account')}><PrivateText>{account ? accountName(account) : 'All accounts'}</PrivateText><ChevronDown size={14} aria-hidden="true"/></Chip>
       <Chip selected={Boolean(scope.categoryId)} aria-haspopup="dialog" onClick={() => startFilter('category')}><PrivateText>{scope.categoryId ? categoryName(snapshot, scope.categoryId) : 'All categories'}</PrivateText><ChevronDown size={14} aria-hidden="true"/></Chip>
-      <IconButton label="More entry filters" pressed={Boolean(scope.kind || scope.grade)} aria-haspopup="dialog" onClick={() => startFilter('more')}><Filter size={18} aria-hidden="true"/></IconButton>
+      {redesigned && <Chip selected={toCheck} onClick={() => {setToCheck(old => !old); setVisible(pageSize); setSwipeId(null);}}>To check</Chip>}
+      <IconButton label="More entry filters" pressed={Boolean(scope.kind || scope.grade || scope.source)} aria-haspopup="dialog" onClick={() => startFilter('more')}><Filter size={18} aria-hidden="true"/></IconButton>
     </div>
     {scope.merchantName && <button className={classButton} type="button" onClick={() => apply({merchantName: undefined})}>Clear merchant filter <PrivateText>{scope.merchantName}</PrivateText></button>}
     {searchOutsideWindow && <p className="money-meta">Choose the date range to load older entries before searching them.</p>}
@@ -248,11 +260,13 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
       {filter === 'more' && <form className="money-form" onSubmit={event => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
-        apply({kind: (formText(fields, 'kind') || undefined) as Entry['kind'] | undefined, grade: (formText(fields, 'grade') || undefined) as EvidenceGrade | undefined});
+        apply({kind: (formText(fields, 'kind') || undefined) as Entry['kind'] | undefined, grade: (formText(fields, 'grade') || undefined) as EvidenceGrade | undefined,
+          source: redesigned ? (formText(fields, 'source') || undefined) as EntrySource | undefined : undefined});
       }}>
         <SelectField name="kind" label="Entry type" defaultValue={scope.kind ?? ''}><option value="">Every type</option>{Object.entries(kindNames).filter(([kind]) => kind !== 'opening').map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}</SelectField>
         <SelectField name="grade" label="Evidence grade" defaultValue={scope.grade ?? ''}><option value="">Every grade</option>{Object.entries(grades).map(([grade, label]) => <option key={grade} value={grade}>{label}</option>)}</SelectField>
-        <div className="money-actions"><button type="button" className={classButton} onClick={() => {search(''); apply({...currentMonth, periodSelected: false, kind: undefined, grade: undefined, accountId: undefined, categoryId: undefined, merchantName: undefined});}}>Clear filters</button>
+        {redesigned && <SelectField name="source" label="Source" defaultValue={scope.source ?? ""}><option value="">Every source</option><option value="statement">Statement</option><option value="alert">Bank alert</option><option value="reported">Entered by you</option><option value="ledger">Ledger</option></SelectField>}
+        <div className="money-actions"><button type="button" className={classButton} onClick={() => {search(''); setToCheck(false); apply({...currentMonth, periodSelected: false, kind: undefined, grade: undefined, source: undefined, accountId: undefined, categoryId: undefined, merchantName: undefined});}}>Clear filters</button>
           <button type="submit" className={`${classButton} v8-primary`}>Apply filters</button></div>
       </form>}
     </Sheet>}

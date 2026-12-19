@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Check,ChevronLeft,ChevronRight,Download,PenLine} from 'lucide-react';
 import type {Source,SourceTranscriptionStat} from '../../data/types';
 import {getApi} from '../../data';
@@ -23,7 +23,10 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
  const Control=v7?Button:'button';
  const [open,setOpen]=useState(initiallyOpen),[page,setPage]=useState(1);
  const [scanPageCount,setScanPageCount]=useState(0);
- const [editing,setEditing]=useState(false),[draft,setDraft]=useState('');
+ const [editing,setEditing]=useState(false),[draft,setDraft]=useState(''),[editBase,setEditBase]=useState('');
+ const editSession=useRef(0),editRevision=useRef(0);
+ const pageKey=source.id+':'+page,pageRef=useRef(pageKey);
+ pageRef.current=pageKey;
  const [exporting,setExporting]=useState(false);
  const notify=useToast(),edit=useUpdateSourcePage();
  const demo=!!v8&&getMode()==='demo';
@@ -37,13 +40,24 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
  const transcribed=current.data?.transcribedBy;
  const storedBody=current.data?.body??'';
  const body=demo&&isDemoTranscriptionPlaceholder(source.id,page,storedBody)?'':storedBody;
- useEffect(()=>{setEditing(false);setDraft(current.data?.body??'')},[current.data?.body,page]);
- useEffect(()=>{onDirtyChange?.(editing&&draft!==(current.data?.body??''));},[current.data?.body,draft,editing,onDirtyChange]);
- const go=(next:number)=>{setPage(Math.min(count,Math.max(1,next)));setEditing(false)};
+ const conflict=editing&&storedBody!==editBase&&draft!==storedBody;
+ useEffect(()=>{editSession.current++;setEditing(false)},[source.id,page]);
+ useEffect(()=>{onDirtyChange?.(editing&&(edit.isPending||draft!==storedBody))},[draft,edit.isPending,editing,onDirtyChange,storedBody]);
+ const beginEdit=()=>{editSession.current++;setDraft(storedBody);setEditBase(storedBody);setEditing(true)};
+ const go=(next:number)=>{
+  const target=Math.min(count,Math.max(1,next));
+  if(target===page)return;
+  setPage(target);setEditing(false);
+ };
  const save=async(patch:{body?:string;confidence?:'high'|'check'})=>{
+  if(edit.isPending)return;
+  const saveFor=pageKey,session=editSession.current,revision=editRevision.current;
   try{
-   await edit.mutateAsync({sourceId:source.id,page,patch});
-   setEditing(false);
+   const saved=await edit.mutateAsync({sourceId:source.id,page,patch});
+   if(pageRef.current===saveFor&&editSession.current===session&&patch.body!==undefined){
+    setEditBase(saved?.body??patch.body);
+    if(editRevision.current===revision)setEditing(false);
+   }
    notify('Page saved · Undo available in History',{tone:'success'});
   }catch(error){
    notify(error instanceof Error?error.message:'Could not save this page',{tone:'danger'});
@@ -78,22 +92,26 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
  const showProgress=showCoverage&&(label>0||!source.hasText);
  const needsCheck=showCoverage?stat?.needsCheck??0:0;
  const canCheck=!!(body&&transcribed)&&current.data?.confidence==='check';
- const pageContent=current.isLoading?(v8?<Skeleton rows={3} label="Loading page"/>:<p>Loading page…</p>)
+ const pageContent=editing?<div className="flex flex-col gap-2">
+     <textarea aria-label="Edit page transcription" maxLength={8000} rows={10} value={draft}
+      onChange={e=>{editRevision.current++;setDraft(e.target.value)}} className="w-full rounded-ctl border source-control p-2 source-text-primary"/>
+     <MathPreview source={draft} className="min-w-0 max-w-full overflow-x-auto"/>
+     {conflict&&<div className="flex flex-wrap items-center gap-2">
+      <p role="status" className="source-text-secondary">The saved transcription changed while you were editing. Choose which text to keep.</p>
+      <Control type="button" disabled={edit.isPending} onClick={()=>{editRevision.current++;setDraft(storedBody);setEditBase(storedBody)}}>Use saved text</Control>
+      <Control type="button" disabled={edit.isPending} onClick={()=>setEditBase(storedBody)}>Keep my edits</Control>
+     </div>}
+     <div className="flex flex-wrap gap-3">
+      <Control type="button" disabled={conflict||edit.isPending||!!v8&&offline} onClick={()=>void save({body:draft})}
+       className="px-2 source-accent">Save page</Control>
+      <Control type="button" disabled={edit.isPending} onClick={()=>setEditing(false)} className="px-2 source-text-secondary">Cancel</Control>
+     </div>
+    </div>:current.isLoading?(v8?<Skeleton rows={3} label="Loading page"/>:<p>Loading page…</p>)
    :current.isError?<p role="alert">Could not load page. <Control type="button" className="px-2 source-text-secondary" onClick={()=>void current.refetch()}>Retry</Control></p>
    :!body?<p className="source-text-secondary">{v8&&offline?'Reconnect to load this page.':'This page has not been transcribed yet.'}</p>
-   :editing?<div className="flex flex-col gap-2">
-     <textarea aria-label="Edit page transcription" maxLength={8000} rows={10} value={draft}
-      onChange={e=>setDraft(e.target.value)} className="w-full rounded-ctl border source-control p-2 source-text-primary"/>
-     <MathPreview source={draft} className="min-w-0 max-w-full overflow-x-auto"/>
-     <div className="flex flex-wrap gap-3">
-      <Control type="button" disabled={edit.isPending||!!v8&&offline} onClick={()=>void save({body:draft})}
-       className="px-2 source-accent">Save page</Control>
-      <Control type="button" onClick={()=>setEditing(false)} className="px-2 source-text-secondary">Cancel</Control>
-     </div>
-    </div>:
-    <div className={v8?'v8-source-page-text':'max-h-96 overflow-auto rounded-s source-card p-3'}><MathText source={body}/></div>;
+   :<div className={v8?'v8-source-page-text':'max-h-96 overflow-auto rounded-s source-card p-3'}><MathText source={body}/></div>;
  const editActions=body&&transcribed&&!editing&&<div className="mt-2 flex flex-wrap gap-3">
-  <Control type="button" onClick={()=>setEditing(true)} disabled={!!v8&&offline}
+  <Control type="button" onClick={beginEdit} disabled={!!v8&&offline}
    className="flex items-center gap-1 px-2 source-text-secondary"><PenLine size={15} aria-hidden="true"/>Edit page</Control>
   {canCheck&&<Control type="button" disabled={edit.isPending||!!v8&&offline}
    onClick={()=>void save({confidence:'high'})}

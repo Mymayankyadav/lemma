@@ -7,9 +7,12 @@ import {setBetaTesting} from './helpers/beta';
 type Mode = 'day' | 'night';
 const moneyFlags = 'v7Shell,v6Shell,money,moneySupplies,moneyInvest,moneyChat,moneyAdvanced,captureMenu';
 const moneyPage = (page: Page) => page.locator('main.money-page:not([data-view="loading"])');
-const moneyUrl = (path: string, enabled = true) => `/lemma/?demo=1&flags=${moneyFlags},${enabled ? 'v8Look' : '-v8Look'}#${path}`;
-const logAction = (page: Page) => moneyPage(page).getByRole('link', {name: 'Log money', exact: true})
-  .or(moneyPage(page).getByRole('button', {name: 'Log money', exact: true}));
+type MoneyLook = boolean | 'inline-forecast';
+const moneyUrl = (path: string, enabled: MoneyLook = true) => {
+  const look = enabled === 'inline-forecast' ? 'v8Look,-v12Look' : enabled ? 'v8Look' : '-v8Look';
+  return `/lemma/?demo=1&flags=${moneyFlags},${look}#${path}`;
+};
+const logAction = (page: Page) => page.getByRole('complementary', {name: 'App controls'}).getByRole('button', {name: 'Log money', exact: true});
 const entryRow = (page: Page, title: string) => page.locator('.money-dense-entry').filter({has: page.getByText(title, {exact: true})});
 
 async function prepare(page: Page, mode: Mode = 'day', snapshot?: MoneySnapshot) {
@@ -23,7 +26,7 @@ async function prepare(page: Page, mode: Mode = 'day', snapshot?: MoneySnapshot)
   }, {mode, snapshot, demoStorageKey: demoMoneyStorage});
 }
 
-async function openMoney(page: Page, path: string, enabled = true) {
+async function openMoney(page: Page, path: string, enabled: MoneyLook = true) {
   await page.goto(moneyUrl(path, enabled));
   await expect(moneyPage(page)).toBeVisible();
   await expect(moneyPage(page)).not.toHaveAttribute('data-view', 'unavailable');
@@ -33,11 +36,11 @@ async function openMoney(page: Page, path: string, enabled = true) {
 
 const redirects = [
   ['/money/overview', '/money'],
-  ['/money/outlook', '/money'],
-  ['/money/cash-outlook', '/money'],
-  ['/money/forecast', '/money'],
-  ['/money/forecast/chart', '/money'],
-  ['/money/spend/forecast', '/money'],
+  ['/money/outlook', '/money/forecast'],
+  ['/money/cash-outlook', '/money/forecast'],
+  ['/money/forecast', '/money/forecast'],
+  ['/money/forecast/chart', '/money/forecast'],
+  ['/money/spend/forecast', '/money/forecast'],
   ['/money/review', reviewPath],
   ['/money/to-check', reviewPath],
   ['/money/inbox', reviewPath],
@@ -109,6 +112,7 @@ test('OS-L53 Log money opens from Money and Capture, saves, and offers Undo', as
   await prepare(page, 'day', snapshot);
   await openMoney(page, '/money');
   const dialog = page.getByRole('dialog', {name: 'Log money', exact: true});
+  await expect(moneyPage(page).locator('.money-answer-actions')).toHaveCount(0);
   await logAction(page).click();
   await expect(dialog).toBeVisible();
   await page.keyboard.press('Escape');
@@ -163,7 +167,7 @@ test('BUG2104 Overview identifies its saved confidence while Forecast previews a
   const snapshot = buildMoneyPersona();
   snapshot.settings.blurAmounts = false;
   await prepare(page, 'day', snapshot);
-  await openMoney(page, '/money');
+  await openMoney(page, '/money', 'inline-forecast');
   const ceiling = page.locator('.money-answer-ceiling');
   await expect(ceiling).toContainText('₹3,300');
   await expect(ceiling).toContainText('Saved · 95% confidence');
@@ -174,6 +178,38 @@ test('BUG2104 Overview identifies its saved confidence while Forecast previews a
   await expect(ceiling).toContainText('₹3,300');
   await expect(ceiling).toContainText('Saved · 95% confidence');
   await page.getByRole('button', {name: 'Use Strict by default', exact: true}).click();
+  await expect(ceiling).toContainText('Saved · 99% confidence');
+  await expect(ceiling).toContainText('₹0');
+  await expect(ceiling).not.toContainText('95%');
+});
+
+test('BUG2104 v12 keeps the saved confidence until the new level is saved from Forecast', async ({page}) => {
+  const snapshot = buildMoneyPersona();
+  snapshot.settings.blurAmounts = false;
+  await prepare(page, 'day', snapshot);
+  await openMoney(page, '/money');
+  const ceiling = page.locator('.money-answer-ceiling');
+  const back = page.getByRole('button', {name: 'Back to Money', exact: true});
+  const save = page.getByRole('button', {name: 'Use Strict by default', exact: true});
+  for (const shouldSave of [false, true]) {
+    await expect(ceiling).toContainText('₹3,300');
+    await expect(ceiling).toContainText('Saved · 95% confidence');
+    await page.getByRole('link', {name: 'Forecast', exact: true}).click();
+    await expect(moneyPage(page)).toHaveAttribute('data-view', 'forecast');
+    await page.locator('summary').filter({hasText: 'Forecast details'}).click();
+    await expect(page.getByRole('radio', {name: 'Careful 95%', exact: true})).toBeChecked();
+    const strict = page.getByRole('radio', {name: 'Strict 99%', exact: true});
+    await strict.check();
+    await expect(page.locator('.money-answer-chart .money-chip')).toHaveText('99% · Strict');
+    await expect(page.locator('.money-forecast-level').filter({has: strict})).toContainText('₹0');
+    await expect(save).toBeVisible();
+    if (shouldSave) {
+      await save.click();
+      await expect(save).toHaveCount(0);
+    }
+    await back.click();
+    await expect(moneyPage(page)).toHaveAttribute('data-view', 'overview');
+  }
   await expect(ceiling).toContainText('Saved · 99% confidence');
   await expect(ceiling).toContainText('₹0');
   await expect(ceiling).not.toContainText('95%');
@@ -285,7 +321,9 @@ test('OS-L54 Entries search stays local and intersects the account, category and
   await expect(period.locator('input[name="toOn"]')).toHaveValue('2026-11-22');
   await expect(period.getByRole('button', {name: 'This month', exact: true})).toHaveAttribute('aria-pressed', 'false');
   await expect(period.getByRole('button', {name: 'Last month', exact: true})).toHaveAttribute('aria-pressed', 'false');
-  await period.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await period.getByRole('button', {name: 'Close', exact: true}).click();
+  await expect(period).toHaveCount(0);
+  await expect(filters.getByRole('button', {name: 'Mon 16 Nov – Sun 22 Nov', exact: true})).toBeVisible();
   await expect(search).toHaveValue('over 500 last week');
   await search.fill('chai');
   await expect(entryRow(page, 'Chai')).toBeVisible();
@@ -371,6 +409,10 @@ for (const viewport of captureViewports) for (const mode of modes) {
       await page.getByRole('button', {name: 'Show amounts', exact: true}).click();
       await expect(page.getByText('Safe to spend', {exact: true}).first()).toBeVisible();
       await capture(page, testInfo, 'money-overview-chart');
+      await page.getByRole('link', {name: 'Forecast', exact: true}).click();
+      await expect(moneyPage(page)).toHaveAttribute('data-view', 'forecast');
+      const showForecast = moneyPage(page).getByRole('button', {name: 'Show amounts', exact: true});
+      if (await showForecast.count()) await showForecast.click();
       await page.getByRole('button', {name: /^cash on /i}).first().click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await capture(page, testInfo, 'money-forecast-day');
@@ -402,6 +444,7 @@ for (const viewport of captureViewports) for (const mode of modes) {
     test('Log sheet', async ({page}, testInfo) => {
       await prepare(page, mode);
       await openMoney(page, '/money');
+      await expect(moneyPage(page).locator('.money-answer-actions')).toHaveCount(0);
       await logAction(page).click();
       const dialog = page.getByRole('dialog', {name: 'Log money', exact: true});
       await expect(dialog).toBeVisible();
@@ -456,3 +499,41 @@ for (const viewport of captureViewports) for (const mode of modes) {
     }
   });
 }
+
+test('OS-F10J home area rows, review filter, and budgets rules menu', async ({page}) => {
+  const snapshot = moneyScreenFixture();
+  snapshot.settings.blurAmounts = true;
+  snapshot.entries.find(row => row.merchantText === 'Groceries')!.importBatchId = statementId;
+  await prepare(page, 'day', snapshot);
+  await openMoney(page, '/money');
+  const main = moneyPage(page);
+  const areas = main.getByRole('list', {name: 'Money areas'});
+  await expect(areas.locator('.v12-row-title')).toHaveText(['Spending','Budgets','Bills','Investments','Decisions','Stock','Accounts']);
+  await expect(main.locator('.money-home-balances').getByRole('button', {name: 'Show amounts', exact: true})).toBeVisible();
+  await expect(main.getByRole('region', {name: 'Needs you'})).toBeVisible();
+  await expect(main.getByRole('navigation', {name: 'Money', exact: true})).toHaveCount(0);
+  await areas.getByRole('link', {name: 'Spending', exact: true}).click();
+  await expect(main.locator('header .v12-title')).toHaveText('Spending');
+  await expect(main.getByRole('navigation', {name: 'Spend', exact: true})).toHaveCount(0);
+  await expect(entryRow(page, 'Metro fare')).toBeVisible();
+  await expect(entryRow(page, 'Chai')).toBeVisible();
+  await main.getByRole('button', {name: 'To check', exact: true}).click();
+  await expect(entryRow(page, 'Metro fare')).toBeVisible();
+  await expect(entryRow(page, 'Chai')).toHaveCount(0);
+  await main.getByRole('link', {name: /(?:entry|entries) to check · Review/}).click();
+  await expect(page).toHaveURL(url => url.hash === '#/money/to-review');
+  await expect(main.getByRole('button', {name: /Metro fare/})).toBeVisible();
+
+  await openMoney(page, '/money/spend');
+  await main.getByRole('button', {name: 'More entry filters'}).click();
+  const filters = page.getByRole('dialog', {name: 'More entry filters'});
+  await filters.getByLabel('Source', {exact: true}).selectOption('statement');
+  await filters.getByRole('button', {name: 'Apply filters'}).click();
+  await expect(entryRow(page, 'Chai')).toHaveCount(0);
+  await expect(entryRow(page, 'Groceries')).toBeVisible();
+
+  await openMoney(page, '/money/budgets');
+  await main.getByRole('button', {name: 'Money options'}).click();
+  await page.getByRole('menuitem', {name: 'Money rules', exact: true}).click();
+  await expect(page).toHaveURL(url => url.hash === '#/money/rules');
+});

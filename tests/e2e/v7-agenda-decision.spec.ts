@@ -11,7 +11,7 @@ test('Today shows the recommendation and Diagnostics reflects a saved Legacy pre
   await next.getByRole('button',{name:'Why this',exact:true}).click()
   await expect(page.getByRole('dialog',{name:'Why this',exact:true})).toBeVisible()
   await page.goto(route('/settings?section=advanced'))
-  const decision=page.getByRole('button',{name:'Decision details',exact:true})
+  const decision=page.getByRole('button',{name:'Scheduling decision',exact:true})
   const algorithm=page.getByRole('definition').filter({hasText:/^(new|legacy)$/})
   await expect(decision).toHaveAttribute('aria-expanded','true')
   await expect(algorithm).toHaveText('new')

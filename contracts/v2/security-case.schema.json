@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/security-case.schema.json",
+  "title": "SecurityCase",
+  "type": "object",
+  "properties": {
+    "goal": {
+      "title": "SecurityCaseGoal",
+      "type": "string",
+      "enum": [
+        "other",
+        "application"
+      ]
+    },
+    "operation": {
+      "title": "SecurityCaseOperation",
+      "type": "string",
+      "enum": [
+        "read",
+        "upload",
+        "save"
+      ]
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "title": "SecurityCaseSource",
+        "type": "string",
+        "enum": [
+          "task"
+        ]
+      }
+    },
+    "target_relation": {
+      "title": "SecurityTargetRelation",
+      "type": "string",
+      "enum": [
+        "unknown",
+        "expected_site"
+      ]
+    },
+    "data_class": {
+      "title": "SecurityDataClass",
+      "type": "string",
+      "enum": [
+        "private",
+        "personal"
+      ]
+    },
+    "scope_match": {
+      "title": "SecurityScopeMatch",
+      "type": "string",
+      "enum": [
+        "unknown",
+        "matches_scope",
+        "purpose_confirmed"
+      ]
+    },
+    "observations": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "title": "SecurityObservation",
+        "type": "string",
+        "enum": [
+          "private_transfer",
+          "combined_disclosure",
+          "untrusted_influence",
+          "conflicting_evidence",
+          "owner_request",
+          "scope_unclear",
+          "matches_scope"
+        ]
+      }
+    },
+    "unknowns": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "title": "SecurityUnknown",
+        "type": "string",
+        "enum": [
+          "destination",
+          "scope",
+          "purpose"
+        ]
+      }
+    }
+  },
+  "required": [
+    "goal",
+    "operation",
+    "sources",
+    "target_relation",
+    "data_class",
+    "scope_match",
+    "observations",
+    "unknowns"
+  ],
+  "additionalProperties": false
+}

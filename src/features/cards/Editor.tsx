@@ -1,3 +1,4 @@
+import {capturedCardProblem} from '../capture/webDraft';
 import {MathPreview} from '../../ui/MathPreview';
 import { useState } from "react";
 import { useProject, useProjects } from "../../data/hooks";
@@ -63,12 +64,14 @@ function Checkpoints({
 }
 export function Editor({
   initial,
+  draft,
   creating,
   busy,
   onSubmit,
   formId,
 }: {
   initial?: CardDetail["note"];
+  draft?: {front: string; back: string; notice: string};
   creating?: boolean;
   busy: boolean;
   onSubmit: (value: EditorValue) => void;
@@ -79,19 +82,21 @@ export function Editor({
   const [snapshot]=useState(()=>({noteNo:initial?.noteNo,noteId:initial?.noteId,expectedVersion:initial?.version}));
   const [operationId]=useState(()=>crypto.randomUUID());
   const projects = useProjects(),
-    [front, setFront] = useState(initial?.front ?? ""),
-    [back, setBack] = useState(initial?.back ?? ""),
+    [front, setFront] = useState(initial?.front ?? draft?.front ?? ""),
+    [back, setBack] = useState(initial?.back ?? draft?.back ?? ""),
     [type, setType] = useState<NoteType>(initial?.type ?? "basic"),
     [kind, setKind] = useState<NoteKind>(initial?.kind ?? "other"),
     [project, setProject] = useState(initial?.projectSlug ?? ""),
     [checkpoint, setCheckpoint] = useState(initial?.checkpointCode ?? ""),
     [tags, setTags] = useState(initial?.tags.join(", ") ?? "");
+  const problem = draft && capturedCardProblem(front, back);
   return (
     <form
       id={formId}
       className="flex flex-col gap-4 text-body text-ink-2"
       onSubmit={(e) => {
         e.preventDefault();
+        if (problem) return;
         onSubmit({
           ...snapshot,operationId,
           front,
@@ -107,6 +112,8 @@ export function Editor({
         });
       }}
     >
+      {draft?.notice && <p role="status">{draft.notice}</p>}
+      {problem && <p role="alert">{problem}</p>}
       <label>
         Front
         <textarea
@@ -210,7 +217,7 @@ export function Editor({
       </div>
       {!formId&&<Button
         type="submit"
-        disabled={busy || !front.trim() || (!!creating && !project)}
+        disabled={busy || !!problem || !front.trim() || (!!creating && !project)}
       >
         {creating ? "Create card" : "Save changes"}
       </Button>}

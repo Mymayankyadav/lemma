@@ -160,7 +160,12 @@ try {
   const ask=(intent,command=askCommand())=>f.as(alice.owner,()=>f.value('select public.reader_handoff_ask($1::jsonb,$2) as value',[
     JSON.stringify(command),intent]));
   const exact=askCommand('Explain: why this vector?');
+  const selection = 'An eigenvector stays on its line. '.repeat(24).trim();
+  exact.patch.anchor = {exact: selection.slice(0, 500).trimEnd(), prefix: '', suffix: '', start: 0, end: selection.length};
+  exact.patch.passage_text = selection;
   const askedAsQuestion=await ask('question',exact);
+  assert.equal(await f.as(alice.owner, () => f.value('select passage_text as value from public.reader_turns where id=$1',
+    [askedAsQuestion.changed[0].id])), selection);
   const ordinary=(await next()).event;
   assert.equal(await f.value('select extract(epoch from expires_at-connected_at)::int as value from public.reader_handoffs where id=$1',
     [handoff.id]),600,'listening lasts ten minutes from the first connection');

@@ -1,5 +1,5 @@
 import {useQueryClient, type QueryClient} from '@tanstack/react-query';
-import {Activity, CheckCircle2, Clock3, ShieldAlert, Square, X} from 'lucide-react';
+import {Activity, CheckCircle2, ChevronRight, Clock3, ShieldAlert, Square, X, Inbox, ListChecks, BookOpen} from 'lucide-react';
 import {Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore} from 'react';
 import {useNavigate} from 'react-router';
 import {retryLazy} from '../../../app/lazyModule';
@@ -8,6 +8,7 @@ import {getDemoProfile, getMode} from '../../../data/mode';
 import {useRefreshMoney} from '../../../data/money/queries';
 import type {HomeSummary} from '../../../data/types';
 import {isFlagOn} from '../../../flags';
+import {v12On} from '../../../ui/v12/flag';
 import {useWideSurface} from '../../../ui/v7/ChoiceSurface';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {SheetHost} from '../../../ui/v7/Sheet';
@@ -41,6 +42,8 @@ interface Props {
   hideLife: boolean;
   onRefresh: () => void | Promise<unknown>;
   onStartReview: () => void | Promise<unknown>;
+  reviewInNow?: boolean;
+  extra?: readonly {key:string; title:string; detail:string; to?:string; open?:()=>void; dismiss?:()=>void}[];
 }
 
 /** Use the owner's already-open Reader data when the next position has yet to reach Home. */
@@ -65,12 +68,14 @@ export default function TodayNeedsYou(props: Props) {
   return <NeedsYouList key={`${generation}:${getMode()}:${getDemoProfile()}`} {...props}/>;
 }
 
-function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}: Props) {
+function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview, reviewInNow, extra = []}: Props) {
   const client = useQueryClient(), navigate = useNavigate(), heading = useId();
   const runUndo = useUndo(), {show} = useSnackbar();
   const amountsRevealed = useAmountsRevealed(), moneyLocked = useMoneyLocked(), refreshMoney = useRefreshMoney();
   const readerEnabled = isFlagOn('reader');
   const [showAll, setShowAll] = useState(false);
+  const [selectedKey,setSelectedKey] = useState<string|null>(null);
+  const settled = v12On();
   const wide = useWideSurface();
   const [allHost, setAllHost] = useState<HTMLDialogElement | null>(null);
   const bindAllHost = useCallback((node: HTMLDivElement | null) => setAllHost(node?.closest('dialog') ?? null), []);
@@ -80,7 +85,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
   const pending = useRef(new Set<string>());
   const handoffRequest = useRef(0);
   const all = buildTodayNeedsYou(home, {day, zone, now, hideLife, moneyEnabled: isFlagOn('money'), moneyLocked, amountsRevealed,
-    readerEnabled, localReading: readerEnabled && !home.life?.needsYou?.reading ? cachedReading(client, authOwner()) : null});
+    settled, reviewInNow, readerEnabled, localReading: readerEnabled && !home.life?.needsYou?.reading ? cachedReading(client, authOwner()) : null});
   const rows = all.filter(row => !removed.has(row.key));
   const source = home.life?.needsYou;
 
@@ -252,31 +257,62 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
   }
 
   function list(items: readonly NeedsYouRow[]) {
+    // V12 (frame today-after, OS-F8 VP10): each row leads with its kind in a tile; the state word is read, not shown.
+    const v12 = v12On();
     return <ul className="v8-today-needs-list">{items.map(row => {
       const {label, primary, menu} = rowActions(row), {label: state, icon: Icon} = status[row.kind];
+      // OS-F9 (frame today-after-phone, Owner: the outlined Open/Watch buttons "looks ugly"): a v12 row is the frame's chevron
+      // row. The whole row is the one action, named after it for assistive technology; the row menu keeps the rest.
+      if (v12) return <li key={row.key} data-needs-kind={row.kind}>
+        <ListRow leading={<Icon size={20}/>} onOpen={()=>{setShowAll(false);setSelectedKey(row.key);}} value={<ChevronRight size={18} aria-hidden="true"/>}
+          title={<span className="v8-today-needs-title"><span>{row.kind==='approval'?`Allow ${row.item.request} on ${row.item.host}?`:row.kind==='drive'?`Claude is watching: ${row.item.task}`:row.title}</span><span className="v7-sr-only">, {state}, {label}</span></span>}
+          subtitle={row.detail??state}/>
+      </li>;
       return <li key={row.key} data-needs-kind={row.kind}>
-        <ListRow title={<span className="v8-today-needs-title"><span>{row.title}</span>
-          <span className="v8-today-needs-status"><Icon size={14} aria-hidden="true"/>{state}</span></span>}
+        <ListRow leading={undefined}
+          title={<span className="v8-today-needs-title"><span>{row.title}</span>
+              <span className="v8-today-needs-status"><Icon size={14} aria-hidden="true"/>{state}</span></span>}
           subtitle={row.detail} value={<button className="v8-control v8-action-button v8-today-needs-action" type="button" onClick={primary}><span>{label}</span></button>}
           actions={menu} menuLabel={`Actions for ${row.title}`}/>
       </li>;
     })}</ul>;
   }
 
-  if (!rows.length && !calendarDraft) return null;
+  const extraRows = settled ? extra : extra.filter(row=>row.key==='old-tasks'||row.key==='behind-plan');
+  const total = rows.length + extraRows.length;
+  // The three-row compact presentation belongs to v12; preserve legacy row density.
+  const previewLimit=settled?todayNeedsYouLimit:5;
+  const selected = rows.find(row=>row.key===selectedKey);
+  const selectedActions = selected ? rowActions(selected) : null;
+  function extraList(items: typeof extraRows) {if(!items.length)return null;return <ul className="v8-today-needs-list">{items.map(row=><li key={row.key} data-needs-kind="extra"><ListRow leading={row.key==='proposals'?<Inbox size={20}/>:row.key==='brief'?<BookOpen size={20}/>:<ListChecks size={20}/>} title={row.title} subtitle={row.detail} onOpen={()=>{setShowAll(false);if(row.open)row.open();else if(row.to)void navigate(row.to);}} value={<ChevronRight size={18} aria-hidden="true"/>}/></li>)}</ul>;}
+  if (!total && !calendarDraft) return null;
   const phoneRow = handoff && rows.find(row => row.key === handoff.key);
   return <>
-    {rows.length > 0 && <section className="v8-today-needs" aria-labelledby={heading}>
+    {total > 0 && (settled ? <section className="v8-today-needs v12-today-card v12-today-needs" aria-labelledby={heading}>
+      {/* V12: the frame's View all sits beside the heading; it opens every row here, since Inbox holds only proposals. */}
+      <div className="v12-today-card-top"><h2 id={heading}>Needs you</h2><span className="v12-today-count" aria-label={`${total} items`}>{total}</span>
+        <button className="v12-today-text-link" type="button" aria-haspopup="dialog" onClick={() => setShowAll(true)}
+          aria-label={`See all ${total} that need you`}>See all</button></div>
+      {list(rows.slice(0, previewLimit))}
+      {extraList(extraRows.slice(0,Math.max(0,previewLimit-rows.length)))}
+    </section> : <section className="v8-today-needs" aria-labelledby={heading}>
       <h2 id={heading}>Needs you</h2>
-      {list(rows.slice(0, todayNeedsYouLimit))}
-      {rows.length > todayNeedsYouLimit && <button className="v8-control v8-action-button" type="button" aria-haspopup="dialog"
-        onClick={() => setShowAll(true)}>See all ({rows.length})</button>}
-    </section>}
+      {list(rows.slice(0, previewLimit))}
+      {extraList(extraRows.slice(0,Math.max(0,previewLimit-rows.length)))}
+      {(total > previewLimit || extraRows.some(row=>row.dismiss)) && <button className="v8-control v8-action-button" type="button" aria-haspopup="dialog"
+        onClick={() => setShowAll(true)}>See all ({total})</button>}
+    </section>)}
     <Sheet open={showAll} onClose={() => setShowAll(false)} title="Needs you" cancelLabel="Done">
       <div ref={bindAllHost}>
         {/* Desktop popovers must belong to the modal instead of its inert background. */}
-        <SheetHost.Provider value={wide ? allHost : null}>{list(rows)}</SheetHost.Provider>
+        <SheetHost.Provider value={wide ? allHost : null}>{list(rows)}{extraList(extraRows)}{extraRows.filter(row=>row.dismiss).map(row=><button key={'dismiss:'+row.key} type="button" className="v8-control v8-action-button" onClick={()=>{row.dismiss?.();setShowAll(false);}}>Dismiss old task suggestion</button>)}</SheetHost.Provider>
       </div>
+    </Sheet>
+    <Sheet open={!!selected&&!!selectedActions} onClose={()=>setSelectedKey(null)} title={selected?.title??'Needs you'}>
+      {selected&&selectedActions&&<><p>{selected.detail??status[selected.kind].label}</p>
+        <button type="button" className="v8-control v8-action-button" onClick={()=>{setSelectedKey(null);selectedActions.primary();}}>{selectedActions.label}</button>
+        {selectedActions.menu.map(action=><button key={action.label} type="button" className="v8-control v8-action-button" onClick={()=>{setSelectedKey(null);action.onClick();}}>{action.label}</button>)}
+      </>}
     </Sheet>
     <Sheet open={Boolean(phoneRow)} onClose={() => setHandoff(null)} initialDetent="peek" title="Open on your phone" cancelLabel="Done">
       {phoneRow && handoff && <div className="v8-today-needs-handoff">

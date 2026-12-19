@@ -1,4 +1,5 @@
 import {useStudyUi} from '../../data/StudyUiRelease';
+import {v12On} from '../../ui/v12/flag';
 import {useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {Link} from 'react-router';
 import type {TaskRecord} from '../../data/tasks';
@@ -51,10 +52,21 @@ export default function V7PlannerSheet({anchor,zone,busy,loading,error,selection
    restoreLayerFocus(row?.querySelector<HTMLButtonElement>('[data-planner-change-time]')??null);
   }
  },[editing]);
- return <Sheet open onClose={onClose} title="Plan study tasks" eyebrow={'Plan · '+formatShortDate(anchor,{zone})}
-  footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button>
-   {(!repair||count>0)&&<Button variant="primary" disabled={busy||loading||!!selectionError||!count} onClick={onCommit}>{busy?'Saving…':count===1?'Add 1 block':'Add '+count+' blocks'}</Button>}</>}>
-  <div className="v7-plan">
+ // V12 (frame cal10-16): the planner is a page: the weekday's planning sheet, a task selection card and a daily allowance card.
+ const page=v12On();
+ const longDay=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',weekday:'long'}).format(new Date(anchor+'T12:00:00Z'));
+ const eyebrowDay=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long'}).format(new Date(anchor+'T12:00:00Z')).replace(',','');
+ const commit=(!repair||count>0)&&<Button variant="primary" disabled={busy||loading||!!selectionError||!count} onClick={onCommit}>{busy?'Saving…':count===1?'Add 1 block':'Add '+count+' blocks'}</Button>;
+ const day=preview?.days[0],chosenMinutes=(preview?.placements??[]).filter(place=>selected.has(place.taskId+':'+place.part)).reduce((sum,place)=>sum+place.minutes,0);
+ const fixed=day?.occupiedMinutes??0,capacity=day?.capacityMinutes??null,total=capacity??fixed+chosenMinutes,open=Math.max(0,(day?.remainingMinutes??Math.max(0,total-fixed))-chosenMinutes);
+ const share=(minutes:number)=>total>0?Math.min(100,minutes/total*100)+'%':'0%';
+ const allowance=page&&day&&<section className="v12-card v12-allow" aria-label="Daily allowance">
+  <p className="v12-kicker">Daily allowance</p>
+  <p className="v12-allow-open"><strong>{formatDuration(open)}</strong><span>still open</span></p>
+  <div className="v12-allow-bar" aria-hidden="true"><i data-part="fixed" style={{flexBasis:share(fixed)}}/><i data-part="chosen" style={{flexBasis:share(chosenMinutes)}}/><i data-part="open" style={{flexBasis:share(open)}}/></div>
+  <dl className="v12-allow-rows"><div><dt>Fixed study</dt><dd>{formatDuration(fixed)}</dd></div><div><dt>Chosen work</dt><dd>{formatDuration(chosenMinutes)}</dd></div></dl>
+ </section>;
+ const taskBody=<>
    <Picker label="Days to plan" value={rangeLabel(rangeDays)} options={ranges.map(rangeLabel)} disabled={loading||busy}
     onChange={label=>onRange(ranges.find(n=>rangeLabel(n)===label)??1)}/>
    {suggestedTimes}
@@ -100,6 +112,17 @@ export default function V7PlannerSheet({anchor,zone,busy,loading,error,selection
       </div>;})}
     </section>}
    </section>}
+ </>;
+ return <Sheet open onClose={onClose} page={page?'Calendar':undefined}
+  title={page?<><span className="v7-sr-only">Plan study tasks</span><span aria-hidden="true">{longDay} planning sheet</span></>:'Plan study tasks'}
+  eyebrow={page?undefined:'Plan · '+formatShortDate(anchor,{zone})}
+  footer={page?<><p className="v12-eyebrow v12-page-eyebrow">{eyebrowDay}</p>
+   <div className="v12-page-actions">{commit}<Button variant="ghost" onClick={onClose}>Cancel</Button></div></>
+   :<><Button variant="secondary" onClick={onClose}>Cancel</Button>{commit}</>}>
+  <div className={page?'v7-plan v12-plan':'v7-plan'}>
+   {page?<section className="v12-card v12-plan-tasks"><p className="v12-kicker">Task selection</p><h3 className="v12-card-title">Study work</h3>{taskBody}</section>:taskBody}
+   {allowance}
   </div>
  </Sheet>;
 }
+
