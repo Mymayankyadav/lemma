@@ -7,7 +7,9 @@ const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const {fingerprint,progressFingerprint,pairFingerprint,legacyFingerprint}=await tsImport('../../../supabase/functions/_shared/adaptive/items.ts',import.meta.url);
 const cases=JSON.parse(await readFile(new URL('../../fixtures/bug2109-item-identities.json',import.meta.url),'utf8'));
 const originalCases=JSON.parse(await readFile(new URL('../../fixtures/bug1812-item-fingerprints.json',import.meta.url),'utf8'));
+const lowerMigrations=['20261223210301_n239_hardening.sql','20261223210302_atlas_attempt_identity.sql'];
 const migration='20261223210901_bug2109_item_identities.sql';
+const progressMigration='20261223210902_bug2109_progress_admission.sql';
 const dir=new URL('../../../supabase/migrations/',import.meta.url);
 const db=new PGlite();
 const q=async(sql,args=[])=>(await db.query(sql,args)).rows;
@@ -39,7 +41,7 @@ try{
  await db.exec("create function auth.uid() returns uuid language sql as $a$ select nullif(current_setting('test.uid',true),'')::uuid $a$");
  await db.exec("create function extensions.gen_random_bytes(n int) returns bytea language sql as $b$select decode(repeat('00',n),'hex')$b$;grant usage on schema auth to authenticated,service_role;grant execute on function auth.uid() to authenticated");
  const migrations=(await readdir(dir)).filter(name=>name.endsWith('.sql')&&!name.includes('_storage')).sort();
- for(const name of migrations.filter(name=>name!==migration)){
+ for(const name of migrations.filter(name=>!lowerMigrations.includes(name)&&name!==migration&&name!==progressMigration)){
   try{await db.exec(await readFile(new URL(name,dir),'utf8'));}catch(error){throw Error(name+': '+error.message);}
  }
  await q('insert into auth.users(id) values($1),($2)',[owner,otherOwner]);
@@ -88,7 +90,17 @@ try{
  const oldHistory=await history();
  const oldContracts=await contracts();
  const oldCanonical=new Map(await Promise.all(oldHistory.items.filter(row=>row.user_id===owner).map(async row=>[row.id,await fingerprint(row.text)])));
- if(process.env.BUG2109_BASELINE!=='1') await db.exec(await readFile(new URL(migration,dir),'utf8'));
+ if(process.env.BUG2109_BASELINE!=='1'){
+  for(const name of lowerMigrations){
+   await db.exec(await readFile(new URL(name,dir),'utf8'));
+   assert.deepEqual(await history(),oldHistory,name+' preserves complete item/evidence history');
+   assert.deepEqual(await contracts(),oldContracts,name+' preserves replacement signatures and privileges');
+  }
+  await db.exec(await readFile(new URL(migration,dir),'utf8'));
+  assert.deepEqual(await history(),oldHistory,'210901 preserves history before the admission migration');
+  assert.deepEqual(await contracts(),oldContracts,'210901 preserves contracts before the admission migration');
+  await db.exec(await readFile(new URL(progressMigration,dir),'utf8'));
+ }
  assert.deepEqual(await history(),oldHistory,'migration installation preserves complete item/evidence history');
  assert.deepEqual(await contracts(),oldContracts,'replacement signatures, security mode, search path and ACLs remain compatible');
 

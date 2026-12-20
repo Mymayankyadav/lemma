@@ -8,6 +8,7 @@ import {readdir,readFile} from 'node:fs/promises';
 import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const {pairFingerprint,legacyFingerprint,fingerprint:strongFingerprint}=await tsImport('../../../supabase/functions/_shared/adaptive/items.ts',import.meta.url);
+const stage210301=await tsImport('../../fixtures/bug2109-210301/items.ts',import.meta.url);
 const itemCases=JSON.parse(await readFile(new URL('../../fixtures/bug1812-item-fingerprints.json',import.meta.url),'utf8'));
 const owner='11111111-1111-1111-1111-111111111111',U=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [subject,project,cp,sess,cA,cB,otherSubject,cOther]=[1,2,3,4,5,6,7,8].map(U);
@@ -32,8 +33,11 @@ async function build(names){
 }
 const itemMigration='20261218022530_bug1812_item_fingerprints.sql';
 const identityMigration='20261218031239_n239_item_identity.sql';
+const nestedMigration='20261223210301_n239_hardening.sql';
+const typedMigration='20261223210302_atlas_attempt_identity.sql';
 const hardeningMigration='20261223210901_bug2109_item_identities.sql';
-const before=all.filter(n=>n<'20261218'),A=await build(before),B=await build(all.filter(n=>n!==itemMigration&&n!==identityMigration&&n!==hardeningMigration));
+const progressMigration='20261223210902_bug2109_progress_admission.sql';
+const before=all.filter(n=>n<'20261218'),A=await build(before),B=await build(all.filter(n=>n!==itemMigration&&n!==identityMigration&&n!==nestedMigration&&n!==typedMigration&&n!==hardeningMigration&&n!==progressMigration));
 const call=async({q},payload)=>{await q('begin');try{const r=(await q('select public.save_progress($1,$2,$3,$4::jsonb) r',[owner,project,sess,JSON.stringify(payload)]))[0].r;
  const state={r,events:await q("select kind,body,outcome,hint_level from public.session_events order by id"),
   evidence:await q("select e.level,e.role,e.outcome,e.hint_level,e.novelty,e.kind,e.origin,e.confidence,c.slug,c.subject_id=$1 own_subject from public.evidence e left join public.concepts c on c.id=e.concept_id order by e.id",[subject]),
@@ -69,6 +73,17 @@ assert.deepEqual(originalAttempts.map(e=>e.item_id),[seeded.get(originalKey).id,
  'the pre-migration RPC reproduces the conflated item in issue #1812');
 await B.db.exec(await readFile(new URL(itemMigration,dir),'utf8'));
 await B.db.exec(await readFile(new URL(identityMigration,dir),'utf8'));
+await B.db.exec(await readFile(new URL(nestedMigration,dir),'utf8'));
+// Keep the actual 210301 JavaScript and SQL stage observable before the
+// typed writer is replaced. These are canonical keys, not storage slots.
+for(const text of ['Is zero in [f(0),g(1)]?','Is zero in (f(0),g(1))?',
+ 'Is zero in [f(0),g(1))?','Is zero in (f(0),g(1)]?',
+ 'Find the determinant of [[62804,2],[17,26180]]']){
+ const [{fp}]=await B.q('select public.n239_item_identity($1) fp',[text]);
+ assert.match(fp,/^v4-[a-f0-9]{36}$/);
+ assert.equal(fp,await stage210301.fingerprint(text),'historical 210301 JS and SQL agree for '+text);
+}
+await B.db.exec(await readFile(new URL(typedMigration,dir),'utf8'));
 assert.deepEqual(await itemHistory(B),legacyHistory,'applying the migration preserves the full item and evidence history');
 
 const events=[];
@@ -182,6 +197,8 @@ for(const db of [A,B]) await savePrompts(db,[exactPrompt],legacyFingerprint);
 const beforeHardening=await itemHistory(B);
 await B.db.exec(await readFile(new URL(hardeningMigration,dir),'utf8'));
 assert.deepEqual(await itemHistory(B),beforeHardening,'hardening does not rewrite existing item/evidence rows');
+await B.db.exec(await readFile(new URL(progressMigration,dir),'utf8'));
+assert.deepEqual(await itemHistory(B),beforeHardening,'admission does not rewrite existing item/evidence rows');
 await compareLegacy('BUG2109 deployed replacement');
 await setFlags({});
 assert.deepEqual(await call(B,structured),{error:'Atlas v2 not migrated'});
