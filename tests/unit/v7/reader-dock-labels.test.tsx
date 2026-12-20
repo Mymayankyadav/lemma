@@ -15,7 +15,10 @@ vi.mock('../../../src/app/OfflineBanner',()=>({default:()=>null}));
 vi.mock('../../../src/app/v7/useMinWidth',()=>({useMinWidth:()=>false}));
 vi.mock('../../../src/app/v7/subjectColours',()=>({useSubjectColours:()=>0}));
 vi.mock('../../../src/app/v7/focus',()=>({useActiveFocus:()=>({entry:null}),useFocusChangeListener:()=>{},useNow:()=>0}));
-vi.mock('../../../src/app/v7/routeIntent',()=>({useRouteIntent:()=>({warm:()=>{},warmLink:()=>{}})}));
+vi.mock(import('../../../src/app/v7/routeIntent'),async importOriginal=>({
+ ...await importOriginal(),
+ useRouteIntent:()=>({warm:()=>{},warmLink:()=>{}}),
+}));
 
 let host:HTMLDivElement,root:Root,client:QueryClient;
 const observations:{elements:Set<Element>;disconnected:boolean}[]=[];
