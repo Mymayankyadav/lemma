@@ -1,4 +1,4 @@
-import {useId,useState, type ReactNode, type Ref} from 'react';
+import {cloneElement,isValidElement,useId,useRef,useState, type MouseEvent, type ReactNode, type Ref} from 'react';
 import {isFlagOn} from '../../flags';
 import {Link} from 'react-router';
 import {tutorPresence, type Presence} from './presence';
@@ -21,6 +21,7 @@ import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {PopOutSurface} from '../popout/PopOutSurface';
 import {useFloatingView} from '../popout/floatingWindow';
 import {formatShortDate} from '../../lib/format';
+import {V12Bar, V12Icon, BarSlot, v12On} from '../../ui/v12';
 
 
 export type TutorPageContext = {project: ProjectDetail; detail: CheckpointDetail; client: 'claude' | 'chatgpt';exam?:SittingRecord;activeExam?:SittingRecord};
@@ -45,6 +46,8 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
   const [localActionsOpen, setLocalActionsOpen] = useState(false);
   const actionsOpen = sessionActionsOpen ?? localActionsOpen;
   const setActionsOpen = onSessionActions ?? setLocalActionsOpen;
+  /** V12: the bar's slot for its one action, the timer chip or More, which opens the session sheet. */
+  const barAction = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState<'plan' | 'timer' | 'checks' | 'practice'>();
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const {project, detail} = page, path = '/p/' + encodeURIComponent(project.project.slug);
@@ -80,8 +83,32 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
   };
   const main = {id: 'main-content', className: 'v7-page lemma-tutor w-full', 'aria-label': page.exam ? 'Exam tutor' : 'Checkpoint tutor',
     'data-subject': subject, 'data-header-hidden': headerHidden || undefined, 'data-tutor-overview': overview || undefined};
+  const v12 = v12On();
+  const sessionLine = detail.view.title + (step.ordinal ? ' · Step ' + step.ordinal + ' of ' + step.total : '');
+  const openActions = () => setActionsOpen(true);
+  // V12 (spec section 6, frames tutor-checkpoint, tutor-reading, tutor-exam): the focus tier. Close, the centred
+  // context over its step line, and one action: the timer chip, which opens the study session (its time and every
+  // session action), or More for an exam. The tutor's status and the pop-out window control are items in that sheet
+  // (Owner, 12 Dec 2026: "Move Pop out into the session sheet"), so the bar holds only the one action.
+  const v12Action = showTimer
+    ? <button key="session" type="button" className="v12-action-chip" data-tutor-session-actions="" data-v7-search-opener=""
+      aria-label={'Study session' + (focus.entry ? ', ' + (timerState && timerState !== 'Focus' ? timerState + ' · ' : '') + clock : '')}
+      aria-haspopup="dialog" aria-expanded={actionsOpen} onClick={openActions}>
+      <V12Icon name="timer"/>{focus.entry && <span>{clock}</span>}
+    </button>
+    : <BarSlot key="session" icon="more" label="Session actions" onClick={openActions} aria-haspopup="dialog" aria-expanded={actionsOpen}
+      data-tutor-session-actions="" data-v7-search-opener=""/>;
+  const v12Bar = <V12Bar tier="focus" className="tutor-v12-bar" inert={headerHidden} titleAs="div" onClose={goBack}
+    title={page.exam ? <TutorExamHeader sitting={page.exam} open={examView==='ledger'} onOpen={()=>startExamPanel('ledger')}/>
+      : project.project.title + ' · ' + detail.view.code}
+    sub={page.exam ? undefined : sessionLine}
+    trailing={[<div key="actions" ref={barAction} className="tutor-v12-actions">{v12Action}</div>]}/>;
+  // Choosing Pop out Tutor in the session sheet opens the window, then closes the sheet. Closing it first (in the capture
+  // phase) re-renders before the click reaches the item, which removes the item and drops its own click.
+  const popOutItem = (button: ReactNode) => isValidElement<{onClick?: (event: MouseEvent<HTMLButtonElement>) => void}>(button)
+    ? cloneElement(button, {onClick: event => {button.props.onClick?.(event); setActionsOpen(false);}}) : button;
   const content = (button: ReactNode) => <>
-    <header className="tutor-header" data-tutor-exam={Boolean(page.exam) || undefined} inert={headerHidden}>
+    {v12 ? v12Bar : <header className="tutor-header" data-tutor-exam={Boolean(page.exam) || undefined} inert={headerHidden}>
       <IconButton label="Back" onClick={goBack}><ChevronLeft aria-hidden="true"/></IconButton>
       <div className="tutor-header-title">
         {page.exam ? <TutorExamHeader sitting={page.exam} open={examView==='ledger'} onOpen={()=>startExamPanel('ledger')}/> :
@@ -100,7 +127,8 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
       </button>}
       {!overview && button}
       <IconButton label="Session actions" onClick={() => setActionsOpen(true)} aria-haspopup="dialog" aria-expanded={actionsOpen} data-tutor-session-actions="" data-v7-search-opener=""><Ellipsis aria-hidden="true"/></IconButton>
-    </header>
+    </header>}
+    {v12 && <span className="v7-sr-only" role="status">{presence === 'Replying' ? 'Replying…' : presence}</span>}
     {!overview&&!page.exam&&<div className="tutor-session-progress" role="list" aria-label="Session parts" inert={headerHidden}>
       {['Checks','Learn','Practice','Close'].map((part,index)=>{
         const activePart = beta && checking ? 0 : 1;
@@ -123,6 +151,13 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
     <Sheet open={actionsOpen} onClose={() => setActionsOpen(false)} title={page.exam?'Exam session':'Study session'}>
       <p><strong>{project.project.title}</strong><br/>{detail.view.code} · {detail.view.title}{step.ordinal ? ' · Step ' + step.ordinal + ' of ' + step.total : ''}</p>
       {timerState&&<p>{timerState} · {clock}</p>}
+      {v12 && <div className="tutor-session-actions tutor-v12-session">
+        <TutorPresencePill presence={presence} onConnection={onConnection ? () => sessionAction(onConnection) : undefined} quiet/>
+        {showTimer && <Button small disabled={busy || focus.loading || (!!timerState && offline)}
+          onClick={() => timerState ? void timerAction() : sessionAction(() => setPanel('timer'))}>
+          {!timerState ? 'Start timer' : timerState === 'Focus' ? 'Pause timer' : 'Resume timer'}</Button>}
+        {!overview && popOutItem(button)}
+      </div>}
       {answerActions && <div className="tutor-session-actions" ref={answerActions}/>}
       <div className="tutor-session-actions">
         {onOverview && <Button small onClick={() => sessionAction(onOverview)}>Next up</Button>}
@@ -174,7 +209,9 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
       {focus.entry && <Link className="v7-button v7-secondary" to="/focus">Open timer and finish session</Link>}
     </Sheet>
   </>;
-  return popOut ? <PopOutSurface title="Tutor" page={main}>{({button}) => content(button)}</PopOutSurface>
+  // V12: Pop out is in the session sheet, which is closed when the view pops in, so focus returns to the sheet's opener.
+  return popOut ? <PopOutSurface title="Tutor" page={main}
+    opener={() => barAction.current?.querySelector<HTMLElement>('[data-tutor-session-actions]')}>{({button}) => content(button)}</PopOutSurface>
     : <main {...main}>{content(null)}</main>;
 }
 
@@ -185,14 +222,16 @@ export function useTutorPresence(seenAt?: string | null, expiresAt?: string, off
   return presence;
 }
 
-function TutorPresencePill({presence, onConnection}: {presence: Presence; onConnection?: () => void}) {
+function TutorPresencePill({presence, onConnection, quiet}: {presence: Presence; onConnection?: () => void;
+  /** V12: the pill sits in the session sheet; the layout keeps the one live status. */
+  quiet?: boolean}) {
   const caption = presence === 'Replying' ? 'Replying…' : presence;
   const contents = <>{presence === 'Replying' ? <MessageCircle aria-hidden="true"/> : <span className="tutor-presence-dot" aria-hidden="true"/>}{caption}</>;
   return <>
     {onConnection ? <button type="button" className="tutor-presence-pill" data-v7-state="chip" data-presence={presence}
       aria-label={'Tutor status: ' + presence} aria-haspopup="dialog" onClick={onConnection}>{contents}</button> :
       <span className="tutor-presence-pill" data-presence={presence}>{contents}</span>}
-    <span className="v7-sr-only" role="status">{caption}</span>
+    {!quiet && <span className="v7-sr-only" role="status">{caption}</span>}
   </>;
 }
 

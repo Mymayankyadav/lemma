@@ -35,7 +35,7 @@ describe('FIX #632: Today entry does not eagerly import unrelated routes',()=>{
   const declared=[...routes.matchAll(/(?:lazyRoute|eagerRoute)\('([^']+)'/g)].map(match=>match[1]);
   const paths=new Set(declared);
   expect(declared).toHaveLength(paths.size);
-  expect([...paths]).toEqual([...screens.flatMap(([path])=>path==='/more'?[path,'/browser','/more/notebook','/more/availability/:feature']:[path]),'/read']);
+  expect([...paths]).toEqual([...screens.flatMap(([path])=>path==='/more'?[path,'/browser','/more/notebook','/more/availability/:feature']:path==='/'?[path,'/study']:[path]),'/read']);
   expect(routes).not.toContain('<Suspense');
  });
  it('warms the Browser and More workspace chunks only when both navigation flags are enabled',()=>{

@@ -1,0 +1,57 @@
+{
+  "valid": [
+    {
+      "device_id": "233d7339-3521-4ccd-becd-9f833877aaa6",
+      "request_id": "f97b38e5-b603-4e7a-b180-2922d23bfff4",
+      "reported_at": "2026-12-14T08:00:00.123Z",
+      "capabilities": [
+        "tab_profiles_v1",
+        "drive_task_v1"
+      ]
+    },
+    {
+      "device_id": "233d7339-3521-4ccd-becd-9f833877aaa6",
+      "request_id": "f97b38e5-b603-4e7a-b180-2922d23bfff4",
+      "reported_at": "2026-12-14T08:00:00.123Z",
+      "capabilities": []
+    }
+  ],
+  "invalid": [
+    {
+      "device_id": "233d7339-3521-4ccd-becd-9f833877aaa6",
+      "request_id": "f97b38e5-b603-4e7a-b180-2922d23bfff4",
+      "reported_at": "2026-12-14T08:00:00.123Z",
+      "capabilities": [
+        "future"
+      ]
+    },
+    {
+      "device_id": "233d7339-3521-4ccd-becd-9f833877aaa6",
+      "request_id": "f97b38e5-b603-4e7a-b180-2922d23bfff4",
+      "reported_at": "2026-12-14T08:00:00.123Z",
+      "capabilities": [
+        "drive_task_v1",
+        "drive_task_v1"
+      ]
+    },
+    {
+      "device_id": "233d7339-3521-4ccd-becd-9f833877aaa6",
+      "request_id": "f97b38e5-b603-4e7a-b180-2922d23bfff4",
+      "reported_at": "2026-12-14T08:00:00.123Z",
+      "capabilities": [
+        "tab_profiles_v1",
+        "drive_task_v1"
+      ],
+      "driveTasks": true
+    },
+    {
+      "device_id": "233d7339-3521-4ccd-becd-9f833877aaa6",
+      "request_id": "bad",
+      "reported_at": "2026-12-14T08:00:00.123Z",
+      "capabilities": [
+        "tab_profiles_v1",
+        "drive_task_v1"
+      ]
+    }
+  ]
+}

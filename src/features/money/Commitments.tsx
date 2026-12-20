@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router';
 import type { Envelope, MoneyPolicy, MoneySnapshot, Obligation, RecurringSeries } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { isFlagOn } from '../../flags';
+import { v12On } from '../../ui/v12/flag';
 import { Button, Sheet } from '../../ui/v7/components';
 import { Checkbox, ListRow, Sheet as V8Sheet, Switch, type SheetProps } from '../../ui/v8';
 import { useOnline } from '../../ui/v7/savedCopy';
@@ -124,7 +125,7 @@ export function Budgets({ snapshot }: { snapshot: MoneySnapshot }) {
       <Button variant="ghost" onClick={() => open(row)}>Edit envelope</Button>
     </article>)}</div> : <MoneyEmpty title="No envelopes yet">Set an allowance for a category you want to keep an eye on.</MoneyEmpty>}
     {v8 && action.error && !form && <MoneyError>{action.error}</MoneyError>}
-    <MoneySection title="Rules"><div className="v7-card money-list"><MoneyRow title="Money rules" meta={`${snapshot.policies.filter(row => row.enabled).length} on`} leading={<Scale/>} to="/money/rules"/></div></MoneySection>
+    {!v12On() && <MoneySection title="Rules"><div className="v7-card money-list"><MoneyRow title="Money rules" meta={`${snapshot.policies.filter(row => row.enabled).length} on`} leading={<Scale/>} to="/money/rules"/></div></MoneySection>}
     {v8 && <div className="money-commitment-actions"><button type="button" className="v8-control v8-action-button v8-primary" onClick={() => open('new')}>
       <Plus size={18} aria-hidden="true"/> New envelope
     </button></div>}

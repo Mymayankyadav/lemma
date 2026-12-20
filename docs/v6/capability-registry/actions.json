@@ -64,6 +64,13 @@
       "mcpPath": "supabase/functions/mcp/tools/undo.ts",
       "exportPolicy": "owner-scoped audit history with sensitive payload redaction (N95 planned)",
       "deletionPolicy": "account purge via owner cascade (N103 planned); domain actions and undo (N36.2)"
+    },
+    "reader_handoff_id": {
+      "classification": "derived",
+      "appPath": "src/features/reader/ask/readerApi.ts reads the calling grant for session writes and Undo",
+      "mcpPath": "reader_connector_write records the verified handoff on the new journal action",
+      "exportPolicy": "Owner-scoped audit metadata. Contains the grant ID only.",
+      "deletionPolicy": "Removed with the owner’s journal action at account purge"
     }
   }
 }

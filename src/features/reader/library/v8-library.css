@@ -284,3 +284,20 @@ html[data-v8] .v7-shell:has(.reader-v8-library .v8-sheet[open]) .v8-shell-dock {
 @media (hover: hover) {
   html[data-v8] :is(.reader-v8-path-link, .reader-v8-search-hit):hover { background: var(--v8-hover); }
 }
+
+/* V12 (frame reader-library): kicker "Reader" over "Library", Add material at the end of the row. */
+html[data-v8][data-v12] .reader-v12-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 20px 16px 4px;
+}
+html[data-v8][data-v12] .reader-v12-head > div { display: grid; gap: 6px; }
+html[data-v8][data-v12] .reader-v12-head h2 { margin: 0; font-size: 30px; }
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .reader-v12-head { padding: 32px 36px 4px; }
+  html[data-v8][data-v12] .reader-v12-head h2 { font-size: 36px; }
+}
