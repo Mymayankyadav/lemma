@@ -17,7 +17,7 @@ import {useMiniBrowserLayout} from '../../features/mini/useMiniBrowserLayout';
 import {browserLastTabAvailable,browserNewTabAvailable,openBrowser,openBrowserNewTab} from '../../platform/browser';
 import {externalLink,openBeside,popOutEnabled} from '../../features/popout/browser';
 import {IPadLinkHint} from '../../features/popout/IPadLinkHint';
-import {Link,matchPath,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
+import {Link,matchPath,matchRoutes,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
 import {clearToasts,toast} from '../../ui/Toast';
 import {Activity,BookOpen,CalendarDays,ChartColumn,ChevronDown,Ellipsis,Globe,GraduationCap,House,Pause,Play,Plus,Route,Search,Settings,Wallet} from 'lucide-react';
 import {MEANING_ICON} from '../../ui/v7/meanings';
@@ -38,6 +38,9 @@ import {useRouteGround} from '../../ui/v7/grounds';
 import {OFFLINE_SETUP_MESSAGE,offlineSetupFailed,subscribeOfflineSetup} from '../pwa-notice';
 import {EllMark} from '../../ui/v7/marks';
 import {useMinWidth} from './useMinWidth';
+import {V12Navigation} from '../v12/Navigation';
+import {v12On} from '../../ui/v12/flag';
+import {V12Icon} from '../../ui/v12/icons';
 import {openSearch} from './PageHeaders';
 import {useSubjectColours} from './subjectColours';
 import {useSettings} from '../../data/hooks';
@@ -88,6 +91,7 @@ const studyTab = {to: '/review', label: 'Study', Icon: GraduationCap,
 const lifeTab = {to: '/life', label: 'Life', Icon: Activity,
  match: (path: string) => path.startsWith('/life') || path.startsWith('/money')};
 const optionA = [classicTabs[0], studyTab, classicTabs[3], lifeTab, classicTabs[4]];
+const v12LandingTabs = [classicTabs[0], {...studyTab, to:'/study'}, classicTabs[3], lifeTab, classicTabs[4]];
 const moneyTab = {to: '/money', label: 'Money', Icon: Wallet,
  match: (path: string) => /^\/money(?:\/|$)/.test(path)||!!matchPath('/more/availability/money',path)||!!matchPath('/life/money',path)};
 const browserPath='/browser';
@@ -143,7 +147,7 @@ const legacyCaptureFocusStyles = `
 
 /** F. Capture: a tap follows the current destination, and a 350 ms press opens the picker. N302 (Owner): with captureMenu a
  *  tap opens a small menu instead, and the drawer then opens for the one thing chosen. */
-function Capture({v8=false}:{v8?:boolean}){
+function Capture({v8=false,v12=false}:{v8?:boolean;v12?:boolean}){
  const uiBeta=useSurfaceBeta();
  const [{mode,visit},setCapture]=useState<{mode:CaptureMode;visit:number}>(()=>({mode:peekCaptureText()?'sheet':'closed',visit:0}));
  const setMode=useCallback((select:CaptureMode|((mode:CaptureMode)=>CaptureMode))=>{
@@ -200,15 +204,15 @@ function Capture({v8=false}:{v8?:boolean}){
  }
  return <>
   {sheetOpen&&<style href="lemma-v7-capture-focus" precedence="components">{legacyCaptureFocusStyles}</style>}
-  <button ref={opener} type="button" className={v8?'v7-capture v8-shell-capture':'v7-capture'} aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={onMoney?undefined:menuTap?'menu':'dialog'} aria-expanded={menuTap?mode==='menu':undefined} aria-keyshortcuts={onMoney?'N Shift+F10':screens&&!onCards?'N':undefined}
+  <button ref={opener} type="button" className={v12?'v12-fab':v8?'v7-capture v8-shell-capture':'v7-capture'} aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={onMoney?undefined:menuTap?'menu':'dialog'} aria-expanded={menuTap?mode==='menu':undefined} aria-keyshortcuts={onMoney?'N Shift+F10':screens&&!onCards?'N':undefined}
    onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
    onContextMenu={onMoney?event=>{event.preventDefault();up();if(!long.current){long.current=true;openPicker();}}:undefined}
    onClick={event=>{if(long.current&&event.detail>0){long.current=false;return;}long.current=false;if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}if(onMoney){void navigate('/money/log');return;}
     if(menuTap){setMode(current=>current==='menu'?'closed':'menu');return;}setMode('sheet');}}
-   onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();openPicker();}}}><Plus aria-hidden="true"/>
+   onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();openPicker();}}}>{v12?<V12Icon name="plus"/>:<Plus aria-hidden="true"/>}
    {/* N252: shown only as the iPad's wide rail row (ipad.css). */}
-   <span className="v7-capture-label" aria-hidden="true">{onMoney?'Log money':'Capture'}</span>{screens&&!onCards&&<ShortcutHint keys="N"/>}</button>
+   <span className={v12?'v12-fab-label':'v7-capture-label'} aria-hidden="true">{onMoney?'Log money':'Capture'}</span>{screens&&!onCards&&!v12&&<ShortcutHint keys="N"/>}</button>
   {mode==='menu'&&<CaptureMenu anchor={()=>opener.current} items={captureMenuItems({money:isFlagOn('money'),supplies:isFlagOn('moneySupplies'),quick:true})}
    onPick={pick} onClose={()=>setMode(current=>current==='menu'?'closed':current)}/>}
   {mode==='quick'&&<LazyOverlay key={'quick:'+visit} title="Quick capture" onClose={close} source={quickCaptureModule} returnTarget={()=>opener.current}
@@ -288,7 +292,7 @@ function LibraryNav({route,pending,life}:{route:string;pending:number;life:boole
     aria-current={route===to||path===to?'page':undefined}>{label}</Link>)}
    {([['/proposals','Inbox'+(pending?' · '+pending:'')],['/cards','Cards'],['/atlas','Atlas'],['/tasks','Tasks'],['/practice','Practice'],['/log','Time log']] as const).map(([to,label])=><Link key={to} to={to} data-v7-state="row" aria-current={path===to||path.startsWith(to+'/')?'page':undefined}>{label}</Link>)}
   </nav>
-  {more&&<button type="button" className="v7-rail-library-more" aria-controls="v7-rail-library" onClick={showMore}>More <ChevronDown aria-hidden="true" size={16}/></button>}
+  {more&&<button type="button" className="v7-rail-library-more" aria-controls="v7-rail-library" onClick={showMore}>More library links <ChevronDown aria-hidden="true" size={16}/></button>}
  </div>;
 }
 
@@ -366,7 +370,12 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  const v8=isFlagOn('v8Look'),beside=popOutEnabled();
  const v8Navigation=v8WorkspaceNavigationEnabled();
  const moneyEnabled=isFlagOn('money');
- const destinations=osNavigation==='B'?(v8Navigation?(moneyEnabled?optionBV8:optionBV8MoneyOff):(moneyEnabled?optionBV7:optionBV7MoneyOff)):osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
+ const v12=v12On();
+ // V12: the bottom navigation and rails are Today, Study, Calendar, Life, Progress (spec section 8).
+ const dataRouter=useContext(UNSAFE_DataRouterContext);
+ // Part G supplies /study; isolated phase-one builds still have /review.
+ const studyLanding=dataRouter&&matchRoutes(dataRouter.router.routes,'/study')?.some(match=>match.route.path==='/study'||match.route.path==='study');
+ const destinations=v12?(studyLanding?v12LandingTabs:optionA):osNavigation==='B'?(v8Navigation?(moneyEnabled?optionBV8:optionBV8MoneyOff):(moneyEnabled?optionBV7:optionBV7MoneyOff)):osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome();
  const universalSearch=isFlagOn('universalSearch');
  const browserDestination=!universalSearch&&v8Navigation&&!!matchPath(browserPath,location.pathname);
@@ -375,7 +384,6 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  searchLocation.current=location.pathname+location.search;
  const compactToday=location.pathname==='/'&&isFlagOn('life')&&getMode()!=='demo';
  const {entry}=useActiveFocus(compactToday&&home.data?.todayWorkspace!==null);
- const dataRouter=useContext(UNSAFE_DataRouterContext);
  useRouteGround(location.pathname,location.search);
  const beta=uiBeta,foundations=uiBeta,screens=uiBeta,baseMotion=uiBeta;
  const intent=useRouteIntent(baseMotion),warm=useRef(intent.warm);
@@ -652,7 +660,9 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   {searching?.key===key&&searching.scope===navigationScope&&<SearchOverlay key={key} title={universalSearch?'Lemma bar':searching.moneyOnly?'Search Money':'Search'} full className={'v7-search-dialog'+(universalSearch?' lemma-bar-dialog':'')}
    onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule} onNavigate={navigate} getLocation={()=>searchLocation.current}
    bodyProps={{onPick:pickSearchItem,initial:searching.initial,moneyOnly:searching.moneyOnly,browserDestination}}/>}
-  {!immersive&&<Dock className={v8?`v7-dock v8-shell-dock ${wide?'v8-shell-shared-rail':'v8-shell-mobile v8-shell-fixed'}`:'v7-dock'} navigation
+  {!immersive&&v12&&<V12Navigation destinations={destinations} due={home.data?.due??0}
+   capture={capture?<Capture key={mountedScope} v8 v12/>:undefined} session={entry?<SessionRow entry={entry}/>:undefined}/>}
+  {!immersive&&!v12&&<Dock className={v8?`v7-dock v8-shell-dock ${wide?'v8-shell-shared-rail':'v8-shell-mobile v8-shell-fixed'}`:'v7-dock'} navigation
    workspaceNavigation={Boolean(osNavigation)} v8={v8?{rail:wide,routeKey:location.key}:undefined} role="complementary" aria-label="App controls">
    <div className="v7-rail-head"><Link to="/" className={v8?'v7-rail-brand v8-shell-brand':'v7-rail-brand'} aria-label="Lemma home"><EllMark size={22}/><span>Lemma</span></Link>
     {v8?<UniversalBarSlot placeholder="Search" command="⌘ K"/>:<button type="button" data-v7-search-opener="" onClick={openSearch} aria-keyshortcuts={screens?'Control+K Meta+K':undefined}><Search aria-hidden="true"/><span>Search</span>{screens?<ShortcutHint keys="⌘ / Ctrl K"/>:<kbd>⌘ / Ctrl K</kbd>}</button>}</div>

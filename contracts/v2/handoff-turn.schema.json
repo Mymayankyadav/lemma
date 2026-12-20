@@ -10,16 +10,93 @@
       "type": "string",
       "pattern": "^[A-Z0-9]{3}-[A-Z0-9]{3}(?![\\s\\S])"
     },
-    "question": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "question": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
     "capture_ids": {
       "type": "array",
-      "items": { "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid" }
+      "items": {
+        "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+      }
     },
-    "url": { "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/PageUrl" },
-    "title": { "type": "string" },
-    "state": { "title": "HandoffTurnStateV2", "type": "string", "enum": ["open", "claimed", "answered", "expired"] },
-    "expires_at": { "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/Timestamp" }
+    "url": {
+      "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/PageUrl"
+    },
+    "title": {
+      "type": "string"
+    },
+    "state": {
+      "title": "HandoffTurnStateV2",
+      "type": "string",
+      "enum": [
+        "open",
+        "claimed",
+        "answered",
+        "expired"
+      ]
+    },
+    "expires_at": {
+      "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/Timestamp"
+    },
+    "tabs": {
+      "$ref": "#/$defs/TabList"
+    }
   },
   "additionalProperties": false,
-  "required": ["code", "question", "capture_ids", "url", "title", "state", "expires_at"]
+  "required": [
+    "code",
+    "question",
+    "capture_ids",
+    "url",
+    "title",
+    "state",
+    "expires_at"
+  ],
+  "$defs": {
+    "TabRef": {
+      "title": "CompanionTabRefV2",
+      "description": "Opaque tab identity, stable for the lifetime of its tab group; never a positional index.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}(?![\\s\\S])"
+    },
+    "Tab": {
+      "title": "CompanionTabV2",
+      "type": "object",
+      "properties": {
+        "tab_ref": {
+          "$ref": "#/$defs/TabRef"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "origin": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ExactOrigin"
+        },
+        "active": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tab_ref",
+        "title",
+        "origin",
+        "active"
+      ]
+    },
+    "TabList": {
+      "title": "CompanionTabListV2",
+      "description": "Tabs in group order, excluding private and forbidden context; numbers are one-based positions in this turn only.",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/$defs/Tab"
+      }
+    }
+  }
 }

@@ -6,12 +6,13 @@ import { appendSummary, api, paginate, repoPath, parseLine1, GhError } from './g
 import { matchesAny, readJson, parseNext, diffNext, needsOf, isNeedsRewrite, patchLines, isTestFile, addsSkipOnly, countExpects, validAgentName, agentKey, NAME_FORMATS, chatParts } from './lib.mjs';
 import { checkSession, lockMessage, loadSessions, saveSessions, touchSession } from './sessions.mjs';
 import { renderFeedback, upsertFeedback, setCheckOutput } from './feedback.mjs';
-import { migrationFindings, existingFunctionNames } from './migrations.mjs';
+import { migrationFindings, existingFunctionNames, functionNames } from './migrations.mjs';
 import { checkConflict } from './conflicts.mjs';
+import { CORE, INTEGRATION, checkTaskBase, finalCandidate, integrationHistory, taskFiles, taskIdentity } from './core-route.mjs';
 import { loadBoard, boardTaskFor, scopeFindings, CONTROL_REPO } from './board.mjs';
 
 const MAX_OPEN_PRS = 20; // v2.6 (Owner): was 12
-const MAX_PRS_PER_AGENT = 3; // v2.0: start the next item while CI checks the first; v2.6 (Owner): was 2
+const MAX_PRS_PER_AGENT = 20; // 19 Dec 2026 (Owner): lifted from 3 so core tasks can land as a stack; the 20-open total still applies
 const NEXT = 'NEXT.md';
 const CALIBRATION = 'ci/perf-calibration.md';
 
@@ -74,6 +75,17 @@ export function evaluateScope(ctx) {
   if (ctx.dispatchSha && ctx.headSha && ctx.dispatchSha !== ctx.headSha) {
     failures.push(fail('DISPATCH-HEAD', `This run was dispatched on ${String(ctx.dispatchSha).slice(0, 7)} but the PR head is ${String(ctx.headSha).slice(0, 7)}.`,
       "dispatch scope.yml on the PR's own head branch, with that PR's number."));
+  }
+
+  // Board tasks have exactly one automatic landing route. Scope, unlike
+  // the PR gate on the task branch, executes from the trusted base.
+  if (ctx.pr?.base?.ref === INTEGRATION) {
+    const id = taskIdentity(ctx.pr, ctx.board);
+    const error = id && ['task', 'item', 'bug'].includes(kind)
+      ? taskFiles(ctx.pr, files, ctx.board[id], id) : 'Not a same-repository board task with a matching Task header.';
+    if (error) failures.push(fail('CORE-TASK', error, 'use a task branch, an assigned board task and its exact Scope.'));
+  } else if (ctx.pr?.base?.repo?.full_name === CORE && task) {
+    failures.push(fail('CORE-BASE', 'Board tasks land on integration/lemma.', 'retarget the task and rerun its checks.'));
   }
 
   // R1 title
@@ -302,30 +314,23 @@ async function getText(path, ref) {
   } catch (e) { if (e instanceof GhError && e.status === 404) return ''; throw e; }
 }
 
-async function main() {
-  const number = Number(process.env.PR_NUMBER || JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).pull_request?.number);
-  if (!number) throw new Error('PR_NUMBER missing');
-  const pr = await api('GET', repoPath(`/pulls/${number}`));
-  const files = await paginate(repoPath(`/pulls/${number}/files`));
-  const cls = classifyTitle(pr.title);
-  let board = null;
-  let boardError = null;
-  try { board = await loadBoard(); } catch (e) { boardError = e.message; console.log(`::warning::${e.message}`); }
+export async function scopeContext(pr, files, board, boardError, historical = false, base = pr.base.sha, open = null) {
+  const number = pr.number, cls = classifyTitle(pr.title);
+  const next = files.some(f => f.filename === NEXT || f.previous_filename === NEXT) || cls.kind === 'item';
   const ctx = {
-    board, boardError, number,
+    board, boardError, number, pr,
     title: pr.title, body: pr.body || '', files,
-    baseNext: await getText(NEXT, pr.base.sha), headNext: await getText(NEXT, pr.head.sha), createdAt: pr.created_at,
-    openPrs: (await paginate(repoPath('/pulls?state=open'))).filter((p) => p.number !== number).map((p) => ({ number: p.number, body: p.body || '' })),
+    baseNext: next ? await getText(NEXT, base) : '', headNext: next ? await getText(NEXT, pr.head.sha) : '', createdAt: pr.created_at,
+    openPrs: historical ? [] : (open ?? await paginate(repoPath('/pulls?state=open'))).filter((p) => p.number !== number).map((p) => ({ number: p.number, body: p.body || '' })),
     protectedCfg: readJson('ci/protected.json'),
     existingFunctions: existingFunctionNames(), // from the checked-out BASE branch
     headSha: pr.head.sha,
     maxOpenPrs: Number(process.env.MAX_OPEN_PRS) || undefined,
-    dispatchSha: process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' ? process.env.GITHUB_SHA : undefined,
   };
   if (cls.kind === 'bug' || cls.kind === 'incident') {
     try {
       const i = await api('GET', repoPath(`/issues/${cls.number}`));
-      ctx.issue = { state: i.state, isPr: !!i.pull_request, labels: i.labels.map((l) => (typeof l === 'string' ? l : l.name)) };
+      ctx.issue = { state: historical && i.closed_at && Date.parse(i.closed_at) >= Date.parse(pr.merged_at) ? 'open' : i.state, isPr: !!i.pull_request, labels: i.labels.map((l) => (typeof l === 'string' ? l : l.name)) };
     } catch { ctx.issue = null; }
   }
   if (cls.kind === 'revert') {
@@ -339,10 +344,68 @@ async function main() {
       } catch { /* leave undefined -> rule failure */ }
     }
   }
+  return ctx;
+}
+
+// Reuse the task's checks, including migration and test guards. Only historical
+// state changes (a completed board row and closed issue) are accounted for.
+export async function verifyIntegration(pr, board) {
+  const existing = existingFunctionNames();
+  return integrationHistory(pr, board, async (task, files, id, base) => {
+    const snapshot = { ...board, [id]: { ...board[id], done: false } };
+    const ctx = await scopeContext(task, files, snapshot, null, true, base);
+    ctx.existingFunctions = existing;
+    const result = evaluateScope(ctx);
+    if (result.failures.length) throw new Error(id + ': ' + result.failures.map(f => f.msg).join(' '));
+    for (const f of files) {
+      if (f.filename.startsWith('supabase/migrations/') && f.filename.endsWith('.sql')) {
+        for (const name of functionNames(patchLines(f.patch).added.join('\n'))) existing.add(name);
+      }
+    }
+  }, readJson('ci/protected.json').paths);
+}
+
+// Before the trusted bot calls PUT, re-read task files and reapply Scope. A
+// green check carried over from a different target cannot authorize this route.
+export async function verifyTask(pr, board, sessions) {
+  const files = await paginate(repoPath(`/pulls/${pr.number}/files`));
+  const ctx = await scopeContext(pr, files, board);
+  ctx.sessions = sessions;
+  const result = evaluateScope(ctx);
+  if (result.failures.length) throw new Error(result.failures.map(f => f.msg).join(' '));
+  await checkTaskBase(pr, ctx.protectedCfg.paths);
+}
+
+async function main() {
+  const number = Number(process.env.PR_NUMBER || JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).pull_request?.number);
+  if (!number) throw new Error('PR_NUMBER missing');
+  const pr = await api('GET', repoPath(`/pulls/${number}`));
+  const files = await paginate(repoPath(`/pulls/${number}/files`));
+  let board = null;
+  let boardError = null;
+  try { board = await loadBoard(); } catch (e) { boardError = e.message; console.log(`::warning::${e.message}`); }
+  const ctx = await scopeContext(pr, files, board, boardError);
+  if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch') ctx.dispatchSha = process.env.GITHUB_SHA;
   const author = parseLine1(pr.body || '')?.agent;
   let reg = null;
   if (author && chatParts(author)) { reg = await loadSessions(); ctx.sessions = reg.map; }
-  const res = evaluateScope(ctx);
+  let res;
+  if (finalCandidate(pr)) {
+    res = { kind: 'integration', warnings: [], failures: [] };
+    try {
+      if (ctx.dispatchSha && ctx.dispatchSha !== pr.head.sha) throw new Error('Dispatch SHA differs from the integration head.');
+      const verified = await verifyIntegration(pr, board);
+      console.log('Verified integration tasks: ' + verified.ids.join(', '));
+    } catch (e) {
+      res.failures.push(fail('CORE-INTEGRATION', e.message, 'check the original task squashes and approved main sync.'));
+    }
+  } else {
+    res = evaluateScope(ctx);
+    if (pr.base.ref === INTEGRATION && !res.failures.length) {
+      try { await checkTaskBase(pr, ctx.protectedCfg.paths); }
+      catch (e) { res.failures.push(fail('CORE-SYNC', e.message, 'inherit the approved main rules.')); }
+    }
+  }
   const lines = [`## scope: ${res.failures.length ? 'FAILED' : 'passed'}`, '', `PR #${number} "${pr.title}" (type: ${res.kind ?? 'unknown'})`, ''];
   for (const f of res.failures) { lines.push(`- ❌ ${f.msg}`); console.log(`::error title=scope ${f.rule}::${f.msg.replace(/\n/g, ' ')}`); }
   for (const w of res.warnings) { lines.push(`- ⚠️ ${w}`); console.log(`::warning title=scope review hint::${w}`); }

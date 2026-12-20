@@ -33,7 +33,7 @@ async function expectReaderTheme(opener: Page, popup: Page) {
 }
 
 test('turning on Beta in Settings lets an open Tutor pop out its draft', async ({page, context}) => {
-  const flags = '/lemma/?demo=1&flags=v7Shell,v6Shell,-tutorScratch';
+  const flags = '/lemma/?demo=1&flags=v7Shell,v6Shell,-tutorScratch,-v12Look';
   await page.goto(flags + '#/p/real-analysis/cp/CP4/tutor');
   await page.getByRole('button', {name: 'Write a question', exact: true}).click();
   const editor = page.getByRole('textbox', {name: 'Your answer', exact: true});

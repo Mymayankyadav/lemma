@@ -1,0 +1,283 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Security appointment payloads",
+  "oneOf": [
+    {
+      "title": "RequestSecurity",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "request_security"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "trigger": {
+          "title": "SecurityRequestTrigger",
+          "type": "string",
+          "enum": [
+            "private_transfer",
+            "combined_disclosure",
+            "untrusted_influence",
+            "conflicting_evidence",
+            "owner_request"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "revision",
+        "digest",
+        "trigger"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "JoinSecurity",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "join_security"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "kind",
+        "ref"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "AppointmentStatus",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "appointment_status"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "state": {
+          "title": "SecurityNominationState",
+          "type": "string",
+          "enum": [
+            "invited",
+            "reserved",
+            "confirmed",
+            "ended",
+            "expired",
+            "replaced",
+            "revoked"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "epoch",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "SecurityCase",
+      "type": "object",
+      "properties": {
+        "goal": {
+          "title": "SecurityCaseGoal",
+          "type": "string",
+          "enum": [
+            "other",
+            "application"
+          ]
+        },
+        "operation": {
+          "title": "SecurityCaseOperation",
+          "type": "string",
+          "enum": [
+            "read",
+            "upload",
+            "save"
+          ]
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "title": "SecurityCaseSource",
+            "type": "string",
+            "enum": [
+              "task"
+            ]
+          }
+        },
+        "target_relation": {
+          "title": "SecurityTargetRelation",
+          "type": "string",
+          "enum": [
+            "unknown",
+            "expected_site"
+          ]
+        },
+        "data_class": {
+          "title": "SecurityDataClass",
+          "type": "string",
+          "enum": [
+            "private",
+            "personal"
+          ]
+        },
+        "scope_match": {
+          "title": "SecurityScopeMatch",
+          "type": "string",
+          "enum": [
+            "unknown",
+            "matches_scope",
+            "purpose_confirmed"
+          ]
+        },
+        "observations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "title": "SecurityObservation",
+            "type": "string",
+            "enum": [
+              "private_transfer",
+              "combined_disclosure",
+              "untrusted_influence",
+              "conflicting_evidence",
+              "owner_request",
+              "scope_unclear",
+              "matches_scope"
+            ]
+          }
+        },
+        "unknowns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "title": "SecurityUnknown",
+            "type": "string",
+            "enum": [
+              "destination",
+              "scope",
+              "purpose"
+            ]
+          }
+        }
+      },
+      "required": [
+        "goal",
+        "operation",
+        "sources",
+        "target_relation",
+        "data_class",
+        "scope_match",
+        "observations",
+        "unknowns"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "SecurityAssess",
+      "oneOf": [
+        {
+          "title": "SecurityAssessmentOutcome",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "assess"
+            },
+            "ref": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,96}$"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
+            },
+            "assessment": {
+              "title": "SecurityOutcome",
+              "type": "string",
+              "enum": [
+                "no_objection",
+                "concern",
+                "owner_only"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "ref",
+            "revision",
+            "assessment"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "SecurityFactRequest",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "assess"
+            },
+            "ref": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,96}$"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1
+            },
+            "assessment": {
+              "const": "need_fact"
+            },
+            "fact": {
+              "title": "SecurityFact",
+              "type": "string",
+              "enum": [
+                "destination",
+                "scope",
+                "purpose"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "ref",
+            "revision",
+            "assessment",
+            "fact"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  ]
+}

@@ -220,6 +220,8 @@ export interface LemmaLifePlugin {
   browserSearchLocal(options: {readonly q: string; readonly limit: number}): Promise<NativeBrowserSearchResult>;
   browserSuggest(options: {readonly q: string}): Promise<NativeBrowserSuggestResult>;
   browserSettingsOpen(): Promise<NativeBrowserAcknowledgement>;
+  /** OS-L61 / A29: opens the Canary's phone data screen (Health Connect, Screen time, IMSc mail). */
+  phoneDataOpen(): Promise<NativeBrowserAcknowledgement>;
   browserPeek(options: BrowserPeekOptions): Promise<{readonly shown: true; readonly tabId: string} | {readonly shown: false; readonly tabId: null} | NativeBrowserFailure>;
   browserPeekSet(options: BrowserPeekSetOptions): Promise<NativeBrowserAcknowledgement>;
   browserPeekClose(): Promise<NativeBrowserAcknowledgement>;

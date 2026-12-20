@@ -1,6 +1,7 @@
 import type {CalendarBlockRecord} from '../../../data/study/contract';
 import {calendarRange,monthBounds,shiftDay,weekStartDay} from '../model';
 import type {StudyRange} from '../../../data/study/contract';
+import {v12On} from '../../../ui/v12/flag';
 
 /** PLAN §6.5 Week, Month and Agenda: the pieces that do not need React. */
 export type CalendarView='day'|'week'|'month'|'agenda';
@@ -9,7 +10,8 @@ export const viewLabel=(view:CalendarView)=>view[0].toUpperCase()+view.slice(1);
 export const parseView=(value:string|null):CalendarView=>calendarViews.find(view=>view===value)??'day';
 export const WEEK_COMPACT_BREAKPOINT=600;
 export const WEEK_COMPACT_DAYS=3;
-export const weekWindowStart=(date:string)=>shiftDay(date,-1);
+/** The compact window is the day before to the day after; under v12 (frames cal10-02, -03) it starts on the day. */
+export const weekWindowStart=(date:string)=>v12On()?date:shiftDay(date,-1);
 /** The span of days each view needs loaded. Agenda reads two weeks ahead. */
 export function loadRange(view:CalendarView,date:string,zone:string,firstDay:number,compactWeek=false):StudyRange{
  if(view==='month')return monthBounds(date,zone,firstDay).range;

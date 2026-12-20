@@ -63,6 +63,7 @@ for(const {width,textSize} of [{width:390,textSize:100},{width:320,textSize:200}
    }
   }
   await openDay('2026-11-24');
-  await expect(page.getByText('Nothing planned',{exact:true})).toBeVisible();
+  // OS-F10 Part C (R13): an empty day keeps its hours, with a compact hint in the next free slot instead of an empty state.
+  await expect(page.getByText('Tap a free time to add a block · or use Plan my day',{exact:true})).toBeVisible();
  });
 }

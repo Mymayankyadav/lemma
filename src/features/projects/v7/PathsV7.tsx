@@ -1,4 +1,7 @@
-import {StudyTabs} from '../../../app/v7/StudyTabs';
+import {v12On} from '../../../ui/v12/flag';
+import {BarSlot} from '../../../ui/v12/AppBar';
+import {Sheet} from '../../../ui/v7/Sheet';
+import {StudySectionHeader,StudyTabs} from '../../../app/v7/StudyTabs';
 import {useOsNavigation} from '../../../app/v7/osNavPreference';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {useStudyUi} from '../../../data/StudyUiRelease';
@@ -105,6 +108,7 @@ export default function PathsV7({embedded=false,selected}:{embedded?:boolean;sel
  const studyRepair=useStudyUi();
  const animate=useBaseSurfaceMotion();
  const projects=useProjects(),decks=useDeckTree(),location=useLocation(),navigate=useNavigate();
+ const [filtersOpen,setFiltersOpen]=useState(false);
  const [filter,setFilter]=useState<PathFilter>('active'),[query,setQuery]=useState(''),[limit,setLimit]=useState(PAGE);
  // N299: archived paths and paths in Deleted come from their own owner-checked list (the library read hides them);
  // its rows carry the deletion, so they replace any copy the library read returned.
@@ -141,12 +145,15 @@ export default function PathsV7({embedded=false,selected}:{embedded?:boolean;sel
     <ul className="v7-paths-list">{group.items.map(project=><PathCard key={project.id} project={project} due={due.get(project.slug)??0} pinnedCount={pinned} selected={selected}/>)}</ul>
    </section>)}</div>;
  return <Tag id={embedded?undefined:'main-content'} className="v7-page v7-paths" aria-label="Paths">
-  <HubHeader title="Paths">
+  {v12On()?<StudySectionHeader title="Paths"><div className="study-hub-search"><input type="search" className="v7-field" aria-label="Search paths and checkpoints" placeholder="Search paths" value={query} onChange={event=>{setQuery(event.target.value);setLimit(PAGE);}}/><BarSlot icon="filter" label="Filter paths" aria-haspopup="dialog" onClick={()=>setFiltersOpen(true)}/></div></StudySectionHeader>:<HubHeader title="Paths">
    <PathsTabs current="paths"/>
    <input type="search" className="v7-field" aria-label="Search paths and checkpoints"
     placeholder="Search paths" value={query} onChange={event=>{setQuery(event.target.value);setLimit(PAGE);}}/>
-  </HubHeader>
-  {(all.length>0||projects.isPending)&&<RadioGroup label="Path status" className="v7-paths-filters" value={filter}
+  </HubHeader>}
+  {v12On()?<Sheet title="Path filters" open={filtersOpen} onClose={()=>setFiltersOpen(false)}>{(all.length>0||projects.isPending)&&<RadioGroup label="Path status" className="v7-paths-filters" value={filter}
+   onChange={item=>{setFilter(item);setLimit(PAGE);}}
+   options={pathFilters.filter(item=>item!=='deleted'||counts.deleted>0||filter==='deleted')
+    .map(item=>({value:item,className:'v7-filter-chip',children:filterWord[item]+(counts[item]>0?' '+counts[item]:'')}))}/>}</Sheet>:(all.length>0||projects.isPending)&&<RadioGroup label="Path status" className="v7-paths-filters" value={filter}
    onChange={item=>{setFilter(item);setLimit(PAGE);}}
    options={pathFilters.filter(item=>item!=='deleted'||counts.deleted>0||filter==='deleted')
     .map(item=>({value:item,className:'v7-filter-chip',children:filterWord[item]+(counts[item]>0?' '+counts[item]:'')}))}/>}

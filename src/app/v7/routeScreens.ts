@@ -4,6 +4,7 @@ import {readerEnabled} from '../../features/reader/library/entry';
 import {v8WorkspaceNavigationEnabled} from './routeKinds';
 
 export const v7Modules={
+ study:createLazyModule(()=>import('../../features/study-hub/StudyLanding')),
  today:createLazyModule(()=>import('../../features/home/v7/V7Today')),
  focus:createLazyModule(()=>import('../../features/focus/v7/FocusV7')),
  paths:createLazyModule(()=>import('../../features/projects/v7/PathsV7')),
@@ -47,7 +48,7 @@ export function warmV7Screen(screen:keyof typeof v7Modules):void{
 }
 
 const screenChunks:Partial<Record<V7Screen,keyof typeof v7Modules>>={
- today:'today',paths:'paths',review:'review',calendar:'calendar',progress:'progress',
+ study:'study',today:'today',paths:'paths',review:'review',calendar:'calendar',progress:'progress',
  inbox:'inbox',cards:'cards',atlas:'atlas',tasks:'tasks',practice:'practice',log:'log',settings:'settings',
  path:'path',checkpoint:'checkpoint',tutor:'tutor',card:'card','plan-proposal':'proposal',session:'session',
  focus:'focus','review-run':'reviewRun','review-done':'reviewDone','close-day':'closeDay',

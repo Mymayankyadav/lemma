@@ -2,7 +2,9 @@ name: PR gate
 # The fast gate every PR must pass. Required check: `fast-gate` (aggregates everything below).
 # Also runnable by workflow_dispatch (inputs pr/base) so CI-opened PRs (revert, calibration) get the
 # exact same check names attached to their head commit.
-# v4: on pull_request events the jobs run only when the PR carries the `ready` label (the builder adds it with Ready);
+# A non-draft integration PR runs the complete suite before Ready. Task PRs
+# still require Ready, use the affected selection and run all selected shards.
+# v4: on task pull_request events the jobs run only when the PR carries the `ready` label (the builder adds it with Ready);
 # without it every job, fast-gate included, is skipped, and the merge bot never merges on a skipped fast-gate. Adding
 # the label dispatches this workflow on the PR's head (ready-label.yml), so other label changes never re-run it.
 on:
@@ -20,15 +22,17 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pr-gate-${{ github.event.pull_request.number || inputs.pr || github.ref }}
-  cancel-in-progress: true
+  # A new integration head must leave all earlier focused slots running.
+  group: pr-gate-${{ github.event.pull_request.number || inputs.pr || github.ref }}-${{ github.head_ref == 'integration/lemma' && github.base_ref == 'main' && github.event.pull_request.head.sha || 'normal' }}
+  cancel-in-progress: ${{ !(github.head_ref == 'integration/lemma' && github.base_ref == 'main') }}
 env:
   LEMMA_PERF: 'off'
+  CORE_FINAL: ${{ github.event_name == 'pull_request' && github.head_ref == 'integration/lemma' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
   CI_JUNIT_DIR: ${{ github.workspace }}/junit
 
 jobs:
   changes:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ready')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ready') || (github.head_ref == 'integration/lemma' && github.base_ref == 'main' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -36,6 +40,7 @@ jobs:
       pull-requests: read
       checks: read
     outputs:
+      final: ${{ env.CORE_FINAL }}
       # v2.0: reuse=true when only CURRENT.md / NEXT.md changed since the PR's last green fast-gate, or (v2.1) when the
       # PR's own changes are identical and the rest came from main; every test job below is then skipped and fast-gate
       # passes on that earlier result (scripts/ci/reuse.mjs).
@@ -59,7 +64,7 @@ jobs:
         with:
           node-version: 22
       - id: reuse
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && env.CORE_FINAL != 'true' && github.base_ref != 'integration/lemma'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -81,6 +86,17 @@ jobs:
           ALL: ${{ steps.aff.outputs.all || 'false' }}
         run: node scripts/ci/e2e-plan.mjs
 
+      - name: Full core integration PR ${{ github.event.pull_request.number }} at ${{ github.event.pull_request.head.sha }}
+        if: env.CORE_FINAL == 'true'
+        env:
+          ALL: ${{ steps.aff.outputs.all }}
+          SQL: ${{ steps.aff.outputs.sql }}
+          MODE: ${{ steps.plan.outputs.mode }}
+          SHARDS: ${{ steps.plan.outputs.shards }}
+        run: |
+          test "$ALL" = true && test "$SQL" = true && test "$MODE" = full || exit 1
+          jq -e '. == [range(1;17)]' <<< "$SHARDS"
+
   typecheck-lint:
     needs: changes
     if: needs.changes.outputs.reuse != 'true'
@@ -93,7 +109,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check core CI planning and proof rules
+        run: node --test scripts/ci/test/*.mjs
       - run: npx tsc -b
+      - name: Build the full integration
+        if: env.CORE_FINAL == 'true'
+        run: npm run build
       - run: node scripts/ci/lint.mjs
       - name: Block v7 token, contrast and colour-blind regressions
         run: node scripts/v7/check-kit.mjs
@@ -126,9 +147,29 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  core-final-focus:
+    needs: [changes, typecheck-lint, unit-affected, sql]
+    # A test failure is a result. Finish collecting evidence on the same
+    # attempt even if the final gate must stay red. Never run on a bad plan.
+    if: >-
+      always() && !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.final == 'true' &&
+      (needs.typecheck-lint.result == 'success' || needs.typecheck-lint.result == 'failure') &&
+      (needs.unit-affected.result == 'success' || needs.unit-affected.result == 'failure') &&
+      (needs.sql.result == 'success' || needs.sql.result == 'failure')
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      actions: read
+      issues: read
+    uses: ./.github/workflows/core-focused.yml
+    with:
+      final: true
+
   smoke-e2e:
-    needs: changes
-    if: needs.changes.outputs.reuse != 'true'
+    needs: [changes, core-final-focus]
+    if: needs.changes.outputs.reuse != 'true' && always() && !cancelled() && needs.changes.result == 'success' && (needs.changes.outputs.final != 'true' || needs.core-final-focus.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -159,15 +200,15 @@ jobs:
           retention-days: 7
 
   e2e-affected:
-    needs: changes
-    if: needs.changes.outputs.e2e_selected == 'true'
+    needs: [changes, core-final-focus]
+    if: needs.changes.outputs.e2e_selected == 'true' && always() && !cancelled() && needs.changes.result == 'success' && (needs.changes.outputs.final != 'true' || needs.core-final-focus.result == 'success')
     name: e2e-affected-${{ matrix.shard }}-of-${{ needs.changes.outputs.e2e_total }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        # every shard of 8 (shared code changed) or 4, or one audit shard of them (e2e_mode audit)
+        # every shard of 16 (shared code changed) or 4, or one audit shard of them (e2e_mode audit)
         shard: ${{ fromJSON(needs.changes.outputs.e2e_shards) }}
     env:
       CI_JUNIT_NAME: affected-${{ matrix.shard }}
@@ -248,6 +289,10 @@ jobs:
           ln -s "$harness/node_modules/@electric-sql/pglite" node_modules/@electric-sql/pglite
           ln -s "$harness/node_modules/pg" node_modules/pg
           node --input-type=module -e "await import('@electric-sql/pglite'); await import('pg')"
+      - name: Prepare the pinned Life embedding database image
+        if: needs.changes.outputs.sql == 'true'
+        timeout-minutes: 3
+        run: node scripts/ci/sql-image.mjs
       - name: SQL tests (all blocking scripts; the timing check notif1b-stress runs in perf-report)
         if: needs.changes.outputs.sql == 'true'
         shell: bash
@@ -278,15 +323,15 @@ jobs:
           retention-days: 7
 
   ui-audit:
-    needs: changes
-    if: needs.changes.outputs.reuse != 'true'
+    needs: [changes, core-final-focus]
+    if: needs.changes.outputs.reuse != 'true' && always() && !cancelled() && needs.changes.result == 'success' && (needs.changes.outputs.final != 'true' || needs.core-final-focus.result == 'success')
     uses: ./.github/workflows/ui-audit.yml
     with:
       base-ref: ${{ github.event.pull_request.base.sha || format('origin/{0}', inputs.base || 'main') }}
 
   fast-gate:
     name: fast-gate
-    needs: [changes, typecheck-lint, unit-affected, smoke-e2e, e2e-affected, sql, ui-audit]
+    needs: [changes, typecheck-lint, unit-affected, smoke-e2e, e2e-affected, sql, ui-audit, core-final-focus]
     # skipped as a whole (not failed) when `changes` was skipped for want of the ready label
     if: always() && needs.changes.result != 'skipped'
     runs-on: ubuntu-latest
@@ -303,6 +348,9 @@ jobs:
             echo "Reusing an earlier green fast-gate: the PR's own changes are unchanged."
           else
             must='["changes","typecheck-lint","smoke-e2e","ui-audit"]'
+            if [ "$CORE_FINAL" = true ]; then
+              must=$(jq -c '. + ["unit-affected","sql","core-final-focus"]' <<< "$must")
+            fi
             case "$(jq -r '.changes.outputs.e2e_selected' <<< "$NEEDS")" in
               true) must=$(jq -c '. + ["e2e-affected"]' <<< "$must") ;;
               false) ;;

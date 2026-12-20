@@ -1,7 +1,7 @@
 // Facts → derived state. Pure: raw rows in, the TIME block, rechecks, queue, feasibility and a pruning
 // proposal out. The MCP adapter only loads rows and calls assemble(); tests feed it fixtures (no database).
 import {addDays,diffDays,type DateStr} from './dates.ts';
-import {studyDay,localDate,projectTime,capacityOn,timeBlock,modeOf,studyDaysLeft,type Capacity,type CapacityConfig,type ProjectTime,type Mode} from './time.ts';
+import {studyDay,localDate,projectTime,capacityOn,timeBlock,modeOf,studyDaysLeft,studyHorizon,type Capacity,type CapacityConfig,type ProjectTime,type Mode} from './time.ts';
 import {replayRechecks,dueRechecks,retrievabilityOf,type Evidence,type ClassInfo,type Recheck,type RecheckResult,type Level,type Trigger} from './recheck.ts';
 import {estRemaining,isLive,paceFactor,DEFAULTS,type PlanCp,type PlanProject,type Step,type Tier,type CpKind} from './plan.ts';
 import {buildQueue,type Queue,type ReviewItem} from './queue.ts';
@@ -156,8 +156,9 @@ export function assemble(r:Rows,now:Date):State{
   const planProjects:PlanProject[]=[...projects].sort((a:any,b:any)=>a.slug<b.slug?-1:a.slug>b.slug?1:0).map((p:any)=>{
     const t=ptime.get(p.id)!;
     const classIds=new Set(r.cpConcepts.filter((x:any)=>cpById.get(x.checkpoint_id)?.project_id===p.id).map((x:any)=>classOf(x.concept_id)));
-    const due=rechecks.rechecks.filter(x=>x.state==='open'&&x.due&&classIds.has(x.class_id)&&(!t.lastStudyOn||x.due<=t.lastStudyOn)).length;
-    return {id:p.id,slug:p.slug,lastStudyOn:t.lastStudyOn,share:p.share_weight??null,autoPrune:!!p.auto_prune_standard,
+    const horizon=studyHorizon(t);
+    const due=rechecks.rechecks.filter(x=>x.state==='open'&&x.due&&classIds.has(x.class_id)&&(!horizon||x.due<=horizon)).length;
+    return {id:p.id,slug:p.slug,lastStudyOn:horizon,share:p.share_weight??null,autoPrune:!!p.auto_prune_standard,
       paceSamples:paceSamples(r,p.id),reviewMinutes:due*DEFAULTS.recheckMinutes+(r.dueCards[p.id]??0)*DEFAULTS.cardMinutes};
   });
   const slugOf=new Map(planProjects.map(p=>[p.id,p.slug]));
@@ -182,7 +183,9 @@ export function assemble(r:Rows,now:Date):State{
       block,atRisk:pr.atRisk.some(a=>a.project_id===p.id),unconfirmed:!t.confirmed};
   }
   // --- queue: the real plan (applied deferrals only). Proposed pruning is shown in FLAGS and feasibility, never silently applied here.
-  const order=[...planProjects].sort((a,b)=>(a.lastStudyOn??'9999').localeCompare(b.lastStudyOn??'9999')||a.slug.localeCompare(b.slug));
+  const eligible=planProjects.filter(p=>!p.lastStudyOn||p.lastStudyOn>=today);
+  const eligibleIds=new Set(eligible.map(p=>p.id));
+  const order=[...eligible].sort((a,b)=>(a.lastStudyOn??'9999').localeCompare(b.lastStudyOn??'9999')||a.slug.localeCompare(b.slug));
   const todaysCps=cps.filter(c=>c.status==='in_progress'||(c.status==='not_started'&&c.planState==='active'&&c.prereqs.every(id=>planById.get(id)?.status==='demonstrated'||planById.get(id)?.planState!=='active')));
   const first=new Set<string>();const todays:PlanCp[]=[];
   for(const p of order){const mine=todaysCps.filter(c=>c.project_id===p.id).sort((a,b)=>(a.status==='in_progress'?0:1)-(b.status==='in_progress'?0:1)||a.position-b.position)[0];if(mine&&!first.has(p.id)){first.add(p.id);todays.push(mine)}}
@@ -198,15 +201,14 @@ export function assemble(r:Rows,now:Date):State{
     minutes:DEFAULTS.recheckMinutes,retrievability:retrievabilityOf(x,today,weights),importance:importance(x.class_id),prereqOfToday:needed.has(x.class_id)}));
   const dueCards=Object.values(r.dueCards).reduce((a,b)=>a+b,0);
   if(dueCards>0)reviews.push({type:'cards',ref:'cards:'+dueCards,classId:'cards',system:null,minutes:dueCards*DEFAULTS.cardMinutes,retrievability:0.7,importance:1,prereqOfToday:false});
-  const primary=order.length?proj[order[0].id]:null;
-  const mode:Mode=order.length?(order.some(p=>proj[p.id].mode==='normal')?'normal':order.every(p=>proj[p.id].mode==='post_deadline')?'post_deadline':order.some(p=>proj[p.id].mode==='deadline_today')?'deadline_today':'normal'):'no_deadline';
+  const mode:Mode=planProjects.length&&!eligible.length?'post_deadline':order.length&&order.every(p=>proj[p.id].mode==='deadline_today')?'deadline_today':'normal';
   const examBlocks=(r.examInputs??[]).filter(input=>proj[input.sitting.project_id]).flatMap(input=>{
     const block=examBlock(input,now.toISOString(),Math.max(0,capacityToday.minutes-usedToday));
     return block?[block]:[];
   });
-  const queue=buildQueue({today,examBlocks,mode:primary?mode:'normal',capacity:capacityToday.minutes,configured:capacityToday.configured,used:usedToday,
-    reviewShare:pstate.reviewShare,reviewBudgetMinutes:st.review_budget?.minutes??20,reviews,projects:planProjects,
-    cps:pstate.cps,nextStudyDays:[1,2,3].map(n=>addDays(today,n)).filter(d=>order.some(p=>p.lastStudyOn&&d<=p.lastStudyOn)),
+  const queue=buildQueue({today,examBlocks,mode,capacity:capacityToday.minutes,configured:capacityToday.configured,used:usedToday,
+    reviewShare:pstate.reviewShare,reviewBudgetMinutes:st.review_budget?.minutes??20,reviews,projects:eligible,
+    cps:pstate.cps.filter(c=>eligibleIds.has(c.project_id)),nextStudyDays:[1,2,3].map(n=>addDays(today,n)).filter(d=>order.some(p=>p.lastStudyOn&&d<=p.lastStudyOn)),
     absentDays,probeConcepts:[...needed].map(id=>concepts.get(id)?.name).filter(Boolean)});
   const deprecatedWarnings:string[]=[];
   for(const p of projects)for(const f of ['prompt','goal','target_label'] as const)if(lintText(p[f]).length)deprecatedWarnings.push(p.slug+'.'+f);

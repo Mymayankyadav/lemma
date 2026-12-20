@@ -34,9 +34,10 @@ export function parseVerdict(body) {
   if (m) return { kind: 'changes', agent: m[1].trim(), what: m[2].trim() };
   return parseOrderVerdict(body);
 }
-/** `Ready · Head: <sha>` + `Agent: <name>` (v4), or legacy `Ready · Agent: <name>` (footer aside), or null. */
+/** `Ready · Head: <sha>` + `Agent: <name>` (v4), or legacy `Ready · Agent: <name>`, each apart from a footer after a
+ *  `---` line (Control posts a chat's Ready, and its tool appends a footer; 10 Dec 2026), or null. */
 export function parseReady(body) {
-  const v4 = READY_V4.exec(String(body || '').trim());
+  const v4 = READY_V4.exec(stripFooter(body));
   if (v4) return { agent: v4[2].trim(), head: v4[1], format: 'v4' };
   const m = READY.exec(stripFooter(body));
   return m ? { agent: m[1].trim() } : null;

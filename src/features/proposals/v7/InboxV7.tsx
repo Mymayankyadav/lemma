@@ -1,8 +1,10 @@
+import AiInbox from '../AiInbox';
 import MoneyInbox from '../../../app/v7/MoneyInbox';
 import {LifeInbox} from '../../life/web/LifeInbox';
 import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {useStudyUi} from '../../../data/StudyUiRelease';
+import {getMode} from '../../../data/mode';
 import {isFlagOn} from '../../../flags';
 import {useAtlasModel} from '../../../data/adaptive/atlas-api';
 import {SuggestedLinks} from '../../adaptive/panels/SuggestedLinks';
@@ -16,6 +18,9 @@ import {Check,GalleryVerticalEnd,LayoutList,Link as LinkIcon,Unlink,Minus,MoveRi
 import {useProject,useProjects,useProposals,useSettings} from '../../../data/hooks';
 import type {Proposal,ProjectSummary} from '../../../data/types';
 import {DetailHeader} from '../../../app/v7/PageHeaders';
+import {v12On} from '../../../ui/v12/flag';
+import {V12Icon} from '../../../ui/v12/icons';
+import {ActionMenu} from '../../../ui/v8/ActionMenu';
 import {Button,Checkbox,IconButton,Segmented,Sheet,Skeleton} from '../../../ui/v7/components';
 import {Tag} from '../../../ui/v7/KitPrimitives';
 import {Emblem} from '../../../ui/v7/Emblem';
@@ -140,6 +145,13 @@ function CardInboxEnd({plans}:{plans:number}){
 }
 /** PLAN §6.10 Inbox: a triage stack for cards (swipe, buttons or keys), a list view for batches, and plan cards. */
 export default function InboxV7(){
+ const [params]=useSearchParams();
+ // Demo proposals have their own local decisions and Undo. AI requests need a
+ // signed-in workspace, while the read-only Approval rules demo remains available.
+ const ai=isFlagOn('aiInbox')&&(getMode()!=='demo'||params.get('view')==='approval-rules');
+ return ai?<AiInbox/>:<LegacyInboxV7/>;
+}
+function LegacyInboxV7(){
  const uiBeta=useSurfaceBeta();
  const v8=isFlagOn('v8Look');
  const studyRepair=useStudyUi();
@@ -210,7 +222,11 @@ export default function InboxV7(){
  const tabs=['Cards '+cards.length,'Plans '+plans.length];
  const screens=uiBeta;
  return <main id="main-content" className="v7-page v7-inbox" aria-label="Inbox">
-  <DetailHeader title="Inbox" back="/" action={tab==='cards'?<IconButton label={list?'Show the stack':'Show as a list'} aria-pressed={list} onClick={toggleList}>{list?<GalleryVerticalEnd aria-hidden="true"/>:<LayoutList aria-hidden="true"/>}</IconButton>:undefined}/>
+  {/* V12 (frames inbox, inbox-plans): the Cards tab's one bar action is Filters (the filter icon), which holds the stack
+      or list view; Plans has none. */}
+  <DetailHeader title="Inbox" back="/" action={tab==='cards'?(v12On()
+   ?<ActionMenu label="Filters" icon={<V12Icon name="filter"/>} className="v12-slot" items={[{label:list?'Show the stack':'Show as a list',onClick:toggleList}]}/>
+   :<IconButton label={list?'Show the stack':'Show as a list'} aria-pressed={list} onClick={toggleList}>{list?<GalleryVerticalEnd aria-hidden="true"/>:<LayoutList aria-hidden="true"/>}</IconButton>):undefined}/>
   <h1 className="v7-sr-only">Inbox</h1>
   <Segmented label="Proposal types" tabs panelId="v7-inbox-panel" options={tabs} value={tab==='plan'?tabs[1]:tabs[0]} onChange={setTab}/>
   <section id="v7-inbox-panel" role="tabpanel" aria-label={tab==='plan'?'Plans':'Cards'} className="v7-inbox-panel">

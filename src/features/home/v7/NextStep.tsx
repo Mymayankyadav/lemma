@@ -1,11 +1,11 @@
 import {plateUrl} from '../../../ui/v7/Illustration';
 import {Emblem} from '../../../ui/v7/Emblem';
 import {useStateGround} from '../../../ui/v7/grounds';
-import {useRef,useState,type CSSProperties,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {Link} from 'react-router';
 import {useQuery} from '@tanstack/react-query';
 import {CalendarClock,Check,ChevronRight,CircleDashed,Info,Play,Plus,Timer} from 'lucide-react';
-import {Button,IconButton} from '../../../ui/v7/Controls';
+import {Button} from '../../../ui/v7/Controls';
 import {Sheet} from '../../../ui/v7/Sheet';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {SubjectMark,subjectClass} from '../../../ui/v7/Subject';
@@ -17,16 +17,20 @@ import {authGeneration,authSignedOut} from '../../../data/authBoundary';
 import {projectQuery,useSettings} from '../../../data/hooks';
 import {getMode} from '../../../data/mode';
 import {useStudyUi} from '../../../data/StudyUiRelease';
-import type {CalendarBlockRecord,StudyLinks} from '../../../data/study/contract';
+import type {CalendarBlockRecord,StudyLinks,StudyEntryRecord} from '../../../data/study/contract';
 import type {TaskRecord} from '../../../data/tasks/contract';
 import type {ProjectSummary} from '../../../data/types';
 import {formatClock,formatDuration} from '../../../lib/format';
 import {kitSubject} from '../../atlas/v7/model';
-import {courseAction,fallbackTutor,freeMinutes,nextStep} from './nextStepModel';
+import type {ExamHomeSitting} from '../../../data/exam/contract';
+import {tutorHref} from '../../tutor/tutorHref';
+import {courseAction,fallbackTutor,freeMinutes,nextStep,type NextStep as Step,type SettledNowKind} from './nextStepModel';
 import type {LifeTodayWorkspace} from './readLifeTodayDay';
 import {readScheduledCheckpoint, snapshotCheckpoint} from './scheduledCheckpoint';
 import {startsIn} from './todayModel';
 import {compactLiveReviewRound,useTodayReviewRound} from './useTodayReviewRound';
+import {V12Icon} from '../../../ui/v12/icons';
+import {reviewRoundTitle,v12StepLine,wrapUpLine} from './v12Today';
 
 const parts = ['Checks','Learn','Practice','Close'] as const;
 type Part = typeof parts[number];
@@ -41,6 +45,18 @@ type Props = {
   onFocus: () => void;
   onCommitmentDetails: (block:CalendarBlockRecord,opener:HTMLElement) => void;
   onStartFocus: (title: string, links?: StudyLinks) => void;
+  /** OS-F8 VP10: the v12 Today cards (frame today-after), with Needs you after the next step and the day's own cards after Next in your day. */
+  v12?: boolean;
+  nowKind?: SettledNowKind;
+  activeEntry?: StudyEntryRecord;
+  activeClock?: string;
+  currentBlock?: CalendarBlockRecord;
+  approachingExam?: ExamHomeSitting;
+  onStartBlock?: (block:CalendarBlockRecord)=>void;
+  onToggleFocus?: (entry:StudyEntryRecord)=>void;
+  needsSlot?: ReactNode;
+  daySlot?: ReactNode;
+  reviewPreview?: ReturnType<typeof useTodayReviewRound>;
 };
 
 function LoopRibbon({part,closed,due,reviewed}:{part:Part;closed:boolean;due:number;reviewed:number}) {
@@ -88,6 +104,8 @@ function NextTutorRow({project,href,workspace}:{project:ProjectSummary & {curren
   </li>;
 }
 
+/** How long the step card may say "Finding your next step…" before it shows the frame's loading card instead. */
+const AGENDA_GRACE_MS=800;
 export function NextStep(props: Props) {
   const {enabled,query} = useAgenda();
   const settings = useSettings();
@@ -106,18 +124,40 @@ export function NextStep(props: Props) {
     staleTime:30_000,
   });
   const waitingForAgenda = enabled && query.isPending;
+  // OS-F9: a quick agenda read keeps the step card as it is; only a slow one (the Owner saw a long "Finding your next
+  // step…") turns into the frame's today-loading card.
+  const [agendaSlow,setAgendaSlow] = useState(false);
+  useEffect(()=>{
+    if(!waitingForAgenda){setAgendaSlow(false);return;}
+    const timer=window.setTimeout(()=>setAgendaSlow(true),AGENDA_GRACE_MS);
+    return ()=>window.clearTimeout(timer);
+  },[waitingForAgenda]);
   const known = props.workspace && course && target ? snapshotCheckpoint(course,props.workspace.checkpointSources) : checkpoint.data;
-  const recommendation = nextStep(read,{...props,active:props.pending,scopedReview,checkpoint:known,
+  const legacyRecommendation = nextStep(read,{...props,active:props.pending,scopedReview,checkpoint:known,
     loadingCheckpoint:checkpoint.isFetching&&!checkpoint.data,waitingForAgenda});
+  const current=props.projects.find(p=>p.current);
+  let recommendation:Step=legacyRecommendation;
+  if(props.v12&&props.nowKind){
+    switch(props.nowKind){
+      case 'session': recommendation={part:'Learn',title:props.activeEntry?.intent||'Focus in progress',action:'Return to focus',href:'/focus',why:'Finish or resume your current session first.'};break;
+      case 'block': if(props.currentBlock)recommendation={part:'Learn',title:props.currentBlock.title,action:'Start focus',minutes:Math.max(1,Math.round((Date.parse(props.currentBlock.endsAt)-props.now)/60000)),why:'This study block is happening now.'};break;
+      case 'exam': if(props.approachingExam){const exam=props.approachingExam;recommendation={part:'Practice',title:exam.nextStudy?.label||'Prepare for your exam',action:'Prep now',href:tutorHref(exam.slug)+'?'+new URLSearchParams({exam:exam.id,question:'Use the exam planner and help me with its next task.'}),why:'Your exam is approaching.'};}break;
+      case 'review': recommendation={part:'Checks',title:'Review '+props.due+' cards',action:'Start review',href:'/review?start=1',minutes:props.reviewMinutes,why:'Reviews first help you keep what you learned.'};break;
+      case 'checkpoint': if(current?.current)recommendation={part:'Learn',title:current.current.title,action:'Continue',href:tutorHref(current.slug,current.current.code),why:'Continue your next checkpoint.'};break;
+      case 'wrap': recommendation={part:'Close',title:'Wrap up today',action:'Close the day',href:'/today/close',why:'Close today and make room for tomorrow.'};break;
+      case 'plan': recommendation={part:'Close',title:props.closed?'Plan tomorrow':'Nothing planned',action:props.closed?'Plan tomorrow':'Plan my day',href:props.closed?'/calendar?view=day&plan=tomorrow':'/calendar?view=day&plan=1',why:'Set aside time for study.'};break;
+    }
+  }
   const automaticReview = recommendation.href==='/review?start=1';
-  const review = useTodayReviewRound(automaticReview&&!props.workspace,props.afterExam);
+  const ownReview = useTodayReviewRound(automaticReview&&!props.workspace&&!props.reviewPreview,props.afterExam);
+  const review=props.reviewPreview??ownReview;
   const compact = automaticReview&&props.workspace&&settings.data
     ?compactLiveReviewRound(props.workspace.reviewProjects,props.afterExam,settings.data.reviewBudget):undefined;
   const slugs = compact?.projects ?? review.cards?.map(card=>card.projectSlug);
   const reviewCount = slugs?.length;
   const resuming = props.workspace?.reviewOpen ?? review.resuming;
   const step = automaticReview ? {...recommendation,
-    title:resuming?'Review in progress':reviewCount?`Review ${reviewCount} ${reviewCount===1?'card':'cards'}`:
+    title:resuming?'Review in progress':reviewCount?reviewRoundTitle(reviewCount,props.due):
       reviewCount===0?`${props.due} ${props.due===1?'card':'cards'} due`:'Review cards',
     action:resuming?'Resume review':reviewCount===0?'Open review':'Start review',
     href:!resuming&&reviewCount===0?'/review':recommendation.href,
@@ -156,6 +196,7 @@ export function NextStep(props: Props) {
   }
 
   function start() {
+    if(props.v12&&props.nowKind==='block'&&props.currentBlock){props.onStartBlock?.(props.currentBlock);return;}
     if (step.action==='Find a step') void plan(minutes);
     else if (step.action==='Start focus') props.onStartFocus(step.title,step.focus);
     else props.onFocus();
@@ -166,6 +207,61 @@ export function NextStep(props: Props) {
   const leadCounts=new Map<string,number>();
   for(const slug of slugs??[]){const name=props.projects.find(project=>project.slug===slug)?.subject.name;if(name)leadCounts.set(name,(leadCounts.get(name)??0)+1);}
   const lead=[...leadCounts].sort((a,b)=>b[1]-a[1])[0]?.[0]??tutorPath?.subject.name;
+  const timeCard = capacity&&<section className="v7-today-time v7-card" aria-label="Time you have now" data-v7-layer="raised">
+      <Disclosure label={<><span>Time you have now</span><strong>{minutes} min</strong></>}>
+      <div className="v7-today-capacity" aria-busy={saving}>
+        <RulerSlider label="Time you have now" min={0} max={90} value={minutes} majorEvery={30} format={value=>value+' min'} tickFormat={String}
+          disabled={saving} onChange={value=>{setChosen(value);setSaved(false);}} onCommit={value=>{void plan(value);}}/>
+        {error?<p role="alert">{error} <button type="button" onClick={()=>{void plan(minutes);}}>Retry</button></p>:
+          <p className="v7-meta" role="status">{saved?'Plan updated for '+formatDuration(minutes):fit}</p>}
+      </div>
+      </Disclosure>
+    </section>;
+  const whySheet = <Sheet open={why} onClose={()=>setWhy(false)} title="Why this">
+    <p>{step.why}</p>
+    {step.successChance!==undefined&&<p>Estimated success · {step.successChance}%</p>}
+  </Sheet>;
+  if (props.v12) {
+    // V12 (frame today-after): one calm card for the next small step, then Needs you, then the next thing in the day.
+    const before = commitment&&step.minutes!==undefined&&props.now+step.minutes*60_000<=Date.parse(commitment.startsAt)
+      ? {clock:clock(commitment.startsAt),busy:commitment.kind==='busy'} : undefined;
+    const line = step.action==='Close the day' ? wrapUpLine(props.logged) : v12StepLine(step.minutes,before) ?? (automaticReview&&!resuming&&reviewCount===undefined ? props.due+' due' : null);
+    const action = step.action==='Start review' ? 'Begin review' : step.action;
+    // OS-F9 (frame today-loading): while the agenda loads the card says what the loading Today says, with the frame's
+    // Open calendar, so the page does not change shape when the real step arrives.
+    const checking = waitingForAgenda && agendaSlow && recommendation.title === 'Finding your next step…';
+    if (checking) return <>
+      <section className="v12-today-card v12-today-focus" aria-label="Your next step" aria-busy="true" data-v7-signature={props.signature}>
+        <span className="v12-today-eyebrow">Updating today</span>
+        <h2>Checking your day</h2>
+        <p>Your schedule is loading. Your spaces are still available.</p>
+        <div className="v12-today-focus-actions"><Link className="v12-today-primary" to="/calendar">Open calendar<V12Icon name="arrow-right" size={18}/></Link></div>
+      </section>
+      {props.needsSlot}
+    </>;
+    return <>
+      <section className="v12-today-card v12-today-focus" aria-label="Your next step" data-v7-signature={props.signature}>
+        <span className="v12-today-eyebrow">Now</span>
+        <h2>{step.title}</h2>
+        {props.nowKind==='session'&&props.activeClock?<p className="v7-today-figure">{props.activeClock}</p>:line&&<p>{line}</p>}
+        <div className="v12-today-focus-actions">
+          {step.href?<Link className="v12-today-primary" to={step.href} viewTransition={sharedNavigation&&step.href==='/focus'}>
+            {action}<V12Icon name="arrow-right" size={18}/>
+          </Link>:<button type="button" className="v12-today-primary" disabled={saving||step.action==='Start focus'&&props.startingFocus}
+            aria-busy={saving||step.action==='Start focus'&&props.startingFocus||undefined} onClick={start}>
+            {action}<V12Icon name="arrow-right" size={18}/>
+          </button>}
+          {props.nowKind==='session'&&props.activeEntry&&<button type="button" disabled={props.startingFocus} onClick={()=>props.onToggleFocus?.(props.activeEntry!)}>{props.activeEntry.status==='paused'?'Resume':'Pause'}</button>}
+          {step.action!=='Quick focus'&&!props.pending&&<button type="button" className="v12-today-quiet-icon" aria-label="Quick focus"
+            aria-haspopup="dialog" onClick={props.onFocus}><V12Icon name="timer"/>Quick focus</button>}
+          <button type="button" className="v12-today-why" aria-haspopup="dialog" onClick={()=>setWhy(true)}>Why this</button>
+        </div>
+        {whySheet}
+      </section>
+      {props.needsSlot}
+      {props.daySlot}
+    </>;
+  }
   return <>
     <section className={'v7-today-next v7-card'+(lead?' '+subjectClass(kitSubject(lead)):'')} aria-label="Your next step"
       data-v7-layer="raised" data-v7-signature={props.signature}>
@@ -177,8 +273,8 @@ export function NextStep(props: Props) {
           <Info size={14} aria-hidden="true"/>Why this
         </button>
         <h2>{step.title}</h2>
-        {(step.minutes!==undefined||automaticReview&&!resuming&&reviewCount!==0)&&<p className="v7-today-next-meta">
-          {step.minutes!==undefined?<span>About {formatDuration(step.minutes)}</span>:<span>{props.due} due</span>}
+        {(step.action==='Close the day'||step.minutes!==undefined||automaticReview&&!resuming&&reviewCount===undefined)&&<p className="v7-today-next-meta">
+          {step.action==='Close the day'?<span>{wrapUpLine(props.logged)}</span>:step.minutes!==undefined?<span>About {formatDuration(step.minutes)}</span>:<span>{props.due} due</span>}
           {!resuming&&slugs&&<ReviewBreakdown projects={props.projects} slugs={slugs}/>}
         </p>}
       </div>
@@ -188,14 +284,11 @@ export function NextStep(props: Props) {
           <span className="v7-button-label">{step.action==='Start review'&&<Play size={18} aria-hidden="true"/>}{step.action}</span>
         </Link>:<Button variant="primary" size="large" loading={saving||step.action==='Start focus'&&props.startingFocus}
           onClick={start}>{step.action}</Button>}
-        {step.action!=='Quick focus'&&!props.pending&&<IconButton label="Quick focus" onClick={props.onFocus} aria-haspopup="dialog">
-          <Timer aria-hidden="true"/>
-        </IconButton>}
+        {step.action!=='Quick focus'&&!props.pending&&<Button variant="ghost" onClick={props.onFocus} aria-haspopup="dialog">
+          <Timer aria-hidden="true"/>Quick focus
+        </Button>}
       </div>
-      <Sheet open={why} onClose={()=>setWhy(false)} title="Why this">
-        <p>{step.why}</p>
-        {step.successChance!==undefined&&<p>Estimated success · {step.successChance}%</p>}
-      </Sheet>
+      {whySheet}
     </section>
     {(hasTutor||commitment)&&<section className="v7-today-later v7-card" aria-label="Later today" data-v7-layer="raised">
       <h2 className="v7-card-title">Later today</h2>
@@ -214,16 +307,7 @@ export function NextStep(props: Props) {
         </li>}
       </ul>
     </section>}
-    {capacity&&<section className="v7-today-time v7-card" aria-label="Time you have now" data-v7-layer="raised">
-      <Disclosure label={<><span>Time you have now</span><strong>{minutes} min</strong></>}>
-      <div className="v7-today-capacity" aria-busy={saving}>
-        <RulerSlider label="Time you have now" min={0} max={90} value={minutes} majorEvery={30} format={value=>value+' min'} tickFormat={String}
-          disabled={saving} onChange={value=>{setChosen(value);setSaved(false);}} onCommit={value=>{void plan(value);}}/>
-        {error?<p role="alert">{error} <button type="button" onClick={()=>{void plan(minutes);}}>Retry</button></p>:
-          <p className="v7-meta" role="status">{saved?'Plan updated for '+formatDuration(minutes):fit}</p>}
-      </div>
-      </Disclosure>
-    </section>}
+    {timeCard}
   </>;
 }
 

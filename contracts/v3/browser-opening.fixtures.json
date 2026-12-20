@@ -1,0 +1,42 @@
+{
+  "valid": [
+    {
+      "source_kind": "standalone",
+      "opener_ref": null,
+      "opener_version": null
+    },
+    {
+      "source_kind": "link",
+      "opener_ref": "tab-1",
+      "opener_version": 7
+    },
+    {
+      "source_kind": "popup",
+      "opener_ref": "tab-1",
+      "opener_version": 7
+    }
+  ],
+  "invalid": [
+    {
+      "source_kind": "link",
+      "opener_ref": "tab-1",
+      "opener_version": 7,
+      "profile": "personal"
+    },
+    {
+      "source_kind": "owner",
+      "opener_ref": "tab-1",
+      "opener_version": 7
+    },
+    {
+      "source_kind": "link",
+      "opener_ref": "tab-1",
+      "opener_version": 0
+    },
+    {
+      "source_kind": "link",
+      "opener_ref": "",
+      "opener_version": 7
+    }
+  ]
+}
