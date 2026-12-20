@@ -25,6 +25,7 @@ beforeEach(()=>{
  history.replaceState({},'','/?demo=1&flags=v7Shell,-v8Look,-osNav');
  setSurfaceBeta(false);
  vi.stubGlobal('innerWidth',390);
+ vi.stubGlobal('innerHeight',844);
  observations.length=0;
  vi.stubGlobal('ResizeObserver',class{
   record={elements:new Set<Element>(),disconnected:false};
@@ -65,6 +66,13 @@ it('BUG2102 · remeasures every destination when Beta adds and removes Library i
  expect(host.querySelector('nav[aria-label="Main navigation"]')).toBe(nav);
  expect(nav.querySelectorAll('a')).toHaveLength(6);
  expect(nav.dataset.labels).toBe('selected');
+
+ const library=nav.querySelector<HTMLAnchorElement>('a[href="/read"]')!;
+ await act(async()=>library.click());
+ expect(host.querySelector('nav[aria-label="Main navigation"]')).toBe(nav);
+ expect(nav.querySelector('a[aria-current="page"]')).toBe(library);
+ expect(nav.dataset.labels).toBe('selected');
+
  const labelObservers=observations.filter(record=>!record.disconnected&&[...record.elements].some(element=>element.classList.contains('v7-tab-label')));
  expect(labelObservers).toHaveLength(1);
  expect([...labelObservers[0].elements].filter(element=>element.classList.contains('v7-tab-label'))).toHaveLength(6);
