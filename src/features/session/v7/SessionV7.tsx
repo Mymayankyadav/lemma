@@ -7,6 +7,8 @@ import {MoreActions} from '../../../ui/v7/ActionSheet';
 import {tutorHref} from '../../tutor/tutorHref';
 import {useProject,useResolveMisconception,useSession,useSettings} from '../../../data/hooks';
 import {DetailHeader} from '../../../app/v7/PageHeaders';
+import {v12On} from '../../../ui/v12/flag';
+import {V12GoalEntry} from '../../goals/GoalEntry';
 import {isFlagOn} from '../../../flags';
 import {plainMath} from '../../../lib/plain-math';
 import {Margin} from '../../../app/v7/Margin';
@@ -39,8 +41,8 @@ export default function SessionV7(){
   void navigator.clipboard?.writeText(prompt).then(()=>notify('Tutor prompt copied',{tone:'success'})).catch(()=>notify('Prompt copy unavailable; opening your tutor'));
   window.open(chatLink(settings.data?.preferredChat??'claude',prompt),'_blank','noopener,noreferrer');
  }
- if(query.isPending)return <main id="main-content" className="v7-page v7-learn" aria-label="Session"><DetailHeader title="Session" back={back}/><Skeleton/><Skeleton/></main>;
- if(query.isError||!session||!summary)return <main id="main-content" className="v7-page v7-learn" aria-label="Session"><DetailHeader title="Session" back={back}/>
+ if(query.isPending)return <main id="main-content" className="v7-page v7-learn" aria-label="Session"><DetailHeader title="Session" back={back} parent="Sessions"/><Skeleton/><Skeleton/></main>;
+ if(query.isError||!session||!summary)return <main id="main-content" className="v7-page v7-learn" aria-label="Session"><DetailHeader title="Session" back={back} parent="Sessions"/>
   <div role="alert" className="v7-learn-empty"><h1>Session unavailable.</h1><Button onClick={()=>{void query.refetch();}}>Try again</Button></div></main>;
  const goal=summary.goalMet==='yes'?{tone:'success' as const,text:'Goal met'}:summary.goalMet==='partial'?{tone:'warning' as const,text:'Partly met'}:summary.goalMet==='no'?{tone:'danger' as const,text:'Not yet met'}
   :{tone:'info' as const,text:summary.display==='live'?'Live':summary.display==='paused'?'Paused':'Ended'};
@@ -48,7 +50,8 @@ export default function SessionV7(){
  const open=session.misconceptions.filter(item=>!item.resolvedAt);
  const pending=session.pendingProposals.cards+session.pendingProposals.planChanges;
  return <main id="main-content" className={'v7-page v7-learn '+klass} aria-label="Session">
-  <DetailHeader title={isFlagOn('v7Room')?plainMath(summary.goal):'Session '+summary.number} back={back}
+  {/* V12 (frame session): the parent line names the path's Sessions tab that Back returns to. */}
+  <DetailHeader title={isFlagOn('v7Room')?plainMath(summary.goal):'Session '+summary.number} back={back} parent="Sessions"
    extraAction={<MoreActions label="More session actions" title={'Session '+summary.number} items={[
     {label:'Open in '+clientName(settings.data?.preferredChat??'claude'),icon:<ExternalLink/>,onClick:launch},
     {label:'Copy tutor prompt',icon:<Copy/>,onClick:()=>{void navigator.clipboard.writeText(resumePrompt(title)).then(()=>notify('Tutor prompt copied')).catch(()=>notify('Could not copy the prompt.'));}},
@@ -73,6 +76,7 @@ export default function SessionV7(){
    {session.summaryText?<MathText source={session.summaryText}/>:<p className="v7-meta">Your tutor has not written a summary yet.</p>}
    <p className="v7-meta">{[session.styleName&&'Style: '+session.styleName,session.pages&&'Pages '+session.pages,].filter(Boolean).join(' · ')}</p>
    {session.summaryText&&<Button small onClick={()=>{void navigator.clipboard?.writeText(session.summaryText??'').then(()=>notify('Summary copied',{tone:'success'})).catch(()=>notify('Copy was unavailable'));}}><Copy aria-hidden="true"/>Copy summary</Button>}
+   {v12On()&&<V12GoalEntry label="Log focus time"/>}
   </section>
   {open.length>0&&<section aria-label="Things to revisit"><h2 className="v7-learn-h2">Things to revisit</h2>
    <ul className="v7-learn-list">{open.map(item=><li key={item.id} className="v7-learn-card v7-learn-revisit">

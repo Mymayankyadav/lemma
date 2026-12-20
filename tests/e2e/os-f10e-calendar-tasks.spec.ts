@@ -1,0 +1,42 @@
+import {test,expect} from '@playwright/test';
+import {setBetaTesting} from './helpers/beta';
+
+test.use({locale:'en-IN',timezoneId:'Asia/Kolkata',viewport:{width:390,height:844},reducedMotion:'reduce'});
+
+test('OS-F10E Calendar owns Tasks and remembers the selected view',async({page})=>{
+ await page.clock.setFixedTime(new Date('2026-11-09T10:15:00+05:30'));
+ await setBetaTesting(page);
+ await page.goto('/lemma/?demo=first-use&flags=v7Shell,v6Shell,v8Look,v12Look#/calendar?view=day&date=2026-11-09');
+ const controls=page.getByRole('toolbar',{name:'Calendar controls'});
+ await expect(controls).toBeVisible();
+ await expect(page.getByRole('navigation',{name:'Calendar sections'})).toHaveCount(0);
+ await expect(controls.getByRole('button',{name:'Go to today'})).toHaveCount(0);
+ await controls.getByRole('button',{name:'Next day'}).click();
+ await expect(controls.getByRole('button',{name:'Go to today'})).toBeVisible();
+ await page.getByRole('button',{name:'Calendar actions'}).click();
+ await page.getByRole('menuitem',{name:'3 days',exact:true}).click();
+ await expect(page).toHaveURL(/span=3/);
+ await expect(page.getByRole('region',{name:'Week time grid'})).toBeVisible();
+ await page.getByRole('button',{name:'Calendar actions'}).click();
+ await page.getByRole('menuitem',{name:'Tasks',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Tasks',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Back to Calendar'})).toBeVisible();
+ await expect(page.getByRole('navigation',{name:'Calendar sections'})).toHaveCount(0);
+ await expect(page.getByRole('searchbox',{name:'Search tasks'})).toBeVisible();
+ const filter=page.getByRole('button',{name:'Filter tasks'});
+ await expect(filter.locator('[data-filter-active]')).toHaveCount(0);
+ await filter.click();
+ const sheet=page.getByRole('dialog',{name:'Task filters'});
+ await expect(sheet.getByRole('checkbox',{name:'To do',exact:true})).toBeChecked();
+ await expect(sheet.getByRole('checkbox',{name:'Doing',exact:true})).toBeChecked();
+ await expect(sheet.getByRole('checkbox',{name:'Done',exact:true})).not.toBeChecked();
+ await sheet.getByRole('checkbox',{name:'Done',exact:true}).check();
+ await expect(sheet.getByRole('checkbox',{name:'Done',exact:true})).toBeChecked();
+ await sheet.getByRole('button',{name:'Reset',exact:true}).click();
+ await expect(sheet.getByRole('checkbox',{name:'Done',exact:true})).not.toBeChecked();
+ await sheet.getByRole('button',{name:'Close',exact:true}).click();
+ await page.getByRole('button',{name:'Back to Calendar'}).click();
+ await expect(page.getByRole('region',{name:'Week time grid'})).toBeVisible();
+ await page.getByRole('button',{name:'Calendar actions'}).click();
+ await expect(page.getByRole('menuitem',{name:'3 days',exact:true})).toContainText('Current view');
+});

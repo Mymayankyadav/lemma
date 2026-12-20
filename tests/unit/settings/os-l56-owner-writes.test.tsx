@@ -217,7 +217,7 @@ describe('OS-L56 Atlas settings writes', () => {
     expect(host.querySelector('form, input[type="number"]')).toBeNull();
     expect(host.textContent).not.toContain('Save Atlas settings');
     const disclosures = [...host.querySelectorAll('.v7-disclosure-trigger')].map(trigger => trigger.textContent);
-    expect(disclosures).toEqual(['Decision details', 'Schedule details', 'Knowledge by area', 'Model health', 'Diagnostic key']);
+    expect(disclosures).toEqual(['Scheduling decision', 'Schedule details', 'Knowledge by area', 'Model health', 'Diagnostic key']);
   });
 
   it('does not dispatch the RPC if the account changes during authorization', async () => {

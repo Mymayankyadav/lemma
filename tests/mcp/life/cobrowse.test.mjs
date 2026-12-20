@@ -41,10 +41,26 @@ const profile = {
   recordDenial:async () => true,
 };
 
-function callRead(db, args, authorization) {
-  return serveLife(mcpRequest('tools/call',{name:'browser_read',arguments:args},authorization),{
-    ...profile,call:(actor,requestKey,_tool,input,abort) => readCobrowse(db,actor,requestKey,input,abort),
+async function callRead(db, args, authorization) {
+  // These fixtures exercise the existing durable read. Assert the new
+  // private routing probe is owner/session/key/operation-bound and a miss,
+  // then preserve all original durable RPC and storage assertions.
+  let probes = 0;
+  const response = await serveLife(mcpRequest('tools/call',{name:'browser_read',arguments:args},authorization),{
+    ...profile,call:(actor,requestKey,_tool,input,abort) => readCobrowse({...db,rpc(name,params) {
+      if (name !== 'private_companion_read') {
+        assert.equal(probes,1);
+        return db.rpc(name,params);
+      }
+      const {op,...p_args} = args;
+      assert.deepEqual(params,{p_owner:actor.owner,p_oauth_client:actor.client,p_auth_session:actor.session,
+        p_expires_at:actor.expiresAt,p_request_key:requestKey,p_op:op,p_args});
+      probes++;
+      return Promise.resolve({data:{miss:true},error:null});
+    }},actor,requestKey,input,abort),
   });
+  assert.equal(probes,response.status === 401 ? 0 : 1);
+  return response;
 }
 
 test('capture releases bounded JPEG as an MCP image only after the audit transaction commits', async () => {

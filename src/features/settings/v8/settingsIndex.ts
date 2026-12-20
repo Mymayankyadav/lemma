@@ -14,6 +14,7 @@ import type {useTutorInputPreferences} from '../../tutor/input/inputPreferences'
 import type {useWritingAidPreferences} from '../../tutor/writingAid/preferences';
 import {browserLinkLabels} from '../../mini/browserPreferences';
 import {browserLinksTitle, nativeBrowserSettingsTitle, type BrowserSettingsState} from '../browserSettings';
+import {moneyGrantSettingId} from '../../security/activeMoneyGrants';
 import {phoneStatus, type SecuritySnapshot} from '../../security/data';
 import {browserFillSettings, passwordFillSitePrefix, passwordFillSites} from '../../security/BrowserSafety';
 import type {RuleSnapshot} from '../../security/rules/model';
@@ -30,6 +31,8 @@ import {focusPresets, focusPresetSelected} from './SettingsPreferences';
 import {reminderQuietHours} from './reminderQuietHours';
 import {tutorConnectorStatus} from './TutorConnector';
 import {writingAidModeOptions, writingAidSurfaceAvailable, writingAidSurfaces} from './TutorInput';
+import {readShowArtwork} from '../../../ui/v12/Artwork';
+import {v12On} from '../../../ui/v12/flag';
 
 export const settingSections = {
   appearance: 'Appearance', tutor: 'Tutor', study: 'Study and review', planning: 'Planning', reminders: 'Reminders',
@@ -115,6 +118,7 @@ export type SettingsIndexContext = {
   writingPersonalization: boolean;
   style?: string;
   security?: {connections?: string; sites?: string; devices?: string; passkeys?: string; snapshot?: SecuritySnapshot;
+    moneyGrants?: readonly {id: string; label: string}[];
     siteRows?: readonly SiteAccessEntry[]; browserRules?: RuleSnapshot; tutorGrants?: readonly ScopedTutorGrant[]};
 };
 
@@ -175,7 +179,9 @@ function appearanceRows(ctx: SettingsIndexContext) {
     row('text-size', 'Text size', 'font scale zoom enlarge font accessibility readability', `${appearance.textSize}%`),
     row('reduce-motion', 'Reduce effects and motion', 'reduce animation motion movement blur glow', switchValue(effects.reduceEffects)),
     row('high-contrast', 'High contrast', 'increase contrast accessibility legibility', switchValue(appearance.highContrast)),
-    row('muted-background', 'Muted background', 'quiet grounds illustrations artwork wallpaper texture', switchValue(muted)),
+    ...(v12On()
+      ? [row('show-artwork', 'Show artwork', 'grounds pictures illustrations scenes empty states first use milestones', switchValue(readShowArtwork()), 'Grounds')]
+      : [row('muted-background', 'Muted background', 'quiet grounds illustrations artwork wallpaper texture', switchValue(muted))]),
     row('haptics', 'Haptics', 'vibration touch feedback', switchValue(effects.haptics), 'Sound and touch'),
     row('phase-chime', 'Phase chime', 'timer focus break bell sound', switchValue(effects.chime), 'Sound and touch'),
     row('sounds', 'Sounds', 'audio grades tick page turn day closing', switchValue(effects.sounds), 'Sound and touch'),
@@ -426,6 +432,10 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
     row('passkeys', 'Passkeys', `set up ${deviceProtection} remove ${deviceProtection} PIN screen lock fingerprint biometric authentication`, 'passkeys', security?.passkeys),
     row('blocked-for-ai', 'Blocked for AI', 'password codes PIN cards sensitive payments excluded', 'blocked'),
     ...(moneyChat ? [row('money-chat-grants', 'Money chat grants', 'money AI chat permissions scopes expiry disconnect', 'connections')] : []),
+    ...(moneyChat && mayReadRecords ? (security?.moneyGrants ?? []).map(grant =>
+      setting('security', moneyGrantSettingId(grant.id), grant.label, 'money chat grant permissions revoke', {
+        params: {view: 'connections'}, group: 'Money chat grants',
+      })) : []),
     ...(life ? [
       row('audit', 'Audit log', 'history access activity tools actions what Claude did', 'audit'),
       row('what-claude-saw', 'What Claude saw', 'audit AI history activity evidence', 'audit'),
@@ -502,15 +512,15 @@ function advancedRows(ctx: SettingsIndexContext) {
     row('beta-testing', 'Beta testing', 'experiments early access updates', switchValue(ctx.beta)),
     ...(ctx.osNavigation && ctx.beta ? [row('main-navigation', 'Main navigation layout', 'tabs dock option A B browser more',
       ctx.osNavigation === 'A' ? 'Life and Progress' : 'Browser and More')] : []),
-    row('diagnostics', 'Diagnostics', 'decision schedule algorithm health analyze', undefined, undefined, 'diagnostics'),
-    row('copy-diagnostics', 'Copy diagnostics', 'share information debug scheduling policy', undefined, 'Diagnostics', 'diagnostics'),
-    row('decision-details', 'Decision details', 'agenda schedule model algorithm policy', undefined, 'Diagnostics', 'diagnostics'),
-    row('schedule-details', 'Schedule details', 'plan calendar Today schedule', undefined, 'Diagnostics', 'diagnostics'),
+    row('diagnostics', 'Stats for nerds', 'diagnostics decision schedule algorithm health analyze', undefined, undefined, 'diagnostics'),
+    row('copy-diagnostics', 'Copy diagnostics', 'share information debug scheduling policy', undefined, 'Stats for nerds', 'diagnostics'),
+    row('decision-details', 'Scheduling decision', 'agenda schedule model algorithm policy', undefined, 'Stats for nerds', 'diagnostics'),
+    row('schedule-details', 'Schedule details', 'plan calendar Today schedule', undefined, 'Stats for nerds', 'diagnostics'),
     ...(ctx.atlas ? [
-      row('knowledge-by-area', 'Knowledge by area', 'Atlas mastery select execute transfer', undefined, 'Diagnostics', 'diagnostics'),
-      row('model-health', 'Model health', 'calibration track record predicted outcomes', undefined, 'Diagnostics', 'diagnostics'),
-      row('diagnostic-key', 'Diagnostic key', 'Atlas tests baseline calibration D1 D2 D3 D4 D5', undefined, 'Diagnostics › Model health', 'diagnostics'),
-      row('atlas-tuning', 'Atlas tuning', 'mastery adaptive parameters optimization', undefined, 'Diagnostics', 'diagnostics'),
+      row('knowledge-by-area', 'Knowledge by area', 'Atlas mastery select execute transfer', undefined, 'Stats for nerds', 'diagnostics'),
+      row('model-health', 'Model health', 'calibration track record predicted outcomes', undefined, 'Stats for nerds', 'diagnostics'),
+      row('diagnostic-key', 'Diagnostic key', 'Atlas tests baseline calibration D1 D2 D3 D4 D5', undefined, 'Stats for nerds › Model health', 'diagnostics'),
+      row('atlas-tuning', 'Atlas tuning', 'mastery adaptive parameters optimization', undefined, 'Stats for nerds', 'diagnostics'),
       ...atlasTuningRows.map(([key, id, label]) => row(id, label, 'Atlas adaptive tuning',
         ctx.atlasValues ? `${Math.round(ctx.atlasValues[key] * 1000) / 10}%` : undefined, 'Atlas tuning', 'diagnostics')),
       row('plan-first-minimum-minutes', 'Plan-first minimum minutes', 'Atlas adaptive tuning',

@@ -1,0 +1,421 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { CORE, INTEGRATION, FINAL_TITLE, fullCycle, integrationHistory, taskMessage } from '../core-route.mjs';
+import { checkRunners, runRound } from '../core-focused.mjs';
+import { focusPlan } from '../focused-plan.mjs';
+import { focusDigest, threeRounds, taskRounds, taskHistory, earlierFinals } from '../focused-proof.mjs';
+
+const head='a'.repeat(40), base='b'.repeat(40), number=2220;
+const body='Task: OS-L70 · Agent: lemma-1\nFocused tests: tests/unit/flags.test.ts, tests/unit/workflows/';
+const repo={id:1434114168,full_name:CORE};
+const ref=(ref,sha)=>({ref,repo:{...repo},sha});
+const time=n=>new Date(Date.UTC(2026,11,19,2,n)).toISOString();
+const board={'OS-L70':{repo:'lemma',lock:true,lane:'roadmap',done:false,scope:['src/**']}};
+const row=(name,a,b,conclusion='success')=>({name,started_at:time(a),completed_at:time(b),status:'completed',conclusion,
+  run_id:121,run_attempt:1,head_sha:head,steps:[]});
+function fixture(role='task'){
+  const final=role==='final';
+  const pr={number,body,title:final?FINAL_TITLE:'OS-L70 Workflow',user:{id:69465219,login:'Mymayankyadav'},
+    base:ref(final?'main':INTEGRATION,base),head:ref(final?INTEGRATION:'task/OS-L70',head),labels:[],state:'open',draft:false};
+  const run={id:121,run_attempt:1,head_sha:head,head_branch:pr.head.ref,event:'pull_request',
+    repository:repo,head_repository:repo,created_at:time(1),status:'completed',conclusion:'success',
+    workflow_id:final?406408827:123,path:'.github/workflows/'+(final?'pr-gate':'core-focused')+'.yml'};
+  const prefix=final?'core-final-focus / ':'';
+  const jobURL=id=>'https://github.com/'+CORE+'/actions/runs/121/job/'+id;
+  const plan={...row(prefix+'focus-plan',4,5),id:788,html_url:jobURL(788)};
+  const digest=focusDigest(number,pr.base.ref,head,body);
+  const slots=[1,2,3].map(n=>({
+    ...row(prefix+'core-focused-'+n,6,13),
+    id:788+n,html_url:jobURL(788+n),steps:[
+      {...row('Validate focused paths and runners',6,7),number:7},
+      {...row('Core '+role+' PR '+number+' at '+head+' plan '+digest+' slot '+n,8,12),number:8},
+      {...row('Every selected command exited',12,12),number:9},
+    ],
+  }));
+  const job=slots[0],rounds=slots.map(j=>j.steps[1]),jobs=[plan,...slots];
+  const checks=slots.map(j=>({...j,id:j.id+1000,details_url:j.html_url,app:{id:15368,slug:'github-actions'}}));
+  const check=checks[0];
+  const changes=row('changes',1,2);
+  changes.steps.push({name:`Full core integration PR ${number} at ${head}`,conclusion:'success'});
+  const suites=['smoke-e2e',...Array.from({length:16},(_,i)=>'e2e-affected-'+(i+1)+'-of-16'),
+    ...Array.from({length:4},(_,i)=>'ui-audit / chromium UI gates ('+(i+1)+'/4)')].map(name=>row(name,14,16));
+  const gate=row('fast-gate',17,18);
+  if(final)jobs.push(changes,row('typecheck-lint',2,3),row('unit-affected',2,3),row('sql',2,3),...suites,gate);
+  const many=async(path,key)=>{
+    if(key==='jobs'){assert.equal(path,'/actions/runs/121/attempts/1/jobs');return jobs;}
+    assert.equal(key,'workflow_runs');
+    assert.equal(path,(final?'/actions/runs':'/actions/workflows/core-focused.yml/runs')+'?head_sha='+head+'&event=pull_request');
+    return [run];
+  };
+  return {pr,role,number,head,body,board,run,plan,job,slots,rounds,jobs,check,checks,changes,suites,gate,many};
+}
+
+test('setup and command exit evidence distinguish a red run from unavailable tools or timeout',()=>{
+  const paths=['tests/unit/a.test.ts','tests/mcp/a.test.mjs','tests/mcp/sql/a.mjs','tests/mcp/a.test.ts','tests/e2e/a.spec.ts'];
+  const calls=[];
+  checkRunners(paths,(exe,args)=>calls.push([exe,...args]));
+  assert.equal(calls.length,5);assert.deepEqual(calls[3],['deno','--version']);
+  assert.throws(()=>checkRunners(paths,()=>{throw Error('unavailable');}),/unavailable/);
+  for(const result of [{status:1},{status:2},{status:null,error:Error('unavailable')},{status:null,signal:'SIGTERM'}]) {
+    let exited=0, attempts=0;
+    assert.throws(()=>runRound(paths,(_exe,_args,opts)=>{
+      assert.equal(opts.env.GITHUB_OUTPUT,undefined);
+      attempts++;
+      return attempts===2 ? result : {status:0};
+    },()=>exited++),/Failed focused/);
+    assert.equal(attempts,5);assert.equal(exited,result.status===1?1:0);
+  }
+  for(const fn of [c=>c.job.steps[0].conclusion='failure',c=>c.job.steps.at(-1).conclusion='skipped',
+      c=>c.job.steps.at(-1).number=8,c=>c.job.steps[0].completed_at=time(9),
+      c=>c.job.steps.at(-1).started_at=time(11),c=>c.job.steps.shift()]){
+    const c=failed();fn(c);assert.equal(threeRounds({...c,role:'final'}),null,String(fn));
+  }
+});
+
+test('both live planners bind ordered selectors, never require Ready before initial test execution',()=>{
+  for (const role of ['task','final']) {
+    const c=fixture(role), proof=focusPlan(c);
+    assert.deepEqual(proof.paths,['tests/unit/flags.test.ts','tests/unit/workflows/']);
+    assert.equal(proof.digest,focusDigest(number,c.pr.base.ref,head,body));
+    for(const fn of [p=>p.head.sha=base,p=>p.user.id++,p=>p.base.repo.id++,p=>p.draft=true,
+      p=>p.state='closed',p=>p.labels.push({name:'hold'}),p=>p.body='Task: OS-L70 · Agent: lemma-1',
+      p=>p.base.ref='task/OS-L69']) {
+      const x=fixture(role);fn(x.pr);assert.throws(()=>focusPlan(x));
+    }
+  }
+});
+test('the exact three distinct successful rounds on this head and this attempt are required',()=>{
+  for(const role of ['task','final']){
+    assert.equal(threeRounds(fixture(role)).state,'green');
+    for(const fn of [
+      c=>c.head=base,c=>c.body=body+', tests/unit/other.test.ts',c=>c.headAt=Date.parse(time(7)),
+      c=>c.cutoff=Date.parse(time(11)),c=>c.job.steps.pop(),c=>c.job.steps.reverse(),
+      c=>c.job.steps.push({...c.rounds[0]}),c=>c.rounds[1].name=c.rounds[0].name,
+      c=>c.rounds[2].started_at=time(6),c=>c.rounds[1].conclusion='skipped',
+      c=>c.plan.status='queued',c=>c.plan.run_attempt=2,c=>c.jobs.push({...c.plan}),
+      c=>c.job.head_sha=base,c=>c.job.run_id=122,c=>c.job.status='in_progress',
+      c=>c.job.conclusion='failure',c=>c.job.name='core-preview',c=>c.rounds[0].conclusion='failure',
+    ]){
+      const c=fixture(role);fn(c);assert.equal(threeRounds(c),null,String(fn));
+    }
+  }
+});
+const taskCheck=c=>taskRounds(c.pr,c.checks,Date.parse(time(0)),Date.parse(time(20)),c.many);
+test('the merge check requires the real task workflow and Actions check with the same job URL',async()=>{
+  assert.equal(await taskCheck(fixture()),true);
+  for(const fn of [
+    c=>c.check.app.id++,c=>c.check.name='core-preview',c=>c.check.status='queued',c=>c.check.details_url+='/x',
+    c=>c.run.head_branch='task/OS-L71',c=>c.run.event='workflow_dispatch',c=>c.run.conclusion='failure',
+    c=>c.run.head_repository={...repo,id:111},c=>c.run.path='.github/workflows/core-preview.yml',
+    c=>c.pr.body=body+', tests/unit/additional.test.ts',c=>c.rounds[2].conclusion='cancelled'
+  ]) {
+    const c=fixture();fn(c);assert.equal(await taskCheck(c),false,String(fn));
+  }
+  const c=fixture();
+  assert.equal(await taskRounds(c.pr,[...c.checks,{...c.check,status:'queued',started_at:null}],0,Infinity,c.many),false);
+  assert.equal(await taskRounds(c.pr,c.checks,0,Date.parse(time(7)),c.many),false);
+});
+test('reversed timestamps, mismatched job URLs and nonascending step numbers carry no credit',async()=>{
+  for(const fn of [
+    c=>c.check.completed_at=time(5),c=>c.check.started_at=time(14),c=>c.run.created_at=time(16),
+    c=>c.job.id++,c=>c.job.id=undefined,c=>c.rounds[0].number=0,c=>c.rounds[1].number=7,
+    c=>c.job.steps.reverse().forEach((s,i)=>s.number=i+1),c=>c.job.steps.forEach((s,i)=>s.number=9-i),
+    c=>c.check.details_url=c.job.html_url='https://github.com/'+CORE+'/actions/runs/121/job/999',
+    c=>c.check.details_url=c.job.html_url='https://github.com/other/repo/actions/runs/121/job/789'
+  ]){
+    const c=fixture();fn(c);assert.equal(await taskCheck(c),false,String(fn));
+  }
+  const c=fixture();c.check.started_at=time(5);c.check.completed_at=time(14);
+  assert.equal(await taskCheck(c),true);
+});
+const full=c=>fullCycle(number,head,c.many,{body:c.pr.body});
+function failed(){
+  const c=fixture('final');
+  c.run.conclusion=c.rounds[1].conclusion=c.slots[1].conclusion=c.gate.conclusion='failure';
+  for(const s of c.suites)s.conclusion='skipped';
+  return c;
+}
+test('full integration cannot start until three passes and still requires every full-suite job',async()=>{
+  assert.equal(await full(fixture('final')),'green');
+  for(const fn of [c=>c.suites[2].started_at=time(9),c=>c.suites[1].conclusion='skipped',
+      c=>c.plan.conclusion='failure',c=>c.changes.steps=[],c=>c.job.steps.pop(),
+      c=>c.pr.body=body+', tests/unit/later.test.ts',c=>c.jobs.pop()]) {
+    const c=fixture('final');fn(c);assert.equal(await full(c),null,String(fn));
+  }
+  const c=fixture('final');c.run.conclusion=c.suites[5].conclusion=c.gate.conclusion='failure';
+  assert.equal(await full(c),'red');
+});
+test('a failed focused chain never permits a repair, even with a complete preflight',async()=>{
+  const red=failed();
+  assert.equal(threeRounds({...red,role:'final'}).state,'red');
+  assert.equal(await full(red),null);
+  assert.equal(await fullCycle(number,head,red.many,{}),null);
+  for(const job of red.suites)job.conclusion='success';
+  assert.equal(await full(red),null);
+  assert.equal(await fullCycle(number,head,red.many,{}),null);
+  for(const fn of [
+    c=>c.rounds[2].conclusion='cancelled',c=>c.rounds[0].status='queued',c=>c.rounds[1].conclusion='success',
+    c=>c.plan.conclusion='failure',c=>c.rounds[1].name='other',c=>c.rounds[2].name=c.rounds[0].name,
+    c=>c.job.steps.pop(),c=>c.run.conclusion='cancelled',c=>c.suites[0].conclusion='failure',
+    c=>c.changes.steps=[],c=>c.gate.conclusion='success',c=>c.job.head_sha=base,
+    c=>c.jobs.find(j=>j.name==='sql').conclusion='failure'
+  ]) {
+    const c=failed();fn(c);assert.equal(await full(c),null,String(fn));
+  }
+  const c=fixture('final');
+  c.suites[2].conclusion=c.run.conclusion=c.gate.conclusion='failure';
+  c.pr.body='another head now owns this integration PR';
+  assert.equal(await full(c),null);
+  assert.equal(await fullCycle(number,head,c.many,{}),'red');
+  c.rounds[2].name=c.rounds[2].name.replace(/plan \w+ /,'plan '+'b'.repeat(64)+' ');
+  assert.equal(await fullCycle(number,head,c.many,{}),null);
+});
+test('completed preflight failures preserve the remaining diagnostics and can only end red',async()=>{
+  const checks=[
+    ['typecheck-lint','Check core CI planning and proof rules'],
+    ['typecheck-lint','Run npx tsc -b'],
+    ['typecheck-lint','Build the full integration'],
+    ['typecheck-lint','Run node scripts/ci/lint.mjs'],
+    ['typecheck-lint','Block v7 token, contrast and colour-blind regressions'],
+    ['unit-affected','Unit tests (everything, shared code changed)'],
+    ['sql','SQL tests (all blocking scripts; the timing check notif1b-stress runs in perf-report)']
+  ];
+  for(const [name,stepName] of checks) {
+    const c=fixture('final'), pre=c.jobs.find(j=>j.name===name);
+    pre.conclusion=c.run.conclusion=c.gate.conclusion='failure';
+    pre.steps=[row(stepName,2,3,'failure')];
+    assert.equal(await full(c),'red',name);
+    c.suites[0].conclusion='skipped';assert.equal(await full(c),null);
+    c.suites[0].conclusion='success';pre.conclusion='cancelled';assert.equal(await full(c),null);
+    pre.conclusion='skipped';assert.equal(await full(c),null);
+    pre.conclusion='failure';pre.completed_at=time(8);assert.equal(await full(c),null);
+    const red=failed(), job=red.jobs.find(j=>j.name===name);
+    job.conclusion='failure';job.steps=[row(stepName,2,3,'failure')];
+    assert.equal(await full(red),null);
+    job.steps[0].name='Run npm ci';assert.equal(await full(red),null);
+    job.steps[0].name=stepName;job.steps[0].status='in_progress';assert.equal(await full(red),null);
+    job.steps[0].status='completed';job.steps[0].completed_at=time(4);assert.equal(await full(red),null);
+    job.steps[0].completed_at=time(3);job.steps.push(row('Run npm ci',2,3,'failure'));
+    assert.equal(await full(red),null);
+    job.steps.pop();job.conclusion='timed_out';assert.equal(await full(red),null);
+  }
+});
+test('only a valid changes plan and terminal noncancelled checks start the final focus job',()=>{
+  const gate=readFileSync('.github/workflows/pr-gate.yml','utf8');
+  const start=gate.split('  core-final-focus:')[1].split('    permissions:')[0];
+  assert.match(start,/always\(\) && !cancelled\(\)/);
+  assert.match(start,/needs.changes.result == 'success'/);
+  assert.match(start,/needs.changes.outputs.final == 'true'/);
+  for(const name of ['unit-affected','typecheck-lint','sql'])
+    assert.ok(start.includes("(needs."+name+".result == 'success' || needs."+name+".result == 'failure')"));
+});
+test('workflow keeps pre-Ready execution separate from landing and delays each full e2e job',()=>{
+  const read=path=>readFileSync(path,'utf8');
+  const wf=read('.github/workflows/core-focused.yml'), gate=read('.github/workflows/pr-gate.yml');
+  assert.match(read('.github/workflows/review-merge.yml'),/workflows: .*'Core focused runs'/);
+  assert.equal(wf.match(/run: node scripts\/ci\/core-focused.mjs/g).length,2);
+  assert.match(wf,/steps.selected.outputs.exited == 'true'/);
+  assert.match(wf,/fail-fast: false\s+matrix:\s+slot: \[1, 2, 3\]/);
+  assert.match(wf,/name: core-focused-\$\{\{ matrix.slot \}\}/);
+  assert.match(wf,/cancel-in-progress: false/);
+  assert.match(wf,/timeout-minutes: 45/);
+  assert.match(gate,/cancel-in-progress: .*?!\(github.head_ref == 'integration\/lemma'/);
+  assert.match(gate,/node --test scripts\/ci\/test\/\*.mjs/);
+  assert.match(wf,/FOCUS_PREPARE: 'true'/);
+  assert.equal(wf.match(/steps.prepared.outcome == 'success'/g).length,1);
+  assert.doesNotMatch(wf,/['"]ready['"]|: write|secrets\.|workflow_dispatch|pull_request_target/);
+  assert.match(wf,/branches: \['integration\/lemma'\]/);
+  assert.equal(gate.match(/needs.core-final-focus.result == 'success'/g).length,3);
+  assert.match(gate,/\["unit-affected","sql","core-final-focus"\]/);
+  assert.match(read('scripts/ci/approve.mjs'),/!await taskRounds\(pr,runs,headAt\)/);
+  assert.match(read('scripts/ci/core-route.mjs'),/await taskRounds\(task,checks,headAt,merged,many\)/);
+});
+
+test('historical task replay requires the original passes after sync and a genuine full cycle before repair',async()=>{
+  const initial='9eb4b755f5a8640288a8ea8cc6372d7c336fddaf', squash='c'.repeat(40), blob='d'.repeat(40);
+  const f=fixture(), owner={...f.pr.user,type:'User'};
+  const merged={...f.pr,commits:1,changed_files:1,merged_at:time(20),merged_by:owner,
+    state:'closed',merged:true,merge_commit_sha:squash};
+  const task='OS-L70', path='src/workflows/changed.ts';
+  const final={user:owner,state:'open',title:FINAL_TITLE,commits:1,number:2221,head:ref(INTEGRATION,squash),base:ref('main',base)};
+  const repaired='e'.repeat(40), changedBlob='f'.repeat(40);
+  const entry=path=>({type:'blob',mode:'100644',sha:blob,path});
+  const markers=[entry('scripts/ci/core-route.mjs'),entry('scripts/ci/focused-proof.mjs')];
+  const checks=['scope','fast-gate'].map(name=>({...f.check,name}));
+  const routes={
+    '/pulls?state=open&base=main&head=Mymayankyadav%3Aintegration%2Flemma':[final],
+    '/pulls?state=closed&base=integration%2Flemma':[merged],
+    '/pulls/2221/commits':[{sha:squash,parents:[{sha:base}],commit:{verification:{verified:true},committer:{name:'GitHub'},
+      message:f.pr.title+' (#2220)\n\n'+taskMessage(task,body)}}],
+    '/pulls/2220':merged,
+    '/pulls/2220/files':[{filename:path,status:'added',sha:blob}],
+    '/pulls/2220/commits':[{sha:head,commit:{message:'Agent: lemma-1'}}],
+    '/issues/2220/comments':[{id:1,body:'Ready · Head: '+head+'\nAgent: lemma-2',
+      created_at:time(16),updated_at:time(16),author_association:'OWNER'}],
+    ['/commits/'+head]:{sha:head,commit:{committer:{date:time(0)}}},
+    ['/commits/'+head+'/check-runs?filter=all']:checks,
+    [`/compare/${initial}...${base}?per_page=1`]:{status:'ahead',behind_by:0,base_commit:{sha:initial},merge_base_commit:{sha:initial}},
+  };
+  const read=async (key,name)=>{
+    if(key.startsWith('/actions/runs?head_sha='+squash))return [parent.run];
+    if(key==='/actions/runs/'+parent.run.id+'/attempts/1/jobs')return parent.jobs;
+    if(key.startsWith('/actions/'))return f.many(key,name);
+    if(key.startsWith('/git/commits/')){const sha=key.split('/').at(-1);return {sha,tree:{sha}};}
+    if(key.startsWith('/git/trees/')){
+      const sha=key.split('/').at(-1).slice(0,40);
+      const file=sha===repaired?{...entry(path),sha:changedBlob}:entry(path);
+      return {sha,truncated:false,tree:sha===base?markers:[...markers,file]};
+    }
+    assert.ok(key in routes,key);return routes[key];
+  };
+  const parent=failed();
+  parent.run.head_sha=squash;
+  parent.run.id=122;
+  for(const j of parent.jobs){
+    j.head_sha=squash;
+    j.run_id=parent.run.id;
+    if(j.html_url)j.html_url=j.html_url.replace('/runs/121/','/runs/122/');
+  }
+  for(const [i,s] of parent.rounds.entries()){
+    s.name='Core final PR 2221 at '+squash+' plan '+focusDigest(2221,'main',squash,body)+' slot '+(i+1);
+  }
+  parent.changes.steps[0].name='Full core integration PR 2221 at '+squash;
+  const replay=()=>integrationHistory(final,{[task]:{...board[task],done:true,scope_open:false}},async()=>{},['scripts/ci/**'],read,read);
+  await assert.rejects(replay(),/Missing original three/);
+  checks.push(...f.checks);
+  assert.deepEqual((await replay()).ids,[task]);
+  f.rounds[2].conclusion='failure';
+  await assert.rejects(replay(),/Missing original three/);
+  f.rounds[2].conclusion='success';
+  const repair={sha:repaired,parents:[{sha:squash}],commit:{message:'Fix tested task\n\nAgent: chat-912454#wnmf'}};
+  routes['/commits/'+repaired]={...repair,files:[{filename:path,status:'modified',sha:changedBlob}]};
+  routes['/pulls/2221/commits'].push(repair);
+  final.head.sha=repair.sha;
+  final.commits=2;
+  // The failed focus is real. A withheld full run cannot authorize the repair.
+  assert.equal(threeRounds({...parent,role:'final',number:2221,head:squash}).state,'red');
+  await assert.rejects(replay(),/a completed full cycle on its parent/);
+  parent.rounds[1].conclusion=parent.slots[1].conclusion='success';
+  await assert.rejects(replay(),/a completed full cycle on its parent/);
+  for(const suite of parent.suites)suite.conclusion='success';
+  parent.suites[1].conclusion='failure';
+  assert.deepEqual((await replay()).ids,[task]);
+  routes['/pulls/2221/commits'].pop();
+  final.head.sha=squash;
+  final.commits=1;
+  f.rounds[2].conclusion='failure';
+  markers.pop();
+  assert.deepEqual((await replay()).ids,[task]);
+});
+
+test('each runner starts after the plan, independent of the other two completion times',async()=>{
+  for(const order of [[1,2,3],[2,1,3],[3,1,2],[1,3,2],[2,3,1],[3,2,1]]){
+    const c=fixture();
+    for(const [i,n] of order.entries()){
+      c.slots[n-1].completed_at=c.checks[n-1].completed_at=time(13+i);
+    }
+    c.jobs.splice(1,3,...order.map(n=>c.slots[n-1]));
+    c.checks.reverse();
+    assert.equal(await taskCheck(c),true);
+    assert.equal(threeRounds(c).end,Date.parse(time(15)));
+  }
+  for(const change of [
+    c=>c.jobs.splice(2,1),c=>c.jobs.push({...c.job}),c=>c.slots[1].name=c.slots[2].name,
+    c=>c.slots[1].id=c.slots[2].id,c=>c.slots[1].html_url=c.slots[2].html_url,
+    c=>c.checks[1].details_url=c.checks[2].details_url,c=>c.checks[1].id=c.checks[2].id,
+    c=>c.job.check_run_url='https://api.github.com/repos/'+CORE+'/check-runs/12345',
+    c=>c.run.run_attempt=2,c=>c.slots[2].run_attempt=2,c=>c.slots[2].started_at=time(2),
+    c=>c.slots[2].conclusion='timed_out',c=>c.slots[2].steps[2].status='queued',
+    c=>c.slots[2].steps.push(row('Post checkout',12,13,'failure')),
+    c=>c.slots[2].steps.push({...c.rounds[2]}),c=>c.jobs.push({...c.job,name:'core-focused-4'}),
+    c=>c.checks.push({...c.check,name:'core-focused-4'}),c=>c.plan.html_url=c.job.html_url,
+    c=>c.run.repository={...repo,id:1},c=>c.checks[1].app.slug='non-actions',
+    c=>c.checks[2].started_at=null,c=>c.slots[1].completed_at=null,
+    c=>c.pr.base.ref='task/OS-L69',c=>c.pr.body=body.replace(', ',',  '),
+  ]){
+    const c=fixture();change(c);assert.equal(await taskCheck(c),false,String(change));
+  }
+});
+
+function prior(c,selection=body.replace(', ',',  ')){
+  const old=fixture(c.role);
+  old.run.id=120;
+  const key=focusDigest(number,old.pr.base.ref,head,selection);
+  for(const j of old.jobs) {
+    j.run_id=120;
+    if(!j.html_url) continue;
+    j.id+=100;
+    j.html_url='https://github.com/'+CORE+'/actions/runs/120/job/'+j.id;
+  }
+  old.rounds.forEach((s,i)=>s.name='Core '+c.role+' PR '+number+' at '+head+' plan '+key+' slot '+(i+1));
+  old.checks.forEach((check,i)=>{
+    check.id+=100;
+    check.details_url=old.slots[i].html_url;
+  });
+  c.checks.push(...old.checks);
+  c.many=async (path,key)=>{
+    if(key==='workflow_runs')return [c.run,old.run];
+    if(path==='/actions/runs/120/attempts/1/jobs')return old.jobs;
+    assert.equal(path,'/actions/runs/121/attempts/1/jobs');
+    return c.jobs;
+  };
+  return old;
+}
+
+test('same-head selection changes keep previous failures and incomplete slots visible',async()=>{
+  const c=fixture();
+  assert.equal(await taskCheck(c),true);
+  const key=focusDigest(number,INTEGRATION,head,body);
+  assert.equal(focusDigest(number,INTEGRATION,head,body+'\nNotes revised'),key);
+  assert.notEqual(focusDigest(number,INTEGRATION,head,body.replace(', ',',  ')),key);
+  assert.notEqual(focusDigest(number,INTEGRATION,head,body+', tests/unit/flags.test.ts'),key);
+  assert.equal((await taskHistory(c.pr,c.checks,0,Infinity,c.many,122)).latest.key,key);
+  prior(c);
+  assert.equal(await taskCheck(c),true);
+  c.pr.body=body.replace(', ',',  ');
+  assert.equal(await taskCheck(c),false);
+  for(const change of [
+    old=>old.run.status='in_progress',old=>old.run.conclusion='cancelled',old=>old.run.run_attempt=2,
+    old=>old.jobs.pop(),old=>old.rounds[1].name='missing',old=>old.slots[1].status='in_progress',
+    old=>old.checks[1].status='queued',old=>old.checks[0].details_url+='/changed',
+    old=>old.checks[2].conclusion=old.slots[2].conclusion=old.rounds[2].conclusion=old.run.conclusion='failure',
+  ]){
+    const next=fixture();change(prior(next));assert.equal(await taskCheck(next),false,String(change));
+  }
+  const lost=fixture();prior(lost);
+  lost.many=async (path,key)=>{
+    if(key==='workflow_runs')return [lost.run];
+    return lost.jobs;
+  };
+  assert.equal(await taskCheck(lost),false);
+});
+
+test('skipped duplicate event cannot supply evidence and cannot discard an older success',async()=>{
+  const c=fixture(),old=prior(c,body);
+  c.checks.splice(0,3);
+  c.slots.forEach(j=>j.conclusion='skipped');
+  assert.equal(await taskCheck(c),true);
+  old.rounds[0].conclusion='failure';
+  assert.equal(await taskCheck(c),false);
+  const empty=fixture();
+  empty.slots.forEach(j=>j.conclusion='skipped');
+  empty.checks.length=0;
+  assert.equal(await taskCheck(empty),false);
+});
+
+test('a second final integration cannot erase an earlier failure or bypass an unfinished cohort',async()=>{
+  const c=fixture('final');
+  prior(c);
+  assert.equal(await full(c),'green');
+  for(const change of [
+    old=>old.run.conclusion='failure',old=>old.run.status='in_progress',old=>old.run.run_attempt=2,
+    old=>old.rounds[0].conclusion='failure',old=>old.job.steps.pop(),old=>old.plan.conclusion='cancelled',
+    old=>old.slots[1].status='queued',old=>old.run.path='.github/workflows/core-preview.yml',
+  ]){
+    const latest=fixture('final'),old=prior(latest);
+    change(old);
+    assert.equal(await earlierFinals(number,head,[old.run],latest.run.id,latest.many),false);
+    assert.equal(await full(latest),null,String(change));
+  }
+});

@@ -11,7 +11,7 @@ const {from, query} = vi.hoisted(() => {
 });
 vi.mock('../../src/data/live/client', () => ({liveClient: () => ({from})}));
 
-import {LIFE_PAGE_SIZE, acceptMailFilter, daysFrom, getLifeReviewQueue, isCalendarItem, listActivity, listMail, listNeedsReview} from '../../src/data/life/feed';
+import {LIFE_PAGE_SIZE, acceptMailFilter, daysFrom, getLifeReviewQueue, isCalendarItem, listActivity, listMail, listNeedsReview, mailRuleKind} from '../../src/data/life/feed';
 
 describe('Life feed adapters', () => {
   it('keeps pending Memory visible behind captures and counts the full queues independently of their windows', async () => {
@@ -84,6 +84,22 @@ describe('Life feed adapters', () => {
     }
     query.range.mockResolvedValue({data: null, error: {message: 'provider details'}});
     await expect(listMail(false, 'All', 0)).rejects.toThrow('Mail could not be loaded.');
+  });
+
+  it('intersects rule tags, unread and search before taking a mail page', async () => {
+    query.range.mockResolvedValue({data: [{id: 'order', subject: 'Parcel order', mail_kind: 'order',
+      unread: true, activity_id: null}], error: null});
+    const [order] = await listMail(false, 'Unread', LIFE_PAGE_SIZE, true, 'parcel', ['order', 'seminar']);
+    expect(mailRuleKind(order)).toBe('order');
+    expect(from).toHaveBeenLastCalledWith('life_mail_triage_v');
+    expect(query.in).toHaveBeenLastCalledWith('mail_kind', ['order', 'seminar']);
+    expect(query.eq).toHaveBeenLastCalledWith('unread', true);
+    expect(query.ilike).toHaveBeenLastCalledWith('search_text', '%parcel%');
+    expect(query.range).toHaveBeenLastCalledWith(30, 60);
+    expect(query.in.mock.invocationCallOrder.at(-1)!).toBeLessThan(query.range.mock.invocationCallOrder.at(-1)!);
+    const demo = await listMail(true, 'Unread', 0, true, '', ['deadline', 'delivery']);
+    expect(demo.map(mailRuleKind)).toEqual(['deadline', 'delivery']);
+    expect(await listMail(true, 'All', 0, true, '', ['order'])).toEqual([]);
   });
 
   it('keeps mail without linked activity visible while respecting importance and source filters', async () => {

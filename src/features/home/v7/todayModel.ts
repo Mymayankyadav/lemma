@@ -90,3 +90,10 @@ export function minutesLabel(minutes:number):string{
  const m=Math.max(0,Math.round(minutes)),h=Math.floor(m/60),r=m%60;
  return h?h+' h'+(r?' '+r+' min':''):r+' min';
 }
+
+/** The screen waits for every required initial layout input, not just the day query. */
+export function todayLayoutStatus(input:{hasHome:boolean;hasDay:boolean;settingsPending:boolean;focusPending:boolean;unavailable:boolean;reviewPending?:boolean;reviewFailed?:boolean}):'loading'|'ready'|'error'{
+ if(input.reviewFailed)return 'error';
+ if(!input.hasHome||!input.hasDay||input.settingsPending||input.focusPending||input.reviewPending)return input.unavailable?'error':'loading';
+ return 'ready';
+}

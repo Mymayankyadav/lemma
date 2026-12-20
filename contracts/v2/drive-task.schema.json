@@ -1,0 +1,320 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/drive-task.schema.json",
+  "title": "DriveTaskRecords",
+  "oneOf": [
+    {
+      "title": "DriveTaskRecord",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "task"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "goal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "public_brief": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "goal_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "state": {
+          "title": "DriveTaskState",
+          "type": "string",
+          "enum": [
+            "planning",
+            "active",
+            "paused",
+            "closed"
+          ]
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "retention_until": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "closed_reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "title",
+        "goal",
+        "goal_revision",
+        "state",
+        "generation",
+        "retention_until"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "DriveTaskParticipantRecord",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "participant"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "task": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "role": {
+          "title": "DriveParticipantRole",
+          "type": "string",
+          "enum": [
+            "main",
+            "reviewer",
+            "workspace",
+            "security",
+            "worker"
+          ]
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "reports_to": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "host_capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "maxItems": 32
+        },
+        "state": {
+          "title": "DriveParticipantState",
+          "type": "string",
+          "enum": [
+            "requested",
+            "active",
+            "revoked",
+            "closed",
+            "expired"
+          ]
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "joined": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ended": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "task",
+        "role",
+        "display_name",
+        "host_capabilities",
+        "state",
+        "epoch"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "DriveTaskGrantRecord",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "grant"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "task": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "participant": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "resource": {
+          "title": "DriveGrantResource",
+          "type": "string",
+          "enum": [
+            "file",
+            "site",
+            "case"
+          ]
+        },
+        "resource_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "access": {
+          "title": "DriveGrantAccess",
+          "type": "string",
+          "enum": [
+            "read",
+            "upload",
+            "offer",
+            "read_page"
+          ]
+        },
+        "expires": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "revoked": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "task",
+        "participant",
+        "resource",
+        "resource_ref",
+        "access",
+        "expires",
+        "generation"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "DriveTaskFileVersionRecord",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "file_version"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "task": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "file": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20971520
+        },
+        "mime": {
+          "type": "string",
+          "pattern": "^(application/pdf|image/jpeg|image/png|image/webp|text/plain)$"
+        },
+        "purpose": {
+          "title": "DriveFilePurpose",
+          "type": "string",
+          "enum": [
+            "source",
+            "derived",
+            "checkpoint",
+            "export"
+          ]
+        },
+        "staged": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "admitted": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "admitted_by": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "expires": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deleted": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "delete_attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "task",
+        "file",
+        "name",
+        "version",
+        "sha256",
+        "size",
+        "mime",
+        "purpose",
+        "staged",
+        "expires",
+        "delete_attempts"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

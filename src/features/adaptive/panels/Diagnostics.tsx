@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {Link} from 'react-router';
 import {ProficiencyValue} from '../../../ui/v7/AtlasValues';
-import {TodayScheduler} from '../Views';
+import {StudyModelDetailsContent} from './LearningDetails';
 import {useAgenda} from '../../../data/adaptive/agenda-api';
 import {useAtlasModel,useRefreshAtlas,updateAtlasSettings} from '../../../data/adaptive/atlas-api';
 import {ATLAS_DEFAULTS} from '../../../../supabase/functions/_shared/adaptive/policy';
@@ -41,7 +41,7 @@ export function Diagnostics() {
     }
   }
   return <div className="v7-settings-body" data-v7-diagnostics="">
-    <Disclosure label="Decision details" defaultOpen>
+    <Disclosure label="Scheduling decision" defaultOpen>
       {decision ? <dl>
         <dt>Algorithm</dt><dd>{decision.requested}</dd>
         <dt>Policy version</dt><dd>{decision.policyVersion}</dd>
@@ -51,7 +51,7 @@ export function Diagnostics() {
         {agenda.query.data?.practice?.status==='available'&&<><dt>Practice estimate</dt><dd>{Math.round((agenda.query.data.practice.forecast?.probability??agenda.query.data.practice.native)*100)}%</dd></>}
       </dl> : <p>No decision yet.</p>}
     </Disclosure>
-    <Disclosure label="Schedule details"><TodayScheduler/></Disclosure>
+    <Disclosure label="Schedule details" mountWhenOpen><StudyModelDetailsContent/></Disclosure>
     {isFlagOn('atlasV3') && <>
       <Disclosure label="Knowledge by area">
        <div className="v7-atlas-scroll"><table><thead><tr><th>Area</th>{['Knowledge','Select','Execute','Transfer'].map(label=><th key={label}>{label}</th>)}</tr></thead>

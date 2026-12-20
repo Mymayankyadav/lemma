@@ -1,3 +1,4 @@
+import {decodeScreenshot,storeBrowserScreenshot,validScreenshotPayload} from './browser-screenshot.ts';
 import {queuedApprovalFrame,checkedApprovalEvidence} from './browser-approval.ts';
 import {isBrowserPaymentCompletion,isBrowserSafetyResult} from './browser-wire.ts';
 import {verifyPhoneResult} from './life-device-result.ts';
@@ -54,6 +55,14 @@ export async function storeSignedPhoneResult(db: LifeDatabase, caller: OwnerSess
     if (!verified) return 400;
     let payload = verified.payload;
     let storeRpc = payment ? 'life_browser_record_payment' : 'life_record_phone_result';
+    if (wire.protocol_version === 3) storeRpc = 'life_record_browser_v3_result';
+    if (payload.kind === 'screenshot') {
+      if (!isObject(authority.command) || typeof authority.command.session_id !== 'string' ||
+          !validScreenshotPayload(payload) || !decodeScreenshot(payload,wire.image_base64)) return 400;
+      if (!('storage' in db) || !await storeBrowserScreenshot(db as LifeDatabase & Parameters<typeof storeBrowserScreenshot>[0],
+        caller.p_owner,authority.command.session_id,wire.command_id,payload,wire.image_base64,signal,
+        authority.tab_profiles===true && payload.page?.profile!=='personal')) return 503;
+    }
     if (!payment && isBrowserSafetyResult(wire)) {
       if (wire.payload.audit) {
         const audit = await approvalAuditForStorage(db,caller.p_owner,authority.command,wire,signal);

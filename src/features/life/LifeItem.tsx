@@ -1,4 +1,6 @@
+import type {ReactNode} from 'react';
 import {Activity, AlarmClock, CalendarClock, CalendarPlus, Check, CircleDot, Clock3, FileText, Globe, ListPlus, Mail, Package} from 'lucide-react';
+import {mailRuleKind} from '../../data/life/feed';
 import {lifeActionDraft, type LifeActionDraft} from '../../data/life/prefill';
 import {formatDateTime, formatShortDate, formatTimeLeft} from '../../lib/format';
 import {chatLink} from '../../lib/chat';
@@ -19,12 +21,14 @@ const typeStatus = {
   notification: {icon: Activity, label: 'Notification', tone: 'neutral'},
 } as const;
 
-export function LifeItemRow({item, zone, offline, actions, onOpen}: {
+export function LifeItemRow({item, zone, offline, actions, onOpen, compact = false, aiPreview}: {
   item: LifeActionTarget;
   zone: string;
   offline: boolean;
   actions: LifeActions;
   onOpen: () => void;
+  compact?: boolean;
+  aiPreview?: ReactNode;
 }) {
   const kind = item.kind === 'mail' ? item.row.mail_kind ?? item.row.activity?.kind ?? 'mail' : item.row.kind;
   const {icon: Icon, label, tone} = typeStatus[kind];
@@ -33,12 +37,27 @@ export function LifeItemRow({item, zone, offline, actions, onOpen}: {
   const byline = item.kind === 'mail'
     ? [item.row.sender || item.row.source?.label, dateLabel(item.row.received_at, zone)].filter(Boolean).join(' · ')
     : [item.row.source?.label, item.row.summary].filter(Boolean).join(' · ');
-  return <LifeActionRow title={title} disabled={offline} onOpen={onOpen} leading={<Icon size={18}/>}
+  const mail = item.kind === 'mail' ? item.row : null;
+  const tag = mail && mailRuleKind(mail);
+  const compactContent = compact && mail ? <>
+    <span className="life-mail-byline">
+      <span className="life-mail-sender">{mail.unread && <span className="life-mail-unread" role="img" aria-label="Unread"/>}
+        {mail.sender || mail.source?.label || 'Unknown sender'}</span>
+      <time dateTime={mail.received_at}>{dateLabel(mail.received_at, zone)}</time>
+    </span>
+    <span className="life-mail-subject"><span>{title}</span>
+      {aiPreview===undefined && tag && <span className="life-mail-tag" data-origin="rule">{typeStatus[tag].label}</span>}
+    </span>
+    {mail.snippet && <span className="life-mail-summary">{mail.snippet}</span>}
+    {aiPreview}
+  </> : undefined;
+  return <LifeActionRow compact={compactContent} title={title} disabled={offline} onOpen={onOpen} leading={<Icon size={18}/>}
     subtitle={<span className="life-v8-row-meta">
       {byline && <span>{byline}</span>}
       {item.kind === 'mail' && item.row.unread ? <span className="life-v8-mail-statuses">
         {kindStatus}<LifeStatus icon={CircleDot} tone="attention">Unread</LifeStatus>
       </span> : kindStatus}
+      {aiPreview}
     </span>}
     onDone={() => actions.perform(item, {type: 'done'})}
     onDismiss={() => actions.perform(item, {type: 'dismiss'})}

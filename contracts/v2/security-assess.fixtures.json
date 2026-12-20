@@ -1,0 +1,221 @@
+{
+  "valid": [
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "no_objection"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "concern"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "owner_only"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "need_fact",
+      "fact": "destination"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "need_fact",
+      "fact": "scope"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "need_fact",
+      "fact": "purpose"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 2,
+      "assessment": "no_objection"
+    }
+  ],
+  "invalid": [
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "no_objection",
+      "extra": "refused"
+    },
+    {
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "no_objection"
+    },
+    {
+      "kind": "invalid",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "no_objection"
+    },
+    {
+      "kind": "assess",
+      "revision": 1,
+      "assessment": "no_objection"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaa",
+      "revision": 1,
+      "assessment": "no_objection"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "no_objection"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaa!",
+      "revision": 1,
+      "assessment": "no_objection"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "assessment": "no_objection"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 0,
+      "assessment": "no_objection"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 3,
+      "assessment": "no_objection"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "invalid"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "need_fact",
+      "fact": "destination",
+      "extra": "refused"
+    },
+    {
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "need_fact",
+      "fact": "destination"
+    },
+    {
+      "kind": "invalid",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "need_fact",
+      "fact": "destination"
+    },
+    {
+      "kind": "assess",
+      "revision": 1,
+      "assessment": "need_fact",
+      "fact": "destination"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaa",
+      "revision": 1,
+      "assessment": "need_fact",
+      "fact": "destination"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "need_fact",
+      "fact": "destination"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaa!",
+      "revision": 1,
+      "assessment": "need_fact",
+      "fact": "destination"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "assessment": "need_fact",
+      "fact": "destination"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 0,
+      "assessment": "need_fact",
+      "fact": "destination"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 3,
+      "assessment": "need_fact",
+      "fact": "destination"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "fact": "destination"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "invalid",
+      "fact": "destination"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "need_fact"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "assessment": "need_fact",
+      "fact": "invalid"
+    },
+    {
+      "kind": "assess",
+      "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 2,
+      "assessment": "need_fact",
+      "fact": "destination"
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import {renderQueue} from '../_shared/adaptive/queue.ts';
 import {renderNode,renderCalibration,cardFor} from '../_shared/adaptive/node.ts';
 import {lintNotice,type LintField} from '../_shared/adaptive/lint.ts';
 import {addDays} from '../_shared/adaptive/dates.ts';
+import {deadlinePassed,studyDateConflict,studyHorizon} from '../_shared/adaptive/time.ts';
 import {project} from './resolve.ts';
 import {insert,update} from './db.ts';
 import {restore} from '../_shared/adaptive/prune.ts';
@@ -89,7 +90,9 @@ export function flagLines(s:State,slug?:string):string[]{
   const mine=slug?Object.values(s.projects).filter(p=>p.slug===slug):Object.values(s.projects);
   for(const p of mine){
     if(p.unconfirmed)out.push(p.slug+': deadline/last study day not confirmed; ask');
-    if(p.mode==='post_deadline'&&!p.examActive)out.push(p.slug+': deadline passed; ask for a new one or archive');
+    if(deadlinePassed(s.today,p.time))out.push(p.slug+': deadline passed (was '+p.time.deadlineDate+'); ask for a new one or archive');
+    else if(p.mode==='post_deadline'&&!p.examActive)out.push(p.slug+': last study day passed; ask for a new one');
+    if(studyDateConflict(p.time))out.push(p.slug+': last study day '+p.time.lastStudyOn+' is after deadline '+p.time.deadlineDate+'; planning stops at the deadline');
     if(p.feasibility&&p.feasibility.slack<0)out.push(p.slug+': infeasible by '+Math.abs(p.feasibility.slack)+'m; pruning proposed');
     if(p.atRisk)out.push(p.slug+': core at risk; choose extend deadline, add capacity or cut named items');
   }
@@ -106,7 +109,7 @@ export function renderFeasibility(s:State,slug?:string):string{
   const lines:string[]=[];
   for(const p of Object.values(s.projects).filter(x=>!slug||x.slug===slug).sort((a,b)=>a.slug<b.slug?-1:1)){
     const f=p.feasibility;
-    lines.push(p.slug+': '+(f?'supply '+f.supply+'m (raw '+f.raw+'m − buffer '+f.buffer+'m), required '+f.required+'m (reviews '+f.review+'m), slack '+f.slack+'m':'no deadline'));
+    lines.push(p.slug+': '+(f?'supply '+f.supply+'m (raw '+f.raw+'m − buffer '+f.buffer+'m), required '+f.required+'m (estimated from checkpoint/step estimates or defaults: 60m learning, 20m cards, 30m milestone; reviews '+f.review+'m), slack '+f.slack+'m':deadlinePassed(s.today,p.time)?'deadline passed (was '+p.time.deadlineDate+'); set a new deadline or archive':p.mode==='post_deadline'?'last study day passed':'no deadline'));
   }
   const acts=s.prune.actions.map(a=>'- '+a.kind+' '+a.ref+(a.step?'#'+a.step:'')+' '+a.reason.replace('prune:','')+' −'+Math.round(a.minutes_saved)+'m'+(a.needs_approval?' (needs approval)':''));
   if(acts.length)lines.push('PRUNE '+acts.length+' actions',...acts.slice(0,30),...(acts.length>30?['+'+(acts.length-30)+' more']:[]));
@@ -118,7 +121,7 @@ export function renderForecast(s:State,rows:Rows,slug?:string):string{
   const lines=['FORECAST (estimate from recent work; not a fact, not stored)'];
   for(const p of Object.values(s.projects).filter(x=>!slug||x.slug===slug)){
     const f=p.feasibility;if(!f)continue;
-    const perDay=f.raw/Math.max(1,p.time.lastStudyOn?Math.max(1,(Date.parse(p.time.lastStudyOn)-Date.parse(s.today))/86400000+1):1);
+    const perDay=f.raw/Math.max(1,p.time.lastStudyOn?Math.max(1,(Date.parse(studyHorizon(p.time)!)-Date.parse(s.today))/86400000+1):1);
     const days=perDay>0?Math.ceil(Math.max(0,f.required)/perDay):null;
     lines.push(p.slug+': needs ≈'+f.required+'m of '+f.supply+'m available'+(days!==null?'; ≈'+days+' study days at the current capacity':''));
   }
@@ -147,7 +150,7 @@ export function resumeBlocks(s:State,rows:Rows,slug:string|undefined,rules:strin
     // BRIEF keeps the resume's context (NOW, LAST, FIX, ADAPT, CARDS, SRC) and swaps the node cards for Atlas cards; RULES keep the
     // tutor's rules and add the Atlas lines (04 §resume: "BRIEF uses card v2", rules "add"). Budgets are unchanged (packet caps the body).
     const cards=brief.nodes?.length?brief.nodes:[...new Set(p?rows.cpConcepts.filter(x=>rows.checkpoints.some(c=>c.id===x.checkpoint_id&&c.project_id===p.id)).map(x=>x.concept_id):[])].slice(0,3).map(id=>atlasCard(v,id));
-    const flags=v.health.flatMap(h=>h.actions.map(a=>h.stream+': '+a));if(v.capacity===null)flags.push('capacity unset; ask for minutes per weekday');if(v.frustration.active)flags.push('Easing off — next 3 practice');
+    const flags=[...flagLines(s,slug).filter(line=>line.includes('deadline passed')||line.includes('last study day')), ...v.health.flatMap(h=>h.actions.map(a=>h.stream+': '+a))];if(v.capacity===null)flags.push('capacity unset; ask for minutes per weekday');if(v.frustration.active)flags.push('Easing off — next 3 practice');
     const atlasRules='Log stages, cues and errors. Select counts only uncued. Tag explanations with concepts[]. Plan first on proofs. Use get(what=plan_template); draft cards in Close within quota (key idea and skeleton, never proof lines). Read profile, themes, bridges, probes, model_health, card_budget through get. Structured attempts carry ordered stages, tags, result, hint, error and cued UUIDs. A conversion goes to proposal_drafts kind plan_conversion; only the Owner approves it.';
     const rulesText=rules==='(rules as in the last resume)'?rules:rules+'\n'+atlasRules;
     const b=[brief.now,brief.last,brief.fix,brief.adapt,brief.cards,brief.src,...cards.slice(0,3)].filter(Boolean) as string[];
@@ -269,7 +272,7 @@ export async function applyScheduler(c:Context,now=new Date()):Promise<string>{
   // Only when nothing at all is being pruned (not even a proposal): then the simulated state is the real plan, with
   // every project in it, so a restore is judged against shared capacity as it really is.
   if(!state.prune.actions.length){
-    const ok=new Set(Object.values(state.projects).filter(p=>hyster(p.id)).map(p=>p.id));
+    const ok=new Set(Object.values(state.projects).filter(p=>!!p.feasibility&&hyster(p.id)).map(p=>p.id));
     if(ok.size){
       const out=restore(state.prune.state,ok);
       for(const r of out.restored){
