@@ -111,3 +111,16 @@ jobs:
       - name: Every selected command exited
         if: ${{ !cancelled() && steps.selected.outputs.exited == 'true' }}
         run: echo "Every selected command exited on this runner"
+      # Keep existing case files without changing the failed command or its exit witness.
+      - name: Keep focused Playwright failures
+        if: ${{ failure() && !cancelled() && steps.selected.outcome == 'failure' && contains(env.FOCUS_PATHS, 'tests/e2e/') }}
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: focused-playwright-${{ github.event.pull_request.head.sha }}-slot-${{ matrix.slot }}-attempt-${{ github.run_attempt }}
+          path: |
+            test-results/*/trace.zip
+            test-results/*/test-failed-*.png
+            test-results/*/error-context.md
+          if-no-files-found: ignore
+          retention-days: 3
