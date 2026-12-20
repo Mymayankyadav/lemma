@@ -78,15 +78,20 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
  function cached():TutorThreadView|undefined {
   try {return JSON.parse(localStorage.getItem(cacheKey)??'null')??undefined} catch {return undefined}
  }
+ function isPromotedImage(key:string,value:unknown){
+  return !!value&&typeof value==='object'&&'operation' in value&&value.operation==='submitted-image'&&
+   'operationId' in value&&typeof value.operationId==='string'&&key===prefix+value.operationId
+ }
  function imageReceipts():NonNullable<TutorThreadView['reconciled']> {
   const receipts:NonNullable<TutorThreadView['reconciled']>[number][]=[]
   try {
    for(const key of Object.keys(localStorage)){
-    if(!key.startsWith(imageReceiptPrefix))continue
+    if(!key.startsWith(prefix))continue
     try {
      const receipt=JSON.parse(localStorage.getItem(key)??'null')
-     if(receipt&&key===imageReceiptPrefix+receipt.operationId&&receipt.operation==='start'&&receipt.status==='submitted'&&
-        typeof receipt.text==='string'&&Array.isArray(receipt.attachments)&&receipt.attachments.length)receipts.push(receipt)
+     if(typeof receipt?.text!=='string'||!Array.isArray(receipt.attachments)||!receipt.attachments.length)continue
+     if(isPromotedImage(key,receipt))receipts.push({...receipt,operation:'start',status:'submitted'})
+     else if(key===imageReceiptPrefix+receipt.operationId&&receipt.operation==='start'&&receipt.status==='submitted')receipts.push(receipt)
     }catch{/* A malformed local marker cannot confirm a queued submission. */}
    }
   }catch{/* Online reads remain available when local storage is disabled. */}
@@ -129,7 +134,12 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
   try {saveConnector(turnId,{stopped:true})}
   catch {active() /* A storage failure must still allow server-side revocation. */}
  }
+ function ownsPendingSlot(command:Command){
+  return localStorage.getItem(prefix+command.operationId)===JSON.stringify(command)
+ }
  function finishPending(command:Command,result:RpcResult){
+  // Another tab may already have confirmed and promoted this exact request.
+  if(!ownsPendingSlot(command))return
   if(command.operation==='start'&&command.connectorOperationId&&result.status==='submitted'){
    const {turnId,version}=result
    if(!turnId||typeof version!=='number')throw new Error('Could not confirm the saved tutor turn.')
@@ -138,13 +148,23 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
   if(command.operation==='start'&&command.attachments?.length&&result.status==='submitted'){
    // Persist correlation before retiring the outbox. A close or failed ink
    // cleanup must never turn an acknowledged queue into a fresh submission.
-   writeTutorLocal(scope,imageReceiptPrefix+command.operationId,JSON.stringify({
-    operation:'start',operationId:command.operationId,status:'submitted',text:command.question,
+   const receipt={
+    operationId:command.operationId,text:command.question,
     attachments:command.attachments,acceptedSpans:command.acceptedSpans,
     ...(command.connectorOperationId?{turnId:result.turnId}:{}),
     ...(typeof command.localExcerpt==='string'?{localExcerpt:command.localExcerpt}:{}),
     ...(command.source?{source:command.source}:{}),
-   }))
+   }
+   try {
+    writeTutorLocal(scope,imageReceiptPrefix+command.operationId,JSON.stringify({...receipt,operation:'start',status:'submitted'}))
+   } catch(error) {
+    const key=prefix+command.operationId
+    if(!(error instanceof DOMException&&error.name==='QuotaExceededError')||!ownsPendingSlot(command))throw error
+    // The operation already owns this slot. Dropping expectedVersion and
+    // request-only fields makes the replacement smaller than the command.
+    writeTutorLocal(scope,key,JSON.stringify({...receipt,operation:'submitted-image'}))
+    return
+   }
   }
   localStorage.removeItem(prefix+command.operationId)
  }
@@ -171,7 +191,8 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
   active()
   if(error){
    // Database rejection has no partial effect. Keep unknown transport outcomes retriable.
-   if(persist&&['40001','22023','42501','23505','55000','P0001'].includes(error.code))localStorage.removeItem(prefix+command.operationId)
+   if(persist&&['40001','22023','42501','23505','55000','P0001'].includes(error.code)&&ownsPendingSlot(command))
+    localStorage.removeItem(prefix+command.operationId)
    if(persist&&command.operation==='start'&&command.attachments?.length&&error.code==='22023'&&error.message==='Tutor image is unavailable')
     throw new TutorImageUnavailableError()
    throw new TutorRpcError(error.code,error.code==='40001'?'The turn changed. Reopen it to review the latest version.':
@@ -252,7 +273,16 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
  }
  return {
   close(){closed=true},
-  acknowledgeImages(operationId){active();localStorage.removeItem(imageReceiptPrefix+operationId)},
+  acknowledgeImages(operationId){
+   active()
+   localStorage.removeItem(imageReceiptPrefix+operationId)
+   const key=prefix+operationId
+   const raw=localStorage.getItem(key)
+   if(raw===null)return
+   let value:unknown
+   try {value=JSON.parse(raw)}catch{return}
+   if(isPromotedImage(key,value))localStorage.removeItem(key)
+  },
   readSaved(){
    active()
    const saved=cached()
