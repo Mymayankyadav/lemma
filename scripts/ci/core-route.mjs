@@ -166,9 +166,16 @@ async function mainSync(c, previous, lastMain, main, h, protectedPaths) {
   const before = await h.files(previous), old = await h.files(lastMain), next = await h.files(incoming);
   const expected = new Map(before);
   for (const path of new Set([...old.keys(), ...next.keys()])) {
-    if (entry(old.get(path)) === entry(next.get(path))) continue;
-    requireProof((matchesAny(path, protectedPaths) || /^tests\/unit\/ci\//.test(path)) &&
-      entry(old.get(path)) === entry(before.get(path)), 'Not an approved CI-only sync: ' + path);
+    const from = entry(old.get(path)), to = entry(next.get(path));
+    if (from === to) continue;
+    // #2221 pinned a UTC test clock outside CI. Only its original main transition qualifies.
+    const utcFixture = path === 'tests/mcp/audit/native-delivery.test.ts' &&
+      lastMain === '75ba1702aa259112204228e6900541f79b2580ae' &&
+      from === '100644 blob 3ff7ac56e8ab1e1f5fd9c85381e367998e503077' &&
+      to === '100644 blob cece77dea3b428edf1d1b10a5ef8a4bf8f513f1b';
+    if (utcFixture) await h.ancestor('c1274cc9f041e261840eb30d0970a635bff329d5', incoming);
+    requireProof((matchesAny(path, protectedPaths) || /^tests\/unit\/ci\//.test(path) || utcFixture) &&
+      from === entry(before.get(path)), 'Not an approved CI-only sync: ' + path);
     if (next.has(path)) expected.set(path, next.get(path));
     else expected.delete(path);
   }

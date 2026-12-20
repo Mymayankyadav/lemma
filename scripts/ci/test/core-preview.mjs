@@ -151,6 +151,29 @@ test('an open, non-draft stack with selectors and no labels can preview before R
   assert.match(readFileSync('.github/workflows/scope.yml','utf8'),/!startsWith\(github.event.pull_request.base.ref \|\| inputs.base, 'task\/'\)/);
 });
 
+test('stacked preview runs one blocking union before its diagnostic upload',()=>{
+  const workflow=readFileSync('.github/workflows/core-preview.yml','utf8');
+  const [runner,upload,...extra]=workflow.split('      - name: Keep preview Playwright failures\n');
+  assert.ok(upload && !extra.length);
+  assert.doesNotMatch(runner,/continue-on-error|upload-artifact/);
+  assert.equal(workflow.split('run: node scripts/ci/core-focused.mjs').length,2);
+  assert.equal(workflow.split('uses: actions/upload-artifact').length,2);
+  assert.ok(runner.endsWith('      - name: Run the stacked union once on the exact head\n'+
+    '        id: selected\n        run: node scripts/ci/core-focused.mjs\n'));
+});
+
+test('stacked preview keeps only existing Playwright diagnostics after a failed e2e selection',()=>{
+  const workflow=readFileSync('.github/workflows/core-preview.yml','utf8');
+  const upload=workflow.split('      - name: Keep preview Playwright failures\n')[1];
+  assert.ok(upload);
+  assert.ok(upload.startsWith("        if: ${{ failure() && !cancelled() && steps.selected.outcome == 'failure' && contains(env.FOCUS_PATHS, 'tests/e2e/') }}\n"));
+  assert.match(upload,/uses: actions\/upload-artifact@v4\n        continue-on-error: true\n        with:\n/);
+  assert.ok(upload.includes('name: preview-playwright-${{ github.event.pull_request.head.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}\n'));
+  assert.deepEqual(upload.split('path: |\n')[1].split('          if-no-files-found:')[0].trim().split(/\s+/),[
+    'test-results/*/trace.zip','test-results/*/test-failed-*.png','test-results/*/error-context.md']);
+  assert.match(upload,/if-no-files-found: ignore\s+retention-days: 3\s*$/);
+});
+
 test('only a unique closed, well-formed registry is usable, including genuine empty state',async()=>{
   const issue = {title:SESSIONS_TITLE(),state:'closed',body:renderSessions({})};
   assert.deepEqual(previewSessions([issue]),{});
