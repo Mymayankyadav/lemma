@@ -94,7 +94,11 @@ it('a transient FCM failure must leave the due reminder deliverable on the next 
  record:async(user:string,id:number,reason:string)=>{await q('select public.notify_record($1,$2,$3)',[user,id,reason]);},
  tokens:async()=>[{id:'phone',token:'fake'}],deleteToken:async()=>{},webDevices:async()=>[],webRecord:async()=>{}};
  const sender:any={send:async()=>++sends===1?'retry':'sent'};
- const first=await runNoticeTick(port,sender,Date.now());await admin();await q("update public.notifications set due_at=now()-interval '1 second' where user_id=$1",[uid]);await role('service_role');const second=await runNoticeTick(port,sender,Date.now()+5*60_000);
+ // Retry the same daily reminder without crossing UTC midnight.
+ const firstAt=Date.UTC(2026,10,14,14,0,0);
+ const first=await runNoticeTick(port,sender,firstAt);
+ await admin();await q("update public.notifications set due_at=now()-interval '1 second' where user_id=$1",[uid]);await role('service_role');
+ const second=await runNoticeTick(port,sender,firstAt+5*60_000);
  await admin();const rows=await q('select key,status,reason from public.notifications where user_id=$1',[uid]);
  console.info('transient then healthy',first,second,'send attempts',sends,rows);
  expect(second.sent).toBe(1);
