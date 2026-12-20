@@ -26,6 +26,7 @@ import {LifeGate, LifePanel} from './Layout';
 import {SavedLifeCalendar} from './SavedCalendar';
 
 const LifeMoney = lazy(() => import('./Money'));
+const Workflows = lazy(() => import('../workflows/Page'));
 
 function Group({title, children, empty}: {title: string; children: ReactNode; empty?: boolean}) {
   return <section className="life-feed-group">
@@ -68,6 +69,7 @@ function LifeActivity() {
 
   const status = hubLoadState([settings, ...feeds, proposals, sources]);
   return <LifePanel page="activity" label="Activity">
+    {isFlagOn('workflows') && <Link to="/life?section=workflows">Workflows</Link>}
     {status === 'loading' && <p role="status">Loading Life activity…</p>}
     {(status === 'error' || (status === 'ready' && [settings, ...feeds, proposals, sources].some(read => read.isError))) && <p role="alert">Some activity could not be loaded.{' '}
       <Button onClick={() => {
@@ -125,6 +127,8 @@ function LifeSections({mailCount, moreMail, memoryCount, collectionCount}: {
     {to: '/life/memory', title: 'Memory', detail: pending(memoryCount, 'Saved memories'), icon: FileText},
     {to: '/mindful', title: 'Mindful practice', detail: 'Coming soon', icon: Sparkles},
     {to: '/browser', title: 'Browser', detail: 'Tabs and saved pages', icon: Globe},
+    ...(isFlagOn('workflows') ? [{to: '/life?section=workflows', title: 'Workflows',
+      detail: 'Draft, preview and publish a routine', icon: CalendarClock}] : []),
     {to: '/life?section=companion', title: 'Companion', detail: 'Coming soon', icon: Sparkles},
   ];
   return <section className="life-v8-feed-group life-v8-workspace" aria-labelledby="life-workspace">
@@ -190,6 +194,7 @@ function ActivityListV8() {
 
   return <LifePanel page="activity" label="Activity" counts={{activity: needsCount || undefined}}
     menu={[{label: 'Refresh Life', icon: <RefreshCw/>, onClick: refresh, disabled: offline}]}>
+    {!v12On() && isFlagOn('workflows') && <Link className="v8-control v8-action-button" to="/life?section=workflows">Workflows</Link>}
     <div className="life-v8-activity" onTouchStart={event => {
       const touch = event.touches[0];
       touchStart.current = window.scrollY <= 0 && event.touches.length === 1 ? {x: touch.clientX, y: touch.clientY} : null;
@@ -284,6 +289,16 @@ function LifeHub() {
   const {pathname, search} = useLocation();
   const navigate = useNavigate();
   useSurfaceBeta();
+  if (pathname === '/life' && new URLSearchParams(search).get('section') === 'workflows') {
+    return <main id="main-content" className="v7-page life-v8-page">
+      <AppBar title="Workflows" eyebrow="Life" onBack={() => { void navigate('/life'); }}/>
+      <section className="life-data-panel" aria-label="Workflows">
+        {isFlagOn('workflows') ?
+          <Suspense fallback={<p role="status">Opening workflows…</p>}><Workflows/></Suspense> :
+          <p>Workflows are turned off on this device.</p>}
+      </section>
+    </main>;
+  }
   if (v12On() && pathname === '/life' && new URLSearchParams(search).get('section') === 'companion') return <main id="main-content" className="v7-page life-v8-page">
     <AppBar title="Companion" eyebrow="Life" onBack={() => { void navigate('/life'); }}/>
     <section className="life-data-panel" aria-label="Companion"><p>Coming soon. Companion is not available in this build.</p><CompanionPhoneData/></section>

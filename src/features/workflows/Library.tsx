@@ -1,0 +1,183 @@
+import {useEffect, useState, useSyncExternalStore} from 'react'
+import {useSurfaceBeta} from '../../app/surfaceBeta'
+import type {PlanRevision} from '../../contracts'
+import {authGeneration, authOwner, onAccountChange} from '../../data/authBoundary'
+import {workflowStore, type SavedWorkflow} from '../../data/workflows'
+import {draftStore, type Draft} from '../../data/workflows/drafts'
+import {isFlagOn} from '../../flags'
+import type {WorkflowTaskContext as Context} from '../../workflows/hosts'
+import {validatePlan} from '../../workflows/plan'
+import {blankPlan, title} from './outline'
+import {Editor} from './Editor'
+import './editor.css'
+
+type Backend = Pick<ReturnType<typeof workflowStore>, 'list' | 'publish' | 'setEnabled'>
+type Props = {
+  discover: () => Promise<Context[]>
+  store?: (task: string) => Backend
+}
+
+function load(store: ReturnType<typeof draftStore>) {
+  try { return {items: store.list(), message: ''} }
+  catch { return {items: [], message: 'Local drafts could not be read. Check this device’s storage.'} }
+}
+
+function OwnerLibrary({discover, store = workflowStore}: Props) {
+  const [local] = useState(draftStore)
+  const [restored] = useState(() => load(local))
+  const [drafts, setDrafts] = useState<Draft[]>(restored.items)
+  const [message, say] = useState(restored.message)
+  const [editing, open] = useState<string>()
+  const [search, find] = useState('')
+  const [tasks, setTasks] = useState<Context[]>([])
+  const [selected, select] = useState('')
+  const [saved, list] = useState<SavedWorkflow[]>([])
+  const [problem, explain] = useState('Looking for eligible tasks…')
+  const [busy, pending] = useState(false)
+  const [attempt, retry] = useState(0)
+  const active = drafts.find(d => d.id === editing)
+  const allowed = (t: Context) => !!t.participant_ref && Date.parse(t.retention_until) > Date.now()
+  const chosen = tasks.find(t => t.task_ref === selected && allowed(t))
+  const reason = problem || (!chosen ? 'Select an eligible task to publish.' :
+    active?.task && selected !== active.task ? 'Choose this revision’s original task to publish.' : '')
+
+  useEffect(() => {
+    let live = true
+    discover().then(items => {
+      if (!live || !local.current()) return
+      const eligible = items.filter(allowed)
+      setTasks(eligible)
+      explain(eligible.length ? '' : 'No eligible task. You can still edit and preview drafts.')
+    }).catch(() => {
+      if (live) explain('Tasks are unavailable. Reconnect to publish. Local drafts still work.')
+    })
+    return () => { live = false }
+  }, [discover, local, attempt])
+
+  useEffect(() => {
+    if (!selected) return
+    let live = true
+    store(selected).list().then(items => {
+      if (!live || !local.current()) return
+      list(items)
+      explain('')
+    }).catch(() => {
+      if (live) explain('This task is unavailable. Refresh tasks before publishing.')
+    })
+    return () => { live = false }
+  }, [selected, local, store])
+
+  function save(draft: Draft) {
+    if (!local.current()) return
+    setDrafts(previous => [draft, ...previous.filter(d => d.id !== draft.id)])
+    try {
+      local.save(draft)
+      say('Draft saved on this device.')
+    } catch {
+      say('Changes are in memory only. Check names, limits and local storage before leaving.')
+    }
+  }
+  function create(original?: PlanRevision, fork = false) {
+    const id = crypto.randomUUID()
+    const plan = !original ? blankPlan('Routine_' + id.slice(0, 8)) :
+      fork ? {...original, revision: Math.max(original.revision,
+        ...saved.filter(item => item.plan.plan_id === original.plan_id).map(item => item.plan.revision)) + 1} :
+        {...original, plan_id: 'Copy_' + id.slice(0, 8), revision: 1}
+    const existing = fork && drafts.find(d => d.task === selected && d.plan.plan_id === plan.plan_id &&
+      d.plan.revision === plan.revision)
+    if (existing) { open(existing.id); return }
+    save({id, plan, ...(fork && {task: selected})})
+    open(id)
+  }
+  async function publish() {
+    if (!local.current() || !active || !chosen || !allowed(chosen) || reason || busy) return
+    pending(true)
+    try {
+      const {plan} = validatePlan(active.plan)
+      if (saved.some(item => item.plan.plan_id === plan.plan_id && item.plan.revision === plan.revision)) {
+        say('Revision already exists. Edit the published version to fork a new draft.')
+        return
+      }
+      const revision = await store(selected).publish(plan)
+      if (!local.current() || revision !== plan.revision) return
+      list([{plan, enabled: false}, ...saved])
+      setDrafts(previous => previous.filter(d => d.id !== active.id))
+      open(undefined)
+      say('Published v' + revision + '. No run started.')
+      try { local.remove(active.id) } catch { say('Published. This device could not clear its draft copy.') }
+    } catch {
+      say('Publication refused or unavailable. The draft is still here. Refresh before trying again.')
+    } finally { pending(false) }
+  }
+  async function toggle(item: SavedWorkflow) {
+    if (!chosen || !allowed(chosen) || !local.current() || busy) return
+    pending(true)
+    try {
+      const enabled = await store(selected).setEnabled(item.plan.plan_id, item.plan.revision, !item.enabled)
+      if (!local.current()) return
+      list(saved.map(row => row.plan.plan_id === item.plan.plan_id ?
+        {...row, enabled: row === item && enabled} : row))
+      say(enabled ? 'Trigger enabled.' : 'Trigger paused. An active run keeps its own controls.')
+    } catch { say('Trigger change refused. Refresh to check the current state.') }
+    finally { pending(false) }
+  }
+  const matches = (plan: PlanRevision) => title(plan.plan_id).toLowerCase().includes(search.trim().toLowerCase())
+
+  return <div className="workflow-library" onKeyDown={event => {
+    if (event.altKey && event.key.toLowerCase() === 'n' && !active && !busy && !event.repeat) {
+      event.preventDefault()
+      create()
+    }
+  }}>
+    <p>Draft privately on this device. Choose a task when you are ready to publish.</p>
+    {message && <p role="status">{message}</p>}
+    <div className="workflow-fields">
+      <label>Publishing task<select disabled={busy} value={selected} onChange={e => {
+        list([])
+        select(e.target.value)
+        explain(e.target.value ? 'Loading saved versions…' : '')
+      }}>
+        <option value="">Select a task</option>
+        {tasks.map(t => <option key={t.task_ref} value={t.task_ref}>{t.title}</option>)}
+      </select></label>
+      <button type="button" disabled={busy} onClick={() => {
+        list([]); setTasks([]); select(''); explain('Refreshing tasks…'); retry(attempt + 1)
+      }}>Refresh tasks</button>
+    </div>
+    {busy && <p role="status">Saving to the selected task. Wait for its response before making changes.</p>}
+    {active ? <Editor key={active.id} value={active.plan} busy={busy} unavailable={reason}
+      change={plan => save({...active, plan})} close={() => open(undefined)} publish={publish}/> : <>
+      {reason && <p>{reason}</p>}
+      <label>Search workflows<input type="search" value={search} onChange={e => find(e.target.value)}/></label>
+      <button type="button" aria-keyshortcuts="Alt+N" disabled={busy} onClick={() => create()}>New workflow</button>
+      <h2>Drafts</h2>
+      {!drafts.some(d => matches(d.plan)) && <p>No matching drafts on this device.</p>}
+      <ul>{drafts.filter(d => matches(d.plan)).map(d => <li key={d.id}>
+        <strong>{title(d.plan.plan_id)} · v{d.plan.revision}</strong>
+        <button type="button" disabled={busy} onClick={() => open(d.id)}>Resume draft</button>
+        <button type="button" disabled={busy} onClick={() => create(d.plan)}>Duplicate</button>
+      </li>)}</ul>
+      <h2>Saved</h2>
+      {!saved.some(item => matches(item.plan)) && <p>No matching plans for this task.</p>}
+      <ul>{saved.filter(item => matches(item.plan)).map(item => {
+        const {plan} = item
+        return <li key={plan.plan_id + ':' + plan.revision}>
+          <strong>{title(plan.plan_id)} · v{plan.revision}</strong>
+          <button type="button" disabled={busy} onClick={() => create(plan, true)}>Edit as new revision</button>
+          <button type="button" disabled={busy} onClick={() => create(plan)}>Duplicate</button>
+          {plan.trigger.kind !== 'manual' && <button type="button" disabled={busy} onClick={() => toggle(item)}>
+            {item.enabled ? 'Pause trigger' : 'Enable trigger'}
+          </button>}
+        </li>
+      })}</ul>
+    </>}
+  </div>
+}
+
+export default function WorkflowLibrary(props: Props) {
+  useSurfaceBeta()
+  const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration)
+  if (!isFlagOn('workflows')) return <p>Workflows are turned off on this device.</p>
+  if (!authOwner()) return <p>Sign in to open your workflow drafts.</p>
+  return <OwnerLibrary key={generation} {...props}/>
+}
