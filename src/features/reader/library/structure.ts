@@ -364,7 +364,8 @@ export function documentPages(document: ReaderDocument) {
 }
 
 /** Recover legacy text cuts without consuming genuine paragraph/heading boundaries. */
-export async function indexedText(indexed: IngestResult & { transcribedPages: number[] }, sha?: string | null, kind: 'md' | 'tex' = 'md'): Promise<string> {
+export async function indexedText(indexed: IngestResult & { transcribedPages: number[] }, sha?: string | null,
+  kind: 'md' | 'tex' = 'md', fallback: 'library' | 'reader' = 'library'): Promise<string> {
   const { pages, outline } = indexed, transcribed = new Set(indexed.transcribedPages), starts = new Set(outline.map(item => item.page));
   const joins = pages.map((page, index) => {
     const next = pages[index + 1];
@@ -416,6 +417,9 @@ export async function indexedText(indexed: IngestResult & { transcribedPages: nu
       }
     }
   }
+  // Opening Original keeps its hard cuts unless the complete checksum above
+  // proved a different layout. Never join across a corrected page.
+  if (fallback === 'reader') return text(joins);
   const samePages = (read: IngestResult) => read.pages.length === pages.length && read.pages.every((page, index) => page.body === pages[index].body);
   if (kind === 'tex') {
     // Legacy TeX pages omit the preamble, so its original checksum may be

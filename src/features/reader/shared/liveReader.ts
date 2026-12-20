@@ -9,7 +9,9 @@ import {
 } from '../../../data/reader';
 import {parseReaderDocument, parseReaderPdf, type ReaderDocument} from '../../../reader/doc';
 import type {OutlineItem, IngestedPage} from '../../../pdf/parse';
-import {MAX_PAGE_CHARS} from '../../../pdf/text-source';
+import {indexedText, texPreamble} from '../library/structure';
+import {cleanTex} from '../../../reader/doc/latex-syntax';
+import {sourceHash} from '../../../../supabase/functions/reader-import/source';
 import {MAX_SOURCE_FILE_BYTES, textKind} from '../../../pdf/validate';
 import {bookReferences, documentBlocks, indexedSectionBlocks, indexOriginal, localDocumentReferences, nativePageTarget, textPageTargets} from './documentModel';
 import {readReaderAttachment, readerAttachmentFormat} from './readerAttachment';
@@ -26,11 +28,13 @@ import {
 type SourceFile = {
   filename: string; storage_path: string | null; outline: OutlineItem[]; has_text: boolean;
   projects: {slug: string} | null; version: number;
+  sha256?: string | null; status?: string; bytes?: number | null;
 };
 
 export type LiveReadingBook = ReaderBook & {ownerId: string; source: SourceFile; nativeOriginal?: ReaderDocument};
 type OriginalIndex = ReturnType<typeof indexOriginal> & {pageTarget?: (page: number) => ReadingTarget | undefined};
-const indexedBooks = new Map<string, Promise<OriginalIndex | null>>();
+const indexedBooks = new Map<string, {book: LiveReadingBook; task: Promise<OriginalIndex | null>}>();
+const attachedPages = new WeakMap<ReaderDocument, IngestedPage[]>();
 const inspectedOriginals = new Map<string, Promise<ReaderDocument | null>>();
 const enqueue = readingWriteQueue();
 const batchSize = 250;
@@ -156,9 +160,38 @@ async function sourceBlob(id: string) {
   return blob.size > MAX_SOURCE_FILE_BYTES ? null : blob;
 }
 
+// A user can attach the identical file to an existing text-only Source. Its
+// pages can change without advancing the Source version, so take a fresh
+// snapshot on open and use that same snapshot for virtual-page citations.
+async function attachedTex(id: string, source: SourceFile, identity: ReturnType<typeof account>) {
+  const blob = await sourceBlob(id);
+  identity.verify();
+  const format = readerAttachmentFormat(source.filename);
+  const file = blob && format && await readReaderAttachment(blob, source.filename, format);
+  if (!file) return null; // A rendered PDF can retain a .tex filename.
+  const {existingPages} = await import('../library/live');
+  identity.verify();
+  const indexed = await existingPages({id, filename: source.filename, outline: source.outline ?? [], pageCount: null},
+    true, identity.owner);
+  identity.verify();
+  const verified = source.storage_path === `${identity.owner}/${id}.pdf` && source.status === 'ready' &&
+    source.bytes === blob.size && source.sha256 === await sourceHash(file);
+  if (verified && !indexed.legacyTexIndex) return parseReaderDocument(file);
+  let body = await indexedText(indexed, null, 'tex', 'reader');
+  if (verified && indexed.legacyTexIndex) {
+    const preamble = texPreamble(await file.text());
+    if (preamble && !/^\s*\\document(?:class|style)\b/.test(cleanTex(body)))
+      body = preamble + '\n' + body + '\n\\end{document}';
+  }
+  const document = await parseReaderDocument(new File([body], source.filename));
+  attachedPages.set(document, indexed.pages);
+  return document;
+}
+
 function inspectNativeOriginal(id: string, source: SourceFile, identity: ReturnType<typeof account>) {
   const format = readerAttachmentFormat(source.filename);
   if (!format || !/\.pdf$/i.test(source.storage_path ?? '')) return null;
+  if (format[1] === 'tex') return attachedTex(id, source, identity);
   const key = JSON.stringify([identity.owner, id, source.storage_path, source.version]);
   const cached = inspectedOriginals.get(key);
   if (cached) return cached;
@@ -174,10 +207,11 @@ function inspectNativeOriginal(id: string, source: SourceFile, identity: ReturnT
 }
 
 async function sourcePages(book: string, owner: string) {
-  const pages: IngestedPage[] = [];
+  type Page = IngestedPage & {transcribed_at: string | null};
+  const pages: Page[] = [];
   for (let offset = 0; ; offset += batchSize) {
-    const rows = checked(await liveClient().from('source_pages').select('page,label,body')
-      .eq('user_id', owner).eq('source_id', book).order('page').range(offset, offset + batchSize - 1)) as IngestedPage[];
+    const rows = checked(await liveClient().from('source_pages').select('page,label,body,transcribed_at')
+      .eq('user_id', owner).eq('source_id', book).order('page').range(offset, offset + batchSize - 1)) as Page[];
     pages.push(...rows.map(row => ({...row, label: row.label ?? String(row.page)})));
     if (rows.length < batchSize) return pages;
   }
@@ -187,11 +221,12 @@ async function getDocument(book: LiveReadingBook, owner: string): Promise<{
   document: ReaderDocument; pages?: {page: number; document: ReaderDocument}[];
 } | null> {
   if (book.nativeOriginal) {
-    const pages = await sourcePages(book.id, owner).catch(() => []);
+    const attached = attachedPages.get(book.nativeOriginal);
+    const pages = attached ?? await sourcePages(book.id, owner).catch(() => []);
     const starts = new Set((book.source.outline ?? []).map(item => item.page));
     // Fresh native imports store Markdown pages. Earlier text indexes can
     // retain raw TeX when their Original is later restored from the file.
-    const legacyTex = book.nativeOriginal.format === 'latex' && pages.some(page =>
+    const legacyTex = !!attached || book.nativeOriginal.format === 'latex' && pages.some(page =>
       starts.has(page.page) && /^\s*\\(?:chapter|section)\b/.test(page.body));
     return {document: book.nativeOriginal, pages: await Promise.all(pages.map(async ({page, body}) => ({
       page, document: await (legacyTex ? parseReaderDocument(new File([body], 'source.tex')) : markdown(body)),
@@ -205,24 +240,15 @@ async function getDocument(book: LiveReadingBook, owner: string): Promise<{
         hasText: book.source.has_text,
       })};
     const starts = new Set((book.source.outline ?? []).map(item => item.page));
-    // A hard cut slices a single paragraph at the import limit, or one code
-    // unit earlier to keep a surrogate pair intact. Section starts and pages
-    // containing grouped paragraphs still have a paragraph boundary.
-    const body = pages.map((page, index) => {
-      const previous = pages[index - 1];
-      if (!previous) return page.body;
-      const length = previous.body.length;
-      const hardCut = length === MAX_PAGE_CHARS ||
-        (length === MAX_PAGE_CHARS - 1 && (page.body.codePointAt(0) ?? 0) > 0xffff);
-      const continuation = hardCut && page.page === previous.page + 1 && !starts.has(page.page) &&
-        !previous.body.includes('\n\n') && !page.body.includes('\n\n');
-      return (continuation ? '' : '\n\n') + page.body;
-    }).join('');
     const headings = pages.filter(page => starts.has(page.page)).map(page => page.body.trimStart());
     const tex = headings.length
       ? headings.some(heading => /^\\(?:chapter|section)\b/.test(heading))
-      : /^\s*\\(?:documentclass|chapter|section|subsection|begin\s*\{(?:document|theorem|proof|equation|align)\})/m.test(body);
+      : pages.some(page => /^\s*\\(?:documentclass|chapter|section|subsection|begin\s*\{(?:document|theorem|proof|equation|align)\})/m.test(page.body));
     const kind = textKind({name: book.source.filename ?? '', type: ''}) ?? (tex ? 'tex' : 'md');
+    const body = await indexedText({
+      pages, pageCount: book.pageCount ?? pages.length, outline: book.source.outline ?? [], hasText: book.source.has_text,
+      transcribedPages: pages.filter(page => page.transcribed_at).map(page => page.page),
+    }, kind === 'md' ? book.source.sha256 : null, kind, 'reader');
     const parse = (text: string) => parseReaderDocument(new File([text], book.source.filename || 'source.' + kind,
       {type: kind === 'tex' ? 'application/x-tex' : 'text/markdown'}));
     const document = await parse(body);
@@ -236,7 +262,7 @@ async function getDocument(book: LiveReadingBook, owner: string): Promise<{
 function originalIndex(book: LiveReadingBook, owner: string): Promise<OriginalIndex | null> {
   const key = JSON.stringify([owner, book.id, book.structureVersion, book.source.version]);
   const cached = indexedBooks.get(key);
-  if (cached) return cached;
+  if (cached?.book === book) return cached.task;
   const task = getDocument(book, owner).then(source => {
     if (!source) return null;
     const indexed = indexOriginal(source.document, book.sections);
@@ -248,9 +274,9 @@ function originalIndex(book: LiveReadingBook, owner: string): Promise<OriginalIn
     }
     return indexed;
   });
-  indexedBooks.set(key, task);
+  indexedBooks.set(key, {book, task});
   if (indexedBooks.size > 2) indexedBooks.delete(indexedBooks.keys().next().value!);
-  void task.catch(() => { if (indexedBooks.get(key) === task) indexedBooks.delete(key); });
+  void task.catch(() => { if (indexedBooks.get(key)?.task === task) indexedBooks.delete(key); });
   return task;
 }
 
@@ -476,7 +502,7 @@ export const liveReader = {
     const book = await reader.readBook(id);
     if (!book) return null;
     const [source, pages, position, progress] = await Promise.all([
-      liveClient().from('sources').select('filename,storage_path,outline,has_text,version,projects(slug)')
+      liveClient().from('sources').select('filename,storage_path,outline,has_text,version,sha256,bytes,status,projects(slug)')
         .eq('user_id', identity.owner).eq('id', id).maybeSingle(),
       all(async request => {
         const page = await reader.listSections(id, request);
