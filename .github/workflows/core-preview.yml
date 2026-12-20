@@ -88,4 +88,17 @@ jobs:
           ln -s "$harness/node_modules/pg" node_modules/pg
           node --input-type=module -e "await import('@electric-sql/pglite'); await import('pg')"
       - name: Run the stacked union once on the exact head
+        id: selected
         run: node scripts/ci/core-focused.mjs
+      - name: Keep preview Playwright failures
+        if: ${{ failure() && !cancelled() && steps.selected.outcome == 'failure' && contains(env.FOCUS_PATHS, 'tests/e2e/') }}
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: preview-playwright-${{ github.event.pull_request.head.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: |
+            test-results/*/trace.zip
+            test-results/*/test-failed-*.png
+            test-results/*/error-context.md
+          if-no-files-found: ignore
+          retention-days: 3
