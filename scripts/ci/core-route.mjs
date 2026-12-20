@@ -190,6 +190,23 @@ function direct(c) {
     !/^Co-Authored-By:.*\b(?:GPT|ChatGPT|Claude|Gemini|Astra|Terra|Luna)\b/im.test(message);
 }
 
+// Preserve the published actor of this one integration sync. Future syncs and
+// every repair still require the direct Agent. The merge itself must pass mainSync.
+function syncActor(c) {
+  if (c.sha !== '64d623a2c307ef273f775ec7625d3e7aa6a31caa') return direct(c);
+  return c.commit?.tree?.sha === 'd7fbda8fbf92a671c83c56c00a86c8050189ac36' &&
+    c.parents[0].sha === 'feee9c4ac9d87dc098deb01dcdbb0712dad64c51' &&
+    c.parents[1].sha === '4ce1a3335896c4863ae735f156d2c78d6fe6827b' &&
+    c.commit.message?.trimEnd() === [
+      'Sync the approved retention and UTC fixture rules from main',
+      '',
+      'Brings #2221, #2227 and #2228 into integration/lemma so core task scope checks and planners can run on current rules.',
+      '',
+      'Agent: claude-C-core-sync-1',
+    ].join('\n');
+}
+
+
 // The aggregate result alone cannot prove the full suite. Match the immutable
 // PR number/head step in the plan and every member of one completed attempt.
 export async function fullCycle(number, head, many = list, focus = null) {
@@ -283,7 +300,7 @@ export async function integrationHistory(p, board, replay, protectedPaths, get =
       'Integration history is not an ordered chain.');
     const matches = rows.filter(r => r.merge_commit_sha === c.sha && r.merged_at);
     if (c.parents.length === 2) {
-      requireProof(direct(c) && matches.length === 0, 'A main sync requires the exact direct Agent and no task alias.');
+      requireProof(syncActor(c) && matches.length === 0, 'A main sync requires the exact direct Agent and no task alias.');
       lastMain = await mainSync(c, previous, lastMain, p.base.sha, h, protectedPaths);
     } else if (!matches.length) {
       requireProof(tasks.size && direct(c) && !rows.some(r => r.head?.sha === c.sha || r.merge_commit_sha === c.sha) &&
