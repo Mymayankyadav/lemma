@@ -63,3 +63,12 @@
 }
 
 :where(html[data-v7]) .v7-rv-tiles .v7-stat-measure small { font-size:var(--v7-type-reading); }
+
+/* OS-F10A: the phone look uses the same filled first-card action as Cards. */
+@layer v7-components {
+ :where(html[data-v12]) .v7-rv-first {display:grid;justify-items:center;gap:var(--v7-space-3);}
+ :where(html[data-v12]) .v7-rv-pending {min-block-size:16rem;}
+ :where(html[data-v12]) .v7-rv-tiles {grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5em),1fr));}
+ :where(html[data-v12]) .v7-rv-tiles .v7-stat-measure {grid-template-rows:auto auto auto;}
+ :where(html[data-v12]) .v7-rv-tiles .v7-stat-measure p {white-space:nowrap;}
+}

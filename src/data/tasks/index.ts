@@ -2,6 +2,7 @@
 import {getDemoProfile,getMode} from '../mode';
 import {authGeneration,authOwner} from '../authBoundary';
 import {deferredApi} from '../deferredApi';
+import {observeTaskCall} from '../sync/notebookCalls';
 import type { TaskApi,TaskRecord } from './contract';
 
 export type * from './contract';
@@ -48,7 +49,7 @@ export function getTaskApi(): TaskApi {
  const mode = getMode();
  if (!cached || cached.mode !== mode) cached = observe(mode==='demo'
   ?deferredApi('demo',async()=>(await import('./demo')).createDemoTaskApi())
-  :deferredApi('live',async()=>(await import('./live')).createLiveTaskApi()));
+  :deferredApi('live',async()=>(await import('./live')).createLiveTaskApi(),[],observeTaskCall));
  return cached;
 }
 /** Tests only: use a fake adapter (pass null to reset). */

@@ -50,6 +50,13 @@ export function projectTime(p:{deadline_at?:string|null;last_study_on?:string|nu
   const last=p.last_study_on?String(p.last_study_on).slice(0,10):null;
   return {deadlineDate,lastStudyOn:last&&isDay(last)?last:deadlineDate,confirmed:p.time_confirmed===true};
 }
+/** Planning runs to the last study day, which may extend past the deadline (Owner: up to the 22nd);
+ * a later last study day is shown as a conflict, never silently cut short. */
+export function studyHorizon(t:ProjectTime):DateStr|null{
+  return t.lastStudyOn??t.deadlineDate;
+}
+export const deadlinePassed=(today:DateStr,t:ProjectTime)=>!!t.deadlineDate&&t.deadlineDate<today;
+export const studyDateConflict=(t:ProjectTime)=>!!t.deadlineDate&&!!t.lastStudyOn&&t.lastStudyOn>t.deadlineDate;
 /** Study days left including today; 0 once past. */
 export function studyDaysLeft(today:DateStr,lastStudyOn:DateStr|null):number{
   return lastStudyOn?Math.max(0,diffDays(lastStudyOn,today)+1):0;
@@ -57,7 +64,7 @@ export function studyDaysLeft(today:DateStr,lastStudyOn:DateStr|null):number{
 export type Mode='normal'|'deadline_today'|'post_deadline'|'no_deadline';
 export function modeOf(today:DateStr,t:ProjectTime):Mode{
   if(!t.lastStudyOn)return 'no_deadline';
-  if(today>t.lastStudyOn)return 'post_deadline';
+  if(today>(studyHorizon(t)??t.lastStudyOn))return 'post_deadline';
   if(t.deadlineDate&&today>=t.deadlineDate)return 'deadline_today';
   return 'normal';
 }
@@ -75,7 +82,7 @@ export function timeBlock(i:TimeInput):string{
   const dueToday=open.filter(c=>due.get(c.id)===i.today).map(c=>c.code);
   const overdue=open.filter(c=>{const d=due.get(c.id);return d&&d<i.today}).map(c=>c.code+':+'+diffDays(i.today,due.get(c.id) as string)+'d');
   const fmt=(d:DateStr|null)=>d??'none';
-  const days=studyDaysLeft(i.today,i.project.lastStudyOn);
+  const days=studyDaysLeft(i.today,studyHorizon(i.project));
   return [
     'TIME today='+i.today+' ('+weekdayName(i.today)+') tz='+i.zone,
     'deadline='+fmt(i.project.deadlineDate)+' last_study='+fmt(i.project.lastStudyOn)+' study_days_left='+days+' (incl. today)',

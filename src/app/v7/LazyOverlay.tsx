@@ -21,9 +21,11 @@ class BodyBoundary extends Component<{children:ReactNode;fallback:ReactNode},{fa
  render(){return this.state.failed?this.props.fallback:this.props.children;}
 }
 
-export default function LazyOverlay<P extends object>({title,onClose,source,bodyProps,full,hideTitle,className,returnTarget}:{
+export default function LazyOverlay<P extends object>({title,onClose,source,bodyProps,full,hideTitle,className,returnTarget,page}:{
  title:string;onClose:()=>void;source:{read:()=>Promise<{default:ComponentType<P>}>;peek?:()=>{default:ComponentType<P>}|undefined};bodyProps:P;
  full?:boolean;hideTitle?:boolean;className?:string;returnTarget?:()=>HTMLElement|null;
+ /** V12: the frames draw this overlay as a page with this parent line. */
+ page?:string;
 }){
  const [frame,setFrame]=useState<Omit<OverlayFrameProps,'children'>>({title});
  const panel=useRef<HTMLDivElement>(null),previousTitle=useRef(frame.title);
@@ -38,7 +40,7 @@ export default function LazyOverlay<P extends object>({title,onClose,source,body
  },[frame.title,frame.onBack]);
  const retry=()=>{setFrame({title});setBody(lazy(source.read));setVersion(value=>value+1);};
  return <Sheet open title={frame.title} eyebrow={frame.eyebrow} onClose={onClose} footer={frame.footer}
-  dirty={frame.dirty} onBack={frame.onBack} returnTarget={returnTarget} full={full??frame.full} hideTitle={hideTitle} className={className}>
+  dirty={frame.dirty} onBack={frame.onBack} returnTarget={returnTarget} full={full??frame.full} hideTitle={hideTitle} className={className} page={page}>
   <BodyBoundary key={version} fallback={<div role="alert" className="v7-alert">
    <span>Couldn’t open {title}.</span><Button onClick={retry}>Retry</Button>
   </div>}>

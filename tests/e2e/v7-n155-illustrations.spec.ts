@@ -95,6 +95,8 @@ for (const [width, height] of [[360, 740], [390, 844]] as const) {
     await page.goto(at('/calendar?view=day&date=2026-11-07').replace('demo=1','demo=first-use'))
     const calendar = page.locator('.v7-cal-empty-state')
     await expect(calendar).toBeVisible()
+    await expect(calendar).toHaveText('Tap a free time to add a block · or use Plan my day')
+    await expect(page.locator('.v7-cal-day-stack [data-illustration="calendar"]')).toHaveCount(0)
     const box = (await calendar.boundingBox())!
     expect(box.y + box.height).toBeLessThanOrEqual(height)
     // The grid stays tappable through it.

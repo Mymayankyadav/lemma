@@ -3,11 +3,12 @@ import {readDeviceSession} from './deviceSession'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { subscribeOwnerChanges, clearOwnerChangesCursor } from './sync'
-import {LemmaError,type LemmaApi,type NoteStatusGuard} from './api'
+import {invalidateAfterWrite} from './sync/keys'
+import {LemmaError,type LemmaApi,type NoteStatusGuard,type NoteCommentGuard} from './api'
 import { getApi } from './index'
 import {getMode} from './mode'
 import {currentEffectiveShell,isFlagOn} from '../flags'
-import type {HomeSummary} from './types'
+import type {HomeSummary,TranscribedSourcePage} from './types'
 import {activeFocusKey} from './study/activeFocusKey'
 import {authOwner} from './authBoundary'
 import {isLifeWorkspaceLaunch,lifeWorkspaceBoot} from '../features/home/v7/lifeWorkspaceBoot'
@@ -186,9 +187,14 @@ function useWrite<TVariables, TResult>(write: (api: LemmaApi, variables: TVariab
  const client = useQueryClient()
  return useMutation({
   mutationFn: (variables: TVariables) => write(getApi(), variables),
-  onSuccess: async () => {
-   if (prefixes.includes('*')) {void client.cancelQueries();client.removeQueries({predicate:query=>query.queryKey[0]!=='auth'});client.setQueryData(['auth'],null);return }
-   await Promise.all(prefixes.map(prefix => client.invalidateQueries({queryKey: [prefix]})))
+  onMutate:()=>authGeneration(),
+  onSuccess: async (_data,_variables,generation) => {
+   const current=()=>getMode()!=='live'||generation===authGeneration()
+   if (prefixes.includes('*')) {
+    if(!current()&&!authSignedOut())return
+    void client.cancelQueries();client.removeQueries({predicate:query=>query.queryKey[0]!=='auth'});client.setQueryData(['auth'],null);return
+   }
+   await invalidateAfterWrite(client,prefixes,current)
   },
  })
 }
@@ -196,13 +202,17 @@ export function useSignIn() {
  return useWrite((api, _value: void) => api.signIn(), ['auth'])
 }
 export function useSignOut() {
- return useWrite(async (api, _value: void) => { await api.signOut(); clearOwnerChangesCursor() }, ['*'])
+ return useWrite(async (api, _value: void) => {
+  const generation=authGeneration()
+  await api.signOut()
+  if(authSignedOut()||generation===authGeneration())clearOwnerChangesCursor()
+ }, ['*'])
 }
 export function useBootstrap() {
  return useWrite((api, _value: void) => api.bootstrap(), ['settings', 'styles', 'auth'])
 }
 export function useUpdateSettings() {
- return useWrite((api, value: Parameters<LemmaApi['updateSettings']>[0]) => api.updateSettings(value), ['settings','notify-preview','agenda','atlas-model'])
+ return useWrite((api, value: Parameters<LemmaApi['updateSettings']>[0]) => api.updateSettings(value), ['settings','notify-preview','agenda','atlas-model','decks','home'])
 }
 export function useRotateConnectorSecret() {
  return useWrite((api, _value: void) => api.rotateConnectorSecret(), ['settings'])
@@ -229,7 +239,7 @@ export function useCreateProject() {
  return useWrite((api, value: Parameters<LemmaApi['createProject']>[0]) => api.createProject(value), ['projects', 'home'])
 }
 export function useUpdateProject() {
- return useWrite((api, value: { id: Parameters<LemmaApi['updateProject']>[0]; patch: Parameters<LemmaApi['updateProject']>[1] }) => api.updateProject(value.id, value.patch), ['projects', 'home', 'project'])
+ return useWrite((api, value: { id: Parameters<LemmaApi['updateProject']>[0]; patch: Parameters<LemmaApi['updateProject']>[1] }) => api.updateProject(value.id, value.patch), ['projects', 'home', 'project','cards','decks'])
 }
 export function useAddSource() {
  return useWrite((api, value: { projectId: Parameters<LemmaApi['addSource']>[0]; file: Parameters<LemmaApi['addSource']>[1]; onProgress: Parameters<LemmaApi['addSource']>[2] }) => api.addSource(value.projectId, value.file, value.onProgress), ['project', 'projects', 'home'])
@@ -267,7 +277,13 @@ export function useSetNoteStatus() {
  }, ['card','cards','cards-page','v7-cards','decks','home','project','projects'])
 }
 export function useAddComment() {
- return useWrite((api, value: { noteNo: Parameters<LemmaApi['addComment']>[0]; body: Parameters<LemmaApi['addComment']>[1] }) => api.addComment(value.noteNo, value.body), ['card', 'cards', 'card-comments-page'])
+ return useWrite((api, value: {
+  noteNo:number;body:string;scope?:{adapter:LemmaApi;guard:NoteCommentGuard}
+ }) => {
+  if(value.scope&&(value.scope.adapter!==api||value.scope.guard.ownerId!==authOwner()||value.scope.guard.generation!==authGeneration()))
+   throw new LemmaError('auth','The card account changed.')
+  return value.scope?api.addComment(value.noteNo,value.body,value.scope.guard):api.addComment(value.noteNo,value.body)
+ }, ['card', 'cards', 'card-comments-page'])
 }
 export function useDismissComment() {
  return useWrite((api, value: Parameters<LemmaApi['dismissComment']>[0]) => api.dismissComment(value), ['card', 'cards', 'card-comments-page'])
@@ -294,9 +310,20 @@ export function useSourcePdfUrl(sourceId:string){
   staleTime:240_000})
 }
 export function useUpdateSourcePage(){
- return useWrite((api,value:{sourceId:string;page:number;patch:{body?:string;confidence?:'high'|'check'|null};expected?:Pick<import('./types').TranscribedSourcePage,'version'>})=>
-  value.expected?api.updateSourcePage(value.sourceId,value.page,value.patch,value.expected):api.updateSourcePage(value.sourceId,value.page,value.patch),
-  ['source-transcript-page','source-transcript-stats'])
+ const client=useQueryClient()
+ return useWrite(async(api,value:{sourceId:string;page:number;patch:{body?:string;confidence?:'high'|'check'|null};expected?:Pick<TranscribedSourcePage,'version'>})=>{
+  const generation=authGeneration(),key=['source-transcript-page',value.sourceId,value.page]
+  const previousBody=client.getQueryData<TranscribedSourcePage>(key)?.body
+  const saved=value.expected
+   ?await api.updateSourcePage(value.sourceId,value.page,value.patch,value.expected)
+   :await api.updateSourcePage(value.sourceId,value.page,value.patch)
+  // Apply the receipt through failed or paused refreshes, but retain a different
+  // page read while the write was pending so the editor can ask about that conflict.
+  if(authGeneration()===generation)
+   client.setQueryData<TranscribedSourcePage>(key,current=>
+    current&&current.body!==previousBody&&current.body!==saved.body?current:saved)
+  return saved
+ },['source-transcript-page','source-transcript-stats'])
 }
 
 export function useAddPushDevice() {

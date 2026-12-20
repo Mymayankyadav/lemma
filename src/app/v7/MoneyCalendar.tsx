@@ -15,10 +15,11 @@ function windowFor(date: string, view: string, firstDay: number): [string, strin
   else if (view === 'agenda') end.setUTCDate(end.getUTCDate() + 29);
   return [start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)];
 }
-/** An opt-in read-only overlay. A bill is never turned into a study block. */
-export default function MoneyCalendar({ date, view, firstDay }: { date: string; view: string; firstDay: number }) {
+/** An opt-in read-only overlay. A bill is never turned into a study block. With `onClose` (V12: opened from the
+ *  Calendar menu) the dates show at once and hiding them closes the card. */
+export default function MoneyCalendar({ date, view, firstDay, onClose }: { date: string; view: string; firstDay: number; onClose?: () => void }) {
   const locked = useMoneyLocked();
-  const [shown, setShown] = useState(false), [revealed, setRevealed] = useState(false);
+  const [shown, setShown] = useState(onClose !== undefined), [revealed, setRevealed] = useState(false);
   const query = useMoneySnapshot(shown && !locked), [from, to] = windowFor(date, view, firstDay);
   const hidden = query.data?.settings.blurAmounts !== false && !revealed;
   useEffect(() => {
@@ -31,7 +32,7 @@ export default function MoneyCalendar({ date, view, firstDay }: { date: string; 
   if (locked) return <section aria-label="Money calendar" className="v7-card"><MoneyLink to="/money/bills">Unlock Money to see dates</MoneyLink></section>;
   const rows = (query.data?.obligations ?? []).filter(row => row.status === 'scheduled' && row.dueOn >= from && row.dueOn <= to).sort((a, b) => a.dueOn.localeCompare(b.dueOn));
   return <section aria-label="Money calendar" className="v7-card">
-    <Button variant="ghost" aria-expanded={shown} onClick={() => { setShown(value => !value); setRevealed(false); }}>{shown ? 'Hide money dates' : 'Show money dates'}</Button>
+    <Button variant="ghost" aria-expanded={shown} onClick={() => { if (shown && onClose) { onClose(); return; } setShown(value => !value); setRevealed(false); }}>{shown ? 'Hide money dates' : 'Show money dates'}</Button>
     {shown && <>
       {query.isPending && <p role="status">Loading money dates…</p>}
       {query.isError && <p role="alert">Money dates could not load. <Button variant="ghost" onClick={() => { void query.refetch(); }}>Try again</Button></p>}

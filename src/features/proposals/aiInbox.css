@@ -1,0 +1,33 @@
+.ai-inbox{display:flex;flex-direction:column;gap:16px}
+.ai-inbox h2{font-weight:600;margin-block:12px}
+.ai-inbox-list{list-style:none;padding:0;margin:0}
+.ai-inbox-row{display:grid;gap:8px;padding:12px;border-bottom:1px solid var(--hair);min-width:0;overflow-wrap:anywhere}
+.ai-inbox-row summary{cursor:pointer;padding-block:6px;font-weight:600}
+.ai-family{justify-self:start;padding:3px 8px;border-radius:8px;background:var(--paper-2);color:var(--ink)}
+.ai-inbox[data-v12=true] .ai-family[data-family=study]{background:var(--v12-accent-soft);color:var(--v12-accent-ink)}
+.ai-inbox[data-v12=true] .ai-family[data-family=money]{background:var(--subject-sage-tile);color:var(--v12-text)}
+.ai-inbox[data-v12=true] .ai-family[data-family=access],.ai-inbox[data-v12=true] .ai-family[data-family=browser]{background:var(--subject-ochre-tile);color:var(--v12-text)}
+.ai-inbox-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ai-inbox-preview dl{display:grid;gap:6px}
+.ai-inbox-preview dt{font-weight:600}
+.ai-inbox-preview dd{margin:0;white-space:pre-wrap}
+.ai-settings-form{display:grid;gap:8px;padding:12px;border-bottom:1px solid var(--hair)}
+.ai-settings-form label{display:grid;gap:4px}
+.ai-settings-form input:not([type=checkbox]),.ai-settings-form textarea,.ai-settings-form select{min-width:0;padding:8px;border:1px solid var(--hair);border-radius:6px;background:var(--paper);color:var(--ink)}
+
+.life-mail-ai-preview{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.life-mail-ai-preview .life-mail-summary{width:100%}
+.life-mail-tag[data-origin=ai]{color:var(--ink);background:var(--paper-2)}
+.life-mail-tag[data-origin=owner]{border:1px solid currentColor;background:transparent}
+.life-mail-ai-suggested:not([data-pinned=true]):not([aria-pressed=true]){border:1px dashed currentColor}
+
+.ai-preview-face{display:grid;gap:6px;margin-block:8px;padding:12px;border:1px solid var(--hair);border-radius:8px}
+.ai-inbox-edit{display:grid;gap:8px;min-width:0}
+.ai-inbox-edit label{display:grid;gap:4px}
+.ai-inbox-edit textarea,.ai-inbox-edit select{box-sizing:border-box;width:100%;min-width:0;min-height:44px;background:var(--paper);color:var(--ink);border:1px solid var(--hair);border-radius:6px;padding:8px}
+.ai-inbox-edit textarea{resize:vertical}
+.ai-inbox[data-v12=true] .ai-inbox-row,.ai-settings-panel[data-v12=true] .ai-settings-form{border:1px solid var(--hair);border-radius:16px;margin-block:8px;background:var(--paper)}
+.ai-inbox[data-v12=true] .ai-preview-face{border-radius:12px;background:var(--paper-2)}
+
+.ai-receipt-images{display:grid;gap:8px;min-width:0}
+.ai-receipt-images img{display:block;max-width:100%;height:auto;max-height:420px;object-fit:contain}

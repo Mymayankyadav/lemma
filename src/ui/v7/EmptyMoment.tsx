@@ -4,6 +4,8 @@ import {Emblem} from './Emblem';
 import {Illustration,type IllustrationName} from './Illustration';
 import {useStateGround} from './grounds';
 import './empty-moment.css';
+import {SCENE_FOR, V12Art} from '../v12/Artwork';
+import {v12On} from '../v12/flag';
 
 /**
  * Release plan R2 · F36 (simple version; illustrated states are A2): an empty state is a moment, not a sentence — a mark
@@ -17,7 +19,9 @@ export function EmptyMoment({art,mark,subject='Other',title,children,action,head
  useStateGround(art==='review'&&/nothing due/i.test(title)?'a-settled-roost':art==='cards'&&/match|result/i.test(title)?'tracing-the-contours':art==='cards'?'unfilled-folio-shelf':undefined);
  return <div className="v7-empty-moment" role="status">
   {/* A2: a moment with its own illustration (IL-01 … IL-08) shows it in place of the round mark. */}
+  {/* V12: an empty state always shows its catalogue scene (empty 180); the drawn mark and emblem go. */}
   {art?<Illustration name={art} className="v7-empty-art"/>
+   :v12On()?<V12Art scene={SCENE_FOR.empty} size="empty" className="v7-empty-art"/>
    :<span className="v7-empty-mark" aria-hidden="true">{mark??<Emblem subject={subject} seed={'empty-'+title} size={56} tier="tile" animate={false}/>}</span>}
   <Heading className="v7-empty-title">{title}</Heading>
   {children&&<p className="v7-empty-body">{children}</p>}

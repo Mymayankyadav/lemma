@@ -7,6 +7,7 @@ import {useHome} from '../../data/hooks';
 import {useMoneySnapshot} from '../../data/money/queries';
 import {useMoneyLocked} from '../money/appLock';
 import {useAmountsRevealed} from '../money/amountReveal';
+import {v12On} from '../../ui/v12/flag';
 import {isFlagOn} from '../../flags';
 import {chatLink} from '../../lib/chat';
 import {browserAvailable,openBrowser} from '../../platform/browser';
@@ -16,14 +17,14 @@ import {recentSession} from '../../ui/v7/recentScope';
 import {toast} from '../../ui/Toast';
 import {openMiniBrowser,useMiniBrowserAvailable} from '../mini/browser';
 import {resolveSearchIntent,startSearch,webSearchUrl} from './engine';
-import {groupSearchRows} from './ranking';
+import {groupSearchRows,settledIdleRows,settledSearchRows} from './ranking';
 import {canRememberSearchRow,readSearchHistory,rememberSearchRow,togglePinnedSearchRow} from './history';
 import {runSearchCommand} from './commands';
 import {browserSearchProviders,hasBrowserSearch,hasBrowserSuggestions,hasBrowserSearchSettings,openBrowserSearchSettings} from './browserProviders';
 import type {SearchAction,SearchGroupName,SearchOptions,SearchRow,SearchScope} from './types';
 import './lemma-bar.css';
 
-const scopeNames:Record<SearchScope,string>={all:'All',web:'Web',lemma:'Lemma',money:'Money',browser:'Browser',tabs:'Tabs',ask:'Ask'};
+const scopeNames:Record<SearchScope,string>={all:'All',study:'Study',life:'Life',web:'Web',lemma:'Lemma',money:'Money',browser:'Browser',tabs:'Tabs',ask:'Ask'};
 const groupIcons={ 'Go to':Globe,Commands:Command,Answers:Calculator,Money:Wallet,Lemma:BookOpen,'Saved links':BookOpen,
  Browser:Globe,Web:Search,Ask:MessageCircle,Recents:History,Pinned:Pin };
 const privateQueryKey=(query:string)=>query.trim().toLowerCase();
@@ -68,6 +69,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  const intent=useMemo(()=>resolveSearchIntent(query,options),[query,options]);
  const intrinsicPrivate=useMemo(()=>resolveSearchIntent(intent.query,{...options,scope:'all',privateMoneyHint:false}).privateMoney,[intent.query,options]);
  const [result,setResult]=useState<{query:string;options:SearchOptions;rows:readonly SearchRow[]}|null>(null);
+ const [completion,setCompletion]=useState<{query:string;options:SearchOptions;failed:boolean}|null>(null);
  const idleHistoryRevision=query.trim()?0:historyRevision;
  useEffect(()=>{
   if(intrinsicPrivate||options.privateMoneyHint){
@@ -75,19 +77,25 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   }
   return startSearch(query,options,rows=>{
    if(session===recentSession())setResult({query,options,rows});
-  });
+  },failed=>{if(session===recentSession())setCompletion({query,options,failed});});
  },[query,options,session,idleHistoryRevision,intrinsicPrivate,intent.query]);
  // Never display a previous query/account/lock's rows while the new effect is being installed.
+ const settled=v12On()&&!moneyOnly;
+ const idle=!query.trim();
  const rows=result?.query===query&&result.options===options?result.rows:[];
- const groups=groupSearchRows(rows,expanded);
+ const complete=completion?.query===query&&completion.options===options;
+ const loading=settled&&(!complete||(!idle&&waitingForMoney)||(idle&&home.isPending&&!home.data));
+ const unavailable=settled&&!loading&&((completion?.failed&&!rows.length)||(idle&&home.isError&&!home.data));
+ const idleRows=settled&&idle?settledIdleRows(intent.scope,home.data?.due??0):[];
+ const groups=groupSearchRows(settled?(loading||unavailable?[]:settledSearchRows([...idleRows,...rows])):rows,expanded);
  const list=groups.flatMap(group=>group.rows);
+ const groupLabel=(name:SearchGroupName)=>settled&&idle?(name==='Lemma'?'In your study':name==='Commands'?'Do something':name==='Recents'?'Recent':name):name;
  const menu=miniSearch&&resultMenu&&list.includes(resultMenu.row)&&isBrowserAction(resultMenu.row.action)?
   {...resultMenu,url:browserUrl(resultMenu.row.action)}:null;
  const active=Math.max(0,list.findIndex(row=>row.id===activeId)),activeRow=list[active];
- const idle=!query.trim();
  const showMoneyStatus=moneyEnabled&&(intent.privateMoney||intent.scope==='money')&&(locked||!money.data);
  const pinned=useMemo(()=>new Set(readSearchHistory(session).pins.map(row=>row.id)),[session,historyRevision]);
- const chips:SearchScope[]=['all','web','lemma',...(moneyEnabled?['money' as const]:[]),...(browser?['browser' as const]:[]),'ask'];
+ const chips:SearchScope[]=settled?['all','study','life','web']:['all','web','lemma',...(moneyEnabled?['money' as const]:[]),...(browser?['browser' as const]:[]),'ask'];
  if(intent.scope==='tabs'&&!chips.includes('tabs'))chips.splice(chips.length-1,0,'tabs');
  useLayoutEffect(()=>{input.current?.focus();},[]);
  useEffect(()=>()=>{clearTimeout(longPress.current?.timer);},[]);
@@ -148,6 +156,8 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  }
  async function activate(row:SearchRow,explicitMini=false){
   if(session!==recentSession()||opening.current)return;
+  if(settled&&idle&&row.id==='idle-ask'){chooseScope('ask');input.current?.focus();return;}
+  if(settled&&idle&&row.id==='idle-web'){chooseScope('web');input.current?.focus();return;}
   setActiveId(row.id);setError('');setResultMenu(null);
   const action=row.action;
   if(action.type==='command'&&!action.preview.execute)return;
@@ -219,12 +229,12 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   </button>;
  };
  let cursor=0;
- return <section className="lemma-bar" aria-label="Lemma search">
+ return <section className={'lemma-bar'+(settled?' lemma-bar-settled':'')} aria-label="Lemma search">
   <div className="lemma-bar-entry">
    <div className="lemma-bar-field-wrap"><Search aria-hidden="true"/><input ref={input} data-v7-autofocus="true" type="search" role="combobox" className="lemma-bar-field"
     aria-label="Search" aria-autocomplete="list" aria-expanded={list.length>0} aria-controls={listId}
     aria-activedescendant={activeRow?listId+'-'+active:undefined} autoComplete="off" autoCorrect="off" spellCheck={false}
-    enterKeyHint={intent.kind==='url'?'go':'search'} placeholder="Search, ask or type a command" value={query}
+    enterKeyHint={intent.kind==='url'?'go':'search'} placeholder={settled&&intent.scope==='ask'?'Ask Claude…':'Search, ask or type a command'} value={query}
     onChange={event=>updateQuery(event.target.value)} onKeyDown={event=>{
      if(event.key==='Escape'){if(onClose){event.preventDefault();event.stopPropagation();onClose();}return;}
      if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();searchWeb();return;}
@@ -246,19 +256,21 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
    </div>
   </div>
   {error&&<p role="alert" className="lemma-bar-error">{error}</p>}
-  <div ref={results} className="lemma-bar-results" aria-busy={busy||Boolean(waitingForMoney&&intent.query)}>
+  <div ref={results} className="lemma-bar-results" aria-busy={loading||busy||Boolean(waitingForMoney&&intent.query)}>
+   {loading&&<div className="lemma-bar-loading" aria-hidden="true">{Array.from({length:4},(_,index)=><div key={index}><span/><span/></div>)}</div>}
+   {unavailable&&<p className="lemma-bar-error" role="alert">Could not load search results. Change the query to try again.</p>}
    <div id={listId} role="listbox" aria-label="Search results">
-    {groups.map(group=><div key={group.id} role="group" aria-label={group.continued ? group.name+' continued' : group.name+', '+group.total+(group.total===1?' result':' results')} className="lemma-bar-group">
-     {!group.continued&&<h3 className="lemma-bar-group-name" aria-hidden="true">{group.name}<span>{group.total}</span></h3>}
+    {groups.map(group=><div key={group.id} role="group" aria-label={group.continued ? groupLabel(group.name)+' continued' : groupLabel(group.name)+', '+group.total+(group.total===1?' result':' results')} className="lemma-bar-group">
+     {!group.continued&&<h3 className="lemma-bar-group-name" aria-hidden="true">{groupLabel(group.name)}<span>{group.total}</span></h3>}
      {group.rows.map(row=>option(row,cursor++))}
      {group.showAll&&<button type="button" className="lemma-bar-show-all" onClick={()=>setExpanded(previous=>new Set([...previous,group.name]))}>Show all {group.total}</button>}
     </div>)}
    </div>
-   {(showMoneyStatus||(waitingForMoney&&intent.query&&intent.scope!=='browser'&&intent.scope!=='tabs'))&&<p role="status" className="v7-meta">
+   {!loading&&(showMoneyStatus||(waitingForMoney&&intent.query&&intent.scope!=='browser'&&intent.scope!=='tabs'))&&<p role={settled?undefined:'status'} className="v7-meta">
     {locked?'Unlock Money to see Money results.':waitingForMoney?'Preparing private Money search…':'Money could not be loaded.'}
     {showMoneyStatus&&!locked&&!waitingForMoney&&<button type="button" onClick={()=>{void money.refetch();}}>Try again</button>}
    </p>}
-   {idle&&<button type="button" className="lemma-bar-suggestion" onClick={()=>navigateRow({id:'suggestion',group:'Lemma',title:(home.data?.due??0)>0?'Start review':'Open your study paths',score:0,action:{type:'navigate',to:(home.data?.due??0)>0?'/review':'/projects'}},(home.data?.due??0)>0?'/review':'/projects')}>
+   {idle&&!settled&&<button type="button" className="lemma-bar-suggestion" onClick={()=>navigateRow({id:'suggestion',group:'Lemma',title:(home.data?.due??0)>0?'Start review':'Open your study paths',score:0,action:{type:'navigate',to:(home.data?.due??0)>0?'/review':'/projects'}},(home.data?.due??0)>0?'/review':'/projects')}>
     {(home.data?.due??0)>0?home.data!.due+' reviews due · Start':'Open your study paths'}<ArrowUpRight aria-hidden="true"/>
    </button>}
   </div>
@@ -272,6 +284,6 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
     {pinned.has(menu.row.id)?'Unpin result':'Pin result'}
    </Button>}
   </Sheet>}
-  <span className="v7-sr-only" role="status" aria-live="polite">{list.length} {list.length===1?'result':'results'}</span>
+  <span className="v7-sr-only" role="status" aria-live="polite">{loading?'Loading search':unavailable?'Search unavailable':settled&&!list.length?'No results':list.length+' '+(list.length===1?'result':'results')}</span>
  </section>;
 }

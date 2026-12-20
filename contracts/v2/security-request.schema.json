@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/security-request.schema.json",
+  "title": "RequestSecurity",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "const": "request_security"
+    },
+    "ref": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{8,96}$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "trigger": {
+      "title": "SecurityRequestTrigger",
+      "type": "string",
+      "enum": [
+        "private_transfer",
+        "combined_disclosure",
+        "untrusted_influence",
+        "conflicting_evidence",
+        "owner_request"
+      ]
+    }
+  },
+  "required": [
+    "kind",
+    "ref",
+    "revision",
+    "digest",
+    "trigger"
+  ],
+  "additionalProperties": false
+}

@@ -4,7 +4,7 @@ import {civilDate, makeMoneyCommand, merchantLookupName} from '../../data/money/
 import {authGeneration} from '../../data/authBoundary';
 import {shiftMoneyDay} from './forms';
 import {moneyViewDate} from './format';
-import type {EntrySearchFilters} from './entrySearchAdapter';
+import type {EntrySearchFilters, EntrySource} from './entrySearchAdapter';
 
 export type EntryRange = {fromOn: string; toOn: string};
 export type LedgerScope = EntryRange & Omit<EntrySearchFilters, 'minMinor' | 'maxMinor' | 'text' | 'payeeText'> & {periodSelected?: boolean};
@@ -130,6 +130,11 @@ export async function readLedgerWindow(api: MoneyApi, range: EntryRange, signal:
   return [...rows.values()];
 }
 
+/** These are the source labels available in the ledger projection, not inferred providers. */
+export function entrySource(row: Entry): EntrySource {
+  return row.importBatchId ? 'statement' : row.grade === 'alert' ? 'alert' : row.grade === 'reported' ? 'reported' : 'ledger';
+}
+
 export function matchesEntry(row: LedgerEntry, filters: EntrySearchFilters, mode: MoneySnapshot['mode']) {
   const amount = Math.abs(row.amountMinor);
   const merchant = row.merchantText.trim().toLocaleLowerCase('en-IN');
@@ -142,6 +147,7 @@ export function matchesEntry(row: LedgerEntry, filters: EntrySearchFilters, mode
     && (!filters.categoryId || row.categoryId === filters.categoryId || mode === 'live' && row.splits.some(split => split.categoryId === filters.categoryId))
     && (!filters.kind || row.kind === filters.kind)
     && (!filters.grade || row.grade === filters.grade)
+    && (!filters.source || entrySource(row) === filters.source)
     && (!filters.merchantName || merchant === filters.merchantName.toLocaleLowerCase('en-IN'))
     && (!filters.payeeText || merchant.replace(/\s+/g, ' ').includes(filters.payeeText))
     && textMatches
