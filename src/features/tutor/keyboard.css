@@ -526,3 +526,9 @@
  :where(html[data-v7-beta]) .lemma-tutor .kb[data-surface="keys"]:not([data-keyboard-layout="ipad"]) .k.ch {font-size:clamp(14px,var(--cell) * .66,20px);}
  :where(html[data-v7-beta]) .lemma-tutor .kb[data-surface="keys"]:not([data-keyboard-layout="ipad"]) .k:is(.fn,.go) svg {inline-size:18px;block-size:18px;}
 }
+
+/* OS-F9 (Owner, release Canary: the top row ended at "i", the middle row at "k", no backspace, Enter clipped) · with
+   v12Look on, the v8 screens' 48 px touch minimum (html[data-v8-screen] :is(button, ...)) also reached the keys, so ten
+   keys needed 480 px and the rows ran off a 390 px phone. A key is its flex share of the row, as Gboard's are: the cell
+   (the key's whole touch area, caps included) stays as wide as the row allows and as tall as --cell. */
+:root[data-v8-screen] .lemma-tutor .kb :is(.row, .grid, .cats) > :is(.k, button) {min-inline-size: 0; min-block-size: 0;}

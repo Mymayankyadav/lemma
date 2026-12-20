@@ -22,6 +22,9 @@ async function start(page: Page, conflict = false) {
   payload['rpc/money_snapshot'] = snapshot;
   payload['rpc/money_entries_page'] = {items: snapshot.entries, total: snapshot.entries.length, totals: {debitMinor: 0, creditMinor: 0}, nextCursor: null};
   payload['rpc/home_review_outlook'] = {decks: [], due: 0, forecast: []};
+  // A valid, empty change feed, as a server sends. The fixture's default ([]) is a malformed page; since OS-F10 Part D
+  // a malformed page cancels and refetches every live query, which raced the bill reads these tests count.
+  payload['rpc/changes_since'] = {changes: [], nextCursor: 0, reset: false};
   const writes: MoneyCommand[] = [];
   await page.route('**/rest/v1/**', route => {
     const path = new URL(route.request().url()).pathname.split('/rest/v1/')[1];
@@ -159,6 +162,9 @@ test('Bills and Overview look past paid history and page through current commitm
   await expect(page.getByLabel('Next seven days', {exact: true})).toContainText('₹900');
   await expect(page.getByRole('button', {name: /^Paid mobile plan/})).toBeVisible();
   await page.getByRole('link', {name: 'Cash forecast', exact: true}).click();
+  // OS-F10 Part J: the forecast is its own page below Money, and Needs you sits on Money home.
+  await expect(page.getByRole('heading', {level: 1, name: 'Forecast', exact: true})).toBeVisible();
+  await page.getByRole('button', {name: 'Back to Money', exact: true}).click();
   const needs = page.getByRole('region', {name: 'Needs you', exact: true});
   await expect(needs.getByRole('button', {name: /Water bill/})).toBeVisible();
   await expect(needs.getByRole('button', {name: /Paid mobile plan/})).toHaveCount(0);

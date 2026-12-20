@@ -5,8 +5,7 @@ import { moneyInsights } from './insights.ts'
 import type { InsightInput } from './insights.ts'
 import { sha256 } from '../_shared/money/evidence.ts'
 import { moneyEngineCodeSha256 } from './source.ts'
-import { estimateLevelStock } from './stock.ts'
-import type { LevelStockInput } from './stock.ts'
+import { refreshSupplyLevelEstimates } from './stock.ts'
 import { runForecastSlice } from './worker.ts'
 import type { ForecastCursor, ForecastPayload, ForecastQualification } from './worker.ts'
 
@@ -93,18 +92,8 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
       const suggestions=moneyInsights({...input,matchLearning:learning.data??undefined}).map(suggestion=>suggestion.meta?.automaticProposed===true&&sourceSha256
         ? {...suggestion,meta:{...suggestion.meta,sourceSha256}}
         : suggestion)
-      const stockInputs=await admin.rpc('money_supply_level_inputs',{p_job_id:input.id,p_lease_id:lease})
-      if(stockInputs.error) return answer({error:'stock_inputs_unavailable'},503)
-      const stocks=stockInputs.data as LevelStockInput[]
-      if(stocks.length) {
-        const estimates=stocks.map(estimateLevelStock).filter(estimate=>estimate!==null)
-        if(estimates.length) {
-          const stored=await admin.rpc('money_supply_level_store',{
-            p_job_id:input.id,p_lease_id:lease,p_on:stocks[0].on,p_results:estimates,
-          })
-          if(stored.error) return answer({error:'stock_checkpoint_unavailable'},503)
-        }
-      }
+      const stockError=await refreshSupplyLevelEstimates((name,args)=>admin.rpc(name,args),input.id,lease)
+      if(stockError) return answer({error:stockError},503)
       const saved=await admin.rpc('money_insights_save',{
         p_job_id:input.id,p_lease_id:lease,p_watermark:input.watermark,p_suggestions:suggestions,
       })

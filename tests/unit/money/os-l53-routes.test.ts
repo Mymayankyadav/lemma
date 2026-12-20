@@ -24,6 +24,14 @@ describe('OS-L53 kept Money links', () => {
     expect(v8MoneyRedirect(path)).toEqual({ to: '/money/to-review', state: { reviewId: '123' } });
   });
 
+  it('OS-F10J gives Forecast its own page only with v12 enabled', () => {
+    expect(v8MoneyRedirect('/money/forecast', true)).toBeNull();
+    for (const path of ['/money/outlook', '/money/cash-outlook', '/money/forecast/chart', '/money/spend/forecast']) {
+      expect(v8MoneyRedirect(path, true)).toEqual({ to: '/money/forecast' });
+      expect(v8MoneyRedirect(path)).toEqual({ to: '/money' });
+    }
+  });
+
   it('leaves canonical pages alone and refuses external overlay returns', () => {
     for (const path of ['/money', '/money/to-review', '/money/log', '/money/spend', '/money/import/a']) expect(v8MoneyRedirect(path)).toBeNull();
     for (const path of ['//example.com', 'https://example.com', '/money?amount=500', '/money/log', undefined]) expect(moneySheetReturnPath(path)).toBe('/money/spend');

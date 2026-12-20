@@ -1,0 +1,593 @@
+{
+  "valid": [
+    [
+      {
+        "kind": "click",
+        "target_ref": "e1"
+      }
+    ],
+    [
+      {
+        "kind": "navigate",
+        "target_ref": "e2"
+      }
+    ],
+    [
+      {
+        "kind": "fill_text",
+        "target_ref": "e3",
+        "text": "hello"
+      }
+    ],
+    [
+      {
+        "kind": "select",
+        "target_ref": "e4",
+        "option_ref": "e5"
+      }
+    ],
+    [
+      {
+        "kind": "scroll",
+        "direction": "down",
+        "viewport_steps": 1
+      }
+    ],
+    [
+      {
+        "kind": "secure_fill",
+        "target_ref": "e6",
+        "fill_kind": "code"
+      }
+    ],
+    [
+      {
+        "kind": "check",
+        "target_ref": "e7",
+        "checked": true
+      }
+    ],
+    [
+      {
+        "kind": "go",
+        "url": "https://example.invalid/"
+      }
+    ],
+    [
+      {
+        "kind": "back"
+      }
+    ],
+    [
+      {
+        "kind": "forward"
+      }
+    ],
+    [
+      {
+        "kind": "reload"
+      }
+    ],
+    [
+      {
+        "kind": "tab_open",
+        "url": "http://example.invalid/"
+      }
+    ],
+    [
+      {
+        "kind": "tab_switch",
+        "tab": "t2"
+      }
+    ],
+    [
+      {
+        "kind": "tab_close",
+        "tab": "t3"
+      }
+    ],
+    [
+      {
+        "kind": "key",
+        "key": "Enter",
+        "repeat": 1
+      }
+    ],
+    [
+      {
+        "kind": "type_focused",
+        "text": "hello"
+      }
+    ],
+    [
+      {
+        "kind": "wait",
+        "ms": 800
+      }
+    ],
+    [
+      {
+        "kind": "tap",
+        "screenshot": "s3",
+        "x": 210,
+        "y": 488,
+        "count": 1
+      }
+    ],
+    [
+      {
+        "kind": "drag",
+        "screenshot": "s3",
+        "from_x": 40,
+        "from_y": 600,
+        "to_x": 300,
+        "to_y": 600
+      }
+    ],
+    [
+      {
+        "kind": "scroll_at",
+        "screenshot": "s3",
+        "x": 200,
+        "y": 500,
+        "dx": 0,
+        "dy": 400
+      }
+    ],
+    [
+      {
+        "kind": "click",
+        "target_ref": "e1"
+      },
+      {
+        "kind": "tap",
+        "screenshot": "s3",
+        "x": 210,
+        "y": 488,
+        "count": 1
+      },
+      {
+        "kind": "key",
+        "key": "Enter",
+        "repeat": 1
+      },
+      {
+        "kind": "type_focused",
+        "text": "hello"
+      },
+      {
+        "kind": "wait",
+        "ms": 800
+      }
+    ]
+  ],
+  "invalid": [
+    [],
+    [
+      {
+        "kind": "click",
+        "target_ref": "e1"
+      },
+      {
+        "kind": "click",
+        "target_ref": "e1"
+      },
+      {
+        "kind": "click",
+        "target_ref": "e1"
+      },
+      {
+        "kind": "click",
+        "target_ref": "e1"
+      },
+      {
+        "kind": "click",
+        "target_ref": "e1"
+      },
+      {
+        "kind": "click",
+        "target_ref": "e1"
+      }
+    ],
+    [
+      {
+        "kind": "tap",
+        "screenshot": "s3",
+        "x": 210,
+        "y": 488,
+        "count": 1
+      },
+      {
+        "kind": "drag",
+        "screenshot": "s3",
+        "from_x": 40,
+        "from_y": 600,
+        "to_x": 300,
+        "to_y": 600
+      }
+    ],
+    [
+      {
+        "kind": "tap",
+        "screenshot": "s3",
+        "x": 210,
+        "y": 488,
+        "count": 1
+      },
+      {
+        "kind": "click",
+        "target_ref": "e1"
+      }
+    ],
+    [
+      {
+        "kind": "scroll_at",
+        "screenshot": "s3",
+        "x": 200,
+        "y": 500,
+        "dx": 0,
+        "dy": 400
+      },
+      {
+        "kind": "check",
+        "target_ref": "e7",
+        "checked": true
+      }
+    ],
+    [
+      {
+        "kind": "fill_text",
+        "target_ref": "e3",
+        "text": ""
+      }
+    ],
+    [
+      {
+        "kind": "fill_text",
+        "target_ref": "e3",
+        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    ],
+    [
+      {
+        "kind": "fill_text",
+        "target_ref": "e3",
+        "text": "a\nb"
+      }
+    ],
+    [
+      {
+        "kind": "type_focused",
+        "text": ""
+      }
+    ],
+    [
+      {
+        "kind": "type_focused",
+        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    ],
+    [
+      {
+        "kind": "type_focused",
+        "text": "ab"
+      }
+    ],
+    [
+      {
+        "kind": "go",
+        "url": "ftp://example.invalid"
+      }
+    ],
+    [
+      {
+        "kind": "go",
+        "url": "https://example.invalid/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    ],
+    [
+      {
+        "kind": "tab_open",
+        "url": "javascript:alert(1)"
+      }
+    ],
+    [
+      {
+        "kind": "tab_switch",
+        "tab": "t0"
+      }
+    ],
+    [
+      {
+        "kind": "tab_switch",
+        "tab": "t6"
+      }
+    ],
+    [
+      {
+        "kind": "tab_close",
+        "tab": "t10"
+      }
+    ],
+    [
+      {
+        "kind": "key",
+        "key": "F1",
+        "repeat": 1
+      }
+    ],
+    [
+      {
+        "kind": "key",
+        "key": "Enter",
+        "repeat": 0
+      }
+    ],
+    [
+      {
+        "kind": "key",
+        "key": "Enter",
+        "repeat": 11
+      }
+    ],
+    [
+      {
+        "kind": "key",
+        "key": "Enter",
+        "repeat": 1.5
+      }
+    ],
+    [
+      {
+        "kind": "wait",
+        "ms": 99
+      }
+    ],
+    [
+      {
+        "kind": "wait",
+        "ms": 5001
+      }
+    ],
+    [
+      {
+        "kind": "tap",
+        "screenshot": "s0",
+        "x": 210,
+        "y": 488,
+        "count": 1
+      }
+    ],
+    [
+      {
+        "kind": "tap",
+        "screenshot": "s10000000000",
+        "x": 210,
+        "y": 488,
+        "count": 1
+      }
+    ],
+    [
+      {
+        "kind": "tap",
+        "screenshot": "s3",
+        "x": -1,
+        "y": 488,
+        "count": 1
+      }
+    ],
+    [
+      {
+        "kind": "tap",
+        "screenshot": "s3",
+        "x": 4097,
+        "y": 488,
+        "count": 1
+      }
+    ],
+    [
+      {
+        "kind": "tap",
+        "screenshot": "s3",
+        "x": 1.5,
+        "y": 488,
+        "count": 1
+      }
+    ],
+    [
+      {
+        "kind": "tap",
+        "screenshot": "s3",
+        "x": 210,
+        "y": -1,
+        "count": 1
+      }
+    ],
+    [
+      {
+        "kind": "tap",
+        "screenshot": "s3",
+        "x": 210,
+        "y": 4097,
+        "count": 1
+      }
+    ],
+    [
+      {
+        "kind": "tap",
+        "screenshot": "s3",
+        "x": 210,
+        "y": 488,
+        "count": 0
+      }
+    ],
+    [
+      {
+        "kind": "tap",
+        "screenshot": "s3",
+        "x": 210,
+        "y": 488,
+        "count": 3
+      }
+    ],
+    [
+      {
+        "kind": "drag",
+        "screenshot": "s3",
+        "from_x": -1,
+        "from_y": 600,
+        "to_x": 300,
+        "to_y": 600
+      }
+    ],
+    [
+      {
+        "kind": "drag",
+        "screenshot": "s3",
+        "from_x": 4097,
+        "from_y": 600,
+        "to_x": 300,
+        "to_y": 600
+      }
+    ],
+    [
+      {
+        "kind": "drag",
+        "screenshot": "s3",
+        "from_x": 40,
+        "from_y": -1,
+        "to_x": 300,
+        "to_y": 600
+      }
+    ],
+    [
+      {
+        "kind": "drag",
+        "screenshot": "s3",
+        "from_x": 40,
+        "from_y": 4097,
+        "to_x": 300,
+        "to_y": 600
+      }
+    ],
+    [
+      {
+        "kind": "drag",
+        "screenshot": "s3",
+        "from_x": 40,
+        "from_y": 600,
+        "to_x": -1,
+        "to_y": 600
+      }
+    ],
+    [
+      {
+        "kind": "drag",
+        "screenshot": "s3",
+        "from_x": 40,
+        "from_y": 600,
+        "to_x": 4097,
+        "to_y": 600
+      }
+    ],
+    [
+      {
+        "kind": "drag",
+        "screenshot": "s3",
+        "from_x": 40,
+        "from_y": 600,
+        "to_x": 300,
+        "to_y": -1
+      }
+    ],
+    [
+      {
+        "kind": "drag",
+        "screenshot": "s3",
+        "from_x": 40,
+        "from_y": 600,
+        "to_x": 300,
+        "to_y": 4097
+      }
+    ],
+    [
+      {
+        "kind": "scroll_at",
+        "screenshot": "s3",
+        "x": 200,
+        "y": 500,
+        "dx": -4097,
+        "dy": 400
+      }
+    ],
+    [
+      {
+        "kind": "scroll_at",
+        "screenshot": "s3",
+        "x": 200,
+        "y": 500,
+        "dx": 4097,
+        "dy": 400
+      }
+    ],
+    [
+      {
+        "kind": "scroll_at",
+        "screenshot": "s3",
+        "x": 200,
+        "y": 500,
+        "dx": 0,
+        "dy": -4097
+      }
+    ],
+    [
+      {
+        "kind": "scroll_at",
+        "screenshot": "s3",
+        "x": 200,
+        "y": 500,
+        "dx": 0,
+        "dy": 4097
+      }
+    ],
+    [
+      {
+        "kind": "scroll",
+        "direction": "down",
+        "viewport_steps": 0
+      }
+    ],
+    [
+      {
+        "kind": "scroll",
+        "direction": "down",
+        "viewport_steps": 4
+      }
+    ],
+    [
+      {
+        "kind": "scroll_at",
+        "screenshot": "s3",
+        "x": 200,
+        "y": 500,
+        "dx": 0,
+        "dy": 0
+      }
+    ],
+    [
+      {
+        "kind": "check",
+        "target_ref": "e7",
+        "checked": "true"
+      }
+    ],
+    [
+      {
+        "kind": "secure_fill",
+        "target_ref": "e6",
+        "fill_kind": "code",
+        "text": "secret"
+      }
+    ]
+  ]
+}

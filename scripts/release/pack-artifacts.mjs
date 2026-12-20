@@ -158,7 +158,7 @@ function contractPaths(manifest) {
   if (new Set(paths).size !== paths.length) fail('Duplicate contracts manifest entry')
   for (const path of paths) {
     safePath(path)
-    if (path !== 'manifest.json' && !/^v[12]\/[a-z-]+\.(schema|fixtures)\.json$/.test(path)) fail('Unexpected contracts manifest path')
+    if (path !== 'manifest.json' && !/^v[123]\/[a-z-]+\.(schema|fixtures)\.json$/.test(path)) fail('Unexpected contracts manifest path')
   }
   return paths
 }

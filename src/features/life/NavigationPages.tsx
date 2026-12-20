@@ -1,7 +1,8 @@
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
-import {Link} from 'react-router';
+import {Link, useNavigate} from 'react-router';
 import {HubHeader} from '../../app/v7/PageHeaders';
+import {v12On} from '../../ui/v12/flag';
 import NotFoundV7 from '../../app/v7/NotFoundV7';
 import {useOsNavigation} from '../../app/v7/osNavPreference';
 import {liveClient} from '../../data/live/client';
@@ -10,7 +11,7 @@ import {isFlagOn} from '../../flags';
 import {formatDateTime} from '../../lib/format';
 import {Button} from '../../ui/v7/components';
 import {useOnline} from '../../ui/v7/savedCopy';
-import {Banner, Skeleton} from '../../ui/v8';
+import {AppBar, Banner, Skeleton} from '../../ui/v8';
 import {CollectionList} from './web/Page';
 import './web/life.css';
 
@@ -60,9 +61,10 @@ function BrowserSummary() {
 }
 
 export function BrowserPage() {
-  if (useOsNavigation() !== 'B') return <NotFoundV7/>;
+  const navigation = useOsNavigation(), navigate = useNavigate();
+  if (!v12On() && navigation !== 'B') return <NotFoundV7/>;
   return <main id="main-content" className="v7-page">
-    <HubHeader title="Browser"/>
+    {v12On() ? <AppBar title="Browser" eyebrow="Life" onBack={() => { void navigate('/life'); }}/> : <HubHeader title="Browser"/>}
     {isFlagOn('life') ? <BrowserSummary/> : <div className="life-data-panel">Open Lemma Browser from your Android phone’s app launcher.</div>}
   </main>;
 }

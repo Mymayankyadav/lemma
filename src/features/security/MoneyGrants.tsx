@@ -1,50 +1,29 @@
-import {useState, useSyncExternalStore} from 'react';
-import {useQuery, useQueryClient} from '@tanstack/react-query';
+import {useState} from 'react';
+import {useQueryClient} from '@tanstack/react-query';
 import {WalletCards} from 'lucide-react';
-import {authOwner} from '../../data/authBoundary';
-import {subscribeDeviceSession} from '../../data/deviceSession';
-import type {MoneyConnection} from '../../data/money/contract';
 import {moneySessionKey} from '../../data/money/session';
 import {makeMoneyCommand} from '../../data/money/value';
 import {formatDateTime} from '../../lib/format';
 import {Banner, Skeleton} from '../../ui/v8';
 import {useMoneyLocked} from '../money/appLock';
 import {connectionPermissions} from '../money/connectionAccess';
-import {hiddenAmount, maskMoney} from '../money/format';
 import {ConsentDetails} from '../oauth-consent/ConsentDetails';
-import {activeMoneyGrant, matchingMoneyGrantVersion, moneyGrantSignature, moneyRevocationResult} from './moneyGrantRevocation';
-import {currentSecurityOwner} from './queries';
+import {assertMoneyGrantSession, moneyGrantSettingId, readMoneyGrantSnapshot, useActiveMoneyGrants, type MoneyGrantsSnapshot} from './activeMoneyGrants';
+import {matchingMoneyGrantVersion, moneyGrantSignature, moneyRevocationResult} from './moneyGrantRevocation';
 import type {MoneyRevocationOperation} from './revocationWorkerMessage';
 import {SecurityLink} from './SecurityLink';
 import type {DeferredRevocations} from './useDeferredRevocations';
 
-type MoneyGrant = Pick<MoneyConnection, 'id' | 'version' | 'label' | 'scopes' | 'purposes' | 'expiresAt'>;
-type MoneyGrantsSnapshot = {grants: MoneyGrant[]; zone: string};
 const revokeError = 'Could not confirm revocation. Check the grant’s current status and try again.';
 type GrantControls = {generation: number; revocations: DeferredRevocations};
 
-function assertSession(generation: number, session: string | null) {
-  currentSecurityOwner(generation);
-  if (!session || moneySessionKey() !== session) throw new Error('The Money session changed.');
-}
-
-async function readSnapshot(generation: number, session: string | null) {
-  const {getMoneyApi} = await import('../../data/money');
-  assertSession(generation, session);
-  const api = getMoneyApi();
-  if (api.mode !== 'live') throw new Error('Sign in to manage Money chat grants.');
-  const snapshot = await api.snapshot();
-  assertSession(generation, session);
-  return {api, snapshot};
-}
-
 async function revokeIfUnchanged(generation: number, session: string, operation: MoneyRevocationOperation) {
-  const {api, snapshot} = await readSnapshot(generation, session);
+  const {api, snapshot} = await readMoneyGrantSnapshot(generation, session);
   const version = matchingMoneyGrantVersion(snapshot.connections, operation);
   if (version === null) return 'changed';
   const command = makeMoneyCommand('money_grants', 'revoke', {}, operation.id, version);
   const receipt = await api.command(command);
-  assertSession(generation, session);
+  assertMoneyGrantSession(generation, session);
   const outcome = moneyRevocationResult(receipt, command);
   if (outcome === 'failed') throw new Error(revokeError);
   return outcome;
@@ -52,21 +31,10 @@ async function revokeIfUnchanged(generation: number, session: string, operation:
 
 function ActiveMoneyGrants({generation, revocations}: GrantControls) {
   const cache = useQueryClient();
-  const owner = authOwner();
-  const session = useSyncExternalStore(subscribeDeviceSession, moneySessionKey, moneySessionKey);
+  const {query, queryKey, session, owner} = useActiveMoneyGrants(generation, true);
   const [failures, setFailures] = useState<string[]>([]);
-  const queryKey = ['money', owner, 'security-grants', session] as const;
-  const query = useQuery({queryKey, enabled: !!session, gcTime: 0,
-    async queryFn(): Promise<MoneyGrantsSnapshot> {
-      const {snapshot} = await readSnapshot(generation, session);
-      // Keep Money amounts and unmasked labels out of the Security query cache.
-      const grants = snapshot.connections.filter(activeMoneyGrant).map(({id, version, label, scopes, purposes, expiresAt}) =>
-        ({id, version, label: maskMoney(label).replaceAll(hiddenAmount, 'hidden amount'), scopes, purposes, expiresAt}));
-      return {grants, zone: snapshot.settings.timeZone};
-    },
-  });
 
-  function schedule(grant: MoneyGrant) {
+  function schedule(grant: MoneyGrantsSnapshot['grants'][number]) {
     if (!session) return;
     const key = `money:${grant.id}`;
     const operation: MoneyRevocationOperation = {kind: 'money-grant', id: grant.id, signature: moneyGrantSignature(grant)};
@@ -100,7 +68,7 @@ function ActiveMoneyGrants({generation, revocations}: GrantControls) {
       const read = permissions.filter(permission => !permission.write).map(permission => permission.label);
       const write = permissions.filter(permission => permission.write).map(permission => permission.label);
       const custom = permissions.length < grant.scopes.length;
-      return <article className="v8-security-card" key={key}>
+      return <article className="v8-security-card" key={key} data-setting-id={moneyGrantSettingId(grant.id)}>
         <div className="v8-security-row">
           <h3><bdi>{grant.label}</bdi></h3>
           <div className="v8-security-row">

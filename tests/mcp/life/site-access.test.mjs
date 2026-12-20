@@ -94,7 +94,7 @@ test('site requests relay by request ID and return a signed never-ask answer on 
       auditKeys.add(rpcArgs.p_request_key);
       return {data:{value:answer},error:null};
     }
-    if (name === 'life_browser_begin') {
+    if (name === 'life_browser_next') {
       assert.equal(rpcArgs.p_session,session);
       return {data:{command:readCommand},error:null};
     }
@@ -127,8 +127,8 @@ test('site requests relay by request ID and return a signed never-ask answer on 
   assert.deepEqual(repeat.result.structuredContent,neverAsk);
   assert.equal(auditKeys.size,3);
   assert.deepEqual(calls,['life_site_access_request','life_site_access_request',
-    'life_browser_begin','life_browser_poll','life_browser_release','life_site_access_answers',
-    'life_browser_begin','life_browser_poll','life_browser_release','life_site_access_answers','life_site_access_request']);
+    'life_browser_next','life_browser_poll','life_browser_release','life_site_access_answers',
+    'life_browser_next','life_browser_poll','life_browser_release','life_site_access_answers','life_site_access_request']);
 });
 
 test('the MCP tool only sends the exact origin, supported access level and bounded reason to the phone', async () => {
@@ -149,7 +149,7 @@ test('a next read still returns an audited public answer when the phone cannot a
   const grant = {request_id,status:'granted',grant_id:'grant-fixture',level:'read-only',duration:'session'};
   let answer = grant;
   const db = {async rpc(name) {
-    if (name === 'life_browser_begin') return {data:{code:'needs_phone'},error:null};
+    if (name === 'life_browser_next') return {data:{code:'needs_phone'},error:null};
     assert.equal(name,'life_site_access_answers');
     return {data:{answers:[answer]},error:null};
   }};

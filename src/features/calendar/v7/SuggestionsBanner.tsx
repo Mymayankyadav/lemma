@@ -21,11 +21,11 @@ import {useSurfaceBeta} from '../../../app/surfaceBeta';
 const PlannerLaunch=retryLazy(()=>import('../../planner/Sheet'));
 
 /** PLAN §6.6: the planner's one-day preview as a banner. Add all commits it atomically; Adjust opens the planner. */
-export default function SuggestionsBanner({date,zone,openPlanner,onChanged,onPlannerClosed,onSuggest,inline=false,suggestedTimes}:{
+export default function SuggestionsBanner({date,zone,openPlanner,onChanged,onPlannerClosed,onSuggest,inline=false,hideBanner=false,suggestedTimes}:{
  date:string;zone:string;openPlanner:boolean;onChanged:()=>void;onPlannerClosed:()=>void;
  /** Where the suggestions would land, so the grid can draw them. */
  onSuggest?:(items:SuggestedBlock[])=>void;
- inline?:boolean;suggestedTimes?:ReactNode;
+ inline?:boolean;hideBanner?:boolean;suggestedTimes?:ReactNode;
 }){
  const repair=useStudyUi(),notify=useToast(),[data,setData]=useState<Suggestions|null>(null),[adjusting,setAdjusting]=useState(false),[busy,setBusy]=useState(false);
  const operation=useRef<{key:string;id:string}|null>(null),locked=useRef(false);
@@ -66,7 +66,7 @@ export default function SuggestionsBanner({date,zone,openPlanner,onChanged,onPla
  }
  return <>
   {/* KC15/CD1: an info-tone banner in one 44 px row — a suggestion is not a success. "Adjust" stays an underlined link. */}
-  {inline?<>{count>0?<Button small variant={beta?'ghost':'secondary'} className={beta?'v7-cal-add-suggestions':undefined}
+  {hideBanner?null:inline?<>{count>0?<Button small variant={beta?'ghost':'secondary'} className={beta?'v7-cal-add-suggestions':undefined}
     aria-label={beta?addLabel:'Add all '+count+' suggested blocks'} loading={busy} onClick={()=>{void addAll();}}>
     {beta?<><MEANING_ICON.suggested width={15} height={15} aria-hidden="true"/>{count} good {count===1?'time':'times'} · Add all</>:addLabel}
    </Button>

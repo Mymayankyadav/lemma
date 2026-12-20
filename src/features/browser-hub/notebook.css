@@ -68,3 +68,7 @@
   gap: 12px;
   margin-block: 20px;
 }
+
+/* V12 (frame more-notebook): one panel per note. */
+html[data-v8][data-v12] .workspace-notebook-v12-notes { display: grid; gap: 12px; }
+html[data-v8][data-v12] .workspace-notebook-v12-notes p { white-space: pre-wrap; }

@@ -173,7 +173,7 @@ describe('Search against rendered Settings controls', () => {
     await render();
     await search('Diagnostic key');
     const link = await findResult('diagnostic-key');
-    expect(link.textContent).toContain('Diagnostics › Model health');
+    expect(link.textContent).toContain('Stats for nerds › Model health');
     await click(link);
 
     const button = (label: string) => [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === label);

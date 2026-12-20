@@ -1,0 +1,210 @@
+{
+  "valid": [
+    {
+      "kind": "message",
+      "text": "Prepare a fictional PhD application"
+    },
+    {
+      "kind": "question",
+      "id": "d139ea79-a25b-4ed9-92ed-41080c485f98",
+      "question": "Which photo?",
+      "choices": [
+        {
+          "id": "one",
+          "label": "One"
+        },
+        {
+          "id": "two",
+          "label": "Two"
+        }
+      ],
+      "allow_text": true,
+      "expires_in": 1800
+    },
+    {
+      "kind": "answer",
+      "answer_to": "d139ea79-a25b-4ed9-92ed-41080c485f98",
+      "text": "Two"
+    },
+    {
+      "kind": "report",
+      "provider": "Main",
+      "claim": "The programme accepts a PDF transcript.",
+      "source": "https://fixture.invalid/admissions",
+      "observed": "2026-12-15",
+      "trust": "reported_by_chat"
+    },
+    {
+      "kind": "participant",
+      "participant": "synthetic-worker",
+      "state": "requested"
+    },
+    {
+      "kind": "security_status",
+      "status": "pending"
+    },
+    {
+      "kind": "assessment",
+      "assessment": "no_objection"
+    },
+    {
+      "kind": "assessment",
+      "assessment": "need_fact"
+    },
+    {
+      "kind": "assessment",
+      "assessment": "concern"
+    },
+    {
+      "kind": "assessment",
+      "assessment": "owner_only"
+    },
+    {
+      "kind": "handover",
+      "detail": "Draft saved",
+      "checklist": [
+        "Photo prepared",
+        "Transcript located"
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "kind": "message",
+      "text": "Prepare a fictional PhD application",
+      "grants": [
+        "file"
+      ]
+    },
+    {
+      "kind": "message",
+      "text": ""
+    },
+    {
+      "kind": "question",
+      "id": "d139ea79-a25b-4ed9-92ed-41080c485f98",
+      "question": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "choices": [
+        {
+          "id": "one",
+          "label": "One"
+        },
+        {
+          "id": "two",
+          "label": "Two"
+        }
+      ],
+      "allow_text": true,
+      "expires_in": 1800
+    },
+    {
+      "kind": "question",
+      "id": "d139ea79-a25b-4ed9-92ed-41080c485f98",
+      "question": "Which photo?",
+      "choices": [
+        {
+          "id": "one",
+          "label": "One"
+        },
+        {
+          "id": "one",
+          "label": "One"
+        },
+        {
+          "id": "one",
+          "label": "One"
+        },
+        {
+          "id": "one",
+          "label": "One"
+        }
+      ],
+      "allow_text": true,
+      "expires_in": 1800
+    },
+    {
+      "kind": "question",
+      "id": "d139ea79-a25b-4ed9-92ed-41080c485f98",
+      "question": "Which photo?",
+      "choices": [
+        {
+          "id": "one",
+          "label": "One"
+        },
+        {
+          "id": "two",
+          "label": "Two"
+        }
+      ],
+      "allow_text": true,
+      "expires_in": 1801
+    },
+    {
+      "kind": "question",
+      "id": "d139ea79-a25b-4ed9-92ed-41080c485f98",
+      "question": "Which photo?",
+      "choices": [
+        {
+          "id": "one",
+          "label": "One"
+        },
+        {
+          "id": "two",
+          "label": "Two"
+        }
+      ],
+      "allow_text": true,
+      "expires_in": 0
+    },
+    {
+      "kind": "answer",
+      "answer_to": "unknown",
+      "text": "Two"
+    },
+    {
+      "kind": "report",
+      "provider": "Main",
+      "claim": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "https://fixture.invalid/admissions",
+      "observed": "2026-12-15",
+      "trust": "reported_by_chat"
+    },
+    {
+      "kind": "report",
+      "provider": "Main",
+      "claim": "The programme accepts a PDF transcript.",
+      "source": "https://fixture.invalid/?query=sensitive",
+      "observed": "2026-12-15",
+      "trust": "reported_by_chat"
+    },
+    {
+      "kind": "report",
+      "provider": "Main",
+      "claim": "The programme accepts a PDF transcript.",
+      "source": "https://fixture.invalid/admissions",
+      "observed": "2026-12-15",
+      "trust": "confirmed"
+    },
+    {
+      "kind": "participant",
+      "participant": "x",
+      "state": "requested"
+    },
+    {
+      "kind": "security_status",
+      "status": "pending",
+      "data": "private"
+    },
+    {
+      "kind": "assessment",
+      "assessment": "approved"
+    },
+    {
+      "kind": "handover",
+      "detail": "Draft saved",
+      "checklist": [
+        ""
+      ]
+    }
+  ]
+}

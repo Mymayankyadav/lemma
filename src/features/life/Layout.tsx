@@ -1,4 +1,5 @@
 import type {ReactNode} from 'react';
+import {v12On} from '../../ui/v12/flag';
 import {Inbox, Search} from 'lucide-react';
 import {Link, useNavigate} from 'react-router';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
@@ -34,19 +35,27 @@ type LifePanelProps = {
   onBack?: () => void;
   actions?: readonly AppBarAction[];
   menu?: readonly MenuAction[];
+  /** V12: a detail page's own title (default: the tab's label), its parent line (default "Life") and menu name. */
+  title?: string;
+  parent?: string;
+  menuLabel?: string;
 };
 
-function LifePanelV8({page, label, children, counts, onBack, actions, menu}: LifePanelProps) {
+function LifePanelV8({page, label, children, counts, onBack, actions, menu, title, parent, menuLabel}: LifePanelProps) {
   const navigate = useNavigate();
   useLifeSnoozeWake(getMode() === 'demo');
   const active = tabs.find(tab => tab.id === page)!;
+  const v12 = v12On();
+  const back = onBack ?? (v12 && page !== 'activity' ? () => { void navigate('/life'); } : undefined);
   return <main id="main-content" className="v7-page life-v8-page">
-    <AppBar className="life-v8-bar" title={onBack ? active.label : 'Life'} onBack={onBack} actions={actions ?? [
+    {/* V12 (frames life-mail-seminar, life-web-collection): a detail page names its place under Life. */}
+    <AppBar className="life-v8-bar" title={back ? (v12 && title) || active.label : 'Life'} onBack={back}
+      eyebrow={back && v12 ? parent ?? 'Life' : undefined} menuLabel={v12On() ? menuLabel : undefined} actions={actions ?? [
       {label: 'Search', icon: <Search/>, onClick: openSearch},
       {label: 'Inbox', icon: <Inbox/>, onClick: () => void navigate('/proposals')},
     ]} menu={menu}/>
     <section className="life-data-panel life-v8-panel" aria-label={label}>
-      {!onBack && <>
+      {!v12 && !onBack && <>
         <h2 className="life-v8-title">{active.label}</h2>
         <LifeTabsV8 page={page} counts={counts}/>
       </>}
@@ -100,7 +109,7 @@ export function LifePanel(props: LifePanelProps) {
 export function LifeGate({children}: {children: ReactNode}) {
   useSurfaceBeta();
   if (isFlagOn('life')) return isFlagOn('v8Look') ? <SnackbarProvider>{children}</SnackbarProvider> : children;
-  if (!isFlagOn('osNav')) return <NotFoundV7/>;
+  if (!v12On() && !isFlagOn('osNav')) return <NotFoundV7/>;
   return <main id="main-content" className="v7-page">
     <HubHeader title="Life"/>
     <section className="life-data-panel" aria-label="Life availability">

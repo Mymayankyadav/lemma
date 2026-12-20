@@ -128,6 +128,13 @@
       "mcpPath": "No connector exposure.",
       "exportPolicy": "Excluded from portable account export.",
       "deletionPolicy": "Purged with the turn."
+    },
+    "tabs": {
+      "classification": "command-managed",
+      "appPath": "The signed phone upload may include an ordered list of up to 20 tabs for this turn.",
+      "mcpPath": "The authorized claimant receives the list in the audited handoff response. An absent list is omitted.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
     }
   }
 }

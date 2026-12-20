@@ -5,9 +5,37 @@ import {
   Segmented, Sheet, Skeleton, Switch, UniversalBarSlot, useSnackbar,
 } from '../../ui/v8';
 import './v8-kit.css';
+import {BarSlot, SheetHead, V12Bar, V12Icon, v12On} from '../../ui/v12';
+import {useDetailBack} from '../../app/v7/useDetailBack';
 
 function Group({title, children}: {title: string; children: ReactNode}) {
   return <div className="v8-kit-group"><h3>{title}</h3>{children}</div>;
+}
+
+/** V12 (spec section 6): the four bar tiers, as each screen draws them. Hub: the mark, the place, Search · Inbox · More.
+ *  Detail: Back, the title over its parent line, at most two actions. Focus: Close, a centred context over its step
+ *  line, one action. Sheet: the grabber, the title and Close. */
+function V12Tiers() {
+  const {show} = useSnackbar();
+  const sheet = useId();
+  const say = (message: string) => () => {show({message});};
+  return <div className="v12-kit-tiers">
+    <figure data-v12-kit-tier="hub"><figcaption>Hub</figcaption>
+      <V12Bar tier="hub" titleAs="div" title="Today" trailing={[
+        <BarSlot key="search" icon="search" label="Search" onClick={say('Search opened')}/>,
+        <BarSlot key="inbox" icon="inbox" label="Inbox" onClick={say('Inbox opened')}/>,
+        <BarSlot key="more" icon="more" label="More" onClick={say('More opened')}/>,
+      ]}/></figure>
+    <figure data-v12-kit-tier="detail"><figcaption>Detail</figcaption>
+      <V12Bar tier="detail" titleAs="div" title="Money" sub="Life" onBack={say('Back to Life')}
+        actions={[{label: 'Search', icon: <V12Icon name="search"/>, onClick: say('Search opened')}]}/></figure>
+    <figure data-v12-kit-tier="focus"><figcaption>Focus</figcaption>
+      <V12Bar tier="focus" titleAs="div" title="Real Analysis · CP4" sub="Compactness · Step 3 of 4" onClose={say('Session closed')}
+        trailing={[<button key="timer" type="button" className="v12-action-chip" aria-label="Study timer, 12:04" onClick={say('Timer paused')}>
+          <V12Icon name="timer"/><span>12:04</span></button>]}/></figure>
+    <figure data-v12-kit-tier="sheet"><figcaption>Sheet</figcaption>
+      <div className="v12-kit-sheet"><SheetHead id={sheet} title="Reading preferences" onClose={say('Sheet closed')}/></div></figure>
+  </div>;
 }
 
 function ComponentPanel({mode}: {mode: 'Day' | 'Night'}) {
@@ -29,6 +57,8 @@ function ComponentPanel({mode}: {mode: 'Day' | 'Night'}) {
   return <section className="v8-kit-panel" aria-labelledby={heading}
     data-v8-theme={mode === 'Day' ? 'warm-paper' : 'warm-graphite'}>
     <h2 id={heading}>{mode}</h2>
+
+    {v12On() && <Group title="App bar tiers"><V12Tiers/></Group>}
 
     <Group title="App bar">
       <AppBar title="Books" eyebrow="Library" onBack={() => {show({message: 'Library opened'});}}
@@ -94,9 +124,17 @@ function ComponentPanel({mode}: {mode: 'Day' | 'Night'}) {
   </section>;
 }
 
+/** V12 (frame kit): the kit is a detail screen under Settings; its h1 stays for assistive technology. */
+function KitBar() {
+  const goBack = useDetailBack('/settings');
+  return <V12Bar tier="detail" titleAs="p" title="Component kit" sub="Settings" onBack={goBack}/>;
+}
+
 export default function V8Kit() {
+  const v12 = v12On();
   return <main id="main-content" className="v8-kit" aria-labelledby="v8-kit-title">
-    <h1 id="v8-kit-title">Component kit</h1>
+    {v12 && <KitBar/>}
+    <h1 id="v8-kit-title" className={v12 ? 'v7-sr-only' : undefined}>Component kit</h1>
     <div className="v8-kit-modes"><ComponentPanel mode="Day"/><ComponentPanel mode="Night"/></div>
   </main>;
 }

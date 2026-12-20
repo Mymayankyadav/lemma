@@ -1,0 +1,86 @@
+[
+  {
+    "id": "L0001",
+    "title": "Sunlit drafting alcove",
+    "alt": "Arched window above a low desk, lit notebook, and adjustable lamp.",
+    "category": "Study workspace"
+  },
+  {
+    "id": "L0009",
+    "title": "The correspondence corner",
+    "alt": "A raised coral flag marks the blue study mailbox.",
+    "category": "Study workspace"
+  },
+  {
+    "id": "L0058",
+    "title": "A place for the first volume",
+    "alt": "A single gold-leaf book rests in an arched wooden reading cabinet.",
+    "category": "Textbooks & reading"
+  },
+  {
+    "id": "L0124",
+    "title": "The last card is turned",
+    "alt": "An open final card rests beneath a fern rosette, with a completed checklist and a resting pencil beside the stack.",
+    "category": "Flashcards & recall"
+  },
+  {
+    "id": "L0321",
+    "title": "One small next step",
+    "alt": "Pinned time blocks climb a planted slope away from a pen and pocket journal.",
+    "category": "Today & daily rhythm"
+  },
+  {
+    "id": "L0325",
+    "title": "The day filed away",
+    "alt": "A tabbed card drawer, wax stamp and ruled ledger share a writing surface.",
+    "category": "Today & daily rhythm"
+  },
+  {
+    "id": "L0348",
+    "title": "The month turns over",
+    "alt": "A wooden date stand shows 01 beside a brass calendar wheel and pocket journal.",
+    "category": "Calendar & planning"
+  },
+  {
+    "id": "L0449",
+    "title": "When the link rests",
+    "alt": "A closed safe, sealed deposit bag and pocket watch sit beneath a moonlit window.",
+    "category": "Money & accounts"
+  },
+  {
+    "id": "L0643",
+    "title": "Clearing a place to begin",
+    "alt": "An empty folded tray occupies the large compartment next to a young sprout and a compact stack of page tabs.",
+    "category": "Tabs & navigation"
+  },
+  {
+    "id": "L0851",
+    "title": "The first open door",
+    "alt": "A paneled door stands open inside a stone threshold, between a folded map and a young sprout.",
+    "category": "Onboarding & support"
+  },
+  {
+    "id": "L0870",
+    "title": "Route back to Today",
+    "alt": "A multicolored direction post stands on a concertina route map between a calendar and folded guide.",
+    "category": "Onboarding & support"
+  },
+  {
+    "id": "L0883",
+    "title": "A retry at the winch",
+    "alt": "A large pulley stands over an exploded assembly with a retry lever and a cluster of gears on separate levels.",
+    "category": "App states & feedback"
+  },
+  {
+    "id": "L0950",
+    "title": "Lanterns after the rain",
+    "alt": "Two glowing lanterns on a quiet pond edge after rain.",
+    "category": "Mindful practices"
+  },
+  {
+    "id": "L0975",
+    "title": "A garden of small wins",
+    "alt": "Four different plants on a small raised garden platform.",
+    "category": "Botanical milestones"
+  }
+]

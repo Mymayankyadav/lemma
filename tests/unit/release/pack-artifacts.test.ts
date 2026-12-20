@@ -160,6 +160,17 @@ describe('N311 complete producer and verifier', () => {
     expect(JSON.parse(verify.stdout)).toMatchObject({ revision, attested: false })
   })
 
+  it('packs and verifies the pinned v3 browser schemas and fixtures', () => {
+    const { entries } = verifyArtifacts({ repo, revision, directory: first }).artifacts['contracts.tar.gz']
+    for (const name of ['browser-step', 'browser-snapshot', 'browser-screenshot']) {
+      for (const kind of ['schema', 'fixtures']) {
+        const path = `contracts/v3/${name}.${kind}.json`
+        const bytes = readFileSync(join(repo, path))
+        expect(entries).toContainEqual({ path, bytes: bytes.length, sha256: sha(bytes) })
+      }
+    }
+  })
+
   it('round-trips through independent GNU tar with all real generated contracts and tokens', () => {
     const extracted = join(temporary, 'extracted'); mkdirSync(extracted)
     for (const name of ['contracts.tar.gz', 'lemma-web.tar.gz']) {

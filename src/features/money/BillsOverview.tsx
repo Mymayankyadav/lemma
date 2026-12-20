@@ -1,3 +1,4 @@
+import { v12On } from '../../ui/v12/flag';
 import { CalendarDays, Landmark, Plus, Repeat } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { dayNumber } from '../../../supabase/functions/_shared/money/stats';
@@ -99,6 +100,9 @@ export function BillsOverview({ actions, edit, openSeries, create, toggleDisable
   const matches = ({label}: {label: string}) => !term || (hidden ? maskMoney(label) : label).toLocaleLowerCase().includes(term);
   const matchingNeeds = needs.filter(matches);
   const matchingOther = other.filter(matches);
+  const upcoming = [...matchingNeeds, ...matchingOther.filter(row => row.status === 'scheduled')].sort((a, b) => a.dueOn.localeCompare(b.dueOn));
+  const paid = matchingOther.filter(row => row.status === 'paid').sort((a, b) => b.dueOn.localeCompare(a.dueOn));
+  const skipped = matchingOther.filter(row => row.status === 'skipped');
   const matchingSeries = series.filter(matches);
 
   function listRow(row: Obligation, needsAttention = false) {
@@ -130,14 +134,22 @@ export function BillsOverview({ actions, edit, openSeries, create, toggleDisable
     </div>;
   }
 
+  const redesigned = v12On();
   return <div className="money-stack money-commitments-overview">
-    <h2>Bills &amp; income</h2>
+    {!redesigned && <h2>Bills &amp; income</h2>}
     {searchable && <input type="search" className="v7-field v8-list-search" aria-label="Search commitments" placeholder="Search commitments"
       autoComplete="off" maxLength={160} value={search} onChange={event => setSearch(event.currentTarget.value)}/>}
     {term && !incomplete && !matchingNeeds.length && !matchingOther.length && !matchingSeries.length &&
       <MoneyEmpty title="No matching commitments" action={<button type="button" className="v8-control v8-action-button"
         onClick={() => setSearch('')}>Clear search</button>}/>}
-    {(!term || incomplete || matchingNeeds.length > 0) && <MoneySection title="Needs you">
+    {redesigned ? <>
+      <MoneySection title="Upcoming">
+        {loading && <MoneyLoading/>}{error && <MoneyError retry={retry}>Could not load current bills.</MoneyError>}
+        {upcoming.length ? <div className="money-commitment-list">{upcoming.map(row => listRow(row, matchingNeeds.some(item => item.id === row.id)))}</div> : !incomplete && <p className="money-meta">No upcoming commitments.</p>}
+      </MoneySection>
+      <MoneySection title="Paid">{paid.length ? <div className="money-commitment-list">{paid.map(row => listRow(row))}</div> : !incomplete && <p className="money-meta">No paid commitments.</p>}</MoneySection>
+      {!!skipped.length && <MoneySection title="Skipped"><div className="money-commitment-list">{skipped.map(row => listRow(row))}</div></MoneySection>}
+    </> : (!term || incomplete || matchingNeeds.length > 0) && <MoneySection title="Needs you">
       {loading && <MoneyLoading/>}
       {error && <MoneyError retry={retry}>Could not load current bills.</MoneyError>}
       {matchingNeeds.length ? <div className="money-commitment-list">{matchingNeeds.map(row => listRow(row, true))}</div> :
@@ -149,10 +161,10 @@ export function BillsOverview({ actions, edit, openSeries, create, toggleDisable
         <div><dt>In</dt><dd className="money-commitment-in"><Amount minor={incomplete ? null : inMinor} signed/></dd></div>
         <div><dt>Out</dt><dd><Amount minor={incomplete ? null : -outMinor}/></dd></div>
       </dl>
-      <MoneyLink to="/money">Cash forecast</MoneyLink>
+      <MoneyLink to={redesigned ? "/money/forecast" : "/money"}>Cash forecast</MoneyLink>
     </section>
     {(!term || matchingOther.length > 0 || matchingSeries.length > 0) && <div className="money-two-columns">
-      {(!term || matchingOther.length > 0) && <MoneySection title="Other commitments">
+      {!redesigned && (!term || matchingOther.length > 0) && <MoneySection title="Other commitments">
         {matchingOther.length ? <div className="money-commitment-list">{matchingOther.map(row => listRow(row))}</div> :
           !incomplete && <MoneyEmpty title="No other commitments">Add a bill or expected income.</MoneyEmpty>}
       </MoneySection>}
