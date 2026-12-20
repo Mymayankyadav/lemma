@@ -180,6 +180,32 @@ export function registerHardenNotesCases(test: (name: string, run: () => void) =
     }
   });
 
+  for (const [label, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
+    test(`BUG2101 B1: a blank line inside indented code keeps its block (${label})`, () => {
+      const code = '    Alpha  ' + newline.repeat(2) + '    Beta';
+      for (const source of [code, code + newline.repeat(2) + 'Between.' + newline.repeat(2) + code]) {
+        const builder = new DocumentBuilder('markdown');
+        buildMarkdown(source, builder);
+        const blocks = builder.finish().sections.flatMap(section => section.blocks);
+        const target = blocks.at(-1);
+        assert.ok(target?.type === 'code');
+        assert.equal(target.text, 'Alpha  \n\nBeta');
+        const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+        const start = source.lastIndexOf(newline.repeat(2));
+        const end = start + 2 * newline.length;
+        for (const offset of [start, start + newline.length]) {
+          assert.equal(link({...question, anchor: {exact: '', prefix: '', suffix: '', start: offset, end}}),
+            `/read/book/section?layer=original&anchor=${target.id}`);
+        }
+        if (source !== code) {
+          const separator = code.length;
+          assert.equal(link({...question, anchor: {exact: '', prefix: '', suffix: '', start: separator,
+            end: separator + 2 * newline.length}}), null);
+        }
+      }
+    });
+  }
+
   test('BUG2101 self-review: a blank line inside a code block retains its containing block', () => {
     const source = '```\nFirst\n\nSecond.\n```';
     const builder = new DocumentBuilder('markdown');

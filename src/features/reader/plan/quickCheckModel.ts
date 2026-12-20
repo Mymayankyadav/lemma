@@ -242,7 +242,8 @@ function contextMatches(before: string, after: string, prefix: string, suffix: s
 
 function offsetMarkerStart(source: string, start: number, end: number) {
   const range = source.slice(start, end);
-  if (range && !range.trim()) return start;
+  // An unindented marker on a blank line can split an indented code block.
+  if (range && !range.trim()) return start - /\s*$/.exec(source.slice(0, start))![0].length;
   const leading = /^(?:\s+|(?:[-+*]|\d{1,9}[.)])[ \t]+|>[ \t]*)*/.exec(range)![0].length;
   const position = start + leading;
   if (position === end) return start;
@@ -313,14 +314,12 @@ function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuot
     if (!exact && end > start && !source.slice(start, end).trim()) {
       // A partial separator belongs to neither paragraph. Check its entire whitespace run.
       // Probe before the final line break so an adjacent closing code fence stays intact.
-      const whitespaceStart = start - /\s*$/.exec(source.slice(0, start))![0].length;
+      const whitespaceStart = markerStart;
       const whitespaceEnd = end + /^\s*/.exec(source.slice(end))![0].length;
       const lastBreak = Math.max(source.lastIndexOf('\n', whitespaceEnd - 1), source.lastIndexOf('\r', whitespaceEnd - 1));
-      const positions = lastBreak < whitespaceStart ? [end - 1] : [whitespaceStart,
-        lastBreak - (source[lastBreak] === '\n' && source[lastBreak - 1] === '\r' ? 1 : 0)];
-      const sameBlock = positions.every(position => {
-        const boundary = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, position) + marker + source.slice(position), projection.latex)},
-          projection.inlineText);
+      const inSelectedBlock = (position: number) => {
+        const boundary = position === markerStart ? marked : indexSection({sectionId,
+          blocks: sourceQuoteBlocks(source.slice(0, position) + marker + source.slice(position), projection.latex)}, projection.inlineText);
         if (normalized(boundary.body.replace(marker, '')) !== original.body) return false;
         const boundaryOffset = boundary.body.indexOf(marker);
         const boundarySpan = boundary.spans.find(span => boundaryOffset >= span.index && boundaryOffset < span.end);
@@ -330,8 +329,13 @@ function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuot
         const originalBoundaryMatches = matching(original, boundarySpan, boundaryText);
         return boundaryMatches.length === originalBoundaryMatches.length &&
           originalMatches[sourceMatches.indexOf(selected)] === originalBoundaryMatches[boundaryMatches.indexOf(boundarySpan)];
-      });
-      if (!sameBlock) continue;
+      };
+      if (lastBreak >= whitespaceStart && !inSelectedBlock(whitespaceStart)) continue;
+      const right = lastBreak < whitespaceStart ? end - 1 :
+        lastBreak - (source[lastBreak] === '\n' && source[lastBreak - 1] === '\r' ? 1 : 0);
+      // When the blank-line probe breaks indented code, probe beside the next token
+      // after its indentation. It must still match the same original code block.
+      if (!inSelectedBlock(right) && (selected.block.type !== 'code' || !inSelectedBlock(whitespaceEnd))) continue;
     }
     const target = renderedMatches[sourceMatches.indexOf(selected)];
     if (target && (!quote.page || !target.block.page || target.block.page === quote.page)) {
