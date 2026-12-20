@@ -9,14 +9,14 @@ import type { AskCommand, AskIntent, PassageTurn } from './model';
 import type { CitationPage } from './citations';
 
 export type HandoffState = 'waiting' | 'listening' | 'stopped' | 'expired';
-export type Handoff = { id: string; sourceId: string; state: HandoffState; sectionId: string | null; expiresAt: string; code?: string };
+export type Handoff = { id: string; sourceId: string; state: HandoffState; sectionId: string | null; expiresAt: string; activityFrom?: string; activityUntil?: string; code?: string };
 type HandoffCommand = { operation: 'start'; sourceId: string; operationId: string } |
   { operation: 'status'; id: string } | { operation: 'stop'; id: string; operationId: string };
 
 export type ActivityRow = {
   action_no: number; table_name: string; op: string; section: string | null; previous_section: string | null;
   handoff: string | null; layer: string | null; cleared: string | null; turn_state: string | null;
-  page: string | null; actions: { created_at: string };
+  page: string | null; actions: { created_at: string; reader_handoff_id?: string | null };
 };
 
 export function readerIdentity(owner: string) {
@@ -73,7 +73,7 @@ async function clientFor(owner: string) {
   return { db, data };
 }
 
-const TURN_FIELDS = 'id,source_id,section_id,version,layer,anchor,question,state,answer,answer_refs,figure_id,check_id,requested_at';
+const TURN_FIELDS = 'id,source_id,section_id,version,layer,anchor,question,state,answer,answer_refs,figure_id,check_id,requested_at,passage_text';
 
 export async function readCitationPages(owner: string, book: string, signal: AbortSignal) {
   const {db, data} = await clientFor(owner);
@@ -152,7 +152,7 @@ export async function readActivity(owner: string, book: string, startedAt: strin
   return data<ActivityRow[]>(await db.from('action_changes').select([
     'action_no', 'table_name', 'op', 'section:new->>section_id', 'previous_section:old->>section_id',
     'handoff:new->>handoff_id', 'layer:new->>layer', 'cleared:new->>cleared', 'turn_state:new->>state', 'page:new->anchor->>page',
-    'actions!inner(created_at)',
+    'actions!inner(created_at,reader_handoff_id)',
   ].join(',')).eq('actions.user_id', owner).eq('actions.source', 'claude').eq('actions.tool', 'study')
     .gte('actions.created_at', startedAt).lt('actions.created_at', expiresAt).is('actions.undone_by', null).is('actions.undoes', null)
     .in('table_name', ['reader_layers', 'reader_turns', 'reader_figures', 'reader_checks', 'reader_plans'])

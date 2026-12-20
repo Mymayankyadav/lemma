@@ -18,6 +18,8 @@ import {useDevicePrefValue} from '../../../platform/useDevicePref';
 import {useSystemNight} from '../../../styles/appearance';
 import {IconButton} from '../../../ui/v8';
 import {useHideLifeOnToday} from '../../life/todayPreference';
+import {useMoneyLocked} from '../../money/appLock';
+import {useActiveMoneyGrants} from '../../security/activeMoneyGrants';
 import {usePasskeyStatus} from '../../security/Passkeys';
 import {useSecurityOverview} from '../../security/queries';
 import {useScreenProtection} from '../../security/screenProtection';
@@ -57,6 +59,10 @@ export function useSettingsIndex(source: Settings | undefined, subjects: readonl
   const protection = useScreenProtection(securitySearchActive, true);
   const allowSecurityRecordNames = !protection.port.android || protection.state === 'ready';
   const canReadSearchScopes = securitySearchActive && allowSecurityRecordNames;
+  const moneyChat = isFlagOn('money') && isFlagOn('moneyChat');
+  const moneyLocked = useMoneyLocked();
+  const showMoneyGrants = canReadSearchScopes && moneyChat && !demo && !moneyLocked;
+  const {query: moneyGrants} = useActiveMoneyGrants(generation, showMoneyGrants);
   const captureTokens = isFlagOn('lifeCapture');
   const captureDevices = useCaptureDeviceSearch(captureTokens && canReadSearchScopes);
   const tutorChat = usePlanRelease('tutorThreads'), agenda = usePlanRelease('atlasAgendaV1');
@@ -98,7 +104,7 @@ export function useSettingsIndex(source: Settings | undefined, subjects: readonl
     demo, pad: isFlagOn('padLocal'), native, allowSecurityRecordNames, serverReminders: native && !demo && serverDelivers(), appearance: preferences,
     notificationPermission: native ? nativeNotifications.permission : browserNotificationLabel(),
     exactAlarmAccess: native ? nativeNotifications.alarms : undefined,
-    moneyChat: isFlagOn('money') && isFlagOn('moneyChat'), nativePlanning: {calendarSync, busyCalendars: Array.isArray(busyCalendars) ? busyCalendars : [],
+    moneyChat, nativePlanning: {calendarSync, busyCalendars: Array.isArray(busyCalendars) ? busyCalendars : [],
       calendars: calendars.data,
       studyMode: studyMode.data && studyMode.data.enabled && studyMode.data.access},
     effects: appearanceEffects(settings?.ui, stored), muted, systemNight, hideLife, math, writing,
@@ -110,6 +116,7 @@ export function useSettingsIndex(source: Settings | undefined, subjects: readonl
       sites: siteStatus,
       passkeys: passkeys.isError ? 'Status unavailable' : !passkeys.data ? 'Checking…' : passkeys.data.saved ? 'Set up' :
         passkeys.data.available ? 'Available on this device' : 'Unavailable on this device',
+      moneyGrants: showMoneyGrants && !moneyGrants.isError ? moneyGrants.data?.grants : undefined,
       snapshot: allowSecurityRecordNames ? security.data : undefined, siteRows: allowSecurityRecordNames ? sites.data?.sites : undefined,
       browserRules: allowSecurityRecordNames ? browserRules.data : undefined, tutorGrants: allowSecurityRecordNames ? tutorGrants.data : undefined,
     },

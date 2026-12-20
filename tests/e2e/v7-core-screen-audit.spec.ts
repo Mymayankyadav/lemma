@@ -19,7 +19,8 @@ for(const [name,device] of Object.entries(DEVICES))test('Today has one clear pri
   await page.clock.setFixedTime(NOW);
   await page.goto(route('/',''));
   const hero=page.getByRole('region',{name:'Your next step'});
-  await expect(hero.getByRole('heading',{name:/^Review \d+ cards$/})).toBeVisible();
+  // OS-F10: the demo's round is capped, so the hero names the round and the queue ("Review 20 of 23 cards").
+  await expect(hero.getByRole('heading',{name:/^Review \d+ of \d+ cards$/})).toBeVisible();
   await expect(hero.locator('.v7-primary')).toBeVisible();
   await page.evaluate(()=>document.fonts.ready);
   const geometry=await page.evaluate(()=>{

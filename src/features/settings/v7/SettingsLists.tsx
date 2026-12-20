@@ -78,7 +78,7 @@ export function useSaveSettings(){
 /** Arrow keys select a draft. Activating an option saves it and closes the sheet. */
 export function PickSheet<T extends string|number>({title,eyebrow,options,value,onPick,onClose}:{title:string;eyebrow?:string;options:{value:T;label:string;hint?:string}[];value:T;onPick:(value:T)=>void;onClose:()=>void}){
  const [draft,setDraft]=useState(value);
- return <Sheet open onClose={onClose} title={title} eyebrow={eyebrow}>
+ return <Sheet open onClose={onClose} title={title} eyebrow={eyebrow} page={eyebrow}>
   <RadioGroup label={title} className="v7-pick-list" value={draft} onChange={setDraft}
    onActivate={next=>{onClose();if(next!==value)onPick(next);}}
    options={options.map(option=>({value:option.value,className:'v7-pick-row','data-v7-autofocus':option.value===draft?'true':undefined,
@@ -122,7 +122,7 @@ function useStagedSettingsSave<T>(draft:T,onSave:(value:T)=>SaveResult,onClose:(
 export function TimeSheet({title,eyebrow,value,onSave,onClose,hint}:{title:string;eyebrow?:string;value:string;onSave:(value:string)=>SaveResult;onClose:()=>void;hint?:string}){
  const [draft,setDraft]=useState(value),dirty=draft!==value;
  const {saving,saveDraft}=useStagedSettingsSave(draft,onSave,onClose);
- return <Sheet open onClose={()=>{if(!saving)onClose();}} title={title} eyebrow={eyebrow} dirty={dirty&&!saving}
+ return <Sheet open onClose={()=>{if(!saving)onClose();}} title={title} eyebrow={eyebrow} page={eyebrow} dirty={dirty&&!saving}
   footer={<SettingsSaveButtons changed={dirty&&CLOCK.test(draft)} busy={saving} onSave={()=>void saveDraft()}/>}>
   <RulerTime label={title} value={draft} onChange={setDraft}/>
   {hint&&<p className="v7-meta">{hint}</p>}
@@ -137,7 +137,7 @@ function NumberFields({title,min,max,unit,step=1,draft,onChange}:NumberEditor&{d
 export function NumberSheet(props:NumberEditor&{eyebrow?:string;onClose:()=>void}){
  const [draft,setDraft]=useState(props.value),dirty=draft!==props.value;
  const {saving,saveDraft}=useStagedSettingsSave(draft,props.onSave,props.onClose);
- return <Sheet open onClose={()=>{if(!saving)props.onClose();}} title={props.title} eyebrow={props.eyebrow} dirty={dirty&&!saving}
+ return <Sheet open onClose={()=>{if(!saving)props.onClose();}} title={props.title} eyebrow={props.eyebrow} page={props.eyebrow} dirty={dirty&&!saving}
   footer={<SettingsSaveButtons changed={dirty} busy={saving} onSave={()=>void saveDraft()}/>}>
   <NumberFields {...props} draft={draft} onChange={setDraft}/>
  </Sheet>;
@@ -205,7 +205,7 @@ function LegacyStudyLists({settings,onAdvanced}:{settings:Settings;onAdvanced:()
   <Group title="More">
    <ValueRow label="Advanced" value="" onOpen={onAdvanced}/>
   </Group>
-  {editor.open?.kind==='recall'?<Sheet open onClose={()=>{if(!recallSave.saving)editor.close();}} eyebrow="Study and review" title="Target recall" dirty={recallDirty&&!recallSave.saving}
+  {editor.open?.kind==='recall'?<Sheet open onClose={()=>{if(!recallSave.saving)editor.close();}} page="Study and review" eyebrow="Study and review" title="Target recall" dirty={recallDirty&&!recallSave.saving}
    footer={<SettingsSaveButtons changed={recallDirty} busy={recallSave.saving} onSave={()=>void recallSave.saveDraft()}/>}>
    <div className="v7-form-stack"><Slider label="Target recall" value={recallDraft} min={80} max={97} onChange={setRecall}/>
     <p className="v7-set-note">{(recall??retention)+'% · '+recallWords(recall??retention)}</p></div>
@@ -286,7 +286,7 @@ function PlanningAdvanced({open,onClose,editors}:{open:boolean;onClose:()=>void;
    row?.focus({preventScroll:true});
   }
  },[step]);
- return <Sheet open={open} title={editor?.title??'Advanced'} eyebrow="Planning" focusTitle onClose={close} dirty={dirty&&!saving}
+ return <Sheet open={open} title={editor?.title??'Advanced'} eyebrow="Planning" focusTitle page="Planning" onClose={close} dirty={dirty&&!saving}
   footer={editor&&<SettingsSaveButtons changed={dirty} busy={saving} onSave={()=>void saveDraft()}/>}>
   <div className="v7-settings-step">
    <ul className="v7-settings-card v7-set-list" hidden={!!editor}>

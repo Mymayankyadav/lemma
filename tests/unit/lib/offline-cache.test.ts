@@ -105,9 +105,9 @@ describe('AND-8 strict offline snapshot',()=>{
   }
  })
  it('accepts only the exact read-only query allowlist',()=>{
-  for(const key of [['home'],['projects'],['project','math'],['checkpoint','math','CP4'],['decks'],['styles'],['settings']])
+  for(const key of [['home'],['projects'],['project','math'],['checkpoint','math','CP4'],['decks'],['styles'],['settings'],['atlas'],['insights',30]])
    expect(isOfflineKey(key)).toBe(true)
-  for(const key of [['auth'],['review-items'],['atlas'],['insights',30],['project'],['settings','connector'],['session','a'],['push-subscriptions']])
+  for(const key of [['auth'],['review-items'],['insights',31],['project'],['settings','connector'],['session','a'],['push-subscriptions']])
    expect(isOfflineKey(key)).toBe(false)
  })
  it('removes secrets even when nested in a permitted query',()=>{
@@ -125,7 +125,7 @@ describe('AND-8 strict offline snapshot',()=>{
   expect(new TextEncoder().encode(JSON.stringify({v:1,savedAt:now,entries:bounded})).byteLength).toBeLessThanOrEqual(OFFLINE_MAX_BYTES)
   expect(bounded.some(e=>e.key[1]==='p6')).toBe(false)
  })
- it('never stores auth, card faces, raw settings or other queries',()=>{
+ it('never stores auth, malformed review keys, raw settings or other queries',()=>{
   const client=new QueryClient()
   client.setQueryData(['settings'],settings,{updatedAt:now})
   client.setQueryData(['home'],{title:'Today',authToken:'SENTINEL-SECRET-TOKEN'},{updatedAt:now})

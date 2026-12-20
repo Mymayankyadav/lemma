@@ -1,6 +1,7 @@
-import {expect, test} from '@playwright/test';
+import {expect} from '@playwright/test';
+import {test} from './helpers/os-l51-webview';
 import {expectNoPaperGrid, openV8Area, V8_FLAGS} from './helpers/v8-foundation';
-import {installOsL51AndroidBrowser, serveOsL51WebView} from './helpers/os-l51-android';
+import {installOsL51AndroidBrowser} from './helpers/os-l51-android';
 
 const references = 'https://github.com/Mymayankyadav/lemma-control/blob/assets-v9/plan/v9/v8-reference/screens/';
 const surfaces = [
@@ -91,9 +92,9 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
         });
       }
       for (const surface of ['browser-search', 'browser-shortcuts', 'browser-new-tab', 'notebook-new-note'] as const) {
-        test(surface, async ({page, baseURL}, testInfo) => {
+        test(surface, async ({page, webViewOrigin}, testInfo) => {
           const native = surface === 'browser-shortcuts' || surface === 'browser-new-tab';
-          const origin = native ? await serveOsL51WebView(page, baseURL) : '';
+          const origin = native ? webViewOrigin : '';
           if (native) await page.addInitScript(installOsL51AndroidBrowser, surface === 'browser-new-tab'
             ? {newTab: 'available', tabCount: 24} : {sessions: 'active'});
           await openV8Area(page, native ? '/review' : surface === 'notebook-new-note' ? '/more/notebook' : '/browser',

@@ -14,7 +14,11 @@ type Page = Pick<MainProps, 'id' | 'className' | 'aria-label'> & {
   [attribute: `data-${string}`]: string | boolean | undefined;
 };
 type PageEvents = Pick<MainProps, 'onFocusCapture' | 'onBlurCapture' | 'onClick'>;
-type Props = {title: FloatingView; page?: Page; pageEvents?: PageEvents; children: (controls: Controls) => ReactNode};
+type Props = {title: FloatingView; page?: Page; pageEvents?: PageEvents;
+  /** Pop in returns focus to the trigger. A trigger kept in a sheet that has closed is not on the page; focus then goes
+   *  to the control that opens that sheet. */
+  opener?: () => HTMLElement | null | undefined;
+  children: (controls: Controls) => ReactNode};
 const PopupContext = createContext<{window: Window; popIn: () => void} | null>(null);
 
 export function usePopOutWindow() {
@@ -26,7 +30,7 @@ export function usePopIn() {
 }
 
 /** The same portal container carries the view between documents without mounting another app or losing drafts. */
-export function PopOutSurface({title, page, pageEvents, children}: Props) {
+export function PopOutSurface({title, page, pageEvents, opener, children}: Props) {
   useSurfaceBeta();
   const enabled = popOutEnabled() && canPopOut(window);
   // Keep one portal for the visit so toggling Beta never remounts a draft.
@@ -36,7 +40,7 @@ export function PopOutSurface({title, page, pageEvents, children}: Props) {
     container.className = 'lemma-popout-content';
     return container;
   });
-  if (host) return <Surface title={title} enabled={enabled} host={host} page={page} pageEvents={pageEvents}>{children}</Surface>;
+  if (host) return <Surface title={title} enabled={enabled} host={host} page={page} pageEvents={pageEvents} opener={opener}>{children}</Surface>;
   const content = children({button: null, floating: false});
   return page ? <main {...page} {...pageEvents}>{content}</main> : content;
 }
@@ -61,7 +65,7 @@ function returnToSlot(host: HTMLElement, anchor: HTMLTemplateElement | null) {
 
 type OpenWindow = {close: (returnView: boolean, focus?: boolean, closeWindow?: boolean) => void};
 
-function Surface({title, page, pageEvents, children, enabled, host}: Props & {enabled: boolean; host: HTMLDivElement}) {
+function Surface({title, page, pageEvents, opener, children, enabled, host}: Props & {enabled: boolean; host: HTMLDivElement}) {
   const inline = useRef<HTMLTemplateElement | null>(null);
   const anchor = useCallback((node: HTMLTemplateElement | null) => {
     inline.current = node;
@@ -101,7 +105,7 @@ function Surface({title, page, pageEvents, children, enabled, host}: Props & {en
     if (popup) popupButton.current?.focus({preventScroll: true});
     else if (focusTrigger.current) {
       focusTrigger.current = false;
-      trigger.current?.focus({preventScroll: true});
+      (trigger.current?.isConnected ? trigger.current : opener?.())?.focus({preventScroll: true});
     }
   }, [popup]);
 
