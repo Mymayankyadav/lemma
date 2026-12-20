@@ -22,7 +22,7 @@ for (const mode of ['day', 'night'] as const) {
       for (const route of ['/life', '/life/activity']) {
         await openLifeV8(page, route, mode);
         const nav = page.getByRole('navigation', {name: 'Life pages', exact: true});
-        await expect(nav.locator('.life-v8-count')).toHaveCount(3);
+        await expect(nav.locator('.life-v8-count')).toHaveCount(4);
         const bounds = await nav.boundingBox();
         const tabs = await nav.getByRole('link').evaluateAll(elements => elements.map(element => {
           const rect = element.getBoundingClientRect();
