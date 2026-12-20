@@ -67,8 +67,8 @@ export function GoalEditor({goal,onClose,onSaved}: {goal:GoalRecord|null;onClose
       </>}
       <RulerSlider label="Focus target" min={5} max={Math.max(2400,minutes)} step={5} value={minutes}
         format={formatDuration} tickFormat={value=>Math.round(value/60)+' h'} onChange={setMinutes}/>
-      {!goal?.projectId&&<Picker label="Subject" value={subjectRows.find(row=>row.id===subjectId)?.name??'All subjects'}
-        options={['All subjects',...subjectRows.map(row=>row.name)]} onChange={label=>setSubject(subjectRows.find(row=>row.name===label)?.id??'')}/>}
+      {!goal?.projectId&&<Picker label="Subject" value={subjectId} optionLabel={id=>subjectRows.find(row=>row.id===id)?.name??'All subjects'}
+        options={['',...subjectRows.map(row=>row.id)]} onChange={setSubject}/>}
       {error&&<p role="alert">{error}</p>}
     </div>
   </Sheet>;

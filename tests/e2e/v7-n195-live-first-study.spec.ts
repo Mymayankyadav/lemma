@@ -502,3 +502,77 @@ test('an account switch hides an uncertain grade and only its original owner can
  expect(fixture.gradeRequests).toEqual([operation,operation]);expect(fixture.reviewCount()).toBe(1);
  expect(run.items[0]).toMatchObject({state:'graded',review_id:1});expect(fixture.records[0].card.reps).toBe(4);
 });
+
+// OS-F10A: sample the actual main and its mutually exclusive branches at 100 ms
+// while independent requests finish at different times. No route returns new data.
+for(const look of ['legacy','v12'] as const)for(const screen of ['Review','Cards'] as const)for(const scenario of ['empty','due','resume'] as const){
+ test('OS-F10 '+look+' '+screen+' settles once: '+scenario,async({page})=>{
+  await reviewFixture(page,{count:scenario==='empty'?0:2,paused:scenario==='resume',future:scenario==='resume'});
+  await page.clock.setFixedTime(NOW);
+  await page.addInitScript(({screen})=>{
+   const samples:{status:string;loading:boolean;first:boolean;ready:boolean}[]=[];
+   Object.assign(window,{__studySamples:samples});
+   setInterval(()=>{
+    const main=document.querySelector<HTMLElement>('main[aria-label="'+screen+'"],section.v7-cards[aria-label="'+screen+'"]');
+    if(!main)return;
+    samples.push({status:main.dataset.studyStatus??'missing',loading:!!main.querySelector('.v7-rv-pending,.v7-cards-pending'),
+     first:/No cards yet|Create your first card|Create a path and card/.test(main.textContent??''),
+     ready:!!main.querySelector('[aria-label="Review counts"],ul.v7-cards-list')});
+   },100);
+  },{screen});
+  await page.route('**/rest/v1/**',async route=>{
+   const resource=new URL(route.request().url()).pathname.split('/rest/v1/')[1];
+   const delay=resource==='review_runs'?1400:resource==='rpc/search_cards_filtered_page'?850:
+    resource==='rpc/home_review_outlook'||resource==='rpc/review_items'?350:0;
+   if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+   await route.fallback();
+  });
+  const url=live(screen==='Review'?'/review':'/cards').replace('-v8Look',look==='v12'?'v8Look,v12Look':'-v8Look,-v12Look');
+  await page.goto(url,{waitUntil:'domcontentloaded'});
+  const main=page.locator(screen==='Review'?'main[aria-label="Review"]':'.v7-cards[aria-label="Cards"]').first();
+  await expect(page.locator('html[data-v12]')).toHaveCount(look==='v12'?1:0);
+  await expect(main).toHaveAttribute('data-study-status',scenario==='empty'?'empty':'ready');
+  if(screen==='Review'&&scenario==='resume')await expect(main.getByRole('button',{name:/^Resume/})).toBeVisible();
+  if(screen==='Cards'&&scenario!=='empty')await expect(main.locator('ul.v7-cards-list')).toBeVisible();
+  if(scenario==='empty'){
+   const action=main.getByRole('button',{name:/Create your first card|Create a path and card/});
+   await expect(action).toBeVisible();
+   if(look==='v12')await expect(action).toHaveClass(/v7-primary/);
+  }
+  await page.waitForTimeout(400);
+  const samples=await page.evaluate(()=> (window as unknown as {__studySamples:{status:string;loading:boolean;first:boolean;ready:boolean}[]}).__studySamples);
+  expect(samples.some(sample=>sample.status==='loading'&&sample.loading)).toBe(true);
+  expect(samples.every(sample=>!(sample.loading&&(sample.first||sample.ready)))).toBe(true);
+  expect(samples.filter((sample,i)=>i>0&&sample.status!==samples[i-1].status).length).toBeLessThanOrEqual(1);
+  expect(samples.at(-1)?.status).toBe(scenario==='empty'?'empty':'ready');
+ });
+}
+
+test('OS-F10 a settled future-only queue has one Nothing due state and empty details',async({page})=>{
+ await reviewFixture(page,{count:2,future:true});
+ await page.clock.setFixedTime(NOW);await page.goto(live('/review'));
+ const main=page.getByRole('main',{name:'Review'});
+ await expect(main.getByText('Nothing due',{exact:true})).toHaveCount(1);
+ await expect(main.getByRole('link',{name:'Practice instead'})).toBeVisible();
+ await expect(main.getByRole('button',{name:/^Start review|^Customise/})).toHaveCount(0);
+ await expect(main.getByText('No cards due. Your review queue is clear.')).toHaveCount(0);
+ await expect(main.getByText('No reviews scheduled in the next 14 days')).toBeVisible();
+ await expect(main.getByText('Stats appear after your first reviews')).toBeVisible();
+});
+
+test('OS-F10 live memory counts use the aggregate and v12 tile labels fit on one line',async({page})=>{
+ await reviewFixture(page,{count:2});
+ await page.route('**/rest/v1/rpc/insights',route=>route.fulfill({json:{reviews:4,right:3,reviewDays:[]}}));
+ await page.setViewportSize({width:360,height:800});
+ await page.clock.setFixedTime(NOW);await page.goto(live('/review').replace('-v8Look','v8Look,v12Look'));
+ await expect(page.locator('html[data-v12]')).toHaveCount(1);
+ const tiles=page.locator('.v7-rv-tiles .v7-stat-measure');
+ await expect(tiles).toHaveCount(3);
+ await expect(tiles.filter({hasText:'Recall'})).toContainText('75');
+ await expect(tiles.filter({hasText:'Reviews'})).toContainText('4');
+ const labels=await tiles.locator('p').evaluateAll(nodes=>nodes.map(node=>{
+  const range=document.createRange();range.selectNodeContents(node);
+  return {lines:range.getClientRects().length,fits:range.getBoundingClientRect().width<=node.getBoundingClientRect().width+1};
+ }));
+ expect(labels).toEqual(Array.from({length:3},()=>({lines:1,fits:true})));
+});

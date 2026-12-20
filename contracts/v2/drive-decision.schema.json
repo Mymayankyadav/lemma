@@ -1,0 +1,286 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/drive-decision.schema.json",
+  "title": "DriveDecisionRecords",
+  "oneOf": [
+    {
+      "title": "DriveRequestCard",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "request"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "task": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "binding": {
+          "$ref": "#/$defs/Binding"
+        },
+        "tier": {
+          "title": "DriveApprovalTier",
+          "type": "string",
+          "enum": [
+            "tap_once",
+            "screen_lock"
+          ]
+        },
+        "effect": {
+          "title": "DriveRequestEffect",
+          "type": "string",
+          "enum": [
+            "send",
+            "save",
+            "read_access",
+            "add",
+            "export"
+          ]
+        },
+        "consequence": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "state": {
+          "title": "DriveRequestState",
+          "type": "string",
+          "enum": [
+            "waiting",
+            "approved",
+            "denied",
+            "cancelled",
+            "replaced",
+            "expired",
+            "stale",
+            "claimed",
+            "done",
+            "uncertain"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "revision",
+        "digest",
+        "task",
+        "binding",
+        "tier",
+        "effect",
+        "consequence",
+        "expires_at",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "DriveSignedDecision",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "decision"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "statement_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+        },
+        "outcome": {
+          "title": "DriveDecisionOutcome",
+          "type": "string",
+          "enum": [
+            "approved",
+            "denied"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "revision",
+        "digest",
+        "statement_id",
+        "outcome"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "DriveExecutionClaim",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "claim"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "claim": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "revision",
+        "digest",
+        "claim"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "DriveExecutionReceipt",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "receipt"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "claim": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+        },
+        "outcome": {
+          "title": "DriveReceiptOutcome",
+          "type": "string",
+          "enum": [
+            "confirmed",
+            "failed",
+            "uncertain"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "revision",
+        "digest",
+        "claim",
+        "outcome"
+      ],
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "Binding": {
+      "title": "DriveDecisionBinding",
+      "type": "object",
+      "properties": {
+        "tab_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+        },
+        "profile": {
+          "title": "DriveTabProfile",
+          "type": "string",
+          "enum": [
+            "private",
+            "personal"
+          ]
+        },
+        "tab_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "site": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?$"
+        },
+        "frame": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "recipient": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "file_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}$"
+        },
+        "file_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "tab_ref",
+        "profile",
+        "tab_version",
+        "site",
+        "frame",
+        "field",
+        "recipient",
+        "generation"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

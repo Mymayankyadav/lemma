@@ -1,3 +1,4 @@
+export const ownerCaptureBucket = 'owner-captures';
 type Component = {horizontal:number;vertical:number;quantizer:number};
 type HuffmanTable = Map<number,number>;
 type Block = {dc:HuffmanTable;ac:HuffmanTable};

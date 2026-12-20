@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/security-appointment-status.schema.json",
+  "title": "AppointmentStatus",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "const": "appointment_status"
+    },
+    "ref": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{8,96}$"
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "state": {
+      "title": "SecurityNominationState",
+      "type": "string",
+      "enum": [
+        "invited",
+        "reserved",
+        "confirmed",
+        "ended",
+        "expired",
+        "replaced",
+        "revoked"
+      ]
+    }
+  },
+  "required": [
+    "kind",
+    "ref",
+    "epoch",
+    "state"
+  ],
+  "additionalProperties": false
+}

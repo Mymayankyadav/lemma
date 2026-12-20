@@ -1,0 +1,1195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v3/workflow-plan.schema.json",
+  "description": "Plan v1 is declarative. Resolve aliases and grants at runtime. Validate lexical scope, types and worst-case budgets before publishing a revision.",
+  "title": "PlanRevision",
+  "type": "object",
+  "properties": {
+    "protocol_version": {
+      "const": 3
+    },
+    "plan_version": {
+      "const": 1
+    },
+    "plan_id": {
+      "$ref": "#/$defs/Id"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "input_schema": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Port"
+      },
+      "minItems": 0,
+      "maxItems": 32
+    },
+    "trigger": {
+      "$ref": "#/$defs/Trigger"
+    },
+    "resources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Resource"
+      },
+      "minItems": 0,
+      "maxItems": 32
+    },
+    "root": {
+      "$ref": "#/$defs/Block"
+    },
+    "permitted_operations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "title": "PlanOperation",
+        "enum": [
+          "read",
+          "capture",
+          "consult",
+          "stage",
+          "approval",
+          "write",
+          "notify"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 7,
+      "uniqueItems": true
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Port"
+      },
+      "minItems": 0,
+      "maxItems": 32
+    },
+    "budgets": {
+      "$ref": "#/$defs/Budgets"
+    },
+    "on_missing": {
+      "$ref": "#/$defs/Policy"
+    },
+    "on_failure": {
+      "$ref": "#/$defs/Policy"
+    }
+  },
+  "required": [
+    "protocol_version",
+    "plan_version",
+    "plan_id",
+    "revision",
+    "input_schema",
+    "trigger",
+    "resources",
+    "root",
+    "permitted_operations",
+    "output_schema",
+    "budgets",
+    "on_missing",
+    "on_failure"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "Id": {
+      "title": "PlanId",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z][a-zA-Z0-9_.-]{0,63}(?![\\s\\S])"
+    },
+    "Type": {
+      "type": "string",
+      "title": "PlanType",
+      "enum": [
+        "boolean",
+        "number",
+        "text",
+        "record",
+        "table",
+        "document",
+        "capture"
+      ]
+    },
+    "Unit": {
+      "type": "string",
+      "title": "PlanUnit",
+      "enum": [
+        "none",
+        "count",
+        "seconds",
+        "milliseconds",
+        "minutes",
+        "minor_inr",
+        "percent",
+        "meters",
+        "degrees"
+      ]
+    },
+    "Port": {
+      "title": "PlanPort",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Id"
+        },
+        "value_type": {
+          "$ref": "#/$defs/Type"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        }
+      },
+      "required": [
+        "name",
+        "value_type",
+        "unit"
+      ],
+      "additionalProperties": false
+    },
+    "Source": {
+      "title": "PlanSource",
+      "oneOf": [
+        {
+          "title": "PlanInputRef",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "input"
+            },
+            "port": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "port"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanOutputRef",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "output"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "port": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "port"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanIterationRef",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "iteration"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "node_id"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Binding": {
+      "title": "PlanBinding",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Id"
+        },
+        "value_type": {
+          "$ref": "#/$defs/Type"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        }
+      },
+      "required": [
+        "name",
+        "value_type",
+        "unit",
+        "source"
+      ],
+      "additionalProperties": false
+    },
+    "Policy": {
+      "type": "string",
+      "title": "PlanPolicy",
+      "enum": [
+        "pause",
+        "fail"
+      ]
+    },
+    "Predicate": {
+      "title": "PlanPredicate",
+      "type": "object",
+      "properties": {
+        "left": {
+          "$ref": "#/$defs/Source"
+        },
+        "compare": {
+          "type": "string",
+          "title": "PlanComparison",
+          "enum": [
+            "is_true",
+            "is_false",
+            "eq",
+            "ne",
+            "lt",
+            "le",
+            "gt",
+            "ge"
+          ]
+        },
+        "right": {
+          "$ref": "#/$defs/Source"
+        },
+        "on_unknown": {
+          "type": "string",
+          "title": "PlanUnknownPolicy",
+          "enum": [
+            "pause",
+            "fail",
+            "otherwise"
+          ]
+        }
+      },
+      "required": [
+        "left",
+        "compare",
+        "on_unknown"
+      ],
+      "additionalProperties": false
+    },
+    "Trigger": {
+      "title": "PlanTrigger",
+      "oneOf": [
+        {
+          "title": "PlanManualTrigger",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "manual"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanCalendarTrigger",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "calendar"
+            },
+            "zone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z][a-zA-Z0-9_+/-]{0,63}(?![\\s\\S])"
+            },
+            "weekdays": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 7
+              },
+              "minItems": 1,
+              "maxItems": 7,
+              "uniqueItems": true
+            },
+            "minute_of_day": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1439
+            },
+            "latest_minute": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1439
+            },
+            "active": {
+              "type": "string",
+              "title": "PlanActivePolicy",
+              "enum": [
+                "skip",
+                "keep_one"
+              ]
+            },
+            "missed": {
+              "type": "string",
+              "title": "PlanMissedPolicy",
+              "enum": [
+                "skip",
+                "keep_one"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "zone",
+            "weekdays",
+            "minute_of_day",
+            "latest_minute",
+            "active",
+            "missed"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanEventTrigger",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "approved_event"
+            },
+            "alias": {
+              "$ref": "#/$defs/Id"
+            },
+            "active": {
+              "type": "string",
+              "title": "PlanActivePolicy",
+              "enum": [
+                "skip",
+                "keep_one"
+              ]
+            },
+            "missed": {
+              "type": "string",
+              "title": "PlanMissedPolicy",
+              "enum": [
+                "skip",
+                "keep_one"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "alias",
+            "active",
+            "missed"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanGoalTrigger",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "goal"
+            },
+            "alias": {
+              "$ref": "#/$defs/Id"
+            },
+            "transition": {
+              "type": "string",
+              "title": "PlanGoalTransition",
+              "enum": [
+                "met",
+                "missed"
+              ]
+            },
+            "active": {
+              "type": "string",
+              "title": "PlanActivePolicy",
+              "enum": [
+                "skip",
+                "keep_one"
+              ]
+            },
+            "missed": {
+              "type": "string",
+              "title": "PlanMissedPolicy",
+              "enum": [
+                "skip",
+                "keep_one"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "alias",
+            "transition",
+            "active",
+            "missed"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Resource": {
+      "title": "PlanResource",
+      "type": "object",
+      "properties": {
+        "alias": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "title": "PlanResourceKind",
+          "enum": [
+            "tab",
+            "file",
+            "workspace",
+            "signal",
+            "agent",
+            "approved_event",
+            "goal"
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "grant_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Port"
+          },
+          "minItems": 0,
+          "maxItems": 32
+        }
+      },
+      "required": [
+        "alias",
+        "kind",
+        "version",
+        "grant_ref",
+        "ports"
+      ],
+      "additionalProperties": false
+    },
+    "RepeatRule": {
+      "title": "PlanRepeatRule",
+      "oneOf": [
+        {
+          "title": "PlanFixed",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "fixed"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12
+            }
+          },
+          "required": [
+            "kind",
+            "count"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanWhile",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "while"
+            },
+            "predicate": {
+              "$ref": "#/$defs/Predicate"
+            },
+            "next_left": {
+              "$ref": "#/$defs/Source"
+            }
+          },
+          "required": [
+            "kind",
+            "predicate"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Assignment": {
+      "title": "PlanAssignment",
+      "type": "object",
+      "properties": {
+        "assignment_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "mode": {
+          "const": "read_only"
+        },
+        "alias": {
+          "$ref": "#/$defs/Id"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "output": {
+          "$ref": "#/$defs/Port"
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "assignment_id",
+        "mode",
+        "alias",
+        "inputs",
+        "output",
+        "timeout_ms"
+      ],
+      "additionalProperties": false
+    },
+    "Node": {
+      "title": "PlanNode",
+      "oneOf": [
+        {
+          "title": "PlanStart",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "start"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "effect": {
+              "const": "none"
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanObserve",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "observe"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "effect": {
+              "type": "string",
+              "title": "PlanReadEffect",
+              "enum": [
+                "read",
+                "capture"
+              ]
+            },
+            "alias": {
+              "$ref": "#/$defs/Id"
+            },
+            "outputs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Port"
+              },
+              "minItems": 1,
+              "maxItems": 32
+            },
+            "retries": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "effect",
+            "alias",
+            "outputs",
+            "retries"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanTransform",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "transform"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "effect": {
+              "const": "none"
+            },
+            "operation": {
+              "type": "string",
+              "title": "PlanTransformKind",
+              "enum": [
+                "map_fields",
+                "filter",
+                "combine",
+                "format_document"
+              ]
+            },
+            "inputs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Binding"
+              },
+              "minItems": 1,
+              "maxItems": 32
+            },
+            "output": {
+              "$ref": "#/$defs/Port"
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "effect",
+            "operation",
+            "inputs",
+            "output"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanBranch",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "branch"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "effect": {
+              "const": "none"
+            },
+            "predicate": {
+              "$ref": "#/$defs/Predicate"
+            },
+            "then_block": {
+              "$ref": "#/$defs/Block"
+            },
+            "else_block": {
+              "$ref": "#/$defs/Block"
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "effect",
+            "predicate",
+            "then_block",
+            "else_block"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanRepeat",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "repeat"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "effect": {
+              "const": "none"
+            },
+            "rule": {
+              "$ref": "#/$defs/RepeatRule"
+            },
+            "body": {
+              "$ref": "#/$defs/Block"
+            },
+            "max_passes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "deadline_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "interval_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "on_limit": {
+              "type": "string",
+              "title": "PlanLimitPolicy",
+              "enum": [
+                "continue",
+                "pause",
+                "fail"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "effect",
+            "rule",
+            "body",
+            "max_passes",
+            "deadline_ms",
+            "interval_ms",
+            "on_limit"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanWait",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "wait"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "effect": {
+              "const": "wait"
+            },
+            "signal": {
+              "type": "string",
+              "title": "PlanSignal",
+              "enum": [
+                "time",
+                "value_change",
+                "page_ready",
+                "resource",
+                "owner",
+                "agent"
+              ]
+            },
+            "alias": {
+              "$ref": "#/$defs/Id"
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "on_timeout": {
+              "type": "string",
+              "title": "PlanWaitPolicy",
+              "enum": [
+                "continue",
+                "pause",
+                "fail"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "effect",
+            "signal",
+            "timeout_ms",
+            "on_timeout"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanConsult",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "consult"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "effect": {
+              "const": "consult"
+            },
+            "alias": {
+              "$ref": "#/$defs/Id"
+            },
+            "inputs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Binding"
+              },
+              "minItems": 1,
+              "maxItems": 32
+            },
+            "outputs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Port"
+              },
+              "minItems": 1,
+              "maxItems": 32
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "on_timeout": {
+              "$ref": "#/$defs/Policy"
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "effect",
+            "alias",
+            "inputs",
+            "outputs",
+            "timeout_ms",
+            "on_timeout"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanParallel",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "parallel"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "effect": {
+              "const": "consult"
+            },
+            "assignments": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Assignment"
+              },
+              "minItems": 2,
+              "maxItems": 4
+            },
+            "join": {
+              "const": "all"
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "on_timeout": {
+              "$ref": "#/$defs/Policy"
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "effect",
+            "assignments",
+            "join",
+            "timeout_ms",
+            "on_timeout"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanStage",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "stage"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "effect": {
+              "const": "stage"
+            },
+            "alias": {
+              "$ref": "#/$defs/Id"
+            },
+            "document": {
+              "$ref": "#/$defs/Source"
+            },
+            "expected_version": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "effect",
+            "alias",
+            "document",
+            "expected_version"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanRequestApproval",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "request_approval"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "effect": {
+              "const": "approval"
+            },
+            "staged_by": {
+              "$ref": "#/$defs/Id"
+            },
+            "on_denied": {
+              "$ref": "#/$defs/Policy"
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "on_timeout": {
+              "$ref": "#/$defs/Policy"
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "effect",
+            "staged_by",
+            "on_denied",
+            "timeout_ms",
+            "on_timeout"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanWrite",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "write"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "effect": {
+              "const": "write"
+            },
+            "alias": {
+              "$ref": "#/$defs/Id"
+            },
+            "expected_version": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "staged_by": {
+              "$ref": "#/$defs/Id"
+            },
+            "approved_by": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "effect",
+            "alias",
+            "expected_version",
+            "staged_by",
+            "approved_by"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanNotify",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "notify"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "effect": {
+              "const": "notify"
+            },
+            "message": {
+              "$ref": "#/$defs/Source"
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "effect",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanEnd",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "end"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "effect": {
+              "const": "none"
+            },
+            "outputs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Binding"
+              },
+              "minItems": 0,
+              "maxItems": 32
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "effect",
+            "outputs"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Block": {
+      "title": "PlanBlock",
+      "type": "object",
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "nodes"
+      ],
+      "additionalProperties": false
+    },
+    "Budgets": {
+      "title": "PlanBudgets",
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 100
+        },
+        "loop_passes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12
+        },
+        "agent_calls": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "read_retries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "repairs_per_failure": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "reads": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "captures": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "approvals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "writes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "notifications": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "deadline_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "steps",
+        "loop_passes",
+        "agent_calls",
+        "read_retries",
+        "repairs_per_failure",
+        "reads",
+        "captures",
+        "approvals",
+        "writes",
+        "notifications",
+        "deadline_ms"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

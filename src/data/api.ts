@@ -24,6 +24,7 @@ export interface NoteStatusGuard {
  generation:number
  expectedStatus:NoteStatus
 }
+export type NoteCommentGuard=Pick<NoteStatusGuard,'noteId'|'ownerId'|'generation'>
 /** N223: Today is one study day (Progress fetched seven and showed a week's tutor sessions as today's). */
 export type InsightDays = 1 | 7 | 30 | 90
 export interface ReviewLogEntry { cardId: string; reviewedAt: string; rating: Rating }
@@ -205,7 +206,7 @@ export interface LemmaApi {
  /** Activate, suspend or soft-delete a note. */
  setNoteStatus(noteNo: number, status: NoteStatus, guard?: NoteStatusGuard): Promise<void>
  /** Leave a note for the tutor. */
- addComment(noteNo: number, body: string): Promise<CardComment>
+ addComment(noteNo: number, body: string, guard?: NoteCommentGuard): Promise<CardComment>
  /** Dismiss a tutor comment. */
  dismissComment(no: number): Promise<void>
  /** Mark a misconception resolved. */

@@ -295,6 +295,23 @@ export function createLivePracticeTopicApi():PracticeTopicApi{
    identifier(id);version(expectedVersion);
    return write('delete',{target:{id},expectedVersion,patch:{}},async()=>({id}));
   },
+  async listPracticedTopicIds(start,end){
+   const from=instant(start),until=instant(end);
+   if(Date.parse(from)>=Date.parse(until))return fail('invalid','Practice range must end after its start');
+   const api=await client(),ids=new Set<string>(),pageSize=250;
+   let after:string|null=null;
+   for(;;){
+    let query=api.from('practice_events').select('id,topic_id').is('voided_at',null)
+     .gte('occurred_at',from).lt('occurred_at',until);
+    if(after)query=query.gt('id',after);
+    const rows=unwrap<Row[]>(await query.order('id',{ascending:true}).limit(pageSize));
+    for(const row of rows)ids.add(identifier(String(row.topic_id)));
+    if(rows.length<pageSize)return [...ids];
+    const next=identifier(String(rows[rows.length-1].id));
+    if(after&&next<=after)return fail('server','Practice event page did not advance');
+    after=next;
+   }
+  },
   async listEvents(query:PracticeEventQuery={}):Promise<PracticePage<PracticeEventRecord>>{
    keys(query,['topicId','includeVoided','limit','cursor']);
    if(query.includeVoided!==undefined&&typeof query.includeVoided!=='boolean')

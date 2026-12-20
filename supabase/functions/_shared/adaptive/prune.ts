@@ -25,7 +25,8 @@ export function evaluate(s:PruneState):Record<string,Feasibility&{ratio:number}>
   const alloc=allocate(days,live.map(p=>({id:p.id,lastStudyOn:p.lastStudyOn,required:req(p)+Math.min(p.reviewMinutes,s.reviewShare*1e9),weight:p.share??null,ratio:standalone(p)})));
   const out:Record<string,Feasibility&{ratio:number}>={};
   for(const p of s.projects){
-    if(p.lastStudyOn===null||p.lastStudyOn<s.today){out[p.id]={...feasibility({share:[],required:req(p),reviewMinutes:0}),ratio:0};continue}
+    if(p.lastStudyOn!==null&&p.lastStudyOn<s.today)continue;
+    if(p.lastStudyOn===null){out[p.id]={...feasibility({share:[],required:req(p),reviewMinutes:0}),ratio:0};continue}
     const share=(alloc[p.id]??[]).filter(d=>d.day<=(p.lastStudyOn as string));
     out[p.id]={...feasibility({share,required:req(p),reviewMinutes:p.reviewMinutes,reviewShare:s.reviewShare,bufferMin:s.bufferMin}),ratio:standalone(p)};
   }
@@ -144,6 +145,8 @@ export function restore(input:PruneState,only?:Set<string>):{restored:Restored[]
   const items:Item[]=[];
   for(const c of s.cps){
     if(only&&!only.has(c.project_id))continue;
+    const horizon=s.projects.find(p=>p.id===c.project_id)?.lastStudyOn;
+    if(horizon&&horizon<s.today)continue;
     if(c.planState==='deferred'&&(c.deferredReason??'').startsWith('prune:'))
       items.push({at:c.deferredAt??0,pos:c.position,r:{kind:'restore_cp',project_id:c.project_id,ref:c.code},
         undo:()=>{c.planState='active'},redo:()=>{c.planState='deferred'}});

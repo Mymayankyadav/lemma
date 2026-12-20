@@ -1,14 +1,22 @@
-import type {CalendarBlockRecord,StudyEntryRecord} from '../../../data/study/contract';
+import type {CalendarBlockRecord,StudyEntryRecord,StudyRange} from '../../../data/study/contract';
+import {getPracticeTopicApi,type PracticeTopicRecord} from '../../../data/practice-topics';
 import type {TaskRecord} from '../../../data/tasks/contract';
 import type {ParkedThought} from '../../../data/parked-thoughts';
 import {civilDay,dueDay} from '../../tasks/v7/tasksModel';
 import {localClockInstant,localWallParts} from '../../time-log/local-time';
 import type {DayPlanApi,DayPlanRecord} from '../../../data/day-plans';
-import {canCloseOwnerDay,normalizeCarryOverChoices} from '../model';
+import {practiceProgress} from '../../practice/progress';
+import {canCloseOwnerDay,normalizeCarryOverChoices,ownerCivilDate} from '../model';
 
 /** PLAN §6.7. Pure pieces of the three-step Close the day flow. */
 export const STEPS=['Today','Loose ends','Tomorrow'] as const;
 export type CloseStep=0|1|2;
+
+export async function closeDayPracticeProgress(topics:PracticeTopicRecord[],date:string,zone:string,range:StudyRange){
+ if(!topics.length||date===ownerCivilDate(new Date(),zone))return practiceProgress(topics,date,zone);
+ const ids=new Set(await getPracticeTopicApi().listPracticedTopicIds(range.start,range.end));
+ return practiceProgress(topics,date,zone,topic=>ids.has(topic.id));
+}
 
 export function focusMinutes(entry:Pick<StudyEntryRecord,'intervals'>):number{
  return entry.intervals.filter(interval=>interval.kind==='focus'&&interval.end)

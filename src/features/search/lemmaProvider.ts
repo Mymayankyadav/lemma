@@ -32,13 +32,18 @@ export function lemmaResult(doc: SearchDocument): SearchRow | null {
     action: { type: 'navigate', to: doc.url }, remember: doc.kind !== 'source' && doc.kind !== 'mail' };
 }
 
+const studyKinds:readonly SearchKind[]=['card','concept','note','source','book','book_section','project','proposal'];
+const lifeKinds:readonly SearchKind[]=['task','calendar_block','deadline','memory','collection','collection_row','capture','activity','mail','pinned_answer','research_report'];
+export function scopedLemmaKinds(scope:import('./types').SearchScope):readonly SearchKind[]|undefined {
+  return scope==='study'?studyKinds:scope==='life'?lifeKinds:undefined;
+}
 export const lemmaProvider: SearchProvider = {
   id: 'lemma', budgetMs: 250,
   async search(context, signal) {
-    if (context.privateMoney || (context.scope !== 'all' && context.scope !== 'lemma') || context.query.length < 2) return [];
+    if (context.privateMoney || !['all','lemma','study','life'].includes(context.scope) || context.query.length < 2) return [];
     // For an entered address, seek matches for the host without including the address's path or query string.
     const query = context.url ? new URL(context.url).hostname : context.query;
-    const documents = await searchEverything(query, { kinds: context.kind === 'url' ? linkKinds : undefined, signal });
+    const documents = await searchEverything(query, { kinds: scopedLemmaKinds(context.scope) ?? (context.kind === 'url' ? linkKinds : undefined), signal });
     return documents.flatMap(doc => { const row = lemmaResult(doc); return row ? [row] : []; });
   },
 };

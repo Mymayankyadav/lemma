@@ -45,7 +45,8 @@ test('reading focus is available without a ring on initial, keyboard and Back na
 
 test('v8 reading focus preserves the ring rules with Browser and shortcut buttons',async({page})=>{
  await page.setViewportSize({width:1000,height:844});
- await page.goto(visit('/').replace('#',',v8Look#'));
+ // V12: this spec tests the v8 look with Beta testing on, so it pins -v12Look (as OS-L50 pinned -v8Look).
+ await page.goto(visit('/').replace('#',',v8Look,-v12Look#'));
  await expectReadingFocus(page);
  await expect(page.locator('html')).toHaveAttribute('data-v7-beta','');
  await expect(page.locator('html[data-v7-beta]')).toHaveCount(1);
@@ -81,7 +82,7 @@ for(const size of [{width:1180,height:788},{width:1133,height:712}])test(`the iP
  await page.goto(visit('/'));
  const library=page.getByRole('navigation',{name:'Library'});
  const links=library.getByRole('link');
- const more=page.getByRole('button',{name:'More',exact:true});
+ const more=page.getByRole('button',{name:'More library links',exact:true});
  await expect(links).toHaveCount(12);
  await expect(library.getByRole('link',{name:'Money',exact:true})).toBeAttached();
  const clipped=await links.last().evaluate(node=>node.getBoundingClientRect().bottom>node.parentElement!.getBoundingClientRect().bottom+1);

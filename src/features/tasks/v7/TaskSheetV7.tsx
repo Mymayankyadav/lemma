@@ -1,4 +1,5 @@
 import {Disclosure} from '../../../ui/v7/Disclosure';
+import {projectPickerLabels} from '../../../lib/projectPickerLabels';
 import {RulerTime} from '../../../ui/v7/RulerTime';
 import {RulerSlider} from '../../../ui/v7/RulerSlider';
 import {formatDuration} from '../../../lib/format';
@@ -57,8 +58,7 @@ export default function TaskSheetV7({onDismiss,task,initialDraft,initialTitle,on
  const [subjectId,setSubjectId]=useState(task?.subjectId??draft?.subjectId??'');
  const [projectId,setProjectId]=useState(task?.projectId??draft?.projectId??'');
  const subjectRows=subjects.data??[],projectRows=useMemo(()=>(projects.data??[]).filter(p=>p.status!=='archived'),[projects.data]);
- const subjectNames=['Unassigned',...subjectRows.map(s=>s.name)];
- const projectNames=['No path',...projectRows.map(p=>projectRows.filter(q=>q.title===p.title).length>1?p.title+' · '+p.subject.name:p.title)];
+ const pathLabels=useMemo(()=>projectPickerLabels(projectRows,'id','No path'),[projectRows]);
  async function save(){
   if(busy.current)return;
   if(dueKind!=='none'&&!datesReady){
@@ -77,7 +77,7 @@ export default function TaskSheetV7({onDismiss,task,initialDraft,initialTitle,on
    onSaved?.(saved.record);onDismiss();
   }catch(e){
    const failure=e as {code?:string;message?:string};
-   if(task&&(failure?.code==='conflict'||/conflict|version|stale/i.test(failure?.message??''))){onConflict?.();setError('This task changed on another device. Close and open it again to see the latest version.');}
+   if(task&&(failure?.code==='conflict'||/conflict|version|stale/i.test(failure?.message??''))){onConflict?.();setError('Task changed elsewhere. Copy your edits before closing, then reopen the latest task to apply them.');}
    else setError('We couldn’t save this task. Your changes are still here; try again.');
   }finally{busy.current=false;setSaving(false);}
  }
@@ -85,21 +85,21 @@ export default function TaskSheetV7({onDismiss,task,initialDraft,initialTitle,on
  const dirty=title!==originalTitle.current||estimate!==(task?.estimateMinutes==null?draft?.estimate??'':String(task.estimateMinutes))||
   priority!==(task?.priority??draft?.priority??'normal')||dueKind!==(task?.due.kind??draft?.dueKind??'none')||dueEdited.current||
   subjectId!==(task?.subjectId??draft?.subjectId??'')||projectId!==(task?.projectId??draft?.projectId??'');
- return <Frame open onClose={onDismiss} dirty={dirty} eyebrow="Task" title={task?'Edit task':'New task'}
+ return <Frame open onClose={()=>{if(!busy.current)onDismiss();}} dirty={dirty&&!saving} eyebrow="Task" title={task?'Edit task':'New task'}
   footer={<><Button variant="ghost" disabled={saving} onClick={event=>{
    const dialog=event.currentTarget.closest('dialog');
    if(Frame===Sheet&&dialog)requestLayerClose(dialog,'close');
    else onDismiss();
   }}>Cancel</Button><Button variant="primary" loading={saving} onClick={()=>{void save();}}>{task?'Save changes':'Save task'}</Button></>}>
-  <form className="v7-form-stack" noValidate onSubmit={event=>{event.preventDefault();void save();}}>
+  <form className="v7-form-stack" inert={saving} noValidate onSubmit={event=>{event.preventDefault();void save();}}>
    <Field label="Title" value={title} maxLength={200} error={titleError} onChange={event=>{setTitle(event.target.value);if(titleError)setError('');}}/>
    <div className="v7-task-sentence" aria-label="Task details">
     <Picker label="Due" value={label(DUE,dueKind)} options={Object.keys(DUE)} onChange={value=>setDueKind(DUE[value])}/>
     {dueKind!=='none'&&datesReady&&<DatePicker compact label="Due date" today={localWallParts(new Date().toISOString(),zone).day}
       value={dueDate} onChange={value=>{dueEdited.current=true;setDueDate(value);}}/>}
-    <Picker label="Path" optional value={projectNames[projectRows.findIndex(p=>p.id===projectId)+1]??'No path'}
-      options={projectNames} onChange={name=>{
-       const path=projectRows[projectNames.indexOf(name)-1];setProjectId(path?.id??'');if(path)setSubjectId(path.subject.id);
+    <Picker label="Path" optional value={projectId} options={['',...pathLabels.keys()]} optionLabel={id=>pathLabels.get(id)??'No path'}
+      onChange={id=>{
+       const path=projectRows.find(row=>row.id===id);setProjectId(path?.id??'');if(path)setSubjectId(path.subject.id);
       }}/>
    </div>
    {dueKind!=='none'&&!datesReady&&<p role="status">Loading your time zone…</p>}
@@ -112,8 +112,8 @@ export default function TaskSheetV7({onDismiss,task,initialDraft,initialTitle,on
       onChange={event=>setEstimate(event.target.value.replace(/[^\d]/g,''))}/>
     </Disclosure>
     <Picker label="Priority" value={label(PRIORITY,priority)} options={Object.keys(PRIORITY)} onChange={value=>setPriority(PRIORITY[value])}/>
-    <Picker label="Subject" optional value={subjectRows.find(s=>s.id===subjectId)?.name??'Unassigned'}
-     options={subjectNames} onChange={name=>setSubjectId(subjectRows.find(s=>s.name===name)?.id??'')}/>
+    <Picker label="Subject" optional value={subjectId} optionLabel={id=>subjectRows.find(row=>row.id===id)?.name??'Unassigned'}
+     options={['',...subjectRows.map(row=>row.id)]} onChange={setSubjectId}/>
    </Disclosure>
    {error&&!titleError&&<p className="v7-error" role="alert"><CircleX aria-hidden="true"/>{error}</p>}
    <button type="submit" hidden/>

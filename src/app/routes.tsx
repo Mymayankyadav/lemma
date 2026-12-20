@@ -94,6 +94,7 @@ export function useLemmaBarShortcut(): void {
 /** The canonical route inventory from design.md §6. */
 export const screenRoutes=[
  lazyRoute('/',v7?v7Modules.today:createLazyModule(()=>import('../features/home/Page'))),
+ lazyRoute('/study',v7Modules.study),
  lazyRoute('/projects',v7?v7Modules.paths:createLazyModule(()=>import('../features/projects/Page')),preparePath),
  lazyRoute('/projects/new',v7?v7Modules.paths:createLazyModule(()=>import('../features/new-project/Page')),preparePath),
  lazyRoute('/p/:slug',v7?v7Modules.path:createLazyModule(()=>import('../features/project/Page')),preparePaths),
