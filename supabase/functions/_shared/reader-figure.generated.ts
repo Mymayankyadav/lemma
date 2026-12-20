@@ -238,9 +238,17 @@ function compileExpression(source, options = {}) {
 var clamp = (value, { min, max }) => Math.min(max, Math.max(min, value));
 var width = ({ min, max }) => max - min;
 var atFraction = (range2, fraction) => fraction === 1 ? range2.max : range2.min + fraction * width(range2);
-function sampleCurve(range2, samples, at) {
+function sampleCurve(range2, samples, at, bounds) {
   if (!Number.isInteger(samples) || samples < 2 || samples > 2e3) throw new RangeError("Expected 2\u20132000 samples");
-  return { ...range2, points: Array.from({ length: samples }, (_, index) => at(atFraction(range2, index / (samples - 1)))) };
+  const points = Array.from({ length: samples }, (_, index) => at(atFraction(range2, index / (samples - 1))));
+  const breaks = /* @__PURE__ */ new Set();
+  const spans = (a, b, limits) => a < limits.min && b > limits.max || b < limits.min && a > limits.max;
+  if (bounds) for (let index = 1; index < samples; index++) {
+    const a = points[index - 1];
+    const b = points[index];
+    if (a && b && (spans(a.x, b.x, bounds.x) || spans(a.y, b.y, bounds.y)) && at(atFraction(range2, (index - 0.5) / (samples - 1))) === null) breaks.add(index);
+  }
+  return { ...range2, points, breaks };
 }
 function interpolate(a, b, fraction) {
   return { x: a.x * (1 - fraction) + b.x * fraction, y: a.y * (1 - fraction) + b.y * fraction };
@@ -254,6 +262,7 @@ function atIndex(curve, index) {
   const previous = Math.floor(index);
   const a = curve.points[previous];
   if (index === previous) return a;
+  if (curve.breaks?.has(previous + 1)) return null;
   const b = curve.points[previous + 1];
   return a && b ? interpolate(a, b, index - previous) : null;
 }
@@ -298,7 +307,7 @@ function nearestCurveParameter(curve, target, range2, previous) {
   for (let index = Math.floor(start); index <= Math.floor(end); index++) {
     const a = curve.points[index];
     if (!a) continue;
-    const b = curve.points[index + 1];
+    const b = curve.breaks?.has(index + 1) ? null : curve.points[index + 1];
     if (!b && index < start) continue;
     const u = b ? clamp(segmentFraction(a, b, target), {
       min: Math.max(0, start - index),
@@ -372,7 +381,7 @@ function isAtTick(value, tick, index, { range: range2, step, origin = 0 }) {
   const difference = Math.abs(value - tick);
   if (difference / step > 1e-9) return false;
   if (decimalParts(value).exponent >= -6 && decimalParts(tick).exponent >= -6) return false;
-  if (value === origin + index * step) return true;
+  if (value === origin + Number(index) * step) return true;
   const scale = Math.max(Math.abs(range2.min), Math.abs(range2.max), step);
   return difference / scale <= 2 * Number.EPSILON;
 }
@@ -968,7 +977,7 @@ function compileFigure(spec) {
                 return { x: re(value), y: im(value) };
               }
               return { x: x ? real(x.evaluate(values, t)) : t, y: real(y.evaluate(values, t)) };
-            }));
+            }), bounds);
             cache = { values: dependent.map((name) => values.get(name)), curve };
           }
           const end = until ? clamp(real(until.evaluate(values)), domain) : domain.max;
