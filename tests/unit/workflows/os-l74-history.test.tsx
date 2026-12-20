@@ -165,6 +165,33 @@ it('cancels a pending Stop without writing into a new recording',async () => {
   expect(sessionStorage.length).toBe(0)
 })
 
+it('keeps an active recording across a poll that sees an owner pause',async () => {
+  vi.useFakeTimers()
+  await mount()
+  live = {...live,version:1,state:'waiting',node_id:wait.node_id}
+  await click('Create from history')
+  await set('Session to record',run)
+  await click('Record selected session')
+
+  live = {...live,version:2,state:'paused',owner_paused:true,can_resume:true,
+    events:[{version:2,node_id:wait.node_id,state:'paused',at:new Date().toISOString()}]}
+  await act(async () => { vi.advanceTimersByTime(4_000) })
+  const duringPause = container.textContent
+
+  const at = new Date().toISOString()
+  live = {...live,version:4,state:'running',node_id:transform.node_id,owner_paused:false,can_resume:false,
+    events:[...live.events,{version:3,node_id:wait.node_id,state:'waiting',at},
+      {version:4,node_id:transform.node_id,state:'running',at}]}
+  await act(async () => { vi.advanceTimersByTime(4_000) })
+  expect(container.textContent).toContain('Recording · 1 action')
+  expect(duringPause).toContain('Recording · 0 actions')
+  await click('Stop recording')
+  expect(container.querySelectorAll('input[type=checkbox]')).toHaveLength(1)
+  await click('Propose routine')
+  expect(container.textContent).toContain('Replace value at action 1')
+  expect(container.textContent).not.toContain('Inferred loop')
+})
+
 it('trims a selected window and removes all trace data on cancellation and explicit discard',async () => {
   await mount()
   await click('Create from history')

@@ -5,9 +5,11 @@ import {maxActions, recordWindow} from '../../workflows/routines/trace'
 import {workflowStore, type WorkflowRunView} from './index'
 
 export type HistoryBackend = Pick<ReturnType<typeof workflowStore>, 'read' | 'runs'>
+function live(row: WorkflowRunView) {
+  return !row.stale && Date.parse(row.deadline) > Date.now()
+}
 export function available(row: WorkflowRunView) {
-  return !row.stale && Date.parse(row.deadline) > Date.now() &&
-    ['running','waiting','pending','needs_owner'].includes(row.state)
+  return live(row) && ['running','waiting','pending','needs_owner'].includes(row.state)
 }
 
 /** Run projections cannot attest to a browser tab's profile. Reject those
@@ -27,7 +29,7 @@ export async function beginCapture(store: HistoryBackend, selected: WorkflowRunV
     const r = records[0]
     if (!current() || records.length !== 1 || r.run_id !== run_id || r.epoch !== epoch ||
         r.generation !== selected.generation || r.plan_id !== plan_id || r.revision !== revision ||
-        r.stale || !(Date.parse(r.deadline) > Date.now()) || ['expired','stopped'].includes(r.state)) {
+        !live(r) || ['expired','stopped'].includes(r.state)) {
       throw new Error('Recording access expired.')
     }
     return r
@@ -77,7 +79,11 @@ export async function beginCapture(store: HistoryBackend, selected: WorkflowRunV
           scope: 'personal', secret: false, related: true, evidence})
       }
       if (version !== row.version) throw new Error('Missing history.')
-      return {count: recorder.count(), done: !available(row) || finalSample || recorder.count() >= maxActions}
+      // An existing recording can span a live owner pause. A new recording
+      // still needs an active run, and a worker pause still ends the window.
+      const ownerPaused = row.state === 'paused' && row.owner_paused && live(row)
+      const ended = !ownerPaused && !available(row)
+      return {count: recorder.count(), done: ended || finalSample || recorder.count() >= maxActions}
     } catch { discard(); throw new Error('Recording cannot continue.') }
   }
   async function verify() {

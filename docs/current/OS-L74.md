@@ -170,3 +170,15 @@ waits. With the correction, the targeted regression in
 actions for both control pairs, one transform after a fresh event and
 a second transform only when another version arrives. The targeted
 strict TypeScript check passed.
+
+An active recording also spans a live owner pause observed by a poll.
+Starting a new recording still requires an active run. Stop, expiry,
+the action cap, cancellation, a worker pause and loss of access retain
+their existing behavior.
+
+On `94b52fb6`, polling during an owner pause ended the recording before
+the next transform. With the correction, the targeted mounted regression
+in `tests/unit/workflows/os-l74-history.test.tsx` passed. It saw zero
+actions during the pause and exactly one after resume and a genuine
+transform. Stop retained that single action. The strict TypeScript check
+for this module passed.
