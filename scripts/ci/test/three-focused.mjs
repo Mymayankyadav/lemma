@@ -419,3 +419,29 @@ test('a second final integration cannot erase an earlier failure or bypass an un
     assert.equal(await full(latest),null,String(change));
   }
 });
+
+test('failed focused Playwright slots keep only diagnostics after the exit witness',()=>{
+  const workflow=readFileSync('.github/workflows/core-focused.yml','utf8');
+  const label='Keep focused Playwright failures';
+  const [runner,upload,...extra]=workflow.split('      - name: '+label+'\n');
+  assert.ok(upload && !extra.length);
+  assert.ok(runner.includes('run: echo "Every selected command exited on this runner"'));
+  assert.doesNotMatch(runner.slice(runner.indexOf('        id: selected')),/continue-on-error/);
+  assert.match(upload,/uses: actions\/upload-artifact@v4/);
+  assert.ok(upload.includes("if: ${{ failure() && !cancelled() && steps.selected.outcome == 'failure' && contains(env.FOCUS_PATHS, 'tests/e2e/') }}"));
+  assert.ok(upload.includes('name: focused-playwright-${{ github.event.pull_request.head.sha }}-slot-${{ matrix.slot }}-attempt-${{ github.run_attempt }}'));
+  assert.match(upload,/continue-on-error: true/);
+  assert.deepEqual(upload.split('path: |\n')[1].split('          if-no-files-found:')[0].trim().split(/\s+/),[
+    'test-results/*/trace.zip','test-results/*/test-failed-*.png','test-results/*/error-context.md']);
+  assert.match(upload,/if-no-files-found: ignore\s+retention-days: 3\s*$/);
+  for(const role of ['task','final']){
+    const c=fixture(role);
+    c.slots.forEach(job=>job.steps.push({...row(label,12,13,'skipped'),number:10}));
+    assert.equal(threeRounds(c).state,'green');
+    c.job.conclusion=c.rounds[0].conclusion='failure';
+    c.job.steps.at(-1).conclusion='success';
+    assert.equal(threeRounds(c).state,'red');
+    c.job.steps.splice(2,1);
+    assert.equal(threeRounds(c),null);
+  }
+});
