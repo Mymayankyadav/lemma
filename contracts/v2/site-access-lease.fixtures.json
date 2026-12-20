@@ -1,0 +1,160 @@
+{
+  "valid": [
+    {
+      "owner": "60000000-0000-4000-8000-000000000001",
+      "phone": "60000000-0000-4000-8000-000000000002",
+      "epoch": 1,
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "issued_at": "2026-12-11T12:00:00Z",
+      "policy": {
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "defaultsRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sessionId": null,
+        "sessionRevision": null,
+        "signingWindow": {
+          "notBefore": 0,
+          "serverTimeMs": 1796990400000
+        },
+        "targets": [],
+        "browserSafety": {
+          "smsCodes": true,
+          "passwordFill": true
+        },
+        "browserSafetyRules": [
+          {
+            "action": "secret.fill.code",
+            "decision": "passkey",
+            "unsigned": false,
+            "scopedDecision": null
+          },
+          {
+            "action": "secret.fill.password",
+            "decision": "passkey",
+            "unsigned": false,
+            "scopedDecision": null
+          }
+        ]
+      },
+      "groups": [],
+      "grants": [
+        {
+          "user_id": "60000000-0000-4000-8000-000000000001",
+          "grant_id": "reading-fixture",
+          "origin": "https://reading.invalid",
+          "phone_id": "60000000-0000-4000-8000-000000000002",
+          "session_id": null,
+          "level": "read-only",
+          "duration": "until-revoked",
+          "granted_at": "2026-12-11T11:55:00Z",
+          "mirrored_at": "2026-12-11T11:55:01Z",
+          "expires_at": "9999-12-31T23:59:59Z",
+          "revoked_at": null,
+          "revoked_from": null,
+          "signed_statement": "Synthetic grant statement",
+          "rules_signature": "fixture-signature",
+          "approval_signature": "fixture-signature",
+          "rules_key_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "approval_key_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "owner": "60000000-0000-4000-8000-000000000001",
+      "phone": "60000000-0000-4000-8000-000000000002",
+      "epoch": 0,
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "issued_at": "2026-12-11T12:00:00Z",
+      "policy": {
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "defaultsRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sessionId": null,
+        "sessionRevision": null,
+        "signingWindow": {
+          "notBefore": 0,
+          "serverTimeMs": 1796990400000
+        },
+        "targets": [],
+        "browserSafety": {
+          "smsCodes": true,
+          "passwordFill": true
+        },
+        "browserSafetyRules": [
+          {
+            "action": "secret.fill.code",
+            "decision": "passkey",
+            "unsigned": false,
+            "scopedDecision": null
+          },
+          {
+            "action": "secret.fill.password",
+            "decision": "passkey",
+            "unsigned": false,
+            "scopedDecision": null
+          }
+        ]
+      },
+      "groups": [],
+      "grants": []
+    },
+    {
+      "owner": "60000000-0000-4000-8000-000000000001",
+      "phone": "60000000-0000-4000-8000-000000000002",
+      "epoch": 1,
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "issued_at": "2026-12-11T12:00:00Z",
+      "policy": {
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "defaultsRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sessionId": null,
+        "sessionRevision": null,
+        "signingWindow": {
+          "notBefore": 0,
+          "serverTimeMs": 1796990400000
+        },
+        "targets": [],
+        "browserSafety": {
+          "smsCodes": true,
+          "passwordFill": true
+        },
+        "browserSafetyRules": [
+          {
+            "action": "secret.fill.code",
+            "decision": "passkey",
+            "unsigned": false,
+            "scopedDecision": null
+          },
+          {
+            "action": "secret.fill.password",
+            "decision": "passkey",
+            "unsigned": false,
+            "scopedDecision": null
+          }
+        ]
+      },
+      "groups": [],
+      "grants": [
+        {
+          "user_id": "60000000-0000-4000-8000-000000000001",
+          "grant_id": "reading-fixture",
+          "origin": "https://reading.invalid",
+          "phone_id": "60000000-0000-4000-8000-000000000002",
+          "session_id": null,
+          "level": "read-only",
+          "duration": "until-revoked",
+          "granted_at": "2026-12-11T11:55:00Z",
+          "mirrored_at": "2026-12-11T11:55:01Z",
+          "expires_at": "9999-12-31T23:59:59Z",
+          "revoked_at": "2026-12-11T11:59:00Z",
+          "revoked_from": null,
+          "signed_statement": "Synthetic grant statement",
+          "rules_signature": "fixture-signature",
+          "approval_signature": "fixture-signature",
+          "rules_key_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "approval_key_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ]
+    }
+  ]
+}

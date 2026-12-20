@@ -1,4 +1,4 @@
-import {LemmaError} from '../../../data/api';
+import {LemmaError,type LemmaApi,type NoteCommentGuard} from '../../../data/api';
 import {authGeneration,authOwner} from '../../../data/authBoundary';
 import {getApi} from '../../../data';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
@@ -45,7 +45,8 @@ export default function CardV7({selectedNo}:{selectedNo?:number}={}){
  const signature=useSignatureElement('review'),sharedNavigation=useSignatureNavigation();
  const {no='0'}=useParams(),number=selectedNo??Number(no),query=useCard(number),projects=useProjects(),settings=useSettings(),notify=useToast(),navigate=useNavigate();
  const update=useUpdateNote(),status=useSetNoteStatus(),add=useAddComment(),dismiss=useDismissComment();
- const [editing,setEditing]=useState(false),[more,setMore]=useState(false),[deleting,setDeleting]=useState(false),[message,setMessage]=useState('');
+ const [editing,setEditing]=useState(false),[more,setMore]=useState(false),[deleting,setDeleting]=useState(false);
+ const [messages,setMessages]=useState<Record<string,{text:string;scope:{adapter:LemmaApi;guard:NoteCommentGuard}}>>({});
  const starting=useRef(false),[reviewing,setReviewing]=useState(false);
  const zone=ownerZone(settings.data),now=useMemo(()=>Date.now(),[]);
  const detail=query.data,note=detail?.note,first=detail?.cards[0],card=first?.state;
@@ -122,9 +123,30 @@ export default function CardV7({selectedNo}:{selectedNo?:number}={}){
    ?'This card changed on another device. Your draft is kept; reopen the card to compare before saving.'
    :'Could not save the card.',{tone:'danger'});}
  }
+ const messageGeneration=authGeneration(),messageOwner=authOwner();
+ const messageKey=messageGeneration+':'+note.noteId;
+ const message=messages[messageKey]?.text??'';
+ function setMessage(value:string){
+  if(!note)return;
+  const scope={adapter:getApi(),guard:{ownerId:messageOwner,generation:messageGeneration,noteId:note.noteId}};
+  setMessages(current=>{
+   const next={...current};
+   if(value)next[messageKey]={text:value,scope};else delete next[messageKey];
+   return next;
+  });
+ }
  async function comment(){
-  if(!note||!message.trim()||add.isPending)return;
-  try{await add.mutateAsync({noteNo:note.noteNo,body:message.trim()});setMessage('');notify('Saved for your tutor',{tone:'success'});}
+  const submitted=messages[messageKey];
+  if(!note||!submitted?.text.trim()||add.isPending)return;
+  try{
+   await add.mutateAsync({noteNo:note.noteNo,body:submitted.text.trim(),scope:submitted.scope});
+   // A receipt belongs to this card and this edit, even after navigation or more typing.
+   setMessages(current=>{
+    if(current[messageKey]!==submitted)return current;
+    const next={...current};delete next[messageKey];return next;
+   });
+   notify('Saved for your tutor',{tone:'success'});
+  }
   catch{notify('Could not save your note.',{tone:'danger'});}
  }
  const comments=detail.comments.filter(item=>item.status!=='dismissed');

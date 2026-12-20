@@ -125,7 +125,7 @@ function LegacyPhonePlanning(){
   <SwitchRow label="Study mode during focus" checked={!!mode?.enabled&&!!mode.access} onChange={on=>{void studyMode(on);}}/>
   <SwitchRow label="Show time blocks in this phone’s calendar" checked={sync} onChange={on=>{void calendarSync(on);}}/>
   {sync&&<ValueRow label="Avoid busy times from" value={busy.length?busy.length+(busy.length===1?' calendar':' calendars'):'None'} onOpen={()=>{void pick();}}/>}
-  {picking&&<Sheet open onClose={()=>setPicking(null)} eyebrow="Planning" title="Avoid busy times from">
+  {picking&&<Sheet open onClose={()=>setPicking(null)} eyebrow="Planning" page="Planning" title="Avoid busy times from">
    {picking.length?<ul className="v7-settings-card v7-set-list">{picking.map(item=><SwitchRow key={item.id} label={item.name+(item.account&&item.account!==item.name?' · '+item.account:'')}
     checked={busy.includes(item.id)} onChange={on=>toggleBusy(item.id,on)}/>)}</ul>:<p className="v7-meta">No other calendars on this phone.</p>}
   </Sheet>}

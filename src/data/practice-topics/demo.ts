@@ -268,6 +268,16 @@ export function createDemoPracticeTopicApi():PracticeTopicApi{
    save({...data,topics:data.topics.filter(t=>t.id!==old.id)});
    return receipt({id:old.id});
   },
+  async listPracticedTopicIds(start,end){
+   const from=instant(start),until=instant(end);
+   if(from>=until)return fail('invalid','Practice range must end after its start');
+   // Demo snapshots store canonical UTC instants.
+   const ids=new Set<string>();
+   for(const event of current().events){
+    if(event.voidedAt===null&&from<=event.occurredAt&&event.occurredAt<until)ids.add(event.topicId);
+   }
+   return [...ids];
+  },
   async listEvents(query:PracticeEventQuery={}){
    keys(query,['topicId','includeVoided','limit','cursor']);
    if(query.includeVoided!==undefined&&typeof query.includeVoided!=='boolean')

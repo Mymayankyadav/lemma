@@ -1,6 +1,7 @@
 // N69 v6 ritual uses existing owner-only APIs; it cannot close future dates.
 import {retryLazy} from '../../app/lazyModule';
-import {Suspense,useEffect,useState} from 'react';
+import {Suspense,useEffect,useMemo,useState} from 'react';
+import {authGeneration} from '../../data/authBoundary';
 import {v7Screen} from '../../app/v7Kit';
 import {Link,useSearchParams} from 'react-router';
 import type {CalendarBlockRecord} from '../../data/study/contract';
@@ -14,7 +15,7 @@ import {getTaskApi,type TaskRecord} from '../../data/tasks';
 import {getStudyApi,type StudyEntryRecord} from '../../data/study';
 import {useSettings} from '../../data/hooks';
 import {civilPlanDate} from '../../data/day-plans/model';
-import {canCloseOwnerDay,normalizeCarryOverChoices,ownerCivilDate,savedFocusTouchesOwnerDay} from './model';
+import {canCloseOwnerDay,normalizeCarryOverChoices,ownerCivilDate,savedDayFocus,savedFocusTouchesOwnerDay} from './model';
 const control='min-h-11 rounded-ctl border border-edge bg-fill-1 px-3 py-2 text-label font-semibold disabled:opacity-50';
 const CloseDayV7=retryLazy(()=>import('./v7/CloseDayV7'));
 export default function Page(){
@@ -32,12 +33,24 @@ function LegacyRitualPage(){
  if(given!==null){
   try{date=civilPlanDate(given)}catch{invalidDate=true}
  }
+ return <LegacyDayForDate key={JSON.stringify([authGeneration(),date,zone,invalidDate])}
+  date={date} today={today} zone={zone} invalidDate={invalidDate} settingsPending={settings.isPending}/>;
+}
+function LegacyDayForDate({date,today,zone,invalidDate,settingsPending}:{
+ date:string;today:string;zone:string;invalidDate:boolean;settingsPending:boolean;
+}){
  const [plan,setPlan]=useState<DayPlanRecord|null>(null);
  const [tasks,setTasks]=useState<TaskRecord[]>([]);
  const [thoughts,setThoughts]=useState<ParkedThought[]>([]);
  const [saved,setSaved]=useState<StudyEntryRecord[]>([]);
- const [carry,setCarry]=useState<Set<string>>(new Set());
- const [first,setFirst]=useState('');
+ const [editedCarry,setCarry]=useState<Set<string>>(),[editedFirst,setFirst]=useState<string>();
+ const ritual=plan?.ritual;
+ const remembered=ritual?.carryOverTaskIds;
+ const unfinishedIds=new Set(tasks.map(task=>task.id));
+ const requestedCarry=editedCarry??new Set(Array.isArray(remembered)?remembered.filter((id):id is string=>typeof id==='string'):[]);
+ const carry=new Set([...requestedCarry].filter(id=>unfinishedIds.has(id)));
+ const requestedFirst=editedFirst??(typeof ritual?.tomorrowFirstTaskId==='string'?ritual.tomorrowFirstTaskId:plan?.tomorrowFirstTaskId??'');
+ const first=unfinishedIds.has(requestedFirst)?requestedFirst:'';
  const [tomorrowBlock,setTomorrowBlock]=useState<CalendarBlockRecord|null>(null);
  const [error,setError]=useState<string|null>(null);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
@@ -102,12 +115,6 @@ function LegacyRitualPage(){
    if(!active)return;
    setTomorrowBlock(nextBlock);
    setPlan(p);setTasks(tasksOut);setThoughts(thoughtOut);setSaved(todayEntries);
-   const ritual=p?.ritual??{};
-   const remembered=Array.isArray(ritual.carryOverTaskIds)
-    ?ritual.carryOverTaskIds.filter((id):id is string=>typeof id==='string'):[];
-   setCarry(new Set(remembered));
-   setFirst(typeof ritual.tomorrowFirstTaskId==='string'?
-    ritual.tomorrowFirstTaskId:p?.tomorrowFirstTaskId??'');
   })().catch(e=>{if(active)setError(e instanceof Error?e.message:'Could not load the day')})
    .finally(()=>{if(active)setLoading(false)});
   return()=>{active=false};
@@ -123,15 +130,13 @@ function LegacyRitualPage(){
   canCloseOwnerDay(date,new Date(),planZone)&&
   plan?.status==='committed'&&thoughts.length===0;
  const statusText=(status:string)=>({draft:'Draft',previewed:'Not confirmed yet',committed:'Planned',closed:'Closed'} as Record<string,string>)[status]??'Planned';
- const minutesOf=(entry:StudyEntryRecord)=>entry.intervals.filter(i=>i.kind==='focus'&&i.end)
-  .reduce((sum,i)=>sum+(Date.parse(i.end!)-Date.parse(i.start))/60000,0);
- const savedTotal=saved.reduce((sum,entry)=>sum+minutesOf(entry),0);
+ const {total:savedTotal,byEntry}=useMemo(()=>savedDayFocus(saved,date,planZone),[saved,date,planZone]);
  const dayName=invalidDate?'':civilDayLabel(date);
  const savedSection=<section aria-label="Saved study today" className="rounded-[12px] border border-[var(--hair)] bg-[var(--paper)] p-3">
   <h2 className="font-semibold">What you saved today</h2>
   {saved.length?<><p className="text-label text-ink-2">{formatDuration(savedTotal)} of focus</p>
    <ul className="mt-2 flex flex-col gap-1">{saved.map(entry=>
-   <li key={entry.id} className="break-words text-label">{entry.intent||'Study session'} · {formatDuration(minutesOf(entry))} · {entry.rating===null?'Not rated':ratingText(entry.rating)}</li>)}
+   <li key={entry.id} className="break-words text-label">{entry.intent||'Study session'} · {formatDuration(byEntry.get(entry.id)??0)} · {entry.rating===null?'Not rated':ratingText(entry.rating)}</li>)}
   </ul></>:<p className="text-label text-ink-2">No saved focus for this date.</p>}
  </section>;
  const thoughtSection=<section aria-label="Resolve parked thoughts" className="rounded-[12px] border border-[var(--hair)] bg-[var(--paper)] p-3">
@@ -161,7 +166,7 @@ function LegacyRitualPage(){
   {!invalidDate&&<p className="text-label text-ink-2"><time dateTime={date}>{date===today?'Today · '+dayName:dayName}</time></p>}
   {error&&<p role="alert">{error}</p>}
   {invalidDate?<p role="alert">Choose a real YYYY-MM-DD date.</p>:
-   settings.isPending||loading?<p role="status">Loading your day…</p>:!plan?<>
+   settingsPending||loading?<p role="status">Loading your day…</p>:!plan?<>
    <p className="text-label text-ink-2">You didn't make a day plan for this date, so there is nothing to close. You can still review the day and set up tomorrow.</p>
    {savedSection}{thoughtSection}{tomorrowSection}
    </>:<>
@@ -181,10 +186,10 @@ function LegacyRitualPage(){
      {tasks.map(task=><li key={task.id}>
       <label className="flex min-h-11 items-center gap-2">
        <input type="checkbox" checked={carry.has(task.id)}
-        onChange={e=>setCarry(previous=>{
-         const next=new Set(previous);if(e.target.checked)next.add(task.id);else next.delete(task.id);
-         return next;
-        })}/>
+        onChange={e=>{
+         const next=new Set(carry);if(e.target.checked)next.add(task.id);else next.delete(task.id);
+         setCarry(next);
+        }}/>
        <span className="break-words text-label">{task.title}</span>
       </label>
      </li>)}

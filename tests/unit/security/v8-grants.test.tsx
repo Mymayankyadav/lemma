@@ -104,8 +104,10 @@ beforeEach(() => {
   });
   from.mockImplementation((table: string) => {
     const filters = new Map<string, unknown>();
+    let offset = 0, limit = 1000;
     const query = {
       eq: (column: string, value: unknown) => {filters.set(column, value); return query;},
+      range: (first: number, last: number) => {offset = first; limit = last - first + 1; return query;},
       gt: (column: string, value: string) => {filters.set(column, value); return query;},
       select: () => query, is: () => query, lte: () => query, order: () => query,
       maybeSingle: () => reply({enabled: !stopped, generation: policyGeneration}),
@@ -117,7 +119,7 @@ beforeEach(() => {
       if (filters.get('user_id') !== owner) return reply([]);
       expect(filters.get('generation')).toBe(policyGeneration);
       const rows = grants.filter(grant => (!filters.has('client_id') || grant.client_id === filters.get('client_id')) &&
-        Date.parse(grant.expires_at) > Date.parse(String(filters.get('expires_at'))));
+        Date.parse(grant.expires_at) > Date.parse(String(filters.get('expires_at')))).slice(offset, offset + limit);
       if (!filters.has('client_id')) return reply(rows);
       connectionReadCount += 1;
       return pendingGrantRead?.then(() => reply(rows)) ?? reply(rows);

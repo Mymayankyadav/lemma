@@ -1,0 +1,238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v3/workflow-advance.schema.json",
+  "title": "WorkflowAdvance",
+  "type": "object",
+  "properties": {
+    "protocol_version": {
+      "const": 3
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}(?![\\s\\S])",
+      "minLength": 36,
+      "maxLength": 36
+    },
+    "binding_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{8,96}(?![\\s\\S])",
+      "minLength": 8,
+      "maxLength": 96
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "expected_version": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "lease_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}(?![\\s\\S])",
+      "minLength": 36,
+      "maxLength": 36
+    },
+    "event_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}(?![\\s\\S])",
+      "minLength": 36,
+      "maxLength": 36
+    },
+    "checkpoint": {
+      "$ref": "#/$defs/Checkpoint"
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Request"
+      },
+      "minItems": 0,
+      "maxItems": 4
+    },
+    "receipts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Receipt"
+      },
+      "minItems": 0,
+      "maxItems": 4
+    }
+  },
+  "required": [
+    "protocol_version",
+    "run_id",
+    "binding_id",
+    "revision",
+    "epoch",
+    "expected_version",
+    "lease_id",
+    "event_id",
+    "checkpoint",
+    "requests",
+    "receipts"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "Checkpoint": {
+      "title": "WorkflowCheckpoint",
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "title": "WorkflowState",
+          "enum": [
+            "running",
+            "waiting",
+            "needs_owner",
+            "pending",
+            "paused",
+            "needs_reconciliation",
+            "done",
+            "failed",
+            "expired"
+          ]
+        },
+        "node_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}(?![\\s\\S])",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "loop_path": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 11
+          },
+          "minItems": 0,
+          "maxItems": 12
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "value_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}(?![\\s\\S])",
+          "minLength": 8,
+          "maxLength": 96
+        }
+      },
+      "required": [
+        "state",
+        "node_id",
+        "loop_path",
+        "steps",
+        "value_ref"
+      ],
+      "additionalProperties": false
+    },
+    "Request": {
+      "title": "WorkflowRequest",
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}(?![\\s\\S])",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "loop_path": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 11
+          },
+          "minItems": 0,
+          "maxItems": 12
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "operation": {
+          "type": "string",
+          "title": "WorkflowOperation",
+          "enum": [
+            "read",
+            "capture",
+            "consult",
+            "stage",
+            "write",
+            "approval",
+            "notify",
+            "transform",
+            "wait"
+          ]
+        },
+        "input_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}(?![\\s\\S])",
+          "minLength": 8,
+          "maxLength": 96
+        },
+        "delay_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "ttl_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "node_id",
+        "loop_path",
+        "ordinal",
+        "attempt",
+        "operation",
+        "input_ref",
+        "delay_ms",
+        "ttl_ms"
+      ],
+      "additionalProperties": false
+    },
+    "Receipt": {
+      "title": "WorkflowReceipt",
+      "type": "object",
+      "properties": {
+        "delivery_id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}(?![\\s\\S])",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "result_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,96}(?![\\s\\S])",
+          "minLength": 8,
+          "maxLength": 96
+        }
+      },
+      "required": [
+        "delivery_id",
+        "result_ref"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

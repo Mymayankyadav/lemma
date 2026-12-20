@@ -56,7 +56,7 @@ export default function TaskSheet({onDismiss,task,onSaved,onConflict}:{
     } catch (e) {
       const failure=e as {code?:string;message?:string};
       if(task&&(failure?.code==='conflict'||/conflict|version|stale/i.test(failure?.message??''))){
-       onConflict?.();setError('Task changed elsewhere. Reload the task and try again.');
+       onConflict?.();setError('Task changed elsewhere. Copy your edits before closing, then reopen the latest task to apply them.');
       }else setError(e instanceof Error?e.message:'Could not save task. Try again.');
     } finally {busy.current=false;setSaving(false);}
   }
@@ -68,7 +68,7 @@ export default function TaskSheet({onDismiss,task,onSaved,onConflict}:{
     </button>
    </>}>
     <p className="mt-1 text-label text-ink-2">{task?'Update this task in your backlog.':'Add a task to your backlog.'}</p>
-    <form id={id} noValidate className="mt-4 flex flex-col gap-3" onSubmit={e=>{void submit(e);}}>
+    <form id={id} inert={saving} noValidate className="mt-4 flex flex-col gap-3" onSubmit={e=>{void submit(e);}}>
       <label className={label}>Title
         <textarea aria-label="Task title" className={field+' min-h-11 resize-y py-2'} value={title} autoFocus rows={title.length>40?3:1}
           aria-invalid={titleError||undefined} aria-describedby={titleError?id+'-title-error':undefined}

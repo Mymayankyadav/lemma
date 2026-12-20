@@ -2,7 +2,8 @@ import {expect, type Locator, type Page} from '@playwright/test';
 import {setBetaTesting} from './beta';
 import {NOW} from '../v7-scenes';
 
-export const V8_FLAGS = 'v7Shell,v6Shell,v8Look,v7Paper,reader,life,money,-captureMenu';
+/** The v8 look these specs cover; Beta testing devices now get v12 on top of it (V12), so it is pinned off here. */
+export const V8_FLAGS = 'v7Shell,v6Shell,v8Look,-v12Look,v7Paper,reader,life,money,-captureMenu';
 
 /** Resolve the browser's rendered colours, including the actual pressed overlay. */
 export async function renderedContrast(target:Locator,options:{property?:'color'|'borderTopColor'|'backgroundColor';backgroundSelector?:string;pressed?:boolean}={}){

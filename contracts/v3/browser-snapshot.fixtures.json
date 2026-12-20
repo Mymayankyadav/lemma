@@ -1,0 +1,1538 @@
+{
+  "valid": [
+    {
+      "kind": "snapshot",
+      "document": {
+        "version": 3,
+        "session_id": "90000000-0000-4000-8000-000000000004",
+        "snapshot_ref": "snapshot-fixture",
+        "url": "https://example.invalid/",
+        "title": "Example",
+        "tab": "t1",
+        "viewport": {
+          "width": 412,
+          "height": 780,
+          "scroll_y": 0,
+          "page_height": 780
+        },
+        "text": [
+          {
+            "t": "h1",
+            "s": "Example"
+          }
+        ],
+        "targets": [
+          {
+            "target_ref": "e1",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          }
+        ],
+        "more": false
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "version": 3,
+        "session_id": "90000000-0000-4000-8000-000000000004",
+        "snapshot_ref": "snapshot-fixture",
+        "url": "https://example.invalid/",
+        "title": "Example",
+        "tab": "t1",
+        "viewport": {
+          "width": 412,
+          "height": 780,
+          "scroll_y": 0,
+          "page_height": 780
+        },
+        "text": [
+          {
+            "t": "h1",
+            "s": "Example"
+          }
+        ],
+        "targets": [
+          {
+            "target_ref": "e1",
+            "kind": "link",
+            "label": "link",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e2",
+            "kind": "button",
+            "label": "button",
+            "where": "above"
+          },
+          {
+            "target_ref": "e3",
+            "kind": "field",
+            "label": "field",
+            "where": "below",
+            "value": "plain"
+          },
+          {
+            "target_ref": "e4",
+            "kind": "select",
+            "label": "select",
+            "where": "in_view",
+            "choices": [
+              {
+                "option_ref": "e100",
+                "label": "Choice"
+              }
+            ]
+          },
+          {
+            "target_ref": "e5",
+            "kind": "checkbox",
+            "label": "checkbox",
+            "where": "above",
+            "states": {
+              "checked": false
+            }
+          },
+          {
+            "target_ref": "e6",
+            "kind": "radio",
+            "label": "radio",
+            "where": "below"
+          },
+          {
+            "target_ref": "e7",
+            "kind": "switch",
+            "label": "switch",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e8",
+            "kind": "tab",
+            "label": "tab",
+            "where": "above"
+          },
+          {
+            "target_ref": "e9",
+            "kind": "menuitem",
+            "label": "menuitem",
+            "where": "below"
+          },
+          {
+            "target_ref": "e10",
+            "kind": "option",
+            "label": "option",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e11",
+            "kind": "slider",
+            "label": "slider",
+            "where": "above"
+          },
+          {
+            "target_ref": "e12",
+            "kind": "clickable",
+            "label": "clickable",
+            "where": "below"
+          }
+        ],
+        "more": true,
+        "next_from": 150
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "version": 3,
+        "session_id": "90000000-0000-4000-8000-000000000004",
+        "snapshot_ref": "snapshot-fixture",
+        "url": "https://example.invalid/",
+        "title": "Example",
+        "tab": "t1",
+        "viewport": {
+          "width": 412,
+          "height": 780,
+          "scroll_y": 0,
+          "page_height": 780
+        },
+        "text": [
+          {
+            "t": "h1",
+            "s": "Example"
+          }
+        ],
+        "targets": [
+          {
+            "target_ref": "e21",
+            "kind": "checkbox",
+            "label": "Select all",
+            "where": "in_view",
+            "states": {
+              "checked": "mixed",
+              "disabled": false
+            }
+          },
+          {
+            "target_ref": "e22",
+            "kind": "button",
+            "label": "Toggle visible items",
+            "where": "in_view",
+            "states": {
+              "pressed": "mixed",
+              "focused": true
+            }
+          }
+        ],
+        "more": false
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "kind": "snapshot",
+      "document": {
+        "version": 3,
+        "session_id": "90000000-0000-4000-8000-000000000004",
+        "snapshot_ref": "snapshot-fixture",
+        "url": "https://example.invalid/",
+        "title": "Example",
+        "tab": "t1",
+        "viewport": {
+          "width": 412,
+          "height": 780,
+          "scroll_y": 0,
+          "page_height": 780
+        },
+        "text": [
+          {
+            "t": "h1",
+            "s": "Example"
+          }
+        ],
+        "targets": [
+          {
+            "target_ref": "e1",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e2",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e3",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e4",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e5",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e6",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e7",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e8",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e9",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e10",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e11",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e12",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e13",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e14",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e15",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e16",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e17",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e18",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e19",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e20",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e21",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e22",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e23",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e24",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e25",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e26",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e27",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e28",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e29",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e30",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e31",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e32",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e33",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e34",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e35",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e36",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e37",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e38",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e39",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e40",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e41",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e42",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e43",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e44",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e45",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e46",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e47",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e48",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e49",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e50",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e51",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e52",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e53",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e54",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e55",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e56",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e57",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e58",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e59",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e60",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e61",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e62",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e63",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e64",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e65",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e66",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e67",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e68",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e69",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e70",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e71",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e72",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e73",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e74",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e75",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e76",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e77",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e78",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e79",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e80",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e81",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e82",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e83",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e84",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e85",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e86",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e87",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e88",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e89",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e90",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e91",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e92",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e93",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e94",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e95",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e96",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e97",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e98",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e99",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e100",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e101",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e102",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e103",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e104",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e105",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e106",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e107",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e108",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e109",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e110",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e111",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e112",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e113",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e114",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e115",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e116",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e117",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e118",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e119",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e120",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e121",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e122",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e123",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e124",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e125",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e126",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e127",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e128",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e129",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e130",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e131",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e132",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e133",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e134",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e135",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e136",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e137",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e138",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e139",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e140",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e141",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e142",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e143",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e144",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e145",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e146",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e147",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e148",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e149",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e150",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          },
+          {
+            "target_ref": "e151",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          }
+        ],
+        "more": false
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "version": 3,
+        "session_id": "90000000-0000-4000-8000-000000000004",
+        "snapshot_ref": "snapshot-fixture",
+        "url": "https://example.invalid/",
+        "title": "Example",
+        "tab": "t1",
+        "viewport": {
+          "width": 412,
+          "height": 780,
+          "scroll_y": 0,
+          "page_height": 780
+        },
+        "text": [
+          {
+            "t": "p",
+            "s": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        ],
+        "targets": [
+          {
+            "target_ref": "e1",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          }
+        ],
+        "more": false
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "version": 3,
+        "session_id": "90000000-0000-4000-8000-000000000004",
+        "snapshot_ref": "snapshot-fixture",
+        "url": "https://example.invalid/",
+        "title": "Example",
+        "tab": "t1",
+        "viewport": {
+          "width": 412,
+          "height": 780,
+          "scroll_y": 0,
+          "page_height": 780
+        },
+        "text": [
+          {
+            "t": "h1",
+            "s": "Example"
+          }
+        ],
+        "targets": [
+          {
+            "target_ref": "e1",
+            "kind": "button",
+            "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "where": "in_view"
+          }
+        ],
+        "more": false
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "version": 3,
+        "session_id": "90000000-0000-4000-8000-000000000004",
+        "snapshot_ref": "snapshot-fixture",
+        "url": "https://example.invalid/",
+        "title": "Example",
+        "tab": "t1",
+        "viewport": {
+          "width": 412,
+          "height": 780,
+          "scroll_y": 0,
+          "page_height": 780
+        },
+        "text": [
+          {
+            "t": "h1",
+            "s": "Example"
+          }
+        ],
+        "targets": [
+          {
+            "target_ref": "e1",
+            "kind": "field",
+            "label": "Field",
+            "where": "in_view",
+            "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        ],
+        "more": false
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "version": 3,
+        "session_id": "90000000-0000-4000-8000-000000000004",
+        "snapshot_ref": "snapshot-fixture",
+        "url": "https://example.invalid/",
+        "title": "Example",
+        "tab": "t1",
+        "viewport": {
+          "width": 412,
+          "height": 780,
+          "scroll_y": 0,
+          "page_height": 780
+        },
+        "text": [
+          {
+            "t": "h1",
+            "s": "Example"
+          }
+        ],
+        "targets": [
+          {
+            "target_ref": "e1",
+            "kind": "select",
+            "label": "Choice",
+            "where": "in_view",
+            "choices": [
+              {
+                "option_ref": "e2",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e3",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e4",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e5",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e6",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e7",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e8",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e9",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e10",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e11",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e12",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e13",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e14",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e15",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e16",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e17",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e18",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e19",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e20",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e21",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e22",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e23",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e24",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e25",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e26",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e27",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e28",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e29",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e30",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e31",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e32",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e33",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e34",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e35",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e36",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e37",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e38",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e39",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e40",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e41",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e42",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e43",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e44",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e45",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e46",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e47",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e48",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e49",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e50",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e51",
+                "label": "Choice"
+              },
+              {
+                "option_ref": "e52",
+                "label": "Choice"
+              }
+            ]
+          }
+        ],
+        "more": false
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "version": 3,
+        "session_id": "90000000-0000-4000-8000-000000000004",
+        "snapshot_ref": "snapshot-fixture",
+        "url": "https://example.invalid/",
+        "title": "Example",
+        "tab": "t6",
+        "viewport": {
+          "width": 412,
+          "height": 780,
+          "scroll_y": 0,
+          "page_height": 780
+        },
+        "text": [
+          {
+            "t": "h1",
+            "s": "Example"
+          }
+        ],
+        "targets": [
+          {
+            "target_ref": "e1",
+            "kind": "button",
+            "label": "Search",
+            "where": "in_view"
+          }
+        ],
+        "more": false
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "version": 3,
+        "session_id": "90000000-0000-4000-8000-000000000004",
+        "snapshot_ref": "snapshot-fixture",
+        "url": "https://example.invalid/",
+        "title": "Example",
+        "tab": "t1",
+        "viewport": {
+          "width": 412,
+          "height": 780,
+          "scroll_y": 0,
+          "page_height": 780
+        },
+        "text": [
+          {
+            "t": "h1",
+            "s": "Example"
+          }
+        ],
+        "targets": [
+          {
+            "target_ref": "e21",
+            "kind": "checkbox",
+            "label": "Select all",
+            "where": "in_view",
+            "states": {
+              "checked": "mixed",
+              "disabled": false
+            }
+          },
+          {
+            "target_ref": "e22",
+            "kind": "button",
+            "label": "Toggle visible items",
+            "where": "in_view",
+            "states": {
+              "pressed": "mixed",
+              "focused": "mixed"
+            }
+          }
+        ],
+        "more": false
+      }
+    }
+  ]
+}

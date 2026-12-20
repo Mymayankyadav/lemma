@@ -108,7 +108,8 @@ test('Review keeps forecast and memory reachable with an empty library',async({p
  await expect(page.getByText('No cards yet',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Review actions'}).click();await page.getByRole('menuitem',{name:'Forecast and memory'}).click();
  const details=page.getByRole('dialog',{name:'Forecast and memory'});
- await expect(details.getByRole('heading',{name:'Due each day'})).toBeVisible();await expect(details.getByRole('region',{name:'Memory, last 30 days'})).toBeVisible();
+ // OS-F10 Part A: with nothing scheduled the forecast says so instead of drawing an empty "Due each day" chart.
+ await expect(details.getByText('No reviews scheduled in the next 14 days',{exact:true})).toBeVisible();await expect(details.getByRole('region',{name:'Memory, last 30 days'})).toBeVisible();
 });
 
 test('Atlas retains the Tonight, Shaky and Demonstrated subsets and subject index',async({page})=>{
@@ -132,7 +133,10 @@ test('Path estimates, source pages and session continuation remain usable',async
 
 test('Today retains targets and practice entry; diagnostics retains the area table',async({page})=>{
  await setBetaTesting(page);await go(page,'/');await page.getByRole('button',{name:'Daily targets',exact:true}).click();
- await expect(page.getByRole('region',{name:'Targets'})).toBeVisible();await page.getByRole('button',{name:'Study details',exact:true}).click();
+ await expect(page.getByRole('region',{name:'Targets'})).toBeVisible();
+ // OS-F10 Part B: Study details left Today; its practice-question link lives in Settings › Advanced (Stats for nerds) › Schedule details.
+ await expect(page.getByRole('button',{name:'Study details',exact:true})).toHaveCount(0);
+ await go(page,'/settings?section=advanced');await page.getByRole('button',{name:'Schedule details',exact:true}).click();
  await page.getByRole('link',{name:'Open practice question',exact:true}).click();await expect(page).toHaveURL(/#\/practice\?question=1$/);
  await expect(page.getByRole('button',{name:'Practice question',exact:true})).toHaveAttribute('aria-expanded','true');
  await go(page,'/settings?section=advanced');await page.getByRole('button',{name:'Knowledge by area',exact:true}).click();

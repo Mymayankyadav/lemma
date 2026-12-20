@@ -1,0 +1,41 @@
+.workflow-library {
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: var(--card-border);
+  border-radius: var(--r-slab);
+  padding: var(--pad);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+.workflow-library :is(h2, h3, p, ul, ol, details, label, fieldset) { margin-block: .7em; }
+.workflow-library :is(fieldset, .workflow-row) {
+  min-inline-size: 0;
+  padding: .6em;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+}
+.workflow-library [data-invalid] { border-color: var(--error); }
+.workflow-library [role=alert] { color: var(--error); }
+.workflow-library :is(label, input:not([type=checkbox]), select) { display: block; }
+.workflow-library :is(input:not([type=checkbox]), select, summary, button) {
+  font: inherit;
+  color: inherit;
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  padding: .45em .6em;
+  min-block-size: var(--ctl);
+  max-inline-size: 100%;
+  white-space: normal;
+}
+.workflow-library :is(input:not([type=checkbox]), select) { inline-size: 100%; }
+.workflow-library :is(input, select, summary, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.workflow-library :is(summary, button) { cursor: pointer; }
+.workflow-library button:disabled { cursor: default; color: var(--text-muted); }
+.workflow-library .workflow-add { margin-block: .4em; color: var(--accent); }
+.workflow-library .workflow-fields { display: flex; flex-wrap: wrap; gap: .5em; align-items: center; }
+.workflow-library .workflow-fields > label { flex: 1 1 9em; min-inline-size: 0; }
+.workflow-library .workflow-outline { list-style-position: inside; padding-inline-start: .35em; }
+.workflow-library .workflow-outline fieldset { padding-inline: clamp(.1em, 1vw, .6em); }
+.workflow-library li > button { margin: .35em; }

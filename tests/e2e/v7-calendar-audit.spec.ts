@@ -103,21 +103,22 @@ test('Day opens an exact free slot from the keyboard and returns focus to the sl
  await page.keyboard.press('Tab');
  await expect(slot).toBeFocused();
  await expect(slot).toHaveAccessibleDescription(/Use the Up and Down arrows/);
+ // OS-F10 Part C (R13): Calendar's day grid holds the whole day (00–24 h) and opens scrolled to now, so Home is midnight.
  await page.keyboard.press('Home');
- await expect(slot).toHaveAccessibleName('Add a block at 06:00');
+ await expect(slot).toHaveAccessibleName('Add a block at 00:00');
  await page.keyboard.press('ArrowDown');
- await expect(slot).toHaveAccessibleName('Add a block at 06:15');
+ await expect(slot).toHaveAccessibleName('Add a block at 00:15');
  await page.keyboard.press('Enter');
  await expect(page.getByRole('dialog',{name:'New time block'})).toBeVisible();
  const start=new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('start');
- expect(start).toBe('2026-11-09T00:45:00.000Z');
+ expect(start).toBe('2026-11-08T18:45:00.000Z');
  await page.keyboard.press('Escape');
  await expect(page.getByRole('dialog',{name:'New time block'})).toHaveCount(0);
  await expect(slot).toBeFocused();
- await expect(slot).toHaveAccessibleName('Add a block at 06:15');
+ await expect(slot).toHaveAccessibleName('Add a block at 00:15');
 });
 
-test('Day leads the first item by one hour and identifies unbooked suggestions',async({page})=>{
+test('Day opens on now and identifies unbooked suggestions',async({page})=>{
  await open(page,'day',true);
  const date=page.getByRole('button',{name:'Choose date: Mon 9 Nov'});
  await date.click();
@@ -131,12 +132,15 @@ test('Day leads the first item by one hour and identifies unbooked suggestions',
  const suggestions=grid.getByRole('button',{name:/^Add suggested block /});
  await expect(suggestions.first()).toContainText('Suggested');
  expect(await suggestions.first().evaluate(node=>getComputedStyle(node).borderTopStyle)).toBe('dashed');
- await expect.poll(()=>grid.evaluate(node=>{
-  const first=Math.min(...[...node.querySelectorAll('.v7-cal-block')].map(block=>block.getBoundingClientRect().top));
-  const line=node.querySelector('.v7-cal-slots > i')!.getBoundingClientRect().top;
-  const nextLine=node.querySelector('.v7-cal-slots > i + i')!.getBoundingClientRect().top;
-  return Math.abs(first-node.getBoundingClientRect().top-(nextLine-line)-parseFloat(getComputedStyle(node).paddingTop));
- })).toBeLessThanOrEqual(1);
+ // OS-F10 Part C (R13): the grid no longer opens one hour above the first item; on today it opens with the now line
+ // about a third of the way down (as os-f10c-calendar-money.spec.ts checks), over the whole day.
+ const now=grid.locator('[data-calendar-now]');
+ await expect(now).toBeVisible();
+ await expect.poll(async()=>{
+  const g=await grid.boundingBox(),n=await now.boundingBox();
+  return g&&n?Math.abs(n.y-g.y-g.height/3):Infinity;
+ }).toBeLessThan(20);
+ await expect(grid.locator('.v7-cal-slots > i')).toHaveCount(24);
 });
 
 test('Day draws an overlapping busy interval behind study and keeps both blocks editable',async({page})=>{

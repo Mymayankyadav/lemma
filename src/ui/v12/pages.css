@@ -1,0 +1,161 @@
+/* V12 · sheets the frames draw as pages (cal10-14 block details, cal10-06 jump to date, cal10-16 planning, the Manage
+   sources page and the settings dialogs): a full-height layer beside the rail with the detail bar, so the frame's page
+   look holds while the dialog keeps its name, focus, Escape and history behaviour. */
+html[data-v8][data-v12] dialog.v7-sheet.v12-page-sheet {
+  position: fixed;
+  inset: 0 0 0 var(--v7-rail-width, 0px);
+  inline-size: auto;
+  max-inline-size: none;
+  block-size: 100dvh;
+  max-block-size: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--v12-page);
+  box-shadow: none;
+  color: var(--v12-text);
+  overflow: hidden;
+}
+html[data-v8][data-v12] dialog.v7-sheet.v12-page-sheet[open] { display: flex; flex-direction: column; }
+html[data-v8][data-v12] dialog.v7-sheet.v12-page-sheet::backdrop { background: transparent; }
+html[data-v8][data-v12] .v12-pg-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  block-size: calc(var(--v12-bar-h) + var(--v7-safe-top, 0px));
+  padding: var(--v7-safe-top, 0px) var(--v12-inset) 0;
+  border-block-end: 1px solid var(--v12-hairline);
+  background: var(--v12-page);
+  color: var(--v12-text);
+  font-family: var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v12-pg-head * { min-block-size: 0; }
+html[data-v8][data-v12] .v12-pg-head .v12-title { font-size: 17px; line-height: 22px; }
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .v12-pg-head { block-size: calc(var(--v12-bar-h-lg) + var(--v7-safe-top, 0px)); padding: var(--v7-safe-top, 0px) 14px 0 var(--v12-inset-lg); }
+  html[data-v8][data-v12] .v12-pg-head .v12-title { font-size: 21px; line-height: 28px; }
+}
+html[data-v8][data-v12] .v12-page-sheet > .v7-sheet-body {
+  display: block;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  padding: 16px var(--v12-inset-page, 16px) calc(24px + var(--v7-safe-bottom, 0px));
+  overflow: auto;
+}
+@media (min-width: 900px) { html[data-v8][data-v12] .v12-page-sheet > .v7-sheet-body { padding: 20px 24px 32px; } }
+html[data-v8][data-v12] .v12-page-sheet > .v7-sheet-footer { flex: none; }
+
+/* A page's action row (the sheet's footer) sits under the bar, as the frames draw it; the body follows. */
+html[data-v8][data-v12] .v12-page-sheet > .v12-pg-head { order: 0; }
+html[data-v8][data-v12] .v12-page-sheet > .v7-sheet-footer {
+  order: 1;
+  display: grid;
+  gap: 10px;
+  padding: 14px var(--v12-inset-page, 16px) 0;
+  border: 0;
+  background: transparent;
+}
+html[data-v8][data-v12] .v12-page-sheet > .v7-sheet-body { order: 2; }
+@media (min-width: 900px) { html[data-v8][data-v12] .v12-page-sheet > .v7-sheet-footer { padding: 20px 24px 0; grid-auto-flow: column; justify-content: space-between; align-items: center; } }
+html[data-v8][data-v12] .v12-page-eyebrow { margin: 0; color: var(--v12-accent-ink); font: 600 11px/16px var(--v12-font-ui); letter-spacing: .06em; text-transform: uppercase; }
+html[data-v8][data-v12] .v12-page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+html[data-v8][data-v12] .v12-page-actions > .v7-ghost { order: 3; border: 0; background: transparent; color: var(--v12-muted); min-inline-size: 0; flex: 0 0 auto; padding-inline: 8px; }
+html[data-v8][data-v12] .v12-page-actions > .v7-primary { order: 2; flex: 0 0 auto; margin: 0; }
+html[data-v8][data-v12] .v12-page-actions > .v12-page-view { order: 1; flex: 0 0 auto; margin: 0; }
+html[data-v8][data-v12] .v12-page-actions > :is(.v7-button, a.v7-button) { min-block-size: 40px; border-radius: var(--v12-r-sm); font: 600 14px/1 var(--v12-font-ui); }
+@media (min-width: 900px) { html[data-v8][data-v12] .v12-page-actions { justify-content: flex-end; } }
+
+/* Block details (cal10-14): one card with the dossier and the fields, a summary card beside it on wide screens. */
+html[data-v8][data-v12] .v12-bd { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (min-width: 900px) { html[data-v8][data-v12] .v12-bd { grid-template-columns: minmax(0, 1fr) 280px; } }
+html[data-v8][data-v12] .v12-bd-main { min-inline-size: 0; display: grid; gap: 12px; }
+html[data-v8][data-v12] .v12-bs.v12-card { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; padding: 16px; border-radius: var(--v12-r-lg); }
+html[data-v8][data-v12] .v12-bs.v12-card > * { grid-column: 1 / -1; min-inline-size: 0; }
+html[data-v8][data-v12] .v12-bs.v12-card > .v7-time-range-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+html[data-v8][data-v12] .v12-card-title { margin: 0; color: var(--v12-text); font: 600 16px/22px var(--v12-font-ui); letter-spacing: -.015em; }
+html[data-v8][data-v12] .v12-dossier { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--v12-border); border-radius: var(--v12-r-md); background: var(--v12-page); }
+html[data-v8][data-v12] .v12-dossier-tag { color: var(--v12-muted); font: 600 10px/14px var(--v12-font-ui); letter-spacing: .08em; text-transform: uppercase; }
+html[data-v8][data-v12] .v12-dossier-title { margin: 0; color: var(--v12-text); font: 500 18px/24px var(--v12-font-display); }
+html[data-v8][data-v12] .v12-dossier-meta { margin: 4px 0 0; color: var(--v12-muted); font: 400 14px/20px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-bd-side { display: none; padding: 16px; border-radius: var(--v12-r-lg); gap: 6px; }
+@media (min-width: 900px) { html[data-v8][data-v12] .v12-bd-side { display: grid; } }
+html[data-v8][data-v12] .v12-bd-side > p { margin: 0; }
+html[data-v8][data-v12] .v12-side-title { color: var(--v12-text); font: 500 24px/28px var(--v12-font-display); }
+html[data-v8][data-v12] .v12-side-meta { color: var(--v12-muted); font: 400 13px/18px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-side-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+html[data-v8][data-v12] .v12-chip { padding: 3px 8px; border: 1px solid var(--v12-border); border-radius: 6px; font: 600 11px/1.25 var(--v12-font-ui); background: var(--v12-accent-soft); color: var(--v12-accent-ink); }
+html[data-v8][data-v12] .v12-chip[data-tone="path"] { background: var(--v7-role-status-info-subtle); color: var(--v7-role-status-info); border-color: color-mix(in srgb, var(--v7-role-status-info) 28%, transparent); }
+html[data-v8][data-v12] .v12-around { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+html[data-v8][data-v12] .v12-around li { display: grid; grid-template-columns: 44px 1fr; column-gap: 8px; padding: 8px 0; border-block-start: 1px solid var(--v12-hairline); }
+html[data-v8][data-v12] .v12-around li > span { grid-row: 1 / 3; color: var(--v12-muted); font: 400 11px/16px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-around li > strong { font: 600 13px/18px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-around li > small { color: var(--v12-muted); font: 400 11px/16px var(--v12-font-mono); }
+/* The form's fields: the frame's white boxes with small muted labels, in the frame's order and pairs. */
+html[data-v8][data-v12] .v12-bs > .v12-dossier + .v7-field-group { order: 1; }
+html[data-v8][data-v12] .v12-bs > .v12-bs-type + .v7-field-group { order: 2; }
+html[data-v8][data-v12] .v12-bs > .v7-time-range-row { order: 3; }
+html[data-v8][data-v12] .v12-bs > .v12-bs-type { order: 4; grid-column: 1; }
+html[data-v8][data-v12] .v12-bs > .v7-field-group.v7-menu-anchor:not(.v12-bs-type) { order: 4; grid-column: 2; }
+html[data-v8][data-v12] .v12-bs > .v7-length-chips { order: 5; }
+html[data-v8][data-v12] .v12-bs > .v7-disclosure { order: 6; }
+html[data-v8][data-v12] .v12-bs > .v7-sheet-danger-zone { order: 8; }
+html[data-v8][data-v12] .v12-bs > :is([role="alert"], .v7-bs-confirm, a.v7-button) { order: 7; }
+html[data-v8][data-v12] .v12-bs :is(.v7-field-group > :is(label, span:first-child), .v7-time-field > label) {
+  color: var(--v12-muted); font: 500 13px/18px var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v12-bs :is(.v7-field, .v7-time-input, .v7-segmented) { background: var(--v12-surface); border: 1px solid var(--v12-border); border-radius: var(--v12-r-sm); box-shadow: none; }
+html[data-v8][data-v12] .v12-bs .v7-segmented { padding: 3px; }
+
+/* Jump to date (cal10-06): the month picker card and the destination card. */
+html[data-v8][data-v12] .v12-jump { display: grid; gap: 16px; align-items: start; }
+@media (min-width: 900px) { html[data-v8][data-v12] .v12-jump { grid-template-columns: minmax(0, 1fr) 280px; } }
+html[data-v8][data-v12] .v12-jump-main { display: grid; gap: 14px; justify-items: start; min-inline-size: 0; }
+html[data-v8][data-v12] .v12-jump-main > .v12-card, html[data-v8][data-v12] .v12-jump-dest { display: grid; gap: 12px; padding: 16px; border-radius: var(--v12-r-lg); }
+html[data-v8][data-v12] .v12-jump-main > .v12-card { inline-size: 100%; box-sizing: border-box; }
+html[data-v8][data-v12] .v12-jump-nav { display: flex; align-items: center; justify-content: space-between; }
+html[data-v8][data-v12] .v12-jump-nav h4 { margin: 0; font: 500 14px/20px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-jump-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-block-start: 1px solid var(--v12-border); border-inline-start: 1px solid var(--v12-border); }
+html[data-v8][data-v12] .v12-jump-head { padding: 4px 0; border-inline-end: 1px solid var(--v12-border); border-block-end: 1px solid var(--v12-border); color: var(--v12-muted); font: 500 11px/16px var(--v12-font-ui); text-align: center; }
+html[data-v8][data-v12] .v12-jump-grid > button {
+  display: grid; align-content: start; justify-items: start; gap: 2px; box-sizing: border-box; min-block-size: 40px; padding: 4px 6px; margin: 0;
+  border: 0; border-inline-end: 1px solid var(--v12-border); border-block-end: 1px solid var(--v12-border); border-radius: 0; background: var(--v12-surface); color: var(--v12-text);
+  font: 500 13px/16px var(--v12-font-ui); cursor: pointer;
+}
+html[data-v8][data-v12] .v12-jump-grid > button[data-outside] { color: var(--v12-muted); background: transparent; }
+html[data-v8][data-v12] .v12-jump-grid > button[aria-current="date"] > span { color: var(--v12-accent-ink); font-weight: 700; }
+html[data-v8][data-v12] .v12-jump-grid > button[aria-pressed="true"] { outline: 2px solid var(--v12-accent); outline-offset: -2px; background: var(--v12-accent-soft); }
+html[data-v8][data-v12] .v12-jump-grid > button i { display: flex; gap: 2px; min-block-size: 6px; }
+html[data-v8][data-v12] .v12-jump-grid > button i > span { inline-size: 5px; block-size: 5px; }
+html[data-v8][data-v12] .v12-jump-day { margin: 0; font: 500 26px/30px var(--v12-font-display); }
+html[data-v8][data-v12] .v12-jump-agenda { justify-self: start; }
+
+/* Planning (cal10-16): the task selection card and the daily allowance card. */
+html[data-v8][data-v12] .v12-plan { display: grid; gap: 16px; align-items: start; }
+@media (min-width: 900px) { html[data-v8][data-v12] .v12-plan { grid-template-columns: minmax(0, 1fr) 320px; } }
+html[data-v8][data-v12] .v12-plan > .v12-card { display: grid; gap: 12px; padding: 16px; border-radius: var(--v12-r-lg); min-inline-size: 0; }
+html[data-v8][data-v12] .v12-plan .v12-kicker, html[data-v8][data-v12] .v12-allow .v12-kicker { margin: 0; color: var(--v12-muted); font: 600 10px/14px var(--v12-font-ui); letter-spacing: .08em; text-transform: uppercase; }
+html[data-v8][data-v12] .v12-plan .v7-plan-list { display: grid; gap: 0; }
+html[data-v8][data-v12] .v12-plan .v7-plan-row { padding-block: 10px; border-block-start: 1px solid var(--v12-hairline); }
+html[data-v8][data-v12] .v12-allow-open { display: grid; margin: 0; }
+html[data-v8][data-v12] .v12-allow-open strong { font: 500 32px/36px var(--v12-font-display); color: var(--v12-accent-ink); }
+html[data-v8][data-v12] .v12-allow-open span { color: var(--v12-muted); font: 400 14px/20px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-allow-bar { display: flex; block-size: 24px; overflow: hidden; border: 1px solid var(--v12-border); border-radius: 4px; background: repeating-linear-gradient(135deg, var(--v12-sunken) 0 4px, var(--v12-surface) 4px 8px); }
+html[data-v8][data-v12] .v12-allow-bar i { display: block; flex: 0 0 auto; }
+html[data-v8][data-v12] .v12-allow-bar i[data-part="fixed"] { background: var(--v12-accent); }
+html[data-v8][data-v12] .v12-allow-bar i[data-part="chosen"] { background: var(--v7-role-status-success, var(--v12-accent-ink)); }
+html[data-v8][data-v12] .v12-allow-bar i[data-part="open"] { background: transparent; }
+html[data-v8][data-v12] .v12-allow-rows { display: grid; gap: 0; margin: 0; }
+html[data-v8][data-v12] .v12-allow-rows > div { display: flex; justify-content: space-between; padding: 10px 0; border-block-start: 1px solid var(--v12-hairline); font: 400 14px/20px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-allow-rows dd { margin: 0; font-weight: 600; }
+html[data-v8][data-v12] .v12-allow-rows dt { color: var(--v12-muted); }
+html[data-v8][data-v12] .v12-dossier { background: var(--v12-surface); }
+
+/* Phones: the frames keep the bottom navigation under a detail page, so the page stops above it (the dock clearance). */
+@media (max-width: 899.98px) {
+  html[data-v8][data-v12] dialog.v7-sheet.v12-page-sheet { inset-block-end: calc(var(--v12-nav-h) + var(--v12-nav-inset) + env(safe-area-inset-bottom, 0px) + 8px); block-size: auto; }
+  html[data-v8][data-v12] dialog.v7-sheet.v12-page-sheet::backdrop { background: var(--v12-page); }
+  html[data-v8][data-v12] body[data-v7-modal]:has(dialog.v12-page-sheet[open]) :is(.v12-nav, .v12-session, .v12-fab) { visibility: visible; }
+}
