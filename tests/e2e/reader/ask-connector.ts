@@ -20,13 +20,13 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
   const db = new DatabaseSync(':memory:');
   db.exec(`create table reader_turns (
     id text primary key, source_id text not null, section_id text not null, layer text not null, anchor text not null,
-    question text not null, request_kind text not null, requested_at text not null, version integer not null default 1,
+    passage_text text, question text not null, request_kind text not null, requested_at text not null, version integer not null default 1,
     state text not null default 'waiting', answer text, answer_refs text not null default '[]', figure_id text, check_id text
   ); create table reader_layers (section_id text, layer text, body text, primary key (section_id, layer));
   create table standalone_writes (action_no integer primary key, table_name text, section text, created_at text,
-    layer text, cleared text, handoff text)`);
+    layer text, cleared text, handoff text, caller text)`);
   const insert = db.prepare(`insert or ignore into reader_turns
-    (id, source_id, section_id, layer, anchor, question, request_kind, requested_at) values (?, ?, ?, ?, ?, ?, ?, ?)`);
+    (id, source_id, section_id, layer, anchor, question, request_kind, requested_at, passage_text) values (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const select = db.prepare('select * from reader_turns where source_id = ? and section_id = ? order by requested_at, id');
   const reply = db.prepare(writeReply);
   const writeLayer = db.prepare('insert or replace into reader_layers (section_id, layer, body) values (?, ?, ?)');
@@ -47,7 +47,7 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
   const marks: ReaderMark[] = [];
   const checkAnswers: ReaderCheckAnswer[] = [];
   const cards: Array<{ front: string; back: string }> = [];
-  let share: { id: string; sourceId: string; sectionId: string; expiresAt: string; state: 'waiting' | 'listening' | 'stopped' } | undefined;
+  let share: { id: string; sourceId: string; sectionId: string; expiresAt: string; activityFrom: string; activityUntil: string; state: 'waiting' | 'listening' | 'stopped' } | undefined;
   let startCount = 0;
   let flags: Record<string, boolean> = { reader: !options.needsEnable, anotherFlag: true };
   let flagWrites = 0;
@@ -61,11 +61,10 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
 
   function standaloneWrite(table: 'reader_figures' | 'reader_checks' | 'reader_plans', handoffCode?: string) {
     if (handoffCode !== undefined && (handoffCode !== code || share?.state !== 'listening')) throw new Error('Reader handoff unavailable');
-    // Like reader_connector_write, verify the optional code without putting
-    // it or a handoff ID in the figure/check/plan journal row.
+    // The action records the verified grant independently of the changed resource.
     const action = 90 + Number((db.prepare('select count(*) as n from standalone_writes').get() as {n: number}).n);
-    db.prepare('insert into standalone_writes (action_no, table_name, section, created_at) values (?, ?, ?, ?)')
-      .run(action, table, handoffCode ? section : citedSection, new Date().toISOString());
+    db.prepare('insert into standalone_writes (action_no, table_name, section, created_at, caller) values (?, ?, ?, ?, ?)')
+      .run(action, table, handoffCode ? section : citedSection, new Date().toISOString(), handoffCode ? id : null);
   }
 
   function clearLayer(layer: 'explained' | 'crash', handoffCode?: string) {
@@ -76,8 +75,8 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
     const action = 90 + Number((db.prepare('select count(*) as n from standalone_writes').get() as {n: number}).n);
     // The landed clear operation keeps the original author's handoff ID,
     // whether or not the clearing request supplied a handoff code.
-    db.prepare('insert into standalone_writes values (?, ?, ?, ?, ?, ?, ?)')
-      .run(action, 'reader_layers', row.section_id, new Date().toISOString(), layer, 'true', id);
+    db.prepare('insert into standalone_writes values (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(action, 'reader_layers', row.section_id, new Date().toISOString(), layer, 'true', id, handoffCode ? id : null);
   }
 
   async function install(page: Page) {
@@ -99,11 +98,16 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
         if (p.operation === 'start') {
           if (!flags.reader) return route.fulfill({ status: 403, json: { code: '42501', message: 'Reader unavailable' } });
           startCount++;
-          share = { id, sourceId: p.sourceId, state: 'waiting', sectionId: section, expiresAt: new Date(Date.now() + 600_000).toISOString() };
+          const expiresAt = new Date(Date.now() + 600_000).toISOString();
+          share = {id, sourceId: p.sourceId, state: 'waiting', sectionId: section, expiresAt,
+            activityFrom: new Date().toISOString(), activityUntil: expiresAt};
           return route.fulfill({ json: { ...share, code } });
         }
         if (!share || p.id !== share.id) return route.fulfill({ status: 404 });
-        if (p.operation === 'stop') share.state = 'stopped';
+        if (p.operation === 'stop' && share.state !== 'stopped') {
+          share.state = 'stopped';
+          share.activityUntil = new Date().toISOString();
+        }
         return route.fulfill({ json: share });
       }
       if (table === 'rpc/reader_handoff_ask') {
@@ -111,7 +115,7 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
         const patch = p.patch;
         if (share?.state !== 'listening' || share.sourceId !== p.target.source_id) return route.fulfill({ status: 403 });
         insert.run(p.target.id, p.target.source_id, patch.section_id, patch.layer, JSON.stringify(patch.anchor), patch.question,
-          p_intent, new Date().toISOString());
+          p_intent, new Date().toISOString(), patch.passage_text ?? null);
         return route.fulfill({ json: { status: 'ok', operationId: p.operationId, actionNo: ++version,
           changed: [{ id: p.target.id, version: 1 }] } });
       }
@@ -150,9 +154,10 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
         if (replaceDuringJournal && share) {
           replaceDuringJournal = false;
           share.state = 'stopped';
+          share.activityUntil = new Date().toISOString();
           const later = '88888888-8888-4888-8888-000000000099';
           insert.run(later, book, section, 'original', JSON.stringify({ exact: 'Later handoff', prefix: '', suffix: '', page: 97 }),
-            'From a later handoff', 'question', new Date().toISOString());
+            'From a later handoff', 'question', new Date().toISOString(), null);
           savedReply(later);
         }
         const written = selectedTurns().filter(turn => turn.state === 'answered');
@@ -162,8 +167,14 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
         const layers = written.length && !crashUndone ? [{ action_no: 1, table_name: 'reader_layers', op: 'insert', section: options.chapter ?? section,
           handoff: id, layer: 'crash', actions: { created_at: written[0].requested_at } }] : [];
         const standalone = db.prepare('select * from standalone_writes').all()
-          .map(({created_at, ...row}) => ({...row, op: row.table_name === 'reader_layers' ? 'update' : 'insert', actions: {created_at}}));
-        return rows(route, [...journal, ...layers, ...standalone]);
+          .map(({created_at, caller, ...row}) => ({...row, op: row.table_name === 'reader_layers' ? 'update' : 'insert', actions: {created_at, reader_handoff_id: caller}}));
+        const bounds = url.searchParams.getAll('actions.created_at');
+        const from = bounds.find(value => value.startsWith('gte.'))?.slice(4);
+        const until = bounds.find(value => value.startsWith('lt.'))?.slice(3);
+        return rows(route, [...journal, ...layers, ...standalone].filter(row => {
+          const at = String(row.actions.created_at);
+          return (!from || at >= from) && (!until || at < until);
+        }));
       }
       if (table === 'reader_layers' && (!eq('source_id') || eq('source_id') === book)) {
         const sectionId = eq('section_id') ?? null;

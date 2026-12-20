@@ -1,6 +1,6 @@
 import {retryLazy,retryNamed} from '../../app/lazyModule';
 import {Suspense,useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {Link,useNavigate} from 'react-router';
+import {Link} from 'react-router';
 import {useInfiniteQuery} from '@tanstack/react-query';
 import {Plus,Search} from 'lucide-react';
 import {getApi} from '../../data';
@@ -16,6 +16,7 @@ import {useToast} from '../../ui/Toast';
 import {Tex} from '../../ui/Tex';
 import {hasMathPreview} from '../../lib/plain-math';
 import {canRenderPlainCardFront} from './plainCardFront';
+import {useNewCardEditor} from './useNewCardEditor';
 import type {EditorValue} from './Editor';
 import {ProjectFilterTitle,projectFilterOptionLabel} from './ProjectFilterTitle';
 import {isFlagOn} from '../../flags';
@@ -34,7 +35,7 @@ function LegacyCards(){
  const [search,setSearch]=useState(''),[query,setQuery]=useState('');
  const [project,setProject]=useState(''),[checkpoint,setCheckpoint]=useState('');
  const [state,setState]=useState(''),[noteStatus,setNoteStatus]=useState('');
- const [onlyComments,setOnlyComments]=useState(false),[creating,setCreating]=useState(false);
+ const [onlyComments,setOnlyComments]=useState(false);
  const [scrollTop,setScrollTop]=useState(0),[viewportHeight,setViewportHeight]=useState(500);
  const scroller=useRef<HTMLDivElement>(null);
  const filterScroller=useRef<HTMLDivElement>(null);
@@ -45,8 +46,8 @@ function LegacyCards(){
   const right=element.scrollLeft+element.clientWidth<element.scrollWidth-1;
   setFilterFade(previous=>previous.left===left&&previous.right===right?previous:{left,right});
  },[]);
- const projects=useProjects(),create=useCreateNote(),notify=useToast(),navigate=useNavigate();
- const closeCreating=useCallback(()=>setCreating(false),[]);
+ const projects=useProjects(),create=useCreateNote(),notify=useToast();
+ const editor=useNewCardEditor();
  // S/X contains 60 project filters. Cards query, viewport and scroll state
  // update independently; keep the chip and native-option subtrees stable so
  // they do not rerun 60 rich-title/plainMath conversions on each page paint.
@@ -101,7 +102,7 @@ function LegacyCards(){
   try{
    const result=await create.mutateAsync({front:v.front,back:v.back,type:v.type,kind:v.kind,operationId:v.operationId,
     projectSlug:v.projectSlug,checkpointCode:v.checkpointCode});
-   setCreating(false);notify('Card created');navigate('/cards/'+result.noteNo);
+   notify('Card created');editor.showCreated(result.noteNo);
   }catch{notify("Couldn't create the card.",{tone:'danger'})}
  };
  const loading=cards.isPending;
@@ -113,7 +114,7 @@ function LegacyCards(){
    :filterFade.right
     ?'linear-gradient(to right, black 0%, black calc(100% - 16px), transparent)'
     :undefined;
- return <Screen title="Cards" back="/" actions={<IconButton icon={Plus} label="New card" tone="amber" onClick={()=>setCreating(true)}/>}>
+ return <Screen title="Cards" back="/" actions={<IconButton icon={Plus} label="New card" tone="amber" onClick={editor.open}/>}>
   <label className="flex min-h-[var(--row)] min-w-0 items-center gap-3 rounded-ctl border border-edge bg-well px-4 text-ink-3">
    <Search size={19}/><span className="sr-only">Search cards</span>
    <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search cards" className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-3"/>
@@ -194,8 +195,8 @@ function LegacyCards(){
   {cards.hasNextPage&&<Button variant="ghost" disabled={cards.isFetchingNextPage} onClick={()=>void cards.fetchNextPage()}>
    {cards.isFetchingNextPage?'Loading 50 more…':'Load 50 more'}
   </Button>}
-  <Sheet open={creating} onClose={closeCreating} title="New card">
-   <Suspense fallback={<Skeleton h={180}/>}>{creating&&<Editor creating busy={create.isPending} onSubmit={v=>void save(v)}/>}</Suspense>
+  <Sheet open={editor.visible} onClose={editor.close} title="New card">
+   <Suspense fallback={<Skeleton h={180}/>}>{editor.visible&&<Editor key={editor.key} draft={editor.draft} creating busy={create.isPending} onSubmit={v=>void save(v)}/>}</Suspense>
   </Sheet>
  </Screen>;
 }

@@ -134,6 +134,83 @@
         {
           "schema": "v2/research-run.schema.json",
           "fixtures": "v2/research-run.fixtures.json"
+        },
+        {
+          "schema": "v2/owner-message.schema.json",
+          "fixtures": "v2/owner-message.fixtures.json"
+        },
+        {
+          "schema": "v2/drive-task.schema.json",
+          "fixtures": "v2/drive-task.fixtures.json"
+        },
+        {
+          "schema": "v2/private-companion.schema.json",
+          "fixtures": "v2/private-companion.fixtures.json"
+        },
+        {
+          "schema": "v2/drive-event.schema.json",
+          "fixtures": "v2/drive-event.fixtures.json"
+        },
+        {
+          "schema": "v2/drive-decision.schema.json",
+          "fixtures": "v2/drive-decision.fixtures.json"
+        },
+        {
+          "schema": "v2/security-request.schema.json",
+          "fixtures": "v2/security-request.fixtures.json"
+        },
+        {
+          "schema": "v2/security-join.schema.json",
+          "fixtures": "v2/security-join.fixtures.json"
+        },
+        {
+          "schema": "v2/security-appointment-status.schema.json",
+          "fixtures": "v2/security-appointment-status.fixtures.json"
+        },
+        {
+          "schema": "v2/security-case.schema.json",
+          "fixtures": "v2/security-case.fixtures.json"
+        },
+        {
+          "schema": "v2/security-assess.schema.json",
+          "fixtures": "v2/security-assess.fixtures.json"
+        },
+        {
+          "schema": "v2/drive-tab-snapshot.schema.json",
+          "fixtures": "v2/drive-tab-snapshot.fixtures.json"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 3,
+      "schemas": [
+        {
+          "schema": "v3/browser-step.schema.json",
+          "fixtures": "v3/browser-step.fixtures.json"
+        },
+        {
+          "schema": "v3/browser-snapshot.schema.json",
+          "fixtures": "v3/browser-snapshot.fixtures.json"
+        },
+        {
+          "schema": "v3/browser-screenshot.schema.json",
+          "fixtures": "v3/browser-screenshot.fixtures.json"
+        },
+        {
+          "schema": "v3/browser-opening.schema.json",
+          "fixtures": "v3/browser-opening.fixtures.json"
+        },
+        {
+          "schema": "v3/device-capabilities.schema.json",
+          "fixtures": "v3/device-capabilities.fixtures.json"
+        },
+        {
+          "schema": "v3/workflow-plan.schema.json",
+          "fixtures": "v3/workflow-plan.fixtures.json"
+        },
+        {
+          "schema": "v3/workflow-advance.schema.json",
+          "fixtures": "v3/workflow-advance.fixtures.json"
         }
       ]
     }

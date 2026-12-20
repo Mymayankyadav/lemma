@@ -92,6 +92,21 @@ const chip=()=>host?.querySelector('.v7-as-of')??null;
 
 describe('N151 the Review hub',()=>{
  beforeEach(pinClock);
+ it('does not fetch the forecast again when a deck refresh returns the same data',async()=>{
+  const queries=client(),forecast=vi.spyOn(getApi(),'getPathReviewForecast').mockResolvedValue([]);
+  await mount(<QueryClientProvider client={queries}><MemoryRouter initialEntries={['/review']}><ReviewHubV7/></MemoryRouter></QueryClientProvider>);
+  await settle(()=>forecast.mock.calls.length>0&&queries.isFetching({queryKey:['path-review-forecast']})===0,'forecast');
+  await settle(()=>!!host?.querySelector('[aria-label="Cards in this round"]'),'review');
+  expect(forecast).toHaveBeenCalledTimes(1);
+  const before=queries.getQueryState(['decks'])!.dataUpdatedAt;
+  vi.setSystemTime(before+1000);
+  await act(async()=>{await queries.refetchQueries({queryKey:['decks']});});
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,50));});
+  expect(queries.getQueryState(['decks'])!.dataUpdatedAt).toBeGreaterThan(before);
+  expect(forecast).toHaveBeenCalledTimes(1);
+  expect(host!.textContent).toContain('No reviews scheduled in the next 14 days');
+  expect(host!.querySelector('main')?.dataset.studyStatus).toBe('ready');
+ },SCREEN_MS);
  it('a failed refresh keeps the numbers and says "as of", instead of the load error',async()=>{
   const queries=client();
   await mount(<QueryClientProvider client={queries}><MemoryRouter initialEntries={['/review']}><ReviewHubV7/></MemoryRouter></QueryClientProvider>);

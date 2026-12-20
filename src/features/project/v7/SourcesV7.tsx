@@ -74,7 +74,7 @@ export default function SourcesV7({projectId,sources,focusSourceId}: {projectId:
         })}</ul>:<EmptyMoment title="No matching sources" action={{label:'Clear search',onClick:()=>setSearch('')}}/>}
         <Button small onClick={()=>setManageSource(null)}>Manage sources</Button>
       </section>}
-    {manageSource!==undefined&&<LazyOverlay title="Manage sources" onClose={()=>setManageSource(undefined)}
+    {manageSource!==undefined&&<LazyOverlay title="Manage sources" page="Library" onClose={()=>setManageSource(undefined)}
       full={v8} className={v8?'v8-source-manager-sheet':undefined} source={sourcesManager}
       bodyProps={{projectId,sources,focusSourceId:manageSource,
         onOpenSource:item=>setSelected(item.id)}}/>}

@@ -1,4 +1,5 @@
 import {useOsNavigation} from '../../../app/v7/osNavPreference';
+import {hubLoadState} from '../../../app/v12/hubLoadState';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {MoreActions} from '../../../ui/v7/ActionSheet';
 import {GoalEditor} from './GoalEditor';
@@ -31,6 +32,7 @@ import {CalendarDays,ChartColumn,ChevronRight,Plus,Share2} from 'lucide-react';
 import {useToast} from '../../../ui/Toast';
 import './progress.css';
 import {isFlagOn} from '../../../flags';
+import {v12On} from '../../../ui/v12/flag';
 
 
 type Tab='overview'|'learning';
@@ -44,10 +46,13 @@ const gradeColors=GRADE_KEYS.map(key=>GRADES[key].colour);
 
 /** Overview and Learning share the hub, with the time log on its own route. */
 export function ProgressTabs({current}:{current:Tab|'log'|'life'}){
+ const navigation = useOsNavigation();
+ if(v12On())return null;
  return <nav className="v7-hub-tabs" aria-label="Progress sections">
   {(['overview','learning'] as const).map(tab=><Link key={tab} to={'/insights'+(tab==='overview'?'':'?tab='+tab)} aria-current={current===tab?'page':undefined}>{tabWords[tab]}</Link>)}
-  {useOsNavigation()&&<Link to="/insights/life" aria-current={current==='life'?'page':undefined}>Life</Link>}
+  {navigation&&<Link to="/insights/life" aria-current={current==='life'?'page':undefined}>Life</Link>}
   <Link to="/log" aria-current={current==='log'?'page':undefined}>Log</Link>
+
  </nav>;
 }
 
@@ -71,7 +76,7 @@ function progressStudyQuery(identity:string,span:StudyRange){
   staleTime:30_000,refetchOnMount:'always',enabled:()=>!authSignedOut(),retry:false,
   queryFn:async()=>{
    const [entries,page]=await Promise.all([
-    getStudyApi().listStudyEntries(span),getGoalApi().listGoals({limit:10}).catch(()=>({items:[] as GoalRecord[]})),
+    getStudyApi().listStudyEntries(span),getGoalApi().listGoals({limit:10}),
    ]);
    return {entries,goals:page.items};
   },
@@ -100,10 +105,13 @@ export default function ProgressV7(){
  const {period,previous,almanac,span}=useMemo(()=>progressPeriods(range,now,zone),[range,now,zone]);
  const identity=useCalendarIdentity();
  const study=useQuery(progressStudyQuery(identity,span));
- const status=study.data?'ready':study.isError?'error':'loading';
  const entries=study.data?.entries??noEntries,goals=study.data?.goals??noGoals;
  const [editing,setEditing]=useState<GoalRecord|null|undefined>(undefined),[details,setDetails]=useState(false);
  const insight=useInsightData(insightDays(range));
+ const reads=[settings,subjects,study,insight];
+ const status=hubLoadState(reads);
+ const failed=status==='error'||(status==='ready'&&reads.some(read=>read.isError));
+ function retry(){for(const read of reads)if(read.isError)void read.refetch();}
  const stamp=now.toISOString();
  const summary=useMemo(()=>status==='ready'?effortSummary(entries,period,zone,stamp):null,[status,entries,period,zone,stamp]);
  const before=useMemo(()=>status==='ready'?effortSummary(entries,previous,zone,stamp):null,[status,entries,previous,zone,stamp]);
@@ -165,7 +173,7 @@ export default function ProgressV7(){
   ]}/>}><ProgressTabs current={tab}/></HubHeader>
   {<Segmented label="Range" options={ranges.map(item=>item.label)} value={ranges.find(item=>item.value===range)!.label} onChange={label=>set('range',ranges.find(item=>item.label===label)!.value)}/>}
   {status==='loading'&&<Skeleton/>}
-  {study.isError&&<div role="alert" className="v7-progress-error"><p>{study.data?'Couldn’t refresh your saved study time. Showing the last update.':'Erratum: your saved study time didn’t load. Try again.'}</p><Button onClick={()=>{void study.refetch();}}>Retry</Button></div>}
+  {failed&&<div role="alert" className="v7-progress-error"><p>{status==='ready'?'Couldn’t refresh your progress. Showing the last update.':study.isError?'Erratum: your saved study time didn’t load. Try again.':'Erratum: your progress didn’t load. Try again.'}</p><Button onClick={retry}>Retry</Button></div>}
   {status==='ready'&&summary&&tab==='overview'&&total<=0&&nothing}
   {status==='ready'&&summary&&tab==='overview'&&total>0&&<>
    {hero}
@@ -203,6 +211,18 @@ export default function ProgressV7(){
   </>}
   {tab==='overview'&&daily.some(day=>day.minutes>0)&&<Heatmap title="Study almanac" format={minutes}
    data={daily.map(day=>({date:day.day,value:Math.round(day.minutes)}))}/>}
+  {v12On()&&tab==='overview'&&<section aria-label="Progress destinations" className="v12-section">
+   <ul className="v12-rows">
+    {[
+     {to:'/insights?tab=learning',label:'Learning',detail:'Recall and reviews'},
+     {to:'/insights/life',label:'Life stats',detail:'Sleep, screen time and study'},
+     {to:'/log',label:'Time log',detail:'Saved focus sessions'},
+    ].map(({to,label,detail})=><li key={to}><Link to={to} className="v12-row" aria-label={label}>
+      <span className="v12-row-copy"><span className="v12-row-title">{label}</span><span className="v12-row-sub">{detail}</span></span>
+      <span className="v12-row-end" aria-hidden="true"><ChevronRight/></span>
+    </Link></li>)}
+   </ul>
+  </section>}
   <Sheet open={details} onClose={()=>setDetails(false)} title="Progress details">
    {details&&<>
    <div className="v7-progress-stats">

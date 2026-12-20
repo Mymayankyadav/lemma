@@ -45,7 +45,7 @@ function PassageComposer({
   const waiting = turns.some(turn => turn.state === 'waiting' || turn.state === 'claimed');
   const answered = turns.some(turn => turn.state !== 'cancelled' && turn.answer !== null);
   const label = followUp ? 'Ask a follow-up' : 'Ask about this passage';
-  const canSend = !!draft.question.trim() && !ask.sending;
+  const canSend = !!draft.question.trim() && !ask.sending && !ask.restoringPassage;
 
   useLayoutEffect(() => {
     const container = wrapper.current!;
@@ -127,6 +127,7 @@ function PassageComposer({
             maxLength={QUESTION_LIMIT} disabled={ask.sending} value={draft.question}
             onChange={event => setDraft({...draft, question: event.target.value})}/>
         </form>
+        {ask.restoringPassage && <p role="status" className="reader-v8-ask-status">Loading the saved passage…</p>}
         {ask.sending ? <p role="status" className="reader-v8-ask-status">Sending question…</p> :
           waiting && <p role="status" className="reader-v8-ask-status">Claude’s answer will appear at this passage.</p>}
         {ask.error && <p role="alert" className="reader-v8-ask-status">{ask.error} <button type="button"

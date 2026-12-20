@@ -126,6 +126,6 @@ function midnight(date:string,zone:string):string {
 }
 export function dayBounds(date:string,zone:string): Range {
   const [y,m,d]=date.split('-').map(Number);
-  const next=new Date(Date.UTC(y,m-1,d+1)).toISOString().slice(0,10);
+  const next=new Date(Date.UTC(y,m-1,d+1)).toISOString().split('T')[0];
   return {start:midnight(date,zone),end:midnight(next,zone)};
 }

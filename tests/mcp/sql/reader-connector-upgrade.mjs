@@ -49,7 +49,10 @@ try {
   assert.deepEqual(await f.q('select old,new from public.action_changes where action_no in ($1,$2) order by action_no,seq',
     [pendingUndo.as,deletion]), oldJournal, 'upgrading must not rewrite existing journal snapshots');
 
-  const withoutNewFields = ({requested_at,request_kind,...row}) => row;
+  const withoutNewFields = ({requested_at,request_kind,passage_text,...row}) => {
+    assert.equal(passage_text, null, 'legacy questions had no stored full selection');
+    return row;
+  };
   const assertRestored = async (id, before) => {
     const restored = await turn(id);
     assert.deepEqual(withoutNewFields(restored), before);

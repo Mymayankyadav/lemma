@@ -51,7 +51,8 @@ test('Today starts the number of reviews it previews',async({page})=>{
   await page.clock.setFixedTime(NOW);
   await page.goto(pageAt('/'));
   const hero=page.getByRole('region',{name:'Your next step'});
-  const title=hero.getByRole('heading',{name:/^Review \d+ cards$/});
+  // OS-F10 "one count": the demo's round is capped, so the hero names the round and the queue; Start review runs the round.
+  const title=hero.getByRole('heading',{name:/^Review \d+ of \d+ cards$/});
   await expect(title).toBeVisible();
   const count=(await title.textContent())!.match(/\d+/)![0];
   await hero.getByRole('link',{name:'Start review',exact:true}).click();

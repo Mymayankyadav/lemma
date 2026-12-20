@@ -7,7 +7,9 @@ const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite
 async function run(researchInstalled) {
 const db = new PGlite();
 const todayMigrations = ['20261222061900_today_needs_you.sql', '20261222061901_today_needs_you_phone_wake.sql',
-  '20261222061902_today_needs_you_research_reports.sql'];
+  '20261222061902_today_needs_you_research_reports.sql', '20261224000106_os_f10k_approval_projection.sql',
+  // The category projection extends the original view and its browser helper.
+  '20261224000110_os_f11_category_proposals.sql','20261224000111_os_f11_category_command_receipts.sql'];
 const migrations = new URL('../../../supabase/migrations/', import.meta.url);
 const q = async (sql, args) => (await db.query(sql, args)).rows[0];
 const load = async name => db.exec(await readFile(new URL(name, migrations), 'utf8'));
@@ -44,6 +46,11 @@ try {
   await db.exec(oauthProviderSchemaSql);
   const files = (await readdir(migrations)).filter(file => file.endsWith('.sql') && !file.includes('_storage')).sort();
   assert.ok(todayMigrations.every(file => files.includes(file)));
+  // The Drive projection extends the F11 view. Keep the complete migration
+  // tail in order after the baseline read, including any later replacements.
+  const driveProjection = '20261224000201_os_l64_drive_decisions.sql';
+  assert.ok(files.includes(driveProjection));
+  todayMigrations.push(...files.filter(file => file > todayMigrations.at(-1)));
   for (const file of files) if (!todayMigrations.includes(file)) await load(file);
   await db.query('insert into auth.users(id) values ($1)', [owner]);
   await db.query('insert into auth.sessions(id,user_id) values ($1,$2)', [session, owner]);
@@ -63,6 +70,9 @@ try {
   assert.equal(before.plain.due, 1);
   assert.equal(before.plain.projects[0].slug, 'logic');
   for (const file of todayMigrations) await load(file);
+  const {projection} = await q("select pg_get_viewdef('public.approval_inbox'::regclass) as projection");
+  assert.match(projection,/ai_category_undone_at/);
+  assert.match(projection,/drive_inbox_rows\(/);
   const withoutClock = value => JSON.parse(JSON.stringify(value, (key, item) => key === 'asOf' ? undefined : item));
   assert.deepEqual(withoutClock(await home()), withoutClock(before), 'an old request keeps every field and value');
   await q("select set_config('request.headers','{\"prefer\":\"lemma-today-needs-you=v8.life.money.reader\"}',false)");
