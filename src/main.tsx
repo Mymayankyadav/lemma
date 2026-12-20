@@ -3,7 +3,7 @@ import './styles/app.css'
 // shell need it too.
 import './app/v7/ipad.css'
 import {setShellRoot} from './app/shellRoot'
-import {isV7Route} from './app/v7Kit'
+import {isV7Route,v7Screen} from './app/v7Kit'
 import {loadShellFonts} from './app/shellFonts'
 import {markNativeApp} from './platform/native'
 import {markAndroid,markIPad} from './platform/ipad'
@@ -11,7 +11,8 @@ import {bootReduceEffects} from './ui/v7/effects'
 import {bootSurfaceBeta,SURFACE_BETA_CHANGED} from './app/surfaceBetaPreference'
 import {installSheetDrag} from './ui/v7/sheetDrag'
 import {isFlagOn} from './flags'
-import {createLazyModule} from './app/lazyModule'
+import {createLazyModule,runBoot} from './app/lazyModule'
+import {v7ShellChunk} from './app/shellChunks'
 import {warmInitialRoute} from './app/warmInitialRoute'
 if(isV7Route())setShellRoot('v7')
 bootReduceEffects()
@@ -25,7 +26,10 @@ if(!nativeApp){markIPad();markAndroid()}
 const root=document.getElementById('root')!
 const app=createLazyModule(()=>import('./app/mount'))
 warmInitialRoute()
-void app.read().then(({mountApp})=>{
+// BUG2219: the first v7 screen also needs the shell chunk that warmInitialRoute started.
+const bootScreen=v7Screen()
+const bootShell=isFlagOn('v7Shell')&&bootScreen!==null&&!['pad','sign-in','welcome','kit'].includes(bootScreen)
+void runBoot(app,({mountApp})=>{
  mountApp(root)
  // Start the owner-bound Money outbox after the app mounts, including on the web.
  const startMoneyOutbox=()=>{
@@ -37,6 +41,7 @@ void app.read().then(({mountApp})=>{
  startMoneyOutbox()
  // N123: the Android app's system surfaces load only inside the app, after the first render.
  if(nativeApp)void import('./platform/start').then(platform=>platform.startNative()).catch(()=>undefined)
+ return bootShell?v7ShellChunk.read():undefined
 },()=>{
  document.querySelector('.lemma-splash')?.remove()
  const recovery=document.createElement('main')
