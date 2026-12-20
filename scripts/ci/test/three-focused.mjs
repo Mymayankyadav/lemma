@@ -232,7 +232,7 @@ test('workflow keeps pre-Ready execution separate from landing and delays each f
   assert.match(read('scripts/ci/core-route.mjs'),/await taskRounds\(task,checks,headAt,merged,many\)/);
 });
 
-test('historical task replay requires the original passes after sync and a genuine full cycle before repair',async()=>{
+function historicalReplay(){
   const initial='9eb4b755f5a8640288a8ea8cc6372d7c336fddaf', squash='c'.repeat(40), blob='d'.repeat(40);
   const f=fixture(), owner={...f.pr.user,type:'User'};
   const merged={...f.pr,commits:1,changed_files:1,merged_at:time(20),merged_by:owner,
@@ -281,6 +281,11 @@ test('historical task replay requires the original passes after sync and a genui
     s.name='Core final PR 2221 at '+squash+' plan '+focusDigest(2221,'main',squash,body)+' slot '+(i+1);
   }
   parent.changes.steps[0].name='Full core integration PR 2221 at '+squash;
+  return {initial,squash,f,merged,task,path,final,repaired,changedBlob,entry,markers,checks,routes,read,parent};
+}
+
+test('historical task replay requires the original passes after sync and a genuine full cycle before repair',async()=>{
+  const {squash,f,task,path,final,repaired,changedBlob,markers,checks,routes,read,parent}=historicalReplay();
   const replay=()=>integrationHistory(final,{[task]:{...board[task],done:true,scope_open:false}},async()=>{},['scripts/ci/**'],read,read);
   await assert.rejects(replay(),/Missing original three/);
   checks.push(...f.checks);
@@ -418,4 +423,99 @@ test('a second final integration cannot erase an earlier failure or bypass an un
     assert.equal(await earlierFinals(number,head,[old.run],latest.run.id,latest.many),false);
     assert.equal(await full(latest),null,String(change));
   }
+});
+
+test('failed focused Playwright slots keep only diagnostics after the exit witness',()=>{
+  const workflow=readFileSync('.github/workflows/core-focused.yml','utf8');
+  const label='Keep focused Playwright failures';
+  const [runner,upload,...extra]=workflow.split('      - name: '+label+'\n');
+  assert.ok(upload && !extra.length);
+  assert.ok(runner.includes('run: echo "Every selected command exited on this runner"'));
+  assert.doesNotMatch(runner.slice(runner.indexOf('        id: selected')),/continue-on-error/);
+  assert.match(upload,/uses: actions\/upload-artifact@v4/);
+  assert.ok(upload.includes("if: ${{ failure() && !cancelled() && steps.selected.outcome == 'failure' && contains(env.FOCUS_PATHS, 'tests/e2e/') }}"));
+  assert.ok(upload.includes('name: focused-playwright-${{ github.event.pull_request.head.sha }}-slot-${{ matrix.slot }}-attempt-${{ github.run_attempt }}'));
+  assert.match(upload,/continue-on-error: true/);
+  assert.deepEqual(upload.split('path: |\n')[1].split('          if-no-files-found:')[0].trim().split(/\s+/),[
+    'test-results/*/trace.zip','test-results/*/test-failed-*.png','test-results/*/error-context.md']);
+  assert.match(upload,/if-no-files-found: ignore\s+retention-days: 3\s*$/);
+  for(const role of ['task','final']){
+    const c=fixture(role);
+    c.slots.forEach(job=>job.steps.push({...row(label,12,13,'skipped'),number:10}));
+    assert.equal(threeRounds(c).state,'green');
+    c.job.conclusion=c.rounds[0].conclusion='failure';
+    c.job.steps.at(-1).conclusion='success';
+    assert.equal(threeRounds(c).state,'red');
+    c.job.steps.splice(2,1);
+    assert.equal(threeRounds(c),null);
+  }
+});
+
+const previousMain='75ba1702aa259112204228e6900541f79b2580ae';
+const utcMain='c1274cc9f041e261840eb30d0970a635bff329d5';
+const utcPath='tests/mcp/audit/native-delivery.test.ts';
+
+// Replay a verified squash followed by a direct, two-parent sync.
+function utcHistory({prior=previousMain,incoming=utcMain,linked=true,dirty=false}={}){
+  const h=historicalReplay();
+  const {initial,squash,f,merged,task,path,final,entry,markers,checks,routes}=h;
+  const sync={sha:'5'.repeat(40),parents:[{sha:squash},{sha:incoming}],commit:{message:'Sync\n\nAgent: chat-912454#wnmf'}};
+  const commits=routes['/pulls/2221/commits'];
+  merged.base.sha=commits[0].parents[0].sha=prior;
+  commits.push(sync);
+  final.head.sha=sync.sha;
+  final.base.sha=incoming;
+  final.commits=2;
+  checks.push(...f.checks);
+  const ahead=sha=>({status:'ahead',behind_by:0,base_commit:{sha},merge_base_commit:{sha}});
+  routes['/compare/'+initial+'...'+prior+'?per_page=1']=ahead(initial);
+  routes['/compare/'+prior+'...'+incoming+'?per_page=1']=ahead(prior);
+  routes['/compare/'+utcMain+'...'+incoming+'?per_page=1']=linked?ahead(utcMain):{status:'diverged',behind_by:1};
+  const old={...entry(utcPath),sha:'3ff7ac56e8ab1e1f5fd9c85381e367998e503077'};
+  const next={...entry(utcPath),sha:'cece77dea3b428edf1d1b10a5ef8a4bf8f513f1b'};
+  const delta=entry(dirty?utcPath:path);
+  if(dirty)Object.assign(routes['/pulls/2220/files'][0],{filename:utcPath,status:'modified'});
+  const before=dirty?[...markers,delta]:[...markers,old,delta];
+  const main=[...markers,next,entry('scripts/ci/test/three-focused.mjs')];
+  const result=dirty?[...main]:[...main,delta];
+  const trees={[prior]:[...markers,old],[squash]:before,[head]:before,[incoming]:main,[sync.sha]:result};
+  const read=async(key,name)=>{
+    if(!key.startsWith('/git/trees/'))return h.read(key,name);
+    const sha=key.split('/').at(-1).slice(0,40);
+    return {sha,truncated:false,tree:trees[sha]};
+  };
+  const done={...board[task],done:true,scope_open:false,scope:['src/**',utcPath]};
+  const replay=()=>integrationHistory(final,{[task]:done},async()=>{},['scripts/ci/**'],read,read);
+  return {replay,old,next,main,result,sync,entry};
+}
+
+test('#2221 sync admits the approved clock transition directly or through later main',async()=>{
+  for(const incoming of [utcMain,'7'.repeat(40)]){
+    assert.deepEqual((await utcHistory({incoming}).replay()).ids,['OS-L70']);
+  }
+});
+
+test('#2221 sync rejects unrelated ancestry, a different prior main and local edits',async()=>{
+  await assert.rejects(utcHistory({incoming:'7'.repeat(40),linked:false}).replay(),/Cannot prove approved main ancestry/);
+  for(const options of [{prior:base},{dirty:true}]){
+    await assert.rejects(utcHistory(options).replay(),/Not an approved CI-only sync/);
+  }
+});
+
+test('#2221 sync pins both entries, the path and the complete direct merge',async()=>{
+  for(const change of [
+    c=>c.old.sha=base,c=>c.next.sha=base,c=>c.old.mode='100755',c=>c.next.mode='120000',
+    c=>c.old.type='commit',c=>c.next.type='commit',c=>c.old.path=c.next.path=utcPath+'.other',
+    c=>{const extra=c.entry('tests/mcp/audit/other.ts');c.main.push(extra);c.result.push(extra);},
+  ]){
+    const c=utcHistory();
+    change(c);
+    await assert.rejects(c.replay(),/Not an approved CI-only sync/);
+  }
+  const drift=utcHistory();
+  drift.result.push(drift.entry('src/extra.ts'));
+  await assert.rejects(drift.replay(),/Main sync tree mismatch/);
+  const agent=utcHistory();
+  agent.sync.commit.message='Agent: lemma-1';
+  await assert.rejects(agent.replay(),/exact direct Agent/);
 });
