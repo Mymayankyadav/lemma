@@ -9,6 +9,7 @@
     "session_id": { "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid" },
     "tab_ref": { "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef" },
     "kind": { "$ref": "#/$defs/Kind" },
+    "tabs": { "$ref": "https://schemas.lemma.invalid/life/v2/handoff-turn.schema.json#/$defs/TabList" },
     "url": { "$ref": "#/$defs/PageUrl" },
     "title": { "type": "string", "maxLength": 300 },
     "created_at": { "$ref": "#/$defs/Timestamp" },

@@ -1,13 +1,15 @@
-import {useInfiniteQuery} from '@tanstack/react-query';
+import {useInfiniteQuery, useQueryClient} from '@tanstack/react-query';
 import {Bookmark, ChevronDown, Download, ExternalLink, FolderOpen, Globe, History, NotebookPen, Pin, Smartphone, Workflow} from 'lucide-react';
-import {useDeferredValue, useState, useSyncExternalStore, type ReactNode} from 'react';
-import {Link, useSearchParams} from 'react-router';
+import {useDeferredValue, useEffect, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {Link, useNavigate, useSearchParams} from 'react-router';
+import {v12On} from '../../ui/v12/flag';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
 import {recentSession, subscribeRecentSession} from '../../ui/v7/recentScope';
 import {useOnline} from '../../ui/v7/savedCopy';
 import {AppBar, Banner, ListRow, Skeleton, UniversalBarSlot} from '../../ui/v8';
+import {useLifeSnoozeWake} from '../life/LifeQueries';
 import {loadBrowserPage, type BrowserItem, type SyncedSection} from './data';
 import {openBeside} from './openBeside';
 import './browser-hub.css';
@@ -72,14 +74,46 @@ function BrowserRows({items}: {items: BrowserItem[]}) {
   return <ul className="browser-hub-rows">{items.map(item => <li key={item.id}><BrowserRow item={item}/></li>)}</ul>;
 }
 
-function SyncedSectionRows({section}: {section: SyncedSection}) {
+function SyncedSectionRows({section, snoozeObservedAt = 0}: {section: SyncedSection; snoozeObservedAt?: number}) {
+  const client = useQueryClient();
   const scope = useSyncExternalStore(subscribeRecentSession, recentSession, recentSession);
+  const firstWake = useRef({scope, observed: snoozeObservedAt > 0});
+  useEffect(() => {
+    if (section !== 'recent') return;
+    if (firstWake.current.scope !== scope) {
+      firstWake.current = {scope, observed: snoozeObservedAt > 0};
+      return;
+    }
+    if (!snoozeObservedAt || firstWake.current.observed || scope !== recentSession()) return;
+    firstWake.current.observed = true;
+    // A feed request begun before the wake read can return a pre-expiry
+    // snapshot afterward. Let it settle normally, then reconcile once.
+    for (const query of client.getQueryCache().findAll({
+      queryKey: [...sectionQueryKeys.recent, scope],
+    })) {
+      const refresh = () => {
+        if (scope === recentSession()) {
+          void client.invalidateQueries({queryKey: query.queryKey, exact: true});
+        }
+      };
+      const pending = query.state.fetchStatus === 'fetching' ? query.promise : undefined;
+      if (pending) {
+        void pending.then(() => {
+          if (query.state.fetchStatus === 'idle' && query.state.status === 'success') refresh();
+        }, () => {});
+      } else if (query.state.status === 'success' && query.state.dataUpdatedAt < snoozeObservedAt) {
+        refresh();
+      }
+    }
+  }, [client, scope, section, snoozeObservedAt]);
   const online = useOnline();
   const [search, setSearch] = useState('');
   const term = useDeferredValue(search.trim());
   const query = useInfiniteQuery({
     queryKey: [...sectionQueryKeys[section], scope, term],
     initialPageParam: 0,
+    // The activity view filters snoozes on the server; the independent wake
+    // observer refreshes the feed without delaying reads when its lookup stalls.
     queryFn: ({pageParam, signal}) => loadBrowserPage(section, pageParam, signal, term),
     getNextPageParam: page => page.nextOffset,
   });
@@ -102,6 +136,11 @@ function SyncedSectionRows({section}: {section: SyncedSection}) {
   </>;
 }
 
+function RecentSectionRows() {
+  const {dataUpdatedAt: snoozeObservedAt} = useLifeSnoozeWake(false);
+  return <SyncedSectionRows section="recent" snoozeObservedAt={snoozeObservedAt}/>;
+}
+
 function BrowserEmpty({section}: {section: SyncedSection}) {
   const {label, to} = emptyActions[section];
   return <div className="browser-hub-note"><p>{sections[section].empty}</p>
@@ -116,16 +155,18 @@ function SectionContent({section}: {section: Section}): ReactNode {
     <Link className="v8-control v8-action-button" to="/settings?section=advanced">Open Beta settings</Link>
   </div>;
   if (getMode() === 'demo') return <BrowserEmpty section={section}/>;
+  if (section === 'recent') return <RecentSectionRows/>;
   return <SyncedSectionRows key={section} section={section}/>;
 }
 
 export default function BrowserHubPage() {
   useSurfaceBeta();
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const selected = params.get('section');
   const section = selected && Object.hasOwn(sections, selected) ? selected as Section : 'recent';
   return <main id="main-content" className="v7-page browser-hub">
-    <AppBar title="Browser"/>
+    <AppBar title="Browser" eyebrow={v12On()?'Life':undefined} onBack={v12On()?()=>{void navigate('/life');}:undefined}/>
     <UniversalBarSlot placeholder="Search Lemma or the web…"/>
     <div className="browser-hub-workspace">
       <nav className="browser-hub-nav" aria-label="Browser sections">

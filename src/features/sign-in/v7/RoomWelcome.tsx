@@ -4,10 +4,12 @@ import {useSettings,useUpdateSettings} from '../../../data/hooks';
 import {useNewPath} from '../../new-project/useNewPath';
 import {Button,Field,Stepper} from '../../../ui/v7/components';
 import {AppBar} from '../../../ui/v8';
+import {v12On} from '../../../ui/v12/flag';
 import {useToast} from '../../../ui/Toast';
 import {getMode} from '../../../data/mode';
 import {isFlagOn} from '../../../flags';
 import '../../../ui/v7/room.css';
+import {SCENE_FOR, V12Art} from '../../../ui/v12/Artwork';
 
 const steps=['What are you studying?','Your rhythm','Connect your tutor'] as const;
 /** U3 V29: study first, a sustainable rhythm second, and the tutor connection last. Every step can be skipped. */
@@ -42,11 +44,13 @@ export default function RoomWelcome(){
   finally{setBusy(false);}
  }
  return <main id="main-content" className="v7-welcome" aria-label="Welcome">
-  {v8&&step===0?<AppBar title={steps[step]} eyebrow={`Step ${step+1} of ${steps.length}`}/>:
+  {/* V12: every welcome step is a focus screen: centred title and step line, no navigation. */}
+  {v8&&(step===0||v12On())?<AppBar tier={v12On()?'focus':undefined} title={steps[step]} eyebrow={`Step ${step+1} of ${steps.length}`}/>:
   <header className="v7-welcome-head"><p className="v7-eyebrow">Step {step+1} of 3</p>
    <ol className="v7-welcome-dots" aria-label="Setup progress">{steps.map((label,index)=><li key={label} data-done={index<=step||undefined} aria-label={label} aria-current={index===step?'step':undefined}/>)}</ol>
    <h1 className="v7-learn-title">{steps[step]}</h1>
   </header>}
+  {v12On()&&step===0&&<V12Art scene={SCENE_FOR.welcome} size="hero"/>}
   {step===0&&<section className="v7-welcome-body" aria-label={steps[0]}>
    <p>Name the subject or question you want to work on. Your tutor can shape the path with you later.</p>
    <Field label="What are you studying?" placeholder="e.g. Abstract Algebra" value={path.name} onChange={event=>path.setName(event.target.value)} disabled={path.saving}/>

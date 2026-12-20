@@ -30,8 +30,10 @@ const destinations: Readonly<Record<string, string>> = {
   '/money/connections/preview': '/money/connections',
 };
 
-export function v8MoneyRedirect(pathname: string): MoneyRedirect | null {
+export function v8MoneyRedirect(pathname: string, areaPages = false): MoneyRedirect | null {
   const path = pathname.replace(/\/$/, '');
+  if (areaPages && path === '/money/forecast') return null;
+  if (areaPages && ['/money/forecast/chart', '/money/spend/forecast', '/money/outlook', '/money/cash-outlook'].includes(path)) return { to: '/money/forecast' };
   const to = destinations[path];
   if (to) return { to };
   const proposal = /^\/money\/(?:inbox|proposals)\/([^/]+)(?:\/(?:approval-preview|reviewed|preview))?$/.exec(path);

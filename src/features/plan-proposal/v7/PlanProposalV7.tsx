@@ -96,7 +96,8 @@ export default function PlanProposalV7(){
   </div>}
   {comparison&&comparison.citations.length>0&&<section aria-label="Sources"><h2 className="v7-learn-h2">Sources</h2>
    <div className="v7-learn-chiprow">{comparison.citations.map(item=><span key={item} className="v7-learn-chip">{item}</span>)}</div></section>}
-  {draft.draftSupported&&<details className="v7-learn-card v7-planp-draft">
+  {/* Structured fields can change before the owner adds their operation to the JSON draft. */}
+  {draft.draftSupported&&<details className="v7-learn-card v7-planp-draft" onChangeCapture={draft.markEdited}>
    <summary>{studyRepair?'Edit before approving':'Edit before approving (advanced)'}</summary>
    {draft.status==='loading'&&<Skeleton/>}
    {draft.status==='error'&&<Button onClick={()=>draft.setReload(value=>value+1)}>Retry drafts</Button>}
@@ -107,10 +108,10 @@ export default function PlanProposalV7(){
     draft.editor?<label className="v7-field-group"><span>Edit (JSON)</span><textarea aria-label="Full draft payload" className="v7-field v7-planp-json" value={draft.text} onChange={event=>draft.setText(event.target.value)}/></label>
      :draft.draft&&<pre className="v7-planp-json">{payloadText(draft.draft.payload)}</pre>}
     <div className="v7-learn-chips">
-     {!draft.draft&&(draft.editor?<><Button onClick={()=>{void draft.create();}} loading={draft.pending}>Save edit</Button><Button variant="ghost" onClick={()=>draft.setEditor(false)}>Cancel</Button></>
+     {!draft.draft&&(draft.editor?<><Button onClick={()=>{void draft.create();}} loading={draft.pending}>Save edit</Button><Button variant="ghost" disabled={draft.pending} onClick={()=>draft.setEditor(false)}>Cancel</Button></>
       :<Button onClick={()=>draft.setEditor(true)}>Start an edit</Button>)}
-     {draft.draft&&(draft.editor?<><Button onClick={()=>{void draft.save();}} loading={draft.pending}>Save edit</Button><Button variant="ghost" onClick={()=>{draft.setEditor(false);draft.setText(payloadText(draft.draft!.payload));}}>Cancel</Button></>
-      :<Button disabled={!['draft','saved'].includes(draft.draft.status)} onClick={()=>draft.setEditor(true)}>Change edit</Button>)}
+     {draft.draft&&(draft.editor?<><Button onClick={()=>{void draft.save();}} loading={draft.pending}>Save edit</Button><Button variant="ghost" disabled={draft.pending} onClick={()=>{draft.setEditor(false);draft.setText(payloadText(draft.draft!.payload));}}>Cancel</Button></>
+      :<Button disabled={draft.pending||!['draft','saved'].includes(draft.draft.status)} onClick={()=>draft.setEditor(true)}>Change edit</Button>)}
      {draft.draft&&<Button disabled={draft.pending||draft.draft.status!=='saved'||draft.editor} onClick={()=>{void draft.submit();}}>Send edit</Button>}
     </div>
    </>}

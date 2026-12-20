@@ -78,10 +78,11 @@ export function reach(graph, start) {
   return seen;
 }
 
-export function computeAffected({ changed, root = '.', map, perf, graph }) {
+export function computeAffected({ changed, root = '.', map, perf, graph, fullIntegration = false }) {
   const perfPaths = new Set([...(perf.e2e || []), ...(perf.unit || [])].map((e) => e.path));
   const reasons = [];
-  let all = false;
+  let all = fullIntegration;
+  if (fullIntegration) reasons.push('Core integration requires the full suite, including SQL.');
   let sql = false;
   const unitGlobs = new Set();
   const unitFiles = new Set();
@@ -139,7 +140,7 @@ function setOutput(name, value) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
   const changed = arg('files') ? arg('files').split(',').filter(Boolean) : changedFiles(arg('base', 'origin/main'), arg('head', 'HEAD'));
-  const res = computeAffected({ changed, map: readJson('ci/test-map.json'), perf: readJson('ci/perf-checks.json') });
+  const res = computeAffected({ changed, fullIntegration: process.env.CORE_FINAL === 'true', map: readJson('ci/test-map.json'), perf: readJson('ci/perf-checks.json') });
   if (arg('json')) writeFileSync(arg('json'), JSON.stringify(res, null, 1));
   setOutput('all', String(res.all));
   setOutput('sql', String(res.sql));

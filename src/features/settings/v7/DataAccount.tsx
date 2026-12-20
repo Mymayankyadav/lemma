@@ -74,7 +74,7 @@ function LegacyDataAccount({demo,onSignOut,signingOut}:AccountProps){
    <li className="v7-data-row"><span className="v7-set-text"><span className="v7-set-label">Delete account<InfoTip label="Delete account">Removes your study record, files, tutor connection and sign-in for good.</InfoTip></span></span>
     <Button small destructive onClick={()=>setConfirming(true)}><Trash2 aria-hidden="true"/>Delete…</Button></li>
   </Group>
-  <Sheet open={confirming} onClose={()=>setConfirming(false)} eyebrow="Data and account" title="Delete your account?"
+  <Sheet open={confirming} onClose={()=>setConfirming(false)} eyebrow="Data and account" page="Data and account" title="Delete your account?"
    footer={<><Button variant="ghost" onClick={()=>setConfirming(false)}>Keep account</Button>
     <Button variant="primary" destructive loading={deletion.busy} disabled={!deletion.allowed} onClick={()=>{void deletion.requestDeletion();}}>Delete account permanently</Button></>}>
    <div className="v7-data-sheet">

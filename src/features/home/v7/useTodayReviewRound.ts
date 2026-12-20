@@ -29,7 +29,9 @@ export function useTodayReviewRound(enabled:boolean,afterExam:boolean){
   settings.data?.reviewBudget?.cards??20,settings.data?.reviewBudget?.minutes??10);
  const useManageable=afterExam&&manageable.length>0;
  const cards=enabled&&active.isSuccess&&(!afterExam||estimate!==null)?useManageable?manageable:batch:undefined;
- return {resuming:enabled&&!!active.data,cards,
+ const failed=allowed&&(decks.isError&&!decks.data||items.isError&&!items.data||active.isError&&!active.data||settings.isError&&!settings.data);
+ const pending=allowed&&!failed&&(decks.isPending||items.isPending||active.isPending||settings.isPending||!!batch?.length&&estimate===null);
+ return {resuming:enabled&&!!active.data,cards,pending,failed,retry:()=>{void decks.refetch();void items.refetch();void active.refetch();},
   minutes:cards?.length?(useManageable?Math.max(1,Math.ceil(cards.length*secondsPerCard/60)):estimate):null};
 }
 

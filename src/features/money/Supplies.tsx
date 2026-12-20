@@ -131,7 +131,7 @@ function StockSheet({ item, snapshot, close, initial }: { item: SupplyItem; snap
   </Sheet>;
 }
 
-export function Supplies({ snapshot, useFirst = false }: { snapshot: MoneySnapshot; useFirst?: boolean }) {
+export function Supplies({ snapshot, useFirst = false, combined = false }: { snapshot: MoneySnapshot; useFirst?: boolean; combined?: boolean }) {
   const [observing, setObserving] = useState<string | null>(null);
   const [bought, setBought] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
@@ -169,13 +169,13 @@ export function Supplies({ snapshot, useFirst = false }: { snapshot: MoneySnapsh
     </SupplyRowGesture>;
   }
   return <div className="money-stack money-supplies">
-    {!items.length && <MoneyEmpty title="No supplies yet" action={<MoneyLink to="/money/supplies/add" primary><Plus aria-hidden="true"/>Track an item</MoneyLink>}>Start with groceries or supplies you regularly run out of.</MoneyEmpty>}
+    {!items.length && !(combined && useFirst) && <MoneyEmpty title="No supplies yet" action={<MoneyLink to="/money/supplies/add" primary><Plus aria-hidden="true"/>Track an item</MoneyLink>}>Start with groceries or supplies you regularly run out of.</MoneyEmpty>}
     {useFirst && !!perishable.length && <div className="v7-card money-list">{perishable.map(inventoryRow)}</div>}
-    {useFirst && !perishable.length && items.length > 0 && <MoneyEmpty title="Nothing needs using soon">Items with an upcoming use-by date appear here.</MoneyEmpty>}
+    {useFirst && !perishable.length && (combined || items.length > 0) && <MoneyEmpty title="Nothing needs using soon">Items with an upcoming use-by date appear here.</MoneyEmpty>}
     {!useFirst && <><div className="money-two-columns">{areas.map(area => <MoneySection key={area} title={<PrivateText>{area}</PrivateText>}><div className="v7-card money-list">
       {items.filter(item => item.area === area).map(inventoryRow)}
     </div></MoneySection>)}</div>
-    {!!suggestions.length && <MoneySection title="Shopping list"><div className="v7-card money-list"><MoneyRow title={<PrivateText>{suggestions.slice(0, 4).map(item => item.label).join(' · ')}</PrivateText>} meta="From low and out-of-stock supplies" leading={<ShoppingBasket/>} to="/money/supplies/list"/></div></MoneySection>}
+    {!combined && !!suggestions.length && <MoneySection title="Shopping list"><div className="v7-card money-list"><MoneyRow title={<PrivateText>{suggestions.slice(0, 4).map(item => item.label).join(' · ')}</PrivateText>} meta="From low and out-of-stock supplies" leading={<ShoppingBasket/>} to="/money/supplies/list"/></div></MoneySection>}
     {!!items.length && <div className="money-actions"><Button onClick={() => setUpdating(true)}>Update stock</Button><MoneyLink to="/money/supplies/add"><Plus aria-hidden="true"/>Track an item</MoneyLink></div>}</>}
     {action.error && !updating && <MoneyError>{action.error}</MoneyError>}
     {observationItem && <StockSheet key={observationItem.id} item={observationItem} snapshot={snapshot} close={() => setObserving(null)}/>}

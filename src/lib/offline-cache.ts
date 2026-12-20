@@ -1,4 +1,4 @@
-import type {QueryClient} from '@tanstack/react-query'
+import {hashKey,type QueryClient} from '@tanstack/react-query'
 import type {Settings,UiPreferences} from '../data/types'
 
 /** AND-8: a bounded, read-only snapshot. Never persist auth, connector or push state. */
@@ -36,9 +36,36 @@ export function isOfflineSettings(value:unknown):value is OfflineSettings {
  if(!Object.hasOwn(ui,'mode')||!validMode(ui.mode)||Object.keys(ui).some(key=>key!=='mode'&&key!=='family'))return false
  return !Object.hasOwn(ui,'family')||validFamily(ui.family)
 }
-export type OfflineKey=readonly string[]
-export interface OfflineEntry {key:string[];data:unknown;savedAt:number}
-export interface OfflineSnapshot {v:1;savedAt:number;entries:OfflineEntry[]}
+export type OfflineKey=readonly unknown[]
+export interface OfflineEntry {key:unknown[];data:unknown;savedAt:number}
+export interface OfflineCheckpoint {cursor:number;revision:number}
+export interface OfflineSnapshot {v:1;savedAt:number;entries:OfflineEntry[];checkpoint?:OfflineCheckpoint}
+
+// The checkpoint belongs to the exact snapshot hydrated into this client, not
+// merely to the account. A different tab may have a newer durable checkpoint.
+const clientCheckpoints=new WeakMap<QueryClient,{owner:string;checkpoint:OfflineCheckpoint}>()
+function checkpointOf(value:unknown,now=Date.now()):OfflineCheckpoint|undefined{
+ const snapshot=value as Partial<OfflineSnapshot>|null
+ if(snapshot?.v!==1||typeof snapshot.savedAt!=='number'||!Number.isFinite(snapshot.savedAt)||snapshot.savedAt>now||now-snapshot.savedAt>OFFLINE_MAX_AGE_MS||!Array.isArray(snapshot.entries))return undefined
+ const meta=snapshot.checkpoint
+ return meta&&Number.isSafeInteger(meta.cursor)&&meta.cursor>=0&&Number.isSafeInteger(meta.revision)&&meta.revision>0?meta:undefined
+}
+function clientCheckpoint(client:QueryClient,owner:string):OfflineCheckpoint|undefined{
+ const known=clientCheckpoints.get(client)
+ return known?.owner===owner?known.checkpoint:undefined
+}
+function sameCheckpoint(a:OfflineCheckpoint|undefined,b:OfflineCheckpoint|undefined):boolean{
+ return a?.cursor===b?.cursor&&a?.revision===b?.revision
+}
+export function restoredOfflineCursor(client:QueryClient,owner:string):number{
+ return clientCheckpoint(client,owner)?.cursor??0
+}
+export function forgetOfflineCursor(client:QueryClient,owner:string):void{
+ if(clientCheckpoints.get(client)?.owner===owner)clientCheckpoints.delete(client)
+}
+function withCheckpoint(snapshot:OfflineSnapshot,checkpoint:OfflineCheckpoint|undefined,owner:string):OfflineSnapshot{
+ return checkpoint?{...snapshot,entries:boundOfflineEntries(snapshot.entries,snapshot.savedAt,OFFLINE_MAX_BYTES-128,owner),checkpoint}:snapshot
+}
 
 /** The UI object has an index signature; do not copy it wholesale. */
 export function projectOfflineSettings(settings:Settings):OfflineSettings {
@@ -50,22 +77,77 @@ export function projectOfflineSettings(settings:Settings):OfflineSettings {
   mixDecks:settings.mixDecks,newPerDay:settings.newPerDay
  }
 }
+const safeText=(value:unknown):value is string=>typeof value==='string'&&!privateValue.test(value)
+const safeNumber=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value)
+const optionalText=(value:unknown)=>value==null||safeText(value)
+const keyObject=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&Object.getPrototypeOf(value)===Object.prototype
+function cardFilter(value:unknown):boolean{
+ if(!keyObject(value)||!safeText(value.query))return false
+ return Object.entries(value).every(([key,item])=>{
+  switch(key){
+   case 'query':return safeText(item)
+   case 'projectSlug':case 'checkpointCode':case 'noteStatus':return optionalText(item)
+   case 'state':case 'offset':return item===undefined||safeNumber(item)
+   case 'hasOpenComments':return item===undefined||typeof item==='boolean'
+   default:return false
+  }
+ })
+}
+function reviewFilter(value:unknown):boolean{
+ if(!keyObject(value)||Object.keys(value).length!==5)return false
+ return Array.isArray(value.decks)&&value.decks.every(safeText)&&
+  (value.sessionId===null||safeText(value.sessionId))&&(value.conceptSlug===null||safeText(value.conceptSlug))&&
+  typeof value.includeNew==='boolean'&&typeof value.newOnly==='boolean'
+}
+function ownerIdentity(value:unknown,owner?:string):boolean{
+ if(!owner||!safeText(value))return false
+ const [mode,id,generation,...extra]=value.split(':')
+ return mode==='live'&&id===owner&&/^\d+$/.test(generation??'')&&!extra.length
+}
+/** Explicit query shapes: never allow an arbitrary prefix (especially home/workspace). */
 export function isOfflineKey(key:readonly unknown[],owner?:string):key is OfflineKey {
- if(!key.every(part=>typeof part==='string'))return false
- if(key.length===1)return ['home','projects','decks','styles','settings'].includes(key[0] as string)
- if(key.length===2)return key[0]==='project'&&typeof key[1]==='string'&&!!key[1]
- if(owner&&(key[0]==='exam'||key[0]==='exam-attempts')&&key[1]!==owner)return false
- if(key.length===4&&key[0]==='exam')return key.slice(1).every(Boolean)
- if(key.length===5&&key[0]==='exam-attempts')return key.slice(1).every(Boolean)&&/^\d+$/.test(String(key[4]))
- if(key.length===3)return key[0]==='checkpoint'&&typeof key[1]==='string'&&!!key[1]&&typeof key[2]==='string'&&!!key[2]
- return false
+ const [family,a,b,c]=key
+ if(typeof family!=='string')return false
+ if(key.length===1)return ['home','projects','decks','styles','settings','atlas','atlas-model','proposals','subjects','review-log','tasks','path-review-forecast','next-study-due'].includes(String(family))
+ if(family==='tasks'&&a==='page')
+  return key.length===5&&Array.isArray(b)&&b.every(status=>['backlog','in_progress','completed','cancelled'].includes(String(status)))&&
+   Number.isInteger(c)&&Number(c)>=1&&Number(c)<=50&&optionalText(key[4])
+ if(family==='calendar'&&(a==='blocks'||a==='entries'))
+  return key.length===4&&safeText(b)&&safeText(c)
+ if(family==='review-items')return key.length===2&&reviewFilter(a)
+ if(family==='v7-cards'||family==='cards-page')return key.length===2&&cardFilter(a)
+ if(family==='cards')return key.length===3&&safeText(a)&&optionalText(b)
+ if(family==='insights')return key.length===2&&[1,7,30,90].includes(a as number)
+ if(family==='path-review-forecast'||family==='next-study-due')
+  return key.length>=1&&key.length<=3&&key.slice(1).every(value=>safeText(value)||safeNumber(value))
+ if(family==='calendar-ranges'||family==='progress-study')
+  return key.length===4&&ownerIdentity(a,owner)&&safeText(b)&&safeText(c)
+ if(family==='calendar-dues')
+  return (key.length===2||key.length===3&&b==='tasks')&&ownerIdentity(a,owner)
+ if(family==='home'&&a==='today-day')
+  return key.length===8&&b==='live'&&c===null&&!!owner&&key[4]===owner&&safeNumber(key[5])&&safeText(key[6])&&safeText(key[7])
+ if(!key.every(safeText))return false
+ if(key.length===2)return (family==='project'||family==='proposal')&&!!a
+ if(owner&&(family==='exam'||family==='exam-attempts')&&a!==owner)return false
+ if(key.length===4&&family==='exam')return key.slice(1).every(Boolean)
+ if(key.length===5&&family==='exam-attempts')return key.slice(1).every(Boolean)&&/^\d+$/.test(String(key[4]))
+ return key.length===3&&family==='checkpoint'&&!!a&&!!b
+}
+/** Auth generation is process-local; disk entries keep their owner but are
+ * rekeyed to the current process when restoring a verified saved session. */
+export function offlineKeyForGeneration(key:OfflineKey,owner:string,generation:number):OfflineKey{
+ if(!isOfflineKey(key,owner))return key
+ if(['calendar-ranges','calendar-dues','progress-study'].includes(String(key[0])))
+  return [key[0],'live:'+owner+':'+generation,...key.slice(2)]
+ if(key[0]==='home'&&key[1]==='today-day')return [...key.slice(0,5),generation,...key.slice(6)]
+ return key
 }
 /** Normalize API/Push/Widget and private credential key spellings before redaction.
  * Never let snake_case, kebab-case, dots or spaces bypass the offline allowlist. */
 const privateKey=(key:string):boolean=>{
  const normalized=key.replace(/[^a-z0-9]/gi,'').toLowerCase()
  // Keep the nested Life and Money projections out of the study offline snapshot.
- return normalized==='life'||normalized==='money'||normalized.startsWith('money')||normalized==='auth'||normalized==='authscope'||normalized==='endpoint'||
+ return normalized==='life'||normalized==='todayworkspace'||normalized==='money'||normalized.startsWith('money')||normalized==='auth'||normalized==='authscope'||normalized==='endpoint'||
   /(?:connector|secret|token|authorization|credential|subscription|pushkey|widgetkey|sessionkey|password|apikey|refreshkey|p256dh|authkey|privatekey|servicerolekey|accesskey|vapidkey)/.test(normalized)
 }
 const privateValue=/(?:\/functions\/v1\/mcp\/|\/mcp\/[^\s/]+|bearer\s+\S+|SENTINEL-SECRET|sb_secret_|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b)/i
@@ -76,23 +158,47 @@ export function scrubOfflineData(value:unknown):unknown {
   if(depth>32)return null
   if(typeof input==='string')return privateValue.test(input)?null:input
   if(input===null||typeof input==='number'||typeof input==='boolean')return input
-  if(Array.isArray(input))return input.map(item=>clean(item,depth+1))
   if(typeof input!=='object'||input instanceof Date)return null
   if(seen.has(input))return null
   seen.add(input)
+  if(Array.isArray(input)){
+   const result=input.map(item=>clean(item,depth+1))
+   seen.delete(input)
+   return result
+  }
   const result:Record<string,unknown>={}
   for(const [key,item] of Object.entries(input)){
-   if(privateKey(key))continue
+   if(privateKey(key)||key==='__proto__')continue
    result[key]=clean(item,depth+1)
   }
+  seen.delete(input)
   return result
  }
  return clean(value,0)
 }
+// Atlas's runtime model includes Maps and Posterior instances. Save its
+// deterministic replay inputs instead of serializing those objects as JSON.
+function atlasProjection(value:unknown):Record<string,unknown>|null{
+ if(!keyObject(value)||!keyObject(value.model))return null
+ const {facts,fit,now,research}=value.model
+ if(!keyObject(facts)||!Array.isArray(facts.concepts)||!Array.isArray(facts.attempts)||
+  !keyObject(fit)||!safeNumber(now)||typeof research!=='boolean')return null
+ return {...value,model:{facts,fit,now,research}}
+}
+async function restoreAtlas(value:unknown):Promise<unknown>{
+ const projection=atlasProjection(value)
+ if(!projection)return undefined
+ const model=projection.model as Pick<import('../../supabase/functions/_shared/adaptive/measure').MeasurementState,'facts'|'fit'|'now'|'research'>
+ try{
+  const {replay}=await import('../../supabase/functions/_shared/adaptive/measure')
+  return {...projection,model:replay(model.facts,model.fit,model.now,{research:model.research})}
+ }catch{return undefined}
+}
 function sizeOf(value:unknown):number{return encoder.encode(JSON.stringify(value)).byteLength}
 function projectSlug(entry:OfflineEntry):string|null {
- if(entry.key[0]==='exam'||entry.key[0]==='exam-attempts')return entry.key[3]??null
- return entry.key[0]==='project'||entry.key[0]==='checkpoint'?entry.key[1]??null:null
+ const slug=entry.key[0]==='exam'||entry.key[0]==='exam-attempts'?entry.key[3]:
+  entry.key[0]==='project'||entry.key[0]==='checkpoint'?entry.key[1]:null
+ return typeof slug==='string'?slug:null
 }
 /** Oldest project/checkpoint entries go first; keep at most five project slugs. */
 export function boundOfflineEntries(entries:OfflineEntry[],now=Date.now(),maxBytes=OFFLINE_MAX_BYTES,owner?:string):OfflineEntry[]{
@@ -100,11 +206,12 @@ export function boundOfflineEntries(entries:OfflineEntry[],now=Date.now(),maxByt
   // Validate before redaction too: a tampered projection with a secret field
   // must be rejected, not silently normalized into an apparently valid record.
   .filter(e=>e.key[0]!=='settings'||isOfflineSettings(e.data))
-  .map(e=>({...e,data:scrubOfflineData(e.data)}))
+  .map(e=>({...e,data:scrubOfflineData(e.key[0]==='atlas-model'?atlasProjection(e.data):e.data)}))
+  .filter(e=>e.key[0]!=='atlas-model'||e.data!==null)
   .filter(e=>e.key[0]!=='settings'||isOfflineSettings(e.data))
  const latest=new Map<string,OfflineEntry>()
  for(const entry of valid){
-  const key=JSON.stringify(entry.key),previous=latest.get(key)
+  const key=hashKey(entry.key),previous=latest.get(key)
   if(!previous||entry.savedAt>=previous.savedAt)latest.set(key,entry)
  }
  let result=[...latest.values()]
@@ -122,12 +229,12 @@ export function boundOfflineEntries(entries:OfflineEntry[],now=Date.now(),maxByt
 export function snapshotFromClient(client:QueryClient,now=Date.now(),owner?:string):OfflineSnapshot {
  const entries:OfflineEntry[]=[]
  for(const query of client.getQueryCache().findAll()){
-  if(query.state.status!=='success'||!isOfflineKey(query.queryKey,owner))continue
+  if(query.state.status!=='success'||query.state.isInvalidated||!isOfflineKey(query.queryKey,owner))continue
   const data=query.queryKey[0]==='settings'
    ?projectOfflineSettings(query.state.data as Settings):query.state.data
   entries.push({key:[...query.queryKey],data,savedAt:query.state.dataUpdatedAt||now})
  }
- return {v:1,savedAt:now,entries:boundOfflineEntries(entries,now)}
+ return {v:1,savedAt:now,entries:boundOfflineEntries(entries,now,OFFLINE_MAX_BYTES,owner)}
 }
 /** Tab-local, bounded, redacted handoff: full-page reloads can occur before
  * an idle IndexedDB save. The next successful save merges this temporary
@@ -165,11 +272,11 @@ export function stageOfflineHandoff(userId:string,key:readonly unknown[],data:un
  if(!name||!store||!isOfflineKey(key,userId)||!Number.isFinite(savedAt)||savedAt>now||now-savedAt>OFFLINE_MAX_AGE_MS)return
  try{
   const prior=handoffRecord(userId,now,store)?.snapshot??null
-  const serializedKey=JSON.stringify(key)
-  if(prior?.entries.some(entry=>JSON.stringify(entry.key)===serializedKey&&entry.savedAt>=savedAt))return
+  const serializedKey=hashKey(key)
+  if(prior?.entries.some(entry=>hashKey(entry.key)===serializedKey&&entry.savedAt>=savedAt))return
   const safeData=key[0]==='settings'?projectOfflineSettings(data as Settings):data
   const next=mergeOfflineSnapshots(prior,{v:1,savedAt:now,
-   entries:[{key:[...key],data:safeData,savedAt}]},now)
+   entries:[{key:[...key],data:safeData,savedAt}]},now,userId)
   store.setItem(name,JSON.stringify(next))
  }catch{/* Quota/private mode: online use and IndexedDB saves continue. */}
 }
@@ -183,11 +290,14 @@ function openDb(userId:string):Promise<IDBDatabase>{
  if(typeof indexedDB==='undefined')return Promise.reject(Error('IndexedDB unavailable'))
  return new Promise((resolve,reject)=>{
   const req=indexedDB.open(OFFLINE_DB_PREFIX+userId,1)
+  let blocked=false
+  req.onblocked=()=>{blocked=true;reject(Error('Offline snapshot is blocked'))}
   req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE)}
   req.onsuccess=()=>{
    // A sign-out in another tab must be able to delete this owner's database.
    // Otherwise a long-lived connection can block deleteDatabase indefinitely.
    req.result.onversionchange=()=>req.result.close()
+   if(blocked){req.result.close();return}
    resolve(req.result)
   }
   req.onerror=()=>reject(req.error??Error('Cannot open offline snapshot'))
@@ -205,7 +315,10 @@ export function mergeOfflineSnapshots(previous:unknown,current:OfflineSnapshot,n
 export async function saveOfflineSnapshot(userId:string,client:QueryClient,now=Date.now(),canWrite:()=>boolean=()=>true):Promise<void>{
  if(!canWrite())return;
  // Capture before the async open: account B must never be written under A.
- const handoff=handoffRecord(userId,now);
+ const expected=clientCheckpoint(client,userId);
+ // A tab-local handoff has no durable checkpoint. Never merge it into a
+ // checkpointed snapshot: it could be a pre-delta copy after a crash.
+ const handoff=expected?null:handoffRecord(userId,now);
  const snapshot=mergeOfflineSnapshots(handoff?.snapshot??null,snapshotFromClient(client,now,userId),now,userId);
  const db=await openDb(userId);
  try{
@@ -217,7 +330,10 @@ export async function saveOfflineSnapshot(userId:string,client:QueryClient,now=D
    const req=store.get(SLOT);
    req.onsuccess=()=>{
     if(!canWrite()){tx.abort();return}
-    store.put(mergeOfflineSnapshots(req.result,snapshot,now,userId),SLOT);
+    // Compare within the transaction. A delayed save (or another tab) must
+    // never restore data from before a checkpoint that it has not processed.
+    if(!sameCheckpoint(checkpointOf(req.result,now),expected))return;
+    store.put(withCheckpoint(mergeOfflineSnapshots(req.result,snapshot,now,userId),expected,userId),SLOT);
    };
    req.onerror=()=>tx.abort();
    tx.oncomplete=()=>resolve();
@@ -225,6 +341,48 @@ export async function saveOfflineSnapshot(userId:string,client:QueryClient,now=D
    tx.onabort=()=>canWrite()?reject(tx.error??Error('Offline snapshot transaction aborted')):resolve();
   });
   if(handoff?.raw&&canWrite())clearHandoffIfUnchanged(userId,handoff.raw);
+ }finally{db.close()}
+}
+/** Commit the new cursor and its matching data in a single IndexedDB record.
+ * Old affected rows are removed even when their queries were inactive or a
+ * refetch failed. A failed write leaves the entire previous checkpoint intact.
+ * A concurrent tab's newer record wins; this client can still use the feed in
+ * memory, but cannot overwrite that tab's durable data. */
+export async function saveOfflineCheckpoint(userId:string,client:QueryClient,cursor:number,
+ affected:(key:OfflineKey)=>boolean,canWrite:()=>boolean=()=>true,now=Date.now()):Promise<boolean>{
+ if(!canWrite()||!Number.isSafeInteger(cursor)||cursor<0)return false
+ const expected=clientCheckpoint(client,userId)
+ if(expected&&cursor<expected.cursor)return false
+ const next={cursor,revision:(expected?.revision??0)+1}
+ const snapshot=snapshotFromClient(client,now,userId)
+ const invalidated=new Set(client.getQueryCache().findAll().filter(query=>query.state.isInvalidated||
+  query.state.status!=='success').map(query=>hashKey(query.queryKey)))
+ const db=await openDb(userId)
+ try{
+  if(!canWrite())return false
+  const written=await new Promise<boolean>((resolve,reject)=>{
+   const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),req=store.get(SLOT)
+   let changed=false
+   req.onsuccess=()=>{
+    if(!canWrite()){tx.abort();return}
+    if(!sameCheckpoint(checkpointOf(req.result,now),expected))return
+    const prior=mergeOfflineSnapshots(req.result,{v:1,savedAt:now,entries:[]},now,userId)
+    prior.entries=prior.entries.filter(entry=>!affected(entry.key)&&!invalidated.has(hashKey(entry.key)))
+    const merged=mergeOfflineSnapshots(prior,snapshot,now,userId)
+    store.put(withCheckpoint(merged,next,userId),SLOT)
+    changed=true
+   }
+   req.onerror=()=>tx.abort()
+   tx.oncomplete=()=>resolve(changed)
+   tx.onerror=()=>reject(tx.error??Error('Cannot checkpoint offline snapshot'))
+   tx.onabort=()=>canWrite()?reject(tx.error??Error('Offline checkpoint aborted')):resolve(false)
+  })
+  if(written&&canWrite()){
+   clientCheckpoints.set(client,{owner:userId,checkpoint:next})
+   clearOfflineHandoff(userId)
+   return true
+  }
+  return false
  }finally{db.close()}
 }
 export async function readOfflineSnapshot(userId:string,now=Date.now()):Promise<OfflineSnapshot|null>{
@@ -239,22 +397,43 @@ export async function readOfflineSnapshot(userId:string,now=Date.now()):Promise<
   const snapshot=value as Partial<OfflineSnapshot>
   if(snapshot.v!==1||!Number.isFinite(snapshot.savedAt)||!snapshot.savedAt||
    snapshot.savedAt>now||now-snapshot.savedAt>OFFLINE_MAX_AGE_MS||!Array.isArray(snapshot.entries))return readOfflineHandoff(userId,now)
-  const saved={v:1 as const,savedAt:snapshot.savedAt,entries:boundOfflineEntries(snapshot.entries,now,OFFLINE_MAX_BYTES,userId)}
+  const saved=withCheckpoint({v:1,savedAt:snapshot.savedAt,entries:boundOfflineEntries(snapshot.entries,now,OFFLINE_MAX_BYTES,userId)},checkpointOf(snapshot,now),userId)
+  if(saved.checkpoint)return saved
   const handoff=readOfflineHandoff(userId,now)
-  return handoff?mergeOfflineSnapshots(saved,handoff,now):saved
+  return handoff?mergeOfflineSnapshots(saved,handoff,now,userId):saved
  }finally{db.close()}
 }
 export async function hydrateOfflineSnapshot(userId:string,client:QueryClient,now=Date.now(),
- options:{canHydrate?:()=>boolean;acceptKey?:(key:OfflineKey)=>boolean}={}):Promise<number|null>{
+ options:{canHydrate?:()=>boolean;acceptKey?:(key:OfflineKey)=>boolean;mapKey?:(key:OfflineKey)=>OfflineKey}={}):Promise<number|null>{
  const snapshot=await readOfflineSnapshot(userId,now).catch(()=>readOfflineHandoff(userId,now))
  if(!snapshot||options.canHydrate?.()===false)return null
- for(const entry of snapshot.entries){
-  if(options.acceptKey?.(entry.key)!==false&&client.getQueryData(entry.key)===undefined)
+ const decoded=await Promise.all(snapshot.entries.filter(entry=>options.acceptKey?.(entry.key)!==false).map(async entry=>
+  entry.key[0]==='atlas-model'?{...entry,data:await restoreAtlas(entry.data)}:entry))
+ if(options.canHydrate?.()===false)return null
+ const accepted=decoded.filter(entry=>entry.data!==undefined).map(entry=>({...entry,key:options.mapKey?.(entry.key)??entry.key})).sort((a,b)=>b.savedAt-a.savedAt)
+ // Never adopt a newer disk cursor while keeping an older in-memory projection.
+ if(snapshot.checkpoint&&!accepted.some(entry=>client.getQueryData(entry.key)!==undefined))
+  clientCheckpoints.set(client,{owner:userId,checkpoint:snapshot.checkpoint})
+ for(const entry of accepted){
+  if(client.getQueryData(entry.key)===undefined)
    client.setQueryData(entry.key,entry.data,{updatedAt:entry.savedAt})
  }
  return snapshot.savedAt
 }
+const OFFLINE_OWNER_KEY='lemma-offline-owner'
+/** Retire the previous owner's disk record even if the switch occurred between launches. */
+export async function claimOfflineOwner(owner:string):Promise<void>{
+ if(!handoffKey(owner))return
+ let previous:string|null=null
+ try{
+  previous=localStorage.getItem(OFFLINE_OWNER_KEY)
+  localStorage.setItem(OFFLINE_OWNER_KEY,owner)
+ }catch{return}
+ if(previous&&previous!==owner)await deleteOfflineSnapshot(previous)
+}
 export async function deleteOfflineSnapshot(userId:string):Promise<void>{
+ clearOfflineHandoff(userId)
+ try{if(localStorage.getItem(OFFLINE_OWNER_KEY)===userId)localStorage.removeItem(OFFLINE_OWNER_KEY)}catch{/* Storage unavailable. */}
  if(!userId||!/^[-\w]{1,128}$/.test(userId)||typeof indexedDB==='undefined')return
  await new Promise<void>((resolve,reject)=>{
   const req=indexedDB.deleteDatabase(OFFLINE_DB_PREFIX+userId)

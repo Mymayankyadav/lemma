@@ -33,11 +33,9 @@
  :where(html[data-v7]) .v7-cal-lane > * {flex:none;text-decoration:none;}
  :where(html[data-v7]) .v7-cal-capacity {color:var(--v7-role-text-secondary);font:400 var(--v7-type-supporting)/var(--v7-leading-supporting) var(--v7-sans);font-variant-numeric:tabular-nums;}
  :where(html[data-v7]) .v7-cal-capacity strong {color:var(--v7-role-text-primary);font-weight:600;}
- :where(html[data-v7]) .v7-cal-empty-state {display:grid;justify-items:center;gap:var(--v7-space-2);padding:var(--v7-space-4) 0;text-align:center;}
- /* IL5 (P3): over the middle of the grid's visible hours; the grid stays tappable through it. */
  :where(html[data-v7]) .v7-cal-day-stack {position:relative;display:grid;gap:inherit;}
- :where(html[data-v7]) .v7-cal-day-stack > .v7-cal-empty-state {position:absolute;left:0;right:0;top:50%;z-index:var(--v7-z-calendar-drag);transform:translateY(-50%);padding:0;pointer-events:none;}
- :where(html[data-v7]) .v7-cal-day-stack > .v7-cal-empty-state .v7-empty-moment {padding:var(--v7-space-3);border-radius:var(--v7-radius-3);background:var(--v7-role-surface-page);}
+ /* The hint lives inside an open hour, never on top of an hour line or the now marker. */
+ :where(html[data-v7]) .v7-cal-slots > .v7-cal-empty-state {position:absolute;inset-inline:var(--v7-space-2);margin:0;pointer-events:none;color:var(--v7-role-text-secondary);font:400 var(--v7-type-caption)/1.3 var(--v7-sans);}
  :where(html[data-v7]) .v7-cal-empty {color:var(--v7-role-text-secondary);font:400 var(--v7-type-supporting)/var(--v7-leading-supporting) var(--v7-sans);}
  :where(html[data-v7]) .v7-cal-skeleton {display:grid;gap:var(--v7-space-2);}
  :where(html[data-v7]) .v7-cal-skeleton > span {display:block;height:64px;border-radius:var(--v7-radius-3);background:var(--v7-role-surface-track);}
@@ -335,8 +333,6 @@
  :where(html[data-v7]) .v7-cal:has(.v7-cal-suggested[data-kind="draft"]) .v7-sheet:has(.v7-bs) {max-height:min(64dvh,calc(100dvh - var(--v7-calendar-draft-bottom,0px) - var(--v7-space-4)));}
 }
 :where(html[data-v7]) .v7-cal-day-stack {display:grid;min-width:0;position:relative;}
-:where(html[data-v7]) .v7-cal-empty-state {pointer-events:none;}
-:where(html[data-v7]) .v7-cal-empty-state .v7-button {pointer-events:auto;}
 :where(html[data-v7]) .v7-cal-block[data-kind="busy"] {
  background:linear-gradient(135deg,transparent 35%,var(--v7-role-surface-muted) 35% 55%,transparent 55%) 0 0 / 10px 10px;
  z-index:var(--v7-z-base);
@@ -568,3 +564,19 @@
 }
 :where(html[data-v7][data-v7-beta]) .v7-mo-swatches > strong {flex-basis:100%;font-weight:600;}
 :where(html[data-v7][data-v7-beta]) .v7-mo-grid i .v7-subject-symbol {font-size:12px;}
+
+/* OS-F10E: the dedicated v12 calendar has one navigation row, without changing the embedded Today grid. */
+html[data-v8][data-v12] .v7-cal .v12-e-calendar-row {gap:0;padding-inline:0;min-width:0;}
+html[data-v8][data-v12] .v7-cal .v12-e-calendar-row .v12-strip-date {padding-inline:0;overflow:hidden;text-overflow:ellipsis;display:block;min-width:0;}
+html[data-v8][data-v12] .v12-e-calendar-status {flex:1;min-width:0;font:500 12px/1.2 var(--v12-font-ui);color:var(--v12-muted);text-align:center;}
+html[data-v8][data-v12] .v12-e-more {display:inline-flex;position:relative;}
+html[data-v8][data-v12] .v12-e-overdue-dot {position:absolute;right:7px;top:7px;width:8px;height:8px;border-radius:50%;background:var(--v7-role-status-warning);pointer-events:none;}
+html[data-v8][data-v12] .v7-cal-grid-actions[data-v12-planner-only] {display:contents;}
+html[data-v8][data-v12] .v12-e-zone {text-align:end;}
+
+html[data-v12] [role="menu"][aria-label="Calendar actions"] [aria-label="Tasks"] .v7-action-hint {color:var(--v7-role-status-warning);}
+
+html[data-v12] .v12-e-cal-icon {position:relative;display:inline-flex;flex:none;}
+html[data-v12] .v12-e-cal-icon[data-today-icon]::after {content:"";position:absolute;width:5px;height:5px;left:calc(50% - 2.5px);top:calc(50% + 2px);background:currentColor;border-radius:50%;pointer-events:none;}
+html[data-v12] .v12-e-cal-tip {position:absolute;z-index:var(--v7-z-sticky);top:100%;right:0;white-space:nowrap;padding:6px 10px;background:var(--v7-role-surface-raised);border:1px solid var(--v7-role-border-default);border-radius:6px;font-size:12px;}
+html[data-v12] .v7-cal-content-slot {touch-action:pan-y;}

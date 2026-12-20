@@ -1,0 +1,172 @@
+{
+  "valid": [
+    {
+      "kind": "request",
+      "ref": "decision-private",
+      "revision": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "task": "synthetic-task",
+      "binding": {
+        "tab_ref": "t1",
+        "profile": "private",
+        "tab_version": 1,
+        "site": "https://fixture.invalid",
+        "frame": "top",
+        "field": "photo",
+        "recipient": "admissions",
+        "file_ref": "photo-001",
+        "file_version": 1,
+        "generation": 1
+      },
+      "tier": "screen_lock",
+      "effect": "send",
+      "consequence": "Send this file to the named site.",
+      "expires_at": "2026-12-15T11:00:00Z",
+      "state": "waiting"
+    },
+    {
+      "kind": "decision",
+      "ref": "decision-private",
+      "revision": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "statement_id": "259aeaf1-a81d-4318-96e1-bf475d013def",
+      "outcome": "approved"
+    },
+    {
+      "kind": "claim",
+      "ref": "decision-private",
+      "revision": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claim": "259aeaf1-a81d-4318-96e1-bf475d013def"
+    },
+    {
+      "kind": "receipt",
+      "ref": "decision-private",
+      "revision": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claim": "259aeaf1-a81d-4318-96e1-bf475d013def",
+      "outcome": "confirmed"
+    }
+  ],
+  "invalid": [
+    {
+      "kind": "request",
+      "ref": "decision-private",
+      "revision": 1,
+      "digest": "short",
+      "task": "synthetic-task",
+      "binding": {
+        "tab_ref": "t1",
+        "profile": "private",
+        "tab_version": 1,
+        "site": "https://fixture.invalid",
+        "frame": "top",
+        "field": "photo",
+        "recipient": "admissions",
+        "file_ref": "photo-001",
+        "file_version": 1,
+        "generation": 1
+      },
+      "tier": "screen_lock",
+      "effect": "send",
+      "consequence": "Send this file to the named site.",
+      "expires_at": "2026-12-15T11:00:00Z",
+      "state": "waiting"
+    },
+    {
+      "kind": "request",
+      "ref": "decision-private",
+      "revision": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "task": "synthetic-task",
+      "binding": {
+        "tab_ref": "t1",
+        "profile": "other",
+        "tab_version": 1,
+        "site": "https://fixture.invalid",
+        "frame": "top",
+        "field": "photo",
+        "recipient": "admissions",
+        "file_ref": "photo-001",
+        "file_version": 1,
+        "generation": 1
+      },
+      "tier": "screen_lock",
+      "effect": "send",
+      "consequence": "Send this file to the named site.",
+      "expires_at": "2026-12-15T11:00:00Z",
+      "state": "waiting"
+    },
+    {
+      "kind": "request",
+      "ref": "decision-private",
+      "revision": 0,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "task": "synthetic-task",
+      "binding": {
+        "tab_ref": "t1",
+        "profile": "private",
+        "tab_version": 1,
+        "site": "https://fixture.invalid",
+        "frame": "top",
+        "field": "photo",
+        "recipient": "admissions",
+        "file_ref": "photo-001",
+        "file_version": 1,
+        "generation": 1
+      },
+      "tier": "screen_lock",
+      "effect": "send",
+      "consequence": "Send this file to the named site.",
+      "expires_at": "2026-12-15T11:00:00Z",
+      "state": "waiting"
+    },
+    {
+      "kind": "request",
+      "ref": "decision-private",
+      "revision": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "task": "synthetic-task",
+      "binding": {
+        "tab_ref": "t1",
+        "profile": "private",
+        "tab_version": 1,
+        "site": "https://fixture.invalid",
+        "frame": "top",
+        "field": "photo",
+        "recipient": "admissions",
+        "file_ref": "photo-001",
+        "file_version": 1,
+        "generation": 1
+      },
+      "tier": "screen_lock",
+      "effect": "send",
+      "consequence": "Send this file to the named site.",
+      "expires_at": "2026-12-15T11:00:00Z",
+      "state": "executed"
+    },
+    {
+      "kind": "decision",
+      "ref": "decision-private",
+      "revision": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "statement_id": "259aeaf1-a81d-4318-96e1-bf475d013def",
+      "outcome": "confirmed"
+    },
+    {
+      "kind": "claim",
+      "ref": "decision-private",
+      "revision": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claim": "x"
+    },
+    {
+      "kind": "receipt",
+      "ref": "decision-private",
+      "revision": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claim": "259aeaf1-a81d-4318-96e1-bf475d013def",
+      "outcome": "approved"
+    }
+  ]
+}

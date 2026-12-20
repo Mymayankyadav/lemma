@@ -44,7 +44,8 @@ const screens: Screen[] = [
   {name: 'reminders', reference: 'settings-reminders', route: '/settings?section=reminders'},
   {name: 'system-notification-settings', reference: 'settings-reminders', route: '/settings?section=reminders',
     prepare: async page => {await page.getByRole('button', {name: /System notification settings/}).click();
-      await expect(page.getByRole('dialog', {name: 'System notification settings'})).toBeVisible();}},
+      await expect(page.getByRole('dialog', {name: 'System notification settings'})).toBeVisible();
+      await expect(page.getByRole('dialog', {name: 'System notification settings'})).toBeInViewport();}},
   {name: 'planning', reference: 'settings-planning', route: '/settings?section=planning'},
   {name: 'capacity', reference: 'settings-capacity', route: '/settings?section=planning&capacity=1'},
   {name: 'study', reference: 'settings-study', route: '/settings?section=study'},
@@ -135,7 +136,8 @@ const screens: Screen[] = [
       await expect(page.getByRole('dialog', {name: 'Revoke all Life, Tutor and Money grants?'})).toBeVisible();}},
   {name: 'disconnect-gmail', reference: 'settings-integrations-connected', route: '/settings?section=security&view=connections', live: true,
     prepare: async page => {await page.getByRole('button', {name: 'Disconnect Gmail', exact: true}).click();
-      await expect(page.getByRole('dialog', {name: 'Disconnect Gmail?'})).toBeVisible();}},
+      await expect(page.getByRole('dialog', {name: 'Disconnect Gmail?'})).toBeVisible();
+      await expect(page.getByRole('dialog', {name: 'Disconnect Gmail?'})).toBeInViewport();}},
   {name: 'public-source-grants', reference: 'connections', route: '/settings?section=security&view=connections&setting=integration-grants', live: true,
     prepare: async page => {for (const provider of ['YouTube', 'arXiv', 'GitHub']) {
       await expect(page.getByRole('button', {name: `Stop following ${provider}`})).toBeVisible();
@@ -174,9 +176,9 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
           const path = testInfo.outputPath(`${screen.name}-${viewport.width}-${mode}.png`);
           const assertPending = screen.pendingRevoke && await showPendingRevoke(page, screen.pendingRevoke);
           await assertPending?.();
-          // Capture the visible Undo and its row at the original viewport. A Chromium
-          // capture beyond that viewport can disturb the transient UI being reviewed.
-          await page.screenshot({path, fullPage: !assertPending, animations: 'disabled'});
+          const png = await page.screenshot({path, animations: 'disabled'});
+          // Fixed sheets and sticky controls must stay in the reference viewport in the PNG.
+          expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([viewport.width, viewport.height]);
           if (assertPending) {
             await assertPending();
             expect(owner?.actions).toEqual([]);
@@ -193,7 +195,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
           await oauthCaptureFixture(page, mode, unavailable);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
           const path = testInfo.outputPath(`${family}-${viewport.width}-${mode}.png`);
-          await page.screenshot({path, fullPage: true, animations: 'disabled'});
+          await page.screenshot({path, animations: 'disabled'});
           await testInfo.attach('screen', {path, contentType: 'image/png'});
         });
       }
