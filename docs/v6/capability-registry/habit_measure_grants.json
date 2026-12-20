@@ -1,0 +1,49 @@
+{
+  "table": "habit_measure_grants",
+  "version": 1,
+  "description": "A first-party approval binds one exact measure scope to the owner and session until expiry or revocation.",
+  "columns": {
+    "id": {
+      "classification": "derived",
+      "appPath": "Approval returns a generated UUID. The ID alone cannot authorize a read. src/data/habits/index.ts calls habit_approve_measure. Only the first-party owner can select unexpired grants in the bound session. habit_read_measure requires the exact grant and scope for a single authorized aggregate. Direct client table writes are revoked.",
+      "mcpPath": "No direct MCP table access or MCP write command.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "The owner can revoke a grant through habit_remove_measure. Explicit erasure also removes that owner's grants for the same measure and alias. Expiry ends access immediately. A later approval prunes the owner's expired grants. Account deletion removes the owner's grants."
+    },
+    "user_id": {
+      "classification": "derived",
+      "appPath": "The approval command resolves the first-party owner. src/data/habits/index.ts calls habit_approve_measure. Only the first-party owner can select unexpired grants in the bound session. habit_read_measure requires the exact grant and scope for a single authorized aggregate. Direct client table writes are revoked.",
+      "mcpPath": "No direct MCP table access or MCP write command.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "The owner can revoke a grant through habit_remove_measure. Explicit erasure also removes that owner's grants for the same measure and alias. Expiry ends access immediately. A later approval prunes the owner's expired grants. Account deletion removes the owner's grants."
+    },
+    "session_id": {
+      "classification": "derived",
+      "appPath": "The session ID comes from the authenticated session claim and contains no bearer secret. src/data/habits/index.ts calls habit_approve_measure. Only the first-party owner can select unexpired grants in the bound session. habit_read_measure requires the exact grant and scope for a single authorized aggregate. Direct client table writes are revoked.",
+      "mcpPath": "No direct MCP table access or MCP write command.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "The owner can revoke a grant through habit_remove_measure. Explicit erasure also removes that owner's grants for the same measure and alias. Expiry ends access immediately. A later approval prunes the owner's expired grants. Account deletion removes the owner's grants."
+    },
+    "scope": {
+      "classification": "command-managed",
+      "appPath": "Approval validates exactly ten scope fields. Changing the scope requires separate approval. src/data/habits/index.ts calls habit_approve_measure. Only the first-party owner can select unexpired grants in the bound session. habit_read_measure requires the exact grant and scope for a single authorized aggregate. Direct client table writes are revoked.",
+      "mcpPath": "No direct MCP table access or MCP write command.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "The owner can revoke a grant through habit_remove_measure. Explicit erasure also removes that owner's grants for the same measure and alias. Expiry ends access immediately. A later approval prunes the owner's expired grants. Account deletion removes the owner's grants."
+    },
+    "expires_at": {
+      "classification": "command-managed",
+      "appPath": "Approval validates the supplied future expiry, at most 31 days away. src/data/habits/index.ts calls habit_approve_measure. Only the first-party owner can select unexpired grants in the bound session. habit_read_measure requires the exact grant and scope for a single authorized aggregate. Direct client table writes are revoked.",
+      "mcpPath": "No direct MCP table access or MCP write command.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "The owner can revoke a grant through habit_remove_measure. Explicit erasure also removes that owner's grants for the same measure and alias. Expiry ends access immediately. A later approval prunes the owner's expired grants. Account deletion removes the owner's grants."
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "The database records the insertion time. src/data/habits/index.ts calls habit_approve_measure. Only the first-party owner can select unexpired grants in the bound session. habit_read_measure requires the exact grant and scope for a single authorized aggregate. Direct client table writes are revoked.",
+      "mcpPath": "No direct MCP table access or MCP write command.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "The owner can revoke a grant through habit_remove_measure. Explicit erasure also removes that owner's grants for the same measure and alias. Expiry ends access immediately. A later approval prunes the owner's expired grants. Account deletion removes the owner's grants."
+    }
+  }
+}
