@@ -232,8 +232,8 @@ test('workflow keeps pre-Ready execution separate from landing and delays each f
   assert.match(read('scripts/ci/core-route.mjs'),/await taskRounds\(task,checks,headAt,merged,many\)/);
 });
 
-function historicalReplay(){
-  const initial='9eb4b755f5a8640288a8ea8cc6372d7c336fddaf', squash='c'.repeat(40), blob='d'.repeat(40);
+function historicalReplay(squash='c'.repeat(40)){
+  const initial='9eb4b755f5a8640288a8ea8cc6372d7c336fddaf', blob='d'.repeat(40);
   const f=fixture(), owner={...f.pr.user,type:'User'};
   const merged={...f.pr,commits:1,changed_files:1,merged_at:time(20),merged_by:owner,
     state:'closed',merged:true,merge_commit_sha:squash};
@@ -456,10 +456,10 @@ const utcMain='c1274cc9f041e261840eb30d0970a635bff329d5';
 const utcPath='tests/mcp/audit/native-delivery.test.ts';
 
 // Replay a verified squash followed by a direct, two-parent sync.
-function utcHistory({prior=previousMain,incoming=utcMain,linked=true,dirty=false}={}){
-  const h=historicalReplay();
+function utcHistory({prior=previousMain,record,incoming=record?.parents[1].sha??utcMain,linked=true,dirty=false}={}){
+  const h=historicalReplay(record?.parents[0].sha);
   const {initial,squash,f,merged,task,path,final,entry,markers,checks,routes}=h;
-  const sync={sha:'5'.repeat(40),parents:[{sha:squash},{sha:incoming}],commit:{message:'Sync\n\nAgent: chat-912454#wnmf'}};
+  const sync=record??{sha:'5'.repeat(40),parents:[{sha:squash},{sha:incoming}],commit:{message:'Sync\n\nAgent: chat-912454#wnmf'}};
   const commits=routes['/pulls/2221/commits'];
   merged.base.sha=commits[0].parents[0].sha=prior;
   commits.push(sync);
@@ -480,13 +480,15 @@ function utcHistory({prior=previousMain,incoming=utcMain,linked=true,dirty=false
   const result=dirty?[...main]:[...main,delta];
   const trees={[prior]:[...markers,old],[squash]:before,[head]:before,[incoming]:main,[sync.sha]:result};
   const read=async(key,name)=>{
+    const tree=sync.commit.tree;
+    if(tree && key==='/git/commits/'+sync.sha)return {sha:sync.sha,tree};
     if(!key.startsWith('/git/trees/'))return h.read(key,name);
     const sha=key.split('/').at(-1).slice(0,40);
-    return {sha,truncated:false,tree:trees[sha]};
+    return {sha,truncated:false,tree:trees[tree?.sha===sha?sync.sha:sha]};
   };
   const done={...board[task],done:true,scope_open:false,scope:['src/**',utcPath]};
   const replay=()=>integrationHistory(final,{[task]:done},async()=>{},['scripts/ci/**'],read,read);
-  return {replay,old,next,main,result,sync,entry};
+  return {replay,old,next,main,result,sync,entry,routes};
 }
 
 test('#2221 sync admits the approved clock transition directly or through later main',async()=>{
@@ -518,4 +520,57 @@ test('#2221 sync pins both entries, the path and the complete direct merge',asyn
   const agent=utcHistory();
   agent.sync.commit.message='Agent: lemma-1';
   await assert.rejects(agent.replay(),/exact direct Agent/);
+});
+
+// Published commit metadata. The surrounding task, final PR and file entries
+// use the modeled UTC history above so this regression needs no Git checkout.
+function publishedSync(){
+  return {
+    sha:'64d623a2c307ef273f775ec7625d3e7aa6a31caa',
+    parents:[{sha:'feee9c4ac9d87dc098deb01dcdbb0712dad64c51'},{sha:'4ce1a3335896c4863ae735f156d2c78d6fe6827b'}],
+    commit:{
+      tree:{sha:'d7fbda8fbf92a671c83c56c00a86c8050189ac36'},
+      message:'Sync the approved retention and UTC fixture rules from main\n\n'+
+        'Brings #2221, #2227 and #2228 into integration/lemma so core task scope checks and planners can run on current rules.\n\n'+
+        'Agent: claude-C-core-sync-1',
+    },
+  };
+}
+
+test('replay accepts the published 64d623a2 sync with its original actor only',async()=>{
+  assert.deepEqual((await utcHistory({record:publishedSync()}).replay()).ids,['OS-L70']);
+  const other='9'.repeat(40);
+  for(const mutate of [
+    c=>c.sha=other,
+    c=>c.commit.tree.sha=other,
+    c=>delete c.commit.tree,
+    c=>c.parents[0].sha=other,
+    c=>c.parents[1].sha=other,
+    c=>c.parents.reverse(),
+    c=>c.commit.message='Agent: chat-912454#wnmf',
+    c=>c.commit.message+='\nAgent: claude-C-core-sync-1',
+    c=>c.commit.message=c.commit.message.replace('sync-1','sync-2'),
+    c=>c.commit.message='Co-Authored-By: GPT\n'+c.commit.message,
+  ]){
+    const record=publishedSync();
+    mutate(record);
+    await assert.rejects(utcHistory({record}).replay(),/exact direct Agent/);
+  }
+});
+
+test('the historical actor cannot authorize an alias, unapproved main, product edit or incomplete overlay',async()=>{
+  const replay=options=>utcHistory({record:publishedSync(),...options});
+  const alias=replay();
+  alias.routes['/pulls?state=closed&base=integration%2Flemma'].push({merge_commit_sha:alias.sync.sha,merged_at:time(25)});
+  await assert.rejects(alias.replay(),/no task alias/);
+  await assert.rejects(replay({linked:false}).replay(),/Cannot prove approved main ancestry/);
+  const product=replay();
+  product.main.push(product.entry('src/unrelated.ts'));
+  await assert.rejects(product.replay(),/Not an approved CI-only sync/);
+  const fixture=replay();
+  fixture.next.sha='8'.repeat(40);
+  await assert.rejects(fixture.replay(),/Not an approved CI-only sync/);
+  const wrongTree=replay();
+  wrongTree.result.pop();
+  await assert.rejects(wrongTree.replay(),/Main sync tree mismatch/);
 });
