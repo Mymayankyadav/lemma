@@ -33,7 +33,8 @@ async function build(names){
 const itemMigration='20261218022530_bug1812_item_fingerprints.sql';
 const identityMigration='20261218031239_n239_item_identity.sql';
 const hardeningMigration='20261223210301_n239_hardening.sql';
-const before=all.filter(n=>n<'20261218'),A=await build(before),B=await build(all.filter(n=>n!==itemMigration&&n!==identityMigration&&n!==hardeningMigration));
+const typedMigration='20261223210302_atlas_attempt_identity.sql';
+const before=all.filter(n=>n<'20261218'),A=await build(before),B=await build(all.filter(n=>n!==itemMigration&&n!==identityMigration&&n!==hardeningMigration&&n!==typedMigration));
 const call=async({q},payload)=>{await q('begin');try{const r=(await q('select public.save_progress($1,$2,$3,$4::jsonb) r',[owner,project,sess,JSON.stringify(payload)]))[0].r;
  const state={r,events:await q("select kind,body,outcome,hint_level from public.session_events order by id"),
   evidence:await q("select e.level,e.role,e.outcome,e.hint_level,e.novelty,e.kind,e.origin,e.confidence,c.slug,c.subject_id=$1 own_subject from public.evidence e left join public.concepts c on c.id=e.concept_id order by e.id",[subject]),
@@ -70,6 +71,16 @@ assert.deepEqual(originalAttempts.map(e=>e.item_id),[seeded.get(originalKey).id,
 await B.db.exec(await readFile(new URL(itemMigration,dir),'utf8'));
 await B.db.exec(await readFile(new URL(identityMigration,dir),'utf8'));
 await B.db.exec(await readFile(new URL(hardeningMigration,dir),'utf8'));
+// Keep the actual 210301 JavaScript and SQL stage observable before the
+// typed writer is replaced. These are canonical keys, not storage slots.
+for(const text of ['Is zero in [f(0),g(1)]?','Is zero in (f(0),g(1))?',
+ 'Is zero in [f(0),g(1))?','Is zero in (f(0),g(1)]?',
+ 'Find the determinant of [[62804,2],[17,26180]]']){
+ const [{fp}]=await B.q('select public.n239_item_identity($1) fp',[text]);
+ assert.match(fp,/^v4-[a-f0-9]{36}$/);
+ assert.equal(fp,await strongFingerprint(text),'historical 210301 JS and SQL agree for '+text);
+}
+await B.db.exec(await readFile(new URL(typedMigration,dir),'utf8'));
 assert.deepEqual(await itemHistory(B),legacyHistory,'applying the migration preserves the full item and evidence history');
 
 const events=[];
