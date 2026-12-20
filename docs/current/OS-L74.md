@@ -156,3 +156,17 @@ instead of one. The cancellation control passed. With the correction,
 `node_modules/.bin/vitest run --maxWorkers=1 tests/unit/workflows/os-l74-history.test.tsx tests/unit/workflows/os-l74-routines.test.ts`
 passed all 24 tests. The targeted strict TypeScript check passed.
 Browser and enrolled-device checks remain separate.
+
+## Pausing and resuming a selected run
+
+Owner pause and resume each advance the run version. When the next event
+restores the same node and state, the recorder consumes both versions
+without treating the restored checkpoint as another action. Repeated
+worker actions on the same node still count separately.
+
+On `2db22403`, pausing and resuming twice at one wait produced two extra
+waits. With the correction, the targeted regression in
+`tests/unit/workflows/os-l74-routines.test.ts` passed. It checks zero
+actions for both control pairs, one transform after a fresh event and
+a second transform only when another version arrives. The targeted
+strict TypeScript check passed.

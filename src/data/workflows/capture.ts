@@ -44,6 +44,8 @@ export async function beginCapture(store: HistoryBackend, selected: WorkflowRunV
   let stopAt = recorder.deadline
   function endWindow() { stopAt = Math.min(stopAt, Date.now()) }
   let version = baseline.version
+  let checkpointNode = baseline.node_id, checkpointState = baseline.state
+  let paused = false
   let closed = false
   function discard() { closed = true; recorder.discard() }
   async function update() {
@@ -56,8 +58,18 @@ export async function beginCapture(store: HistoryBackend, selected: WorkflowRunV
         if (event.version <= version) continue
         if (event.version !== version + 1) throw new Error('Missing history.')
         version = event.version
-        if (Date.parse(event.at) > stopAt) continue
-        if (['paused','stopped','expired','failed','needs_reconciliation'].includes(event.state)) continue
+        // Owner controls advance the version but restore the same checkpoint.
+        // Consume only an adjacent pause/restore pair, never repeated worker steps.
+        if (event.state === 'paused') {
+          paused = event.node_id === checkpointNode
+          continue
+        }
+        const resumed = paused && event.node_id === checkpointNode && event.state === checkpointState
+        paused = false
+        checkpointNode = event.node_id
+        checkpointState = event.state
+        if (resumed || Date.parse(event.at) > stopAt) continue
+        if (['stopped','expired','failed','needs_reconciliation'].includes(event.state)) continue
         // The projection omits an event version on receipts. An old receipt
         // for the same step cannot establish evidence for this occurrence.
         const evidence = !['pending','needs_owner'].includes(event.state)

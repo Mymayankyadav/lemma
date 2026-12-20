@@ -98,6 +98,27 @@ describe('selected history', () => {
     expect(capture.finish()).toMatchObject([{kind:'transform'}])
     capture.discard()
   })
+  it('consumes adjacent owner pause and resume versions without recording the restored checkpoint',async () => {
+    const f = fixture()
+    const baseline = {...projection(1),state:'waiting' as const,node_id:wait.node_id}
+    f.update(baseline)
+    const capture = await beginCapture(f.backend,baseline)
+    const at = new Date().toISOString()
+    const controls = (['paused','waiting','paused','waiting'] as const).map((state,i) =>
+      ({version:i+2,state,node_id:wait.node_id,at}))
+    f.update({version:5,events:controls})
+    expect(await capture.update()).toEqual({count:0,done:false})
+    expect(sessionStorage.length).toBe(0)
+    const next = {version:6,state:'running' as const,node_id:transform.node_id,at}
+    f.update({version:6,state:next.state,node_id:next.node_id,events:[...controls,next]})
+    expect((await capture.update()).count).toBe(1)
+    expect((await capture.update()).count).toBe(1)
+    // Two actual executions on the same node are still two actions.
+    f.update({version:7,events:[...controls,next,{...next,version:7}]})
+    expect((await capture.update()).count).toBe(2)
+    expect(capture.finish()).toMatchObject([{kind:'transform'},{kind:'transform'}])
+    capture.discard()
+  })
   it('baselines at opt-in, skips previous history, and marks missing evidence uncertain', async () => {
     const f = fixture()
     f.update({version:2})
