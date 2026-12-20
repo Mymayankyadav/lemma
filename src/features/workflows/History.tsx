@@ -60,13 +60,22 @@ export function History({task, convert, backend = workflowStore}: {
     finally { if (ticket === request.current) wait(false) }
   }
   const pending = useRef<ReturnType<Recorder['update']> | undefined>(undefined)
+  const stopping = useRef(false)
   async function sample(writer: Recorder, finish = false) {
-    if (finish) { writer.endWindow(); wait(true) }
+    if (active.current !== writer || stopping.current || (pending.current && !finish)) return
+    if (finish) { stopping.current = true; writer.endWindow(); wait(true) }
     try {
-      const reading = pending.current ??= writer.update()
-      const status = await reading
-      if (active.current !== writer) return
+      // A poll may have captured its snapshot before Stop. Drain it first,
+      // then read once more with the cutoff frozen and the version advanced.
+      if (pending.current) {
+        await pending.current
+        if (active.current !== writer) return
+      }
+      pending.current = writer.update()
+      const status = await pending.current
+      if (active.current !== writer || (stopping.current && !finish)) return
       if (status.done || finish) {
+        stopping.current = true
         review(writer.finish())
         say('Recording ended.')
         wait(false)
@@ -76,6 +85,7 @@ export function History({task, convert, backend = workflowStore}: {
   }
   useEffect(() => {
     pending.current = undefined
+    stopping.current = !!trace
     if (!recorder) return
     const timer = setInterval(() => {
       if (!trace) void sample(recorder)

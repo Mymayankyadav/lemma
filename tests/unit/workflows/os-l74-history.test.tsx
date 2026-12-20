@@ -59,6 +59,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(async () => root.unmount())
+  vi.useRealTimers()
   container.remove()
   publishAuth(null)
   history.replaceState(null,'','/')
@@ -117,6 +118,52 @@ async function convert() {
   expect(draftStore().list()[0].plan.plan_id).toBe('Review_inputs')
   expect(JSON.stringify(localStorage)).not.toMatch(/fixture-task|Original|fixture-session|20000000|uncertain/)
 }
+
+async function stopDuringPoll() {
+  vi.useFakeTimers()
+  await mount()
+  await click('Create from history')
+  await set('Session to record',run)
+  await click('Record selected session')
+  const snapshot = live
+  let release!: () => void
+  const delayed = new Promise(resolve => { release = () => resolve({data:[snapshot]}) })
+  rpc.mockImplementationOnce(() => delayed)
+  await act(async () => { vi.advanceTimersByTime(4_000) })
+  expect(rpc.mock.calls.at(-1)?.[0]).toBe('workflow_run_views')
+  const at = Date.now()
+  vi.setSystemTime(at + 2)
+  await click('Stop recording')
+  vi.setSystemTime(at + 4)
+  live = {...live,version:2,events:[
+    {node_id:transform.node_id,version:1,state:'running',at:new Date(at + 1).toISOString()},
+    {node_id:wait.node_id,version:2,state:'running',at:new Date(at + 3).toISOString()},
+  ]}
+  return release
+}
+
+it('preserves the final eligible action on Stop during a poll and excludes later events',async () => {
+  const release = await stopDuringPoll()
+  await act(async () => { release() })
+  expect(container.textContent).toContain('Trim actions')
+  expect(container.querySelectorAll('input[type=checkbox]')).toHaveLength(1)
+  await click('Propose routine')
+  expect(container.textContent).toContain('Replace value at action 1')
+})
+
+it('cancels a pending Stop without writing into a new recording',async () => {
+  const release = await stopDuringPoll()
+  await click('Cancel recording')
+  await click('Create from history')
+  await set('Session to record',run)
+  await click('Record selected session')
+  const calls = rpc.mock.calls.length
+  await act(async () => { release() })
+  expect(rpc.mock.calls).toHaveLength(calls)
+  expect(container.textContent).toContain('Recording · 0 actions')
+  expect(container.textContent).not.toContain('Trim actions')
+  expect(sessionStorage.length).toBe(0)
+})
 
 it('trims a selected window and removes all trace data on cancellation and explicit discard',async () => {
   await mount()

@@ -141,3 +141,18 @@ The final merge combines the tested phone implementation `4530e5fa480a43154aaf33
 with the editor `84dbe0c4ee3ed26b65380d19c443d8ebdd328915`.
 The final merge changed only the inherited task records and this note.
 The source, tests and all other tracked files match the three verified rounds.
+
+## Finishing a recording
+
+Stop freezes the cutoff before waiting for a poll already in progress.
+The recorder then reads the selected run once more, skipping versions it
+already saw. Actions after Stop stay outside the trace. At the 15-minute
+limit a delayed snapshot can still contribute an eligible action that
+occurred before expiry. Direct recording ends at the original deadline.
+Cancellation prevents a pending response from changing a later recording.
+
+On `2e944a24` the new Stop and expiry cases both returned zero actions
+instead of one. The cancellation control passed. With the correction,
+`node_modules/.bin/vitest run --maxWorkers=1 tests/unit/workflows/os-l74-history.test.tsx tests/unit/workflows/os-l74-routines.test.ts`
+passed all 24 tests. The targeted strict TypeScript check passed.
+Browser and enrolled-device checks remain separate.

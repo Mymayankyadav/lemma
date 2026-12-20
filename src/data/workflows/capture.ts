@@ -1,7 +1,7 @@
 import {authGeneration, authOwner} from '../authBoundary'
 import {isFlagOn} from '../../flags'
 import {validatePlan, type PlanRevision} from '../../workflows/plan'
-import {maxActions, recordWindow, windowMs} from '../../workflows/routines/trace'
+import {maxActions, recordWindow} from '../../workflows/routines/trace'
 import {workflowStore, type WorkflowRunView} from './index'
 
 export type HistoryBackend = Pick<ReturnType<typeof workflowStore>, 'read' | 'runs'>
@@ -41,13 +41,15 @@ export async function beginCapture(store: HistoryBackend, selected: WorkflowRunV
   const baseline = await read()
   if (!available(baseline) || baseline.version < selected.version) throw new Error('Run no longer active.')
   const recorder = recordWindow(owner, run_id, plan, current)
-  let stopAt = Date.now() + windowMs
+  let stopAt = recorder.deadline
   function endWindow() { stopAt = Math.min(stopAt, Date.now()) }
   let version = baseline.version
   let closed = false
   function discard() { closed = true; recorder.discard() }
   async function update() {
     try {
+      // Only a read started at or after the cutoff covers the end of the window.
+      const finalSample = Date.now() >= stopAt
       const row = await read()
       if (closed || version > row.version) throw new Error('Recording closed.')
       for (const event of row.events) {
@@ -59,11 +61,11 @@ export async function beginCapture(store: HistoryBackend, selected: WorkflowRunV
         // The projection omits an event version on receipts. An old receipt
         // for the same step cannot establish evidence for this occurrence.
         const evidence = !['pending','needs_owner'].includes(event.state)
-        recorder.append({owner: owner!, session: run_id, node: event.node_id, at: Date.parse(event.at),
+        recorder.appendSnapshot({owner: owner!, session: run_id, node: event.node_id, at: Date.parse(event.at),
           scope: 'personal', secret: false, related: true, evidence})
       }
       if (version !== row.version) throw new Error('Missing history.')
-      return {count: recorder.count(), done: !available(row) || Date.now() >= stopAt || recorder.count() >= maxActions}
+      return {count: recorder.count(), done: !available(row) || finalSample || recorder.count() >= maxActions}
     } catch { discard(); throw new Error('Recording cannot continue.') }
   }
   async function verify() {

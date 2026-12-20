@@ -72,13 +72,15 @@ export function recordWindow(owner: string, session: string, plan: PlanRevision,
     state = 'discarded'
     try { storage.removeItem(key) } catch { /* Drop the memory copy even if storage has been disabled. */ }
   }
-  function append(event: Event) {
+  function record(event: Event, snapshot: boolean) {
     const time = now()
     if (!current()) { discard(); return false }
-    if (state !== 'active' || time < last || time >= stop || trace.length >= maxActions ||
+    // A validated run snapshot may arrive after expiry. Its events must still
+    // have occurred inside the original window. Live writers close on time.
+    if (state !== 'active' || time < last || (!snapshot && time >= stop) || trace.length >= maxActions ||
         event.owner !== owner || event.session !== session || event.related !== true ||
         event.scope !== 'personal' || event.secret !== false || !Number.isSafeInteger(event.at) ||
-        event.at < last || event.at > time) return false
+        event.at < last || event.at >= stop || event.at > time) return false
     const index = nodes.findIndex(node => node.node_id === event.node)
     if (index < 0) return false
     const node = nodes[index]
@@ -97,7 +99,11 @@ export function recordWindow(owner: string, session: string, plan: PlanRevision,
     state = 'closed'
     return trace.slice()
   }
-  return {append, finish, discard, count: () => trace.length}
+  return {
+    append: (event: Event) => record(event, false),
+    appendSnapshot: (event: Event) => record(event, true),
+    deadline: stop, finish, discard, count: () => trace.length,
+  }
 }
 
 export type Group = {index: number; width: number; count: number}

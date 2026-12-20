@@ -50,6 +50,7 @@ beforeEach(() => {
   sessionStorage.clear()
 })
 afterEach(() => {
+  vi.useRealTimers()
   publishAuth(null)
   sessionStorage.clear()
   history.replaceState(null,'','/')
@@ -80,6 +81,22 @@ describe('selected history', () => {
     writer.discard()
     expect(writer.append(event)).toBe(false)
     expect(sessionStorage.length).toBe(0)
+  })
+  it('preserves the final eligible action at expiry without extending the recording window',async () => {
+    vi.useFakeTimers({toFake:['Date']})
+    const f = fixture()
+    const capture = await beginCapture(f.backend,projection())
+    const cutoff = Date.now() + windowMs
+    vi.setSystemTime(cutoff)
+    capture.endWindow()
+    vi.setSystemTime(cutoff + 2)
+    f.update({version:2,events:[
+      {version:1,node_id:transform.node_id,state:'running',at:new Date(cutoff - 1).toISOString()},
+      {version:2,node_id:wait.node_id,state:'running',at:new Date(cutoff + 1).toISOString()},
+    ]})
+    expect(await capture.update()).toEqual({count:1,done:true})
+    expect(capture.finish()).toMatchObject([{kind:'transform'}])
+    capture.discard()
   })
   it('baselines at opt-in, skips previous history, and marks missing evidence uncertain', async () => {
     const f = fixture()
