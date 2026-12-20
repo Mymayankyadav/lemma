@@ -9,7 +9,6 @@ import {
 } from '../../../data/reader';
 import {parseReaderDocument, parseReaderPdf, type ReaderDocument} from '../../../reader/doc';
 import type {OutlineItem, IngestedPage} from '../../../pdf/parse';
-import {indexedText, texPreamble} from '../library/structure';
 import {cleanTex} from '../../../reader/doc/latex-syntax';
 import {sourceHash} from '../../../../supabase/functions/reader-import/source';
 import {MAX_SOURCE_FILE_BYTES, textKind} from '../../../pdf/validate';
@@ -177,6 +176,7 @@ async function attachedTex(id: string, source: SourceFile, identity: ReturnType<
   const verified = source.storage_path === `${identity.owner}/${id}.pdf` && source.status === 'ready' &&
     source.bytes === blob.size && source.sha256 === await sourceHash(file);
   if (verified && !indexed.legacyTexIndex) return parseReaderDocument(file);
+  const {indexedText, texPreamble} = await import('../library/structure');
   let body = await indexedText(indexed, null, 'tex', 'reader');
   if (verified && indexed.legacyTexIndex) {
     const preamble = texPreamble(await file.text());
@@ -245,6 +245,7 @@ async function getDocument(book: LiveReadingBook, owner: string): Promise<{
       ? headings.some(heading => /^\\(?:chapter|section)\b/.test(heading))
       : pages.some(page => /^\s*\\(?:documentclass|chapter|section|subsection|begin\s*\{(?:document|theorem|proof|equation|align)\})/m.test(page.body));
     const kind = textKind({name: book.source.filename ?? '', type: ''}) ?? (tex ? 'tex' : 'md');
+    const {indexedText} = await import('../library/structure');
     const body = await indexedText({
       pages, pageCount: book.pageCount ?? pages.length, outline: book.source.outline ?? [], hasText: book.source.has_text,
       transcribedPages: pages.filter(page => page.transcribed_at).map(page => page.page),
