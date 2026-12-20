@@ -4,6 +4,7 @@ import {authGeneration,publishAuth} from '../../../src/data/authBoundary'
 import {openLiveManualTutor} from '../../../src/data/tutor/live-manual'
 import type {TutorThreadView} from '../../../src/data/tutor/manual-api'
 import {imageReference} from '../../../supabase/functions/_shared/tutor-answer'
+import {cleanSubmittedInk,confirmedInkAnswers,emptyInk,queuedInkConfirmed} from '../../../src/data/tutor/ink-storage'
 
 const rpc=vi.hoisted(()=>vi.fn())
 vi.mock('../../../src/data/live/client',()=>({liveClient:()=>({rpc})}))
@@ -18,7 +19,168 @@ const noNetwork={data:null,error:{code:'',message:'Failed to fetch'},status:0}
 beforeEach(()=>{localStorage.clear();publishAuth(null);publishAuth({id:'owner'});rpc.mockReset()})
 afterEach(()=>vi.unstubAllGlobals())
 
+function limitStorageAfterSend(){
+ const storage=localStorage
+ const used=()=>Object.keys(storage).reduce((sum,key)=>sum+key.length+(storage.getItem(key)?.length??0),0)
+ let limit=Infinity
+ vi.stubGlobal('localStorage',new Proxy(storage,{
+  get(target,key){
+   if(key==='setItem')return (name:string,value:string)=>{
+    const prior=target.getItem(name)
+    if(used()+value.length+(prior===null?name.length:-prior.length)>limit)
+     throw new DOMException('Origin quota reached','QuotaExceededError')
+    target.setItem(name,value)
+   }
+   const value=Reflect.get(target,key,target)
+   return typeof value==='function'?value.bind(target):value
+  },
+ }))
+ return {fill(){limit=used()},release(){limit=Infinity}}
+}
+
+describe('BUG2103 confirmed photo storage',()=>{
+ const id='12345678-0123-4123-8123-123456789abc',operationId='photo-operation'
+ const source={kind:'source' as const,refId:'book',page:2,version:'7',excerpt:'A passage'}
+ const answer={question:'Photograph '+imageReference(id),selectedContext:[source],
+  localExcerpt:{kind:'local-excerpt' as const,text:'Local excerpt'},
+  attachments:[{id,kind:'photo' as const,mimeType:'image/png' as const}]}
+ it.each([false,true])('retires accepted photos before two reopenings and allows a new answer (full: %s)',async full=>{
+  const quota=limitStorageAfterSend()
+  rpc.mockImplementation(async(name,args)=>{
+   if(name==='tutor_thread_state')return ok(thread(1))
+   if(full&&args.p_command.operationId===operationId)quota.fill()
+   return ok({operationId:args.p_command.operationId,status:'submitted',turnId:'confirmed'})
+  })
+  const sender=open()
+  await expect(sender.submit(operationId,answer,0)).resolves.toEqual({kind:'submitted'})
+  sender.close()
+  for(let i=0;i<2;i++){
+   const next=open()
+   const state=await next.resume(undefined,true)
+   expect(state.outbox).toEqual([])
+   expect(state.reconciled).toEqual([])
+   next.close()
+  }
+  expect(rpc.mock.calls.filter(([,args])=>args.p_command?.operationId===operationId)).toHaveLength(1)
+  quota.release()
+  const later=open()
+  await expect(later.submit('distinct',{question:'Another answer',selectedContext:[]},1)).resolves.toEqual({kind:'submitted'})
+  later.close()
+ })
+ it('keeps only the matching image receipt until cleanup, without retiring an unconfirmed command',async()=>{
+  const quota=limitStorageAfterSend()
+  const pending='lemma.tutor.pending.v1:'+JSON.stringify(['owner','path','cp'])+':'+operationId
+  rpc.mockImplementationOnce(async()=>{
+   quota.fill()
+   return ok({operationId:'different',status:'submitted'})
+  })
+  const sender=open()
+  await expect(sender.submit(operationId,answer,0)).rejects.toThrow('Unconfirmed tutor response')
+  sender.acknowledgeImages!(operationId)
+  expect(JSON.parse(localStorage.getItem(pending)!)).toMatchObject({operation:'start',operationId})
+  rpc.mockImplementation(async name=>ok(name==='tutor_thread_state'?thread(1):{operationId,status:'submitted'}))
+  expect((await sender.resume(undefined,true)).reconciled).toContainEqual(expect.objectContaining({operationId}))
+  sender.close()
+  const next=open()
+  next.acknowledgeImages!('different')
+  const state=await next.resume(undefined,true)
+  expect(state.imageReceipts).toEqual([{operation:'start',operationId,status:'submitted',text:answer.question,
+   source,localExcerpt:answer.localExcerpt.text,attachments:answer.attachments}])
+  expect(state.outbox).toEqual([])
+  expect(state.reconciled).toEqual([])
+  next.acknowledgeImages!(operationId)
+  expect((await next.resume()).imageReceipts).toEqual([])
+  expect(localStorage.getItem(pending)).toBeNull()
+  next.close()
+ })
+ it('does not erase a peer’s promoted receipt on a late rejection of the old request',async()=>{
+  const quota=limitStorageAfterSend()
+  let release!:()=>void
+  const waiting=new Promise<void>(resolve=>{release=resolve})
+  rpc.mockImplementationOnce(async()=>{
+   await waiting
+   return {data:null,error:{code:'40001',message:'stale'}}
+  }).mockImplementation(async name=>{
+   if(name==='tutor_thread_state')return ok(thread(1))
+   quota.fill()
+   return ok({operationId,status:'submitted'})
+  })
+  const sender=open(),peer=open()
+  const response=sender.submit(operationId,answer,0)
+  expect((await peer.resume(undefined,true)).imageReceipts).toHaveLength(1)
+  release()
+  await expect(response).rejects.toThrow('turn changed')
+  expect((await peer.resume()).imageReceipts).toContainEqual(expect.objectContaining({operationId}))
+  sender.close()
+  peer.close()
+ })
+})
+
 describe('live tutor persistence',()=>{
+ it.each([false,true])('BUG2103 preserves submitted context through image reconciliation and reopen (connector: %s)',async connector=>{
+  const id='12345678-0123-4123-8123-123456789abc',operationId='image-with-context',turnId='confirmed-context-turn';
+  const source={kind:'source' as const,refId:'book',page:2,version:'7',excerpt:'The linked source passage'};
+  const localExcerpt={kind:'local-excerpt' as const,text:'The selected local note'};
+  const answer={question:'Proof '+imageReference(id),selectedContext:[source],localExcerpt,
+   attachments:[{id,kind:'photo' as const,mimeType:'image/png' as const}]};
+  rpc.mockResolvedValueOnce(noNetwork);
+  const sender=open();
+  await expect(connector?sender.submitToConnector!(operationId,answer,0,'https://example.invalid'):sender.submit(operationId,answer,0)).rejects.toThrow('confirm');
+  sender.close();
+  rpc.mockImplementation(async(name,args)=>ok(name==='tutor_thread_state'?thread(1):
+   {operationId:args.p_command.operationId,status:'submitted',turnId,version:1}));
+  const expected={operationId,status:'submitted',text:answer.question,source,localExcerpt:localExcerpt.text,
+   ...(connector?{turnId}:{})};
+  const receiver=open();
+  expect((await receiver.resume(undefined,true)).reconciled).toContainEqual(expect.objectContaining(expected));
+  receiver.close();
+  const reopened=open();
+  expect(reopened.readSaved?.()?.imageReceipts).toContainEqual(expect.objectContaining(expected));
+  const refreshed=await reopened.resume();
+  expect(refreshed.imageReceipts).toContainEqual(expect.objectContaining(expected));
+  expect(refreshed.reconciled).toEqual([]);
+  reopened.close();
+ });
+ it('BUG2103 keeps online history readable when receipt enumeration is unavailable',async()=>{
+  const storage=localStorage;
+  vi.stubGlobal('localStorage',new Proxy(storage,{
+   ownKeys(){throw new DOMException('Denied','SecurityError');},
+   get(target,key){const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;},
+  }));
+  rpc.mockResolvedValue(ok(thread(2)));
+  expect((await open().resume()).head.lastSequence).toBe(2);
+ });
+ it.each([false,true])('BUG2103 keeps image confirmation across a close before cleanup (exam: %s)',async exam=>{
+  const id='12345678-0123-4123-8123-123456789abc',operationId='confirmed-image-operation';
+  const answer={question:'Proof '+imageReference(id),selectedContext:[],attachments:[{id,kind:'photo' as const,mimeType:'image/png' as const}]};
+  const scope={ownerId:'owner',generation:authGeneration(),pathId:'path',checkpointId:'cp',...(exam?{sittingId:'sitting'}:{})};
+  const queued={...emptyInk,inlineImages:true as const,queuedText:answer.question,queuedSubmissionId:operationId,
+   photos:[{id,kind:'photo' as const,mimeType:'image/png' as const,blob:new Blob(['proof'],{type:'image/png'})}]};
+  const saved={...thread(1),turns:[{...thread(1).turns[0],snapshot:answer}]};
+  rpc.mockImplementation(async(name,args)=>ok(name.endsWith('tutor_thread_state')?saved:{operationId:args.p_command.operationId,status:'submitted',turnId:'t1'}));
+  const sender=openLiveManualTutor(scope);
+  await sender.submit(operationId,answer,0);sender.close();
+  expect(localStorage.getItem('lemma.tutor.pending.v1:'+JSON.stringify(['owner','path','cp'])+':'+operationId)).toBeNull();
+  // The transcript deliberately has no operation ID. A second close models a
+  // failed IndexedDB cleanup after the server/outbox receipt already committed.
+  for(let reopen=0;reopen<2;reopen++){
+   const receiver=openLiveManualTutor(scope),received=await receiver.resume(undefined,true);
+   expect(received.imageReceipts).toContainEqual(expect.objectContaining({operationId,status:'submitted',text:answer.question}));
+   expect(queuedInkConfirmed(queued,received)).toBe(true);
+   const later={...queued,queuedSubmissionId:'identical-later-operation'};
+   expect(queuedInkConfirmed(later,received)).toBe(false);
+   expect(cleanSubmittedInk(scope,later,confirmedInkAnswers(received)).queuedText).toBe(answer.question);
+   if(reopen===1){
+    expect(cleanSubmittedInk(scope,queued,confirmedInkAnswers(received))).toMatchObject({queuedText:undefined,queuedSubmissionId:undefined,photos:[]});
+    receiver.acknowledgeImages!(operationId);
+    const cleaned=await receiver.resume();
+    expect(cleaned.imageReceipts).toEqual([]);
+    expect(cleaned.reconciled).toEqual([]);
+   }
+   receiver.close();
+  }
+  expect(rpc.mock.calls.filter(([,args])=>args.p_command?.operation==='start')).toHaveLength(1);
+ });
  it('opens the last confirmed conversation immediately with writes disabled and fences account changes',async()=>{
   rpc.mockResolvedValue(ok(thread(2)))
   await open().resume()

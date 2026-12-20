@@ -118,10 +118,10 @@ export default function V6Header({pathname}:{pathname:string}){
     onClick={()=>{if(window.history.length>1)navigate(-1);else navigate('/');}}>
     <ArrowLeft size={22} aria-hidden="true"/>
    </button>}
-   {subtitle?<div className="lg-heading min-w-0 flex-1">
+   <div className="lg-heading min-w-0 flex-1">
     <h1 title={title}>{title}</h1>
-    <p data-v6-header-subtitle="" className="text-label text-ink-2">{subtitle}</p>
-   </div>:<h1 title={title}>{title}</h1>}
+    {subtitle&&<p data-v6-header-subtitle="" className="text-label text-ink-2">{subtitle}</p>}
+   </div>
    {cluster}
   </div>
   {extras}

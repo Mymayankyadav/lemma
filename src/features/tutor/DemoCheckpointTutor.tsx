@@ -10,7 +10,7 @@ import {useTutorInk} from './TutorInk';
 import {TutorAnswer,tutorAnswerText} from './TutorAnswer';
 import {referencedImageIds, type TutorAcceptedSpan} from '../../../supabase/functions/_shared/tutor-answer';
 import {rasterizeInk} from '../../ui/v7/ink/images';
-import {assertTutorInkScope,cleanSubmittedInk,emptyInk,inkIssueText,localTutorAnswer,readInkDraft,remapTutorImageReferences,submitTutorImages,tutorInkIssue,updateInkDraft,visibleInkDraft,type InkDraft,type TutorInkScope} from '../../data/tutor/ink-storage';
+import {assertTutorInkScope,cleanSubmittedInk,confirmedInkAnswers,emptyInk,inkIssueText,localTutorAnswer,queuedInkConfirmed,readInkDraft,remapTutorImageReferences,submitTutorImages,tutorInkIssue,updateInkDraft,visibleInkDraft,type InkDraft,type TutorInkScope} from '../../data/tutor/ink-storage';
 import {IMAGE_ONLY_ANSWER,removeTutorImageReferences,TutorImageUnavailableError,type TutorImageDraft} from '../../data/tutor/attachment-types';
 import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
 import {Link} from 'react-router'
@@ -21,7 +21,7 @@ import {tutorMessageKey,withTutorMessageDeletions,type ManualTutor,type SavedTut
 import {getDemoProfile,getMode} from '../../data/mode'
 import {addLocalTutorExcerpt,LOCAL_TUTOR_EXCERPT_LIMIT,previewLocalTutorExcerpt} from '../../data/tutor/local-excerpt'
 import {openDemoManualTutor} from '../../data/tutor/demo-manual'
-import {canApplyTutorDraftWrite,holdTutorDraftImages,readTutorDraft,recoverTutorDraftWrite,rememberTutorDraftWrite,removeConfirmedTutorDraftWrites,removeTutorDraftIf,retireClosedTutorImageHolds,subscribeTutorLocalCleanup,tutorLocalScopeActive,tutorOwnerDeleted,tutorStorageOwner,withTutorDraftLock,writeTutorLocal} from '../../data/tutor/local-storage'
+import {canApplyTutorDraftWrite,holdTutorDraftImages,readTutorDraft,recoverTutorDraftWrite,rememberTutorDraftWrite,removeConfirmedTutorDraftWrites,removeTutorDraftIf,retainConflictingDraftWrites,retireClosedTutorImageHolds,subscribeTutorLocalCleanup,tutorLocalScopeActive,tutorOwnerDeleted,tutorStorageOwner,withTutorDraftLock,writeTutorLocal} from '../../data/tutor/local-storage'
 import {isFlagOn} from '../../flags'
 import {Button,IconButton,Sheet} from '../../ui/v7/components'
 import {SquarePlus} from 'lucide-react'
@@ -71,7 +71,7 @@ function finishSubmission(id:string):boolean {
   }catch{return startedHere}
 }
 
-function useDraft(key:string,live=false,authorship=false,imageScope?:TutorInkScope,restoreInk=false) {
+export function useDraft(key:string,live=false,authorship=false,imageScope?:TutorInkScope,restoreInk=false) {
   const storage=()=>live?localStorage:sessionStorage
   const readStored=()=>live?readTutorDraft(key):storage().getItem(key)
   const captured=useRef({key,ownerId:live?tutorStorageOwner(key):null,generation:authGeneration()}).current
@@ -129,7 +129,7 @@ function useDraft(key:string,live=false,authorship=false,imageScope?:TutorInkSco
     if(preserve)protect()
     const save=()=>{
       if(!active())return false
-      if(live&&baseline&&!canApplyTutorDraftWrite(storage().getItem(key),expected(),value))return false
+      if(live&&(baseline||journalKey)&&!canApplyTutorDraftWrite(storage().getItem(key),expected(),value,journalKey))return false
       if (value&&live)writeTutorLocal(localScope,key,value)
       else if (value) storage().setItem(key,value)
       else storage().removeItem(key)
@@ -234,6 +234,7 @@ function useDraft(key:string,live=false,authorship=false,imageScope?:TutorInkSco
       const raw=storage().getItem(key)
       // A confirmed pending edit can retire the stored draft that it continued in this tab.
       if(raw!==null&&(matchesExpected(unpack(raw))||(raw===lastSaved.current&&raw===submittedPending?.baseline.value))){
+        if(live)retainConflictingDraftWrites(localScope,key,raw)
         storage().removeItem(key)
         lastSaved.current=null
       }
@@ -313,9 +314,13 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   const question=useDraft(draftKey+':question',live,true,inkScope,scratchEnabled), context=useDraft(draftKey+':context',live)
   const ink=useTutorInk(inkScope,scratchEnabled,{keep:question.retainImages,visible:question.visibleInk});
   useLayoutEffect(()=>{if(ink.ready)question.finishRestoringImages(ink.draft)},[ink.ready,ink.draft])
-  async function cleanupSubmittedInk(snapshots:readonly TutorComposerDraft[]) {
+  async function cleanupSubmittedInk(snapshots:Parameters<typeof cleanSubmittedInk>[2]) {
     if(live)await retireClosedTutorImageHolds(draftKey+':question').catch(()=>{})
-    return ink.update(current=>cleanSubmittedInk(inkScope,current,snapshots,referencedImageIds(question.readPending()??'')),{latestStored:true});
+    const stored=await ink.update(current=>cleanSubmittedInk(inkScope,current,snapshots,referencedImageIds(question.readPending()??'')),{latestStored:true});
+    // A peer can add a legacy image while this delivery is in flight. If that
+    // prevents exact cleanup, keep its receipt so the old queue cannot resend.
+    const queued=stored.queuedSubmissionId;
+    for(const answer of snapshots??[])if(answer.operationId&&answer.operationId!==queued)session?.api.acknowledgeImages?.(answer.operationId);
   }
   const followupDraft=useDraft(draftKey+':followup',live)
   function editQuestion(text:string,spans?:readonly TutorAcceptedSpan[],persistImmediately=false) {
@@ -468,7 +473,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   const activeApi=session?.api
   async function clearReconciledStart(item:{operationId:string;text:string;acceptedSpans?:readonly TutorAcceptedSpan[];localExcerpt?:string;source?:TutorContextSelection;attachments?:readonly {id:string}[]}) {
     const keepEditor=live&&!finishSubmission(item.operationId)
-    let answer={question:item.text,acceptedSpans:item.acceptedSpans,attachments:item.attachments}
+    let answer={operationId:item.operationId,question:item.text,acceptedSpans:item.acceptedSpans,attachments:item.attachments}
     if(live&&item.attachments?.length){
       // The receipt may arrive before the composer finishes restoring IndexedDB.
       // Read the durable aliases, rather than relying on the current React view.
@@ -479,6 +484,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       item.localExcerpt&&attachedLocal.clearIfUnchanged(item.localExcerpt,undefined,{keepEditor}),
       item.source&&sourceDraft.clearIfUnchanged(JSON.stringify(item.source),undefined,{keepEditor}),
     ])
+    if(item.attachments?.length)await cleanupSubmittedInk([answer]).catch(()=>{})
   }
   const processed=useRef<TutorThreadView|undefined>(undefined)
   useEffect(()=>{
@@ -500,7 +506,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   useEffect(()=>{setGrant(undefined)},[pendingId])
   useEffect(()=>{
     if(!scratchEnabled||!ink.ready||!session)return;
-    const submitted=session.thread.turns.map(turn=>turn.snapshot).filter(snapshot=>snapshot.attachments?.length);
+    const submitted=confirmedInkAnswers(session.thread,inkScope);
     if(submitted.length)void cleanupSubmittedInk(submitted).catch(()=>{});
   },[scratchEnabled,session,ink.ready,ink.draft]);
   useEffect(()=>{
@@ -531,13 +537,14 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     const hasImages=Boolean(inline?ids.length:inkDraft.strokes.length||inkDraft.photos.length);
     if((session?.thread.offline||session?.thread.head.pendingTurnId)&&hasImages&&!readOnly&&!busy&&!options.keepDraft) {
       setBusy(true);setQueueSaving(true);setError('');
+      const queuedSubmissionId=crypto.randomUUID();
       try {
-        await ink.update(current=>current===inkDraft?{...current,queuedText:text,queuedAcceptedSpans:options.acceptedSpans}:current);
-        if(ink.snapshot().draft.queuedText!==text)throw new Error('The answer changed before it could be queued.');
+        await ink.update(current=>current===inkDraft?{...current,queuedText:text,queuedAcceptedSpans:options.acceptedSpans,queuedSubmissionId}:current);
+        if(ink.snapshot().draft.queuedSubmissionId!==queuedSubmissionId)throw new Error('The answer changed before it could be queued.');
       } catch {
         if(text!==question.text)question.change(text,false,options.acceptedSpans);
         setError('Could not queue this answer. Your answer and images are still here.');
-        await ink.update(current=>current.queuedText===text?{...current,queuedText:undefined,queuedAcceptedSpans:undefined}:current).catch(()=>{});
+        await ink.update(current=>current.queuedSubmissionId===queuedSubmissionId?{...current,queuedText:undefined,queuedAcceptedSpans:undefined,queuedSubmissionId:undefined}:current).catch(()=>{});
       } finally {setQueueSaving(false);setBusy(false);}
       return;
     }
@@ -600,6 +607,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
           ...(!scope.sittingId && !options.keepDraft && attachedSource?[attachedSource]:[])],
       }
       let id:string|undefined
+      let queuedSubmissionId=inkDraft.queuedSubmissionId
       const sequence=session.thread.head.lastSequence
       const result=await submitTutorImages(ownerId??'',images,ink.snapshot().draft.uploadAliases??{},assertCurrent,
         aliases=>ink.update(current=>{
@@ -610,6 +618,14 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
         async (uploaded,ids)=>{
           const wireDraft={...draft,question:remapTutorImageReferences(draft.question,ids),...(uploaded.length&&{attachments:uploaded})}
           const operationId=crypto.randomUUID();id=operationId
+          if(inkDraft.queuedText!==undefined&&!options.keepDraft){
+            await ink.update(current=>{
+              if(current.queuedText!==inkDraft.queuedText||current.queuedSubmissionId!==queuedSubmissionId)
+                throw new Error('The queued answer changed before it could be sent.');
+              return {...current,queuedSubmissionId:operationId};
+            },{latestStored:true});
+            queuedSubmissionId=operationId;
+          }
           if(live&&!options.keepDraft)rememberSubmission(operationId)
           try {
             return session.thread.canConnect && connectorUrl && session.api.submitToConnector
@@ -625,7 +641,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
           question.clearIfUnchanged(text,draft.acceptedSpans??[],{submittedImages:attachments.map(image=>image.id)}),
           attachedLocal.clearIfUnchanged(attachedLocal.text),sourceDraft.clearIfUnchanged(sourceDraft.text),
         ])
-        if(hasImages)await cleanupSubmittedInk([draft]).catch(()=>{})
+        if(hasImages)await cleanupSubmittedInk([{...draft,operationId:id}]).catch(()=>{})
       }
       if(live&&!options.keepDraft&&id)finishSubmission(id)
       await refresh(session.api).catch(()=>setError('Question confirmed. Reconnect to refresh the conversation.'))
@@ -696,10 +712,10 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   useEffect(()=>{
     const queued=ink.draft.queuedText;
     if(!scratchEnabled||!ink.ready||queued===undefined||tutorInkIssue(queued,ink)||!session||session.thread.offline||
-      session.thread.head.pendingTurnId||session.thread.outbox?.length||readOnly||busy||connectorLoading)return;
+      session.thread.head.pendingTurnId||session.thread.outbox?.length||queuedInkConfirmed(ink.draft,session.thread,inkScope)||readOnly||busy||connectorLoading)return;
     // Send the queued answer when the tutor is ready and the network is available.
     if(!error)void saveQuestion(queued,{acceptedSpans:ink.draft.queuedAcceptedSpans});
-  },[scratchEnabled,ink.status,ink.draft,session?.thread.offline,session?.thread.head.pendingTurnId,session?.thread.outbox?.length,busy,readOnly,error,connectorLoading])
+  },[scratchEnabled,ink.status,ink.draft,session?.thread.offline,session?.thread.head.pendingTurnId,session?.thread.outbox?.length,session?.thread.reconciled,session?.thread.imageReceipts,busy,readOnly,error,connectorLoading])
   const localExcerpt=pending?.snapshot.localExcerpt
   const handoff=pending?[tutorAnswerText(pending.snapshot.question,pending.snapshot.attachments),...pending.snapshot.selectedContext.map(x=>x.excerpt),
     ...(localExcerpt ? ['Local excerpt (learner-provided; not a citation):\n'+localExcerpt.text] : []),
@@ -947,7 +963,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       <Button small disabled={readOnly||busy||!ink.ready} onClick={async()=>{
         const queued=ink.snapshot().draft.queuedText;
         if(queued===undefined||!await question.change(queued,false,ink.snapshot().draft.queuedAcceptedSpans))return;
-        void ink.update(current=>({...current,queuedText:undefined,queuedAcceptedSpans:undefined})).catch(()=>{});
+        void ink.update(current=>({...current,queuedText:undefined,queuedAcceptedSpans:undefined,queuedSubmissionId:undefined})).catch(()=>{});
       }}>Keep as draft</Button>
     </p>}{statusControls}{session&&thread?.canSubmit===false&&!thread.offline&&!readOnly&&<p role="status">New tutor questions are currently paused.</p>}
       {live&&session&&thread&&!thread.offline&&(readOnly||!thread.canSubmit)&&!pending&&

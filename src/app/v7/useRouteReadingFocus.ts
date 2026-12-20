@@ -1,4 +1,4 @@
-import {useEffect} from 'react';
+import {useLayoutEffect} from 'react';
 
 export function markReadingAnchor(anchor: HTMLElement) {
   anchor.dataset.readingAnchor = '';
@@ -7,7 +7,7 @@ export function markReadingAnchor(anchor: HTMLElement) {
 
 /** A committed screen provides a reading position when its previous control was removed. */
 export function useRouteReadingFocus(path: string, enabled: boolean) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const mount = document.getElementById('root');
     if (!enabled || !mount) return;
     const root = mount;
@@ -54,7 +54,9 @@ export function useRouteReadingFocus(path: string, enabled: boolean) {
       });
     }
     document.addEventListener('focusin', onFocus, true);
-    schedule();
+    // Warm routes already have their landmark at commit. Give them a reading
+    // position before paint; the observer still handles a lazy destination.
+    focus();
     return stop;
   }, [path, enabled]);
 }
