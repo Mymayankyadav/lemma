@@ -4,6 +4,7 @@ import {
   restoreReadingAnchor, scrollToReadingTarget,
 } from '../shared/readingPosition';
 import type {ReadingAnchor, ReadingLayer, ReadingPosition, ProgressChange} from '../shared/readingModel';
+import {isReflectedScroll} from './useReaderPaneSync';
 
 type Options = {
   sectionId: string;
@@ -136,7 +137,7 @@ export function useReadingSession(options: Options) {
     function changed(anchor?: ReadingAnchor) {
       observe(anchor ?? captureReadingAnchor(element!, latest.current.page), anchor?.pdfOffset !== undefined ? null : element);
     }
-    function scrolled() {
+    function scrolled(event: Event) {
       if (latest.current.previewingPassage) return;
       // Mounting/replacing an inline canvas can clamp scrollTop before its
       // final geometry is ready. That layout movement is not a reading action.
@@ -147,7 +148,7 @@ export function useReadingSession(options: Options) {
       observed.set(element!, key);
       // A synchronized move updates the dedup baseline, not the user's saved
       // position or clock. A later real return to the old point must still save.
-      if (!element!.hasAttribute('data-reader-sync-scroll')) observe(anchor, element);
+      if (!isReflectedScroll(event)) observe(anchor, element);
     }
     function trackText(pane: HTMLElement | null) {
       if (pane === textPane) return;
@@ -208,7 +209,7 @@ export function useReadingSession(options: Options) {
     function activity(event: Event) {
       if (!active()) return;
       const pane = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-reader-scroll]') : null;
-      if (pane?.hasAttribute('data-reader-sync-scroll')) return;
+      if (isReflectedScroll(event)) return;
       if (pane && (pane === textPane || pdfFrames.has(pane))) readingIn('original', pane);
       else if (pane === element) readingIn(defaultTimeLayer, element);
       else readingIn(timeLayer);
@@ -225,7 +226,7 @@ export function useReadingSession(options: Options) {
       const key = JSON.stringify(anchor);
       if (key === observed.get(pane)) return;
       observed.set(pane, key);
-      if (!pane.hasAttribute('data-reader-sync-scroll')) observe(anchor, pane);
+      if (!isReflectedScroll(event)) observe(anchor, pane);
     }
     if (!options.restore) changed();
     const interval = window.setInterval(() => {

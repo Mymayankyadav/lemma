@@ -1,4 +1,5 @@
 import {useCallback, useLayoutEffect, useRef, useState, type RefObject} from 'react';
+import {isReflectedScroll} from './useReaderPaneSync';
 
 /** Small direction changes should not make the reading controls flicker. */
 export function nextChromeState(previous: {top: number; travel: number; collapsed: boolean}, top: number) {
@@ -28,7 +29,7 @@ export function useReaderChrome(
     const scroll = (event: Event) => {
       const element = event.currentTarget as HTMLElement;
       const previous = movements.current.get(element)!;
-      if (paused || element.hasAttribute('data-reader-sync-scroll')) {
+      if (paused || isReflectedScroll(event)) {
         movements.current.set(element, {...previous, top: element.scrollTop, travel: 0});
         return;
       }

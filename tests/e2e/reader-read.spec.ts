@@ -31,6 +31,44 @@ const modes = [
   {name: 'desktop', viewport: {width: 1440, height: 900}, hasTouch: false, layout: 'wide'},
 ] as const;
 
+test.describe('wide v8 split view', () => {
+  test.use({viewport: {width: 1180, height: 820}, hasTouch: false, serviceWorkers: 'block', deviceScaleFactor: 1});
+
+  test('a wheel scroll in Original keeps the PDF offset and reading time after Explained follows', async ({page}) => {
+    const fixture = await readerFixture({tallScan: true, textbookTools: true,
+      pdfExplanationBody: 'Every compact metric space is complete. A Cauchy sequence converges to its cluster point.\n\n'.repeat(32)});
+    await page.clock.install();
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id, '?layer=explained')
+      .replace('flags=reader,', 'flags=reader,v8Look,'));
+    await page.getByRole('button', {name: 'Show original', exact: true}).click();
+    const original = page.getByRole('complementary', {name: 'Original PDF beside the text'});
+    const explained = page.locator('.reader-section-scroll');
+    await expect(original.locator('[data-reader-pdf-page]')).toBeVisible();
+    for (const pane of [original, explained]) {
+      await expect.poll(() => pane.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(440);
+    }
+    const seconds = (layer: string) => [...fixture.progress.values()]
+      .find(row => row.source_id === fixture.ids.pdf && row.layer === layer)?.seconds_read ?? 0;
+    // Flush setup time before measuring the next ten seconds of reading.
+    await page.clock.fastForward(10_000);
+    await expect.poll(() => seconds('explained')).toBeGreaterThanOrEqual(9);
+    const originalBefore = seconds('original'), explainedBefore = seconds('explained');
+    const textStart = await explained.evaluate(el => el.scrollTop);
+    await original.hover();
+    await page.mouse.wheel(0, 440);
+    await expect.poll(() => original.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await expect.poll(() => explained.evaluate(el => el.scrollTop)).toBeGreaterThan(textStart);
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const offset = await displayedPdfOffset(page);
+    expect(offset).toBeGreaterThan(0);
+    await page.clock.fastForward(10_000);
+    await expect.poll(() => seconds('original') - originalBefore).toBeGreaterThanOrEqual(9);
+    expect(seconds('explained') - explainedBefore).toBeLessThanOrEqual(1);
+    await expect.poll(() => positionPdfOffset(fixture.positionOperations.get(fixture.ids.pdf) ?? '')).toBeCloseTo(offset, 3);
+  });
+});
+
 for (const mode of modes) test.describe(mode.name, () => {
   test.describe.configure({timeout: 60_000});
   test.use({viewport: mode.viewport, hasTouch: mode.hasTouch, serviceWorkers: 'block', deviceScaleFactor: 1});

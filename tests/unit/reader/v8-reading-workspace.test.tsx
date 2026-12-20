@@ -264,6 +264,58 @@ it.each(['text', 'pdf'] as const)('saves a real return in the %s pane after sync
   expect(savePosition).toHaveBeenCalledTimes(3);
 });
 
+it.each([
+  {fromPdf: true, takeover: false, scenario: 'a delayed Explained reflection'},
+  {fromPdf: false, takeover: false, scenario: 'a delayed Original reflection'},
+  {fromPdf: true, takeover: true, scenario: 'a real Explained scroll overtaking a pending reflection'},
+])('keeps the active pane’s clock and position through $scenario', async ({fromPdf, takeover}) => {
+  boundary.wide = true;
+  vi.useFakeTimers();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  vi.spyOn(performance, 'now').mockImplementation(Date.now);
+  const savePosition = vi.fn<ComponentProps<typeof ReadingView>['savePosition']>(async () => {});
+  const saveProgress = vi.fn<ComponentProps<typeof ReadingView>['saveProgress']>(async () => {});
+  const explained = {...content.original, citations: [], claude: false, writtenAt: null};
+  await render({book: {...book, pdf: true}, layer: 'explained', openPdf: true, page: 1,
+    content: {...content, explained}, savePosition, saveProgress});
+  const text = scroller(), pdf = host.querySelector<HTMLElement>('.reader-v8-original-pane')!;
+  for (const pane of [text, pdf]) {
+    Object.defineProperties(pane, {scrollHeight: {value: pane === text ? 2544 : 2160}, clientHeight: {value: 400}});
+    pane.getBoundingClientRect = () => new DOMRect(0, 0, 300, 400);
+  }
+  pdf.querySelector<HTMLElement>('.fixture-pdf-frame')!.getBoundingClientRect = () => new DOMRect(0, -pdf.scrollTop, 300, 2160);
+  const block = text.querySelector<HTMLElement>('[data-reader-block]')!;
+  block.getBoundingClientRect = () => new DOMRect(0, -text.scrollTop, 300, 2544);
+  block.getClientRects = () => [block.getBoundingClientRect()] as unknown as DOMRectList;
+  await act(async () => {
+    const source = fromPdf ? pdf : text;
+    source.scrollTop = fromPdf ? 440 : 536;
+    source.dispatchEvent(new Event('scroll'));
+    expect([pdf.scrollTop, text.scrollTop]).toEqual([440, 536]);
+    if (takeover) {
+      text.scrollTop = 1072;
+      text.dispatchEvent(new Event('scroll'));
+      expect(pdf.scrollTop).toBe(880);
+    }
+    // jsdom requires explicit delivery. A browser can deliver the mirrored
+    // scroll several animation frames after the source moved.
+    await vi.advanceTimersByTimeAsync(64);
+    (fromPdf && !takeover ? text : pdf).dispatchEvent(new Event('scroll'));
+    await vi.advanceTimersByTimeAsync(9936);
+  });
+  const ownsPdf = fromPdf && !takeover;
+  expect.soft(saveProgress.mock.calls).toEqual([[{
+    sectionId: section.id, layer: ownsPdf ? 'original' : 'explained', seconds: 10, finished: false,
+  }]]);
+  const saved = savePosition.mock.lastCall?.[0].anchor;
+  if (ownsPdf) expect(saved).toMatchObject({page: 1, pdfOffset: 440 / 2160});
+  else {
+    expect(saved).toMatchObject({block: block.dataset.readerBlock, fraction: takeover ? .5 : .25});
+    expect(saved?.pdfOffset).toBeUndefined();
+  }
+});
+
 async function select() {
   await act(async () => {
     const range = document.createRange(); range.selectNodeContents(host.querySelector('.reader-mark-blocks p')!);
