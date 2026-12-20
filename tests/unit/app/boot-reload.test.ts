@@ -56,18 +56,18 @@ describe('BUG2219 boot recovery from a failed shared chunk', () => {
     expect(recover).not.toHaveBeenCalled();
   });
 
-  it('reloads once when the first screen\'s shell chunk fails after the app mounted', async () => {
+  it('leaves a chunk that fails after the app mounted to the app\'s own Retry and Reload app', async () => {
+    // navigation-motion.spec.ts: a deleted V7Shell file shows Retry, then Reload app with its unsaved-changes check,
+    // in the same document. The boot never reloads or covers that screen with the recovery page.
     const storage = new MemoryStorage(), reload = vi.fn(), recover = vi.fn(), mountApp = vi.fn();
     const shell = createLazyModule(async () => { throw failure(); });
     const app = createLazyModule(async () => ({mountApp}));
-    await settle(runBoot(app, module => { module.mountApp(); return shell.read(); }, recover, {storage, reload}));
+    await settle(runBoot(app, module => { module.mountApp(); void shell.read().catch(() => undefined); }, recover,
+      {storage, reload}));
     expect(mountApp).toHaveBeenCalledTimes(1);
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
     expect(recover).not.toHaveBeenCalled();
-    // With the guard already set the app's own error screen stays; neither a reload nor the boot page replaces it.
-    await settle(runBoot(app, () => createLazyModule(async () => { throw failure(); }).read(), recover, {storage, reload}));
-    expect(reload).toHaveBeenCalledTimes(1);
-    expect(recover).not.toHaveBeenCalled();
+    expect(storage.getItem(BOOT_RELOAD_KEY)).toBeNull();
   });
 
   it('never reloads for an error that is not a module fetch, and rethrows one from mounting', async () => {

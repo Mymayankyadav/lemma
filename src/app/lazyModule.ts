@@ -116,21 +116,17 @@ export function reloadOnceAfterBootFailure(error:unknown,recovery:BootRecovery={
  return true;
 }
 
-/** Load the app, then mount it and wait for what the first screen needs. A module-fetch failure at either step reloads
- *  the document once; after that, a failed app load shows `recover` and a failed first-screen chunk leaves the app's own
- *  error screen in place. Any other error is rethrown unchanged. */
-export async function runBoot<T>(app:{read:()=>Promise<T>},mount:(module:T)=>unknown,recover:()=>void,
+/** Load the app and mount it. A module-fetch failure of the app load reloads the document once; after that, or for any
+ *  other load failure, `recover` shows the boot recovery page. A chunk that fails after the app mounted (a route or the
+ *  shell) stays with the app's own Retry and Reload app, which ask before discarding unsaved changes. A mount error is
+ *  rethrown unchanged. */
+export async function runBoot<T>(app:{read:()=>Promise<T>},mount:(module:T)=>void,recover:()=>void,
  recovery:BootRecovery={}):Promise<void>{
  let module:T;
  try{module=await app.read();}catch(error){
   if(!reloadOnceAfterBootFailure(error,recovery))recover();
   return;
  }
- try{
-  await mount(module);
- }catch(error){
-  if(reloadOnceAfterBootFailure(error,recovery)||isModuleFetchError(error))return;
-  throw error;
- }
+ mount(module);
  try{bootStorage(recovery)?.removeItem(BOOT_RELOAD_KEY);}catch{/* Storage can be unavailable; the guard then never set. */}
 }
