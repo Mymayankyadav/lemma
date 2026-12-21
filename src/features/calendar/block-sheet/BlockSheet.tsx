@@ -26,7 +26,8 @@ import {useUndo} from '../../../ui/v8/Snackbar';
 import {Link} from 'react-router';
 import {useTravelCalendarLink} from '../../../data/money/travelCalendar';
 import type {CalendarBlockDraft} from './blockDraft';
-import {instantInZone,suggestedBlockStart,zonedInput} from './blockTime';
+import {blockStartInstant,instantInZone,resolveBlockTime,zonedInput} from './blockTime';
+import {shiftDay,validDayKey} from '../model';
 export {instantInZone,suggestedBlockStart,zonedInput} from './blockTime';
 
 /** N220: the block lengths offered as one-tap presets. */
@@ -41,10 +42,8 @@ export function blockFormInput(values:{
  const title=values.title.trim();
  if(!title||title.length>200)throw new Error('Enter a title of at most 200 characters.');
  if(!['study','busy'].includes(values.kind))throw new Error('Choose a block type.');
- const keep=(wall:string,original?:string)=>original&&zonedInput(original,values.zone)===wall
-  ?original:instantInZone(wall,values.zone);
- const startsAt=keep(values.start,values.original?.startsAt);
- const endsAt=keep(values.end,values.original?.endsAt);
+ const startsAt=resolveBlockTime(values.start,values.zone,values.original?.startsAt);
+ const endsAt=resolveBlockTime(values.end,values.zone,values.original?.endsAt);
  if(!startsAt||!endsAt||Date.parse(endsAt)<=Date.parse(startsAt))
   throw new Error('Enter a valid start before the end in your time zone.');
  return {title,kind:values.kind,startsAt,endsAt,timeZone:values.zone};
@@ -65,17 +64,6 @@ function originalInput(block:CalendarBlockRecord,zone:string) {
    end:zonedInput(block.endsAt,zone),status:block.status};
 }
 
-function oneHourLater(wall:string):string{
- const [day,hour,minute]=[wall.slice(0,10),Number(wall.slice(11,13)),Number(wall.slice(14,16))];
- const plus=hour*60+minute+60;
- const nextDay=plus>=1440?new Date(Date.parse(day+'T12:00:00Z')+86400000).toISOString().slice(0,10):day;
- return nextDay+'T'+String(Math.floor(plus%1440/60)).padStart(2,'0')+':'+String(plus%60).padStart(2,'0');
-}
-/** The end for a new block: the requested whole minutes after the start, else an hour. */
-function endAfter(start:string,zone:string,minutes?:number):string{
- const first=minutes&&minutes>=5&&minutes<=600?instantInZone(start,zone):null;
- return first?zonedInput(new Date(Date.parse(first)+minutes!*60000).toISOString(),zone):oneHourLater(start);
-}
 export interface BlockSheetProps {
  /** v7 shell: the same form, drawn with the kit's sheet and controls. */
  v7?:boolean;
@@ -102,16 +90,20 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
  const look={field,action,primary:action+' bg-amber text-amber-ink',danger:action+' lemma-destructive',label:'text-label',error:'text-label text-again',note:'text-label text-ink-2',
   seg:'ui-segmented flex min-h-12 gap-1 rounded-ctl bg-well p-1',segOn:'min-h-11 flex-1 rounded-ctl px-3 text-label font-semibold bg-raised-2 text-ink',segOff:'min-h-11 flex-1 rounded-ctl px-3 text-label font-semibold text-ink-3',confirm:'rounded-ctl border border-edge p-3'};
  const busy=useRef(false),formId=useId();
- const requested=initialStart&&Number.isFinite(Date.parse(initialStart))&&/Z$|[+-]\d\d:\d\d$/.test(initialStart)
-  ?zonedInput(initialStart,zone):null;
- const proposed=draft?zonedInput(draft.startsAt,zone):requested??suggestedBlockStart(date,zone);
+ const [initialTimes]=useState(()=>{
+  if(draft||block)return (draft??block)!;
+  const startsAt=blockStartInstant(date,zone,initialStart);
+  const minutes=initialMinutes&&initialMinutes>=5&&initialMinutes<=600?initialMinutes:60;
+  return {startsAt,endsAt:new Date(Date.parse(startsAt)+minutes*60_000).toISOString()};
+ });
+ const [original,setOriginal]=useState(()=>({startsAt:initialTimes.startsAt,endsAt:initialTimes.endsAt}));
  const notify=useToast(), undo=useUndo();
  const [current,setCurrent]=useState(block);
  const [title,setTitle]=useState(draft?.title??block?.title??initialTitle??'');
  const titleEdited=useRef(false);
  const [kind,setKind]=useState<CalendarBlockKind>(draft?.kind??block?.kind??'study');
- const [start,setStart]=useState(draft?proposed:block?zonedInput(block.startsAt,zone):proposed);
- const [end,setEnd]=useState(draft?zonedInput(draft.endsAt,zone):block?zonedInput(block.endsAt,zone):endAfter(proposed,zone,initialMinutes));
+ const [start,setStart]=useState(()=>zonedInput(initialTimes.startsAt,zone));
+ const [end,setEnd]=useState(()=>zonedInput(initialTimes.endsAt,zone));
  const [status,setStatus]=useState<CalendarBlockStatus>(draft?.status??block?.status??'planned');
  const [projects,setProjects]=useState<ProjectSummary[]>([]);
  const [tasks,setTasks]=useState<TaskRecord[]>([]);
@@ -168,7 +160,6 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
  const baseline=current?{...originalInput(current,zone),projectId:current.projectId??'',checkpointId:current.checkpointId??'',taskId:current.taskId??''}:newBaseline.current;
  const dirty=(current?title!==baseline.title:titleEdited.current&&title!==baseline.title||!!draft?.title.trim())||kind!==baseline.kind||start!==baseline.start||end!==baseline.end||
   status!==baseline.status||projectId!==baseline.projectId||checkpointId!==baseline.checkpointId||taskId!==baseline.taskId;
- const original=draft??current??undefined;
  const linkedSubject=projects.find(p=>p.id===projectId)?.subject.id??(projectId===current?.projectId?current?.subjectId:null)??
   (projectId===(draft?.projectId??'')?draft?.subjectId:null)??null;
 
@@ -186,7 +177,7 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
  }
 
  function restore(record:CalendarBlockRecord) {
-  setCurrent(record);
+  setCurrent(record);setOriginal({startsAt:record.startsAt,endsAt:record.endsAt});
   const form=originalInput(record,zone);
   setTitle(form.title);setKind(form.kind);setStart(form.start);setEnd(form.end);setStatus(form.status);
   setProjectId(record.projectId??'');setCheckpointId(record.checkpointId??'');setTaskId(record.taskId??'');
@@ -259,12 +250,21 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
 const day=start.slice(0,10);
  const eyebrow='CALENDAR · '+(/^\d{4}-\d\d-\d\d$/.test(day)?new Intl.DateTimeFormat('en',{timeZone:'UTC',month:'short',day:'numeric'})
   .format(new Date(day+'T12:00:00Z')).toUpperCase():'');
+ function endAfterMinutes(wall:string,minutes:number){
+  const first=resolveBlockTime(wall,zone,original.startsAt);
+  if(!first){setError('Choose a valid start time first.');return;}
+  const exact=new Date(Date.parse(first)+minutes*60_000).toISOString();
+  setOriginal(previous=>({...previous,endsAt:exact}));setEnd(zonedInput(exact,zone));setError('');
+ }
+ const civilDayOffset=useRef(0);
  const setPart=(part:'day'|'start'|'end',value:string)=>{
   if(part==='day'){
    setStart(value+'T'+start.slice(11,16));
-   // An end on the same day moves with the date; an overnight end keeps its offset.
-   const sameDay=end.slice(0,10)===start.slice(0,10);
-   setEnd((sameDay?value:end.slice(0,10))+'T'+end.slice(11,16));
+   // Remember the civil-day span even while a native date input is temporarily empty.
+   const lastDay=end.slice(0,10);
+   if(validDayKey(day)&&validDayKey(lastDay))civilDayOffset.current=(Date.parse(lastDay)-Date.parse(day))/86_400_000;
+   const movedEnd=validDayKey(value)?shiftDay(value,civilDayOffset.current):value;
+   setEnd(movedEnd+'T'+end.slice(11,16));
   }else if(part==='start')setStart(day+'T'+value);
   else{
    // A block that already runs past midnight keeps its next-day end; otherwise a
@@ -288,7 +288,7 @@ const day=start.slice(0,10);
    '',...(value&&!rows.some(row=>row.id===value)?[value]:[]),...rows.map(row=>row.id),
   ];
   const statuses:Record<string,CalendarBlockStatus>={Planned:'planned',Done:'done',Cancelled:'cancelled'};
-  const blockLength=Math.round((Date.parse(instantInZone(end,zone)??'')-Date.parse(instantInZone(start,zone)??''))/60000)||0;
+  const blockLength=Math.round((Date.parse(resolveBlockTime(end,zone,original.endsAt)??'')-Date.parse(resolveBlockTime(start,zone,original.startsAt)??''))/60000)||0;
   // N125 (kit rule R1 · F17/F39): the footer holds Cancel and the primary action on one row; Delete is the body's last item.
   // V12 (frame cal10-14): block details are a page: the date and path line and the actions sit under the bar, the form
   // is a card with the dossier on top and a summary card beside it on wide screens. Names and controls are the sheet's.
@@ -339,15 +339,14 @@ const day=start.slice(0,10);
     <div className="v7-time-range-row">
      <TimeField label="Start" value={start.slice(11,16)} disabled={saving} onChange={value=>{
       const kept=blockLength;setPart('start',value);
-      const first=instantInZone(day+'T'+value,zone);
-      if(first&&kept>0)setEnd(zonedInput(new Date(Date.parse(first)+kept*60000).toISOString(),zone));
+      if(kept>0)endAfterMinutes(day+'T'+value,kept);
       setError('');
      }}/>
      <TimeField label="End" value={end.slice(11,16)} disabled={saving} onChange={value=>{setPart('end',value);setError('');}}/>
     </div>
     <div className="v7-length-chips" role="group" aria-label="Length">
      {BLOCK_LENGTHS.map(minutes=><Chip key={minutes} selected={blockLength===minutes} onClick={()=>{
-      const first=instantInZone(start,zone);if(first){setEnd(zonedInput(new Date(Date.parse(first)+minutes*60000).toISOString(),zone));setError('');}
+      endAfterMinutes(start,minutes);
      }}>{formatDuration(minutes)}</Chip>)}
      {blockLength>0&&!BLOCK_LENGTHS.includes(blockLength)&&<span className="v7-meta" aria-live="polite">{formatDuration(blockLength)}</span>}
     </div>
@@ -411,9 +410,7 @@ const day=start.slice(0,10);
      <span className="mr-1 text-ink-2">Length</span>
      {[25,50,90].map(minutes=><button key={minutes} type="button" className={look.action}
       disabled={saving} onClick={()=>{
-       const first=instantInZone(start,zone);
-       if(first){setEnd(zonedInput(new Date(Date.parse(first)+minutes*60000).toISOString(),zone));setError('')}
-       else setError('Choose a valid start time first.');
+       endAfterMinutes(start,minutes);
       }}>{minutes} min</button>)}
     </div>
     <label className={look.label}>Path (optional)

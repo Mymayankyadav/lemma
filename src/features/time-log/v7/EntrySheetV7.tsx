@@ -29,8 +29,10 @@ export function normaliseClock(value:string):string{
  * the path, the intervals as day + 24-hour start and end, and Split. The app's own date picker; no native select,
  * date or time control; ghost Cancel left and indigo Save right. Corrections use the existing study API unchanged.
  */
-export function EntrySheetV7({entry,onChange,onClose,busy}:{entry:StudyEntryRecord;onChange:()=>Promise<void>;onClose:()=>void;busy:boolean}){
- const api=getStudyApi(),zone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+export function EntrySheetV7({entry,onChange,onClose,busy,zone:displayZone}:{entry:StudyEntryRecord;zone?:string;onChange:()=>Promise<void>;onClose:()=>void;busy:boolean}){
+ const api=getStudyApi();
+ // Keep wall times bound to the zone where this editing session began.
+ const [zone]=useState(()=>displayZone??(Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'));
  const projects=useProjects(),projectRows=useMemo(()=>(projects.data??[]).filter(p=>p.status!=='archived'||p.id===entry.projectId),[projects.data,entry.projectId]);
  const [intent,setIntent]=useState(entry.intent),[reflection,setReflection]=useState(entry.reflection??'');
  const [rating,setRating]=useState<number|null>(entry.rating);
@@ -56,7 +58,9 @@ export function EntrySheetV7({entry,onChange,onClose,busy}:{entry:StudyEntryReco
  }
  const update=(index:number,next:Partial<{kind:LocalIntervalRow['kind'];day:string;start:string;end:string}>)=>setRows(rows.map((row,i)=>{
   if(i!==index)return row;
-  return rowFromParts(next.kind??row.kind,next.day??row.startDay,next.start??row.startTime,next.end??row.endTime);
+  const day=next.day??row.startDay,start=next.start??row.startTime,end=next.end??row.endTime;
+  if(day===row.startDay&&start===row.startTime&&end===row.endTime)return {...row,kind:next.kind??row.kind};
+  return {...row,...rowFromParts(next.kind??row.kind,day,start,end)};
  }));
  if(entry.voidedAt)return <Sheet open onClose={onClose} eyebrow="Time log" title="Restore this entry?"
   footer={<><Button variant="ghost" disabled={disabled} onClick={onClose}>Keep voided</Button><Button variant="primary" loading={submitting} onClick={()=>{void commit(()=>api.restoreStudyEntry(entry.id,entry.version));}}>Restore entry</Button></>}>

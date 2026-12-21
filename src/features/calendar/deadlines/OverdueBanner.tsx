@@ -1,3 +1,4 @@
+import {moveDueToDate} from '../../time-log/local-time';
 import {useState} from 'react';
 import {Link} from 'react-router';
 import {getDeadlineApi} from '../../../data/deadlines';
@@ -58,7 +59,7 @@ export default function OverdueBanner({dues,zone,projects=[],onRefresh}:{
   setBusy(true);
   const before=row.due;
   try{
-   const receipt=await getDeadlineApi().updateDeadline(row.id,row.version,{due:{kind:'date',date:newDate}});
+   const receipt=await getDeadlineApi().updateDeadline(row.id,row.version,{due:moveDueToDate(row.due,newDate,zone)});
    setRescheduling(null);onRefresh();
    notify('Moved to '+formatDay(newDate,{zone}),{tone:'success',action:{label:'Undo',onClick:()=>{
     void getDeadlineApi().updateDeadline(row.id,receipt.record.version,{due:before}).then(onRefresh)

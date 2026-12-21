@@ -1,3 +1,4 @@
+import {moveDueToDate} from '../../time-log/local-time';
 import {Dock} from '../../../ui/v7/Dock';
 import {authGeneration} from '../../../data/authBoundary';
 import {useStudyUi} from '../../../data/StudyUiRelease';
@@ -129,14 +130,14 @@ function CloseDayForDate({date,zone,invalid,settings}:{
    if(choice==='tomorrow')await study.updateCalendarBlock(end.block.id,end.block.version,blockTomorrow(end.block,tz));
    else await study.updateCalendarBlock(end.block.id,end.block.version,{status:'cancelled'});
   }else if(end.kind==='task'){
-   await getTaskApi().updateTask(end.task.id,end.task.version,{due:choice==='tomorrow'?{kind:'date',date:tomorrowDate}:{kind:'none'}});
+   await getTaskApi().updateTask(end.task.id,end.task.version,{due:choice==='tomorrow'?moveDueToDate(end.task.due,tomorrowDate,tz):{kind:'none'}});
   }else if(choice==='task')await getThoughtApi().convertToTask(end.thought.id,end.thought.version,{title:end.thought.text.slice(0,120),body:end.thought.text});
   else await getThoughtApi().dismissThought(end.thought.id,end.thought.version);
  });
  const moveAll=()=>act(async()=>{
   for(const end of ends){
    if(end.kind==='block')await study.updateCalendarBlock(end.block.id,end.block.version,blockTomorrow(end.block,tz));
-   else if(end.kind==='task')await getTaskApi().updateTask(end.task.id,end.task.version,{due:{kind:'date',date:tomorrowDate}});
+   else if(end.kind==='task')await getTaskApi().updateTask(end.task.id,end.task.version,{due:moveDueToDate(end.task.due,tomorrowDate,tz)});
   }
  });
  async function finish(){
