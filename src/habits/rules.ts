@@ -24,7 +24,9 @@ export type Rule = Readonly<{
   bindings: readonly Binding[]
   condition: Condition
 }>
-export type Revision = Rule & Readonly<{version: number; effectiveOn: string}>
+export type GoalControl = Readonly<{kind: 'pause' | 'resume'; sourceVersion: number}>
+// Controls are joined by the current reader. Stored rule definitions retain their original shape.
+export type Revision = Rule & Readonly<{version: number; effectiveOn: string; control?: GoalControl}>
 export type Period = Readonly<{
   day: string; startOn: string; endOn: string; zone: string; start: number; end: number
 }>
@@ -35,8 +37,14 @@ function requireRule(valid: unknown): asserts valid {
 }
 const bounded = (n: number, min: number, max: number) => Number.isSafeInteger(n) && n >= min && n <= max
 
-function validate(rule: Rule) {
-  requireRule(Object.keys(rule).length === 12)
+function validate(rule: Revision) {
+  const control = rule.control
+  requireRule(Object.keys(rule).length === (control === undefined ? 12 : 13))
+  if (control !== undefined) {
+    requireRule(control && typeof control === 'object' && Object.keys(control).length === 2 &&
+      (control.kind === 'pause' || control.kind === 'resume') && rule.paused === (control.kind === 'pause') &&
+      bounded(control.sourceVersion, 1, rule.version - 1))
+  }
   requireRule(typeof rule.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(rule.id))
   requireRule(typeof rule.zone === 'string' && rule.zone.length <= 64)
   requireRule(bounded(rule.rolloverHour, 0, 23))
@@ -119,21 +127,52 @@ export function period(rule: Rule, anchor: string): Period {
   return Object.freeze({day, startOn, endOn, zone, start, end})
 }
 
+/** The last applicable definition wins, including an explicit backfill.
+ * A later control can pause or resume it without replacing a scheduled target.
+ * Resolve current time in each revision's own calendar, or replay a civil date. */
+export function resolveGoal(revisions: readonly Revision[], at: string | number):
+  {definition: Revision; rule: Revision; controlVersion?: number} | undefined {
+  let definition: Revision | undefined, control: Revision | undefined
+  for (const item of revisions) {
+    if (item.control || (definition && item.version <= definition.version)) continue
+    const day = typeof at === 'string' ? at : studyDay(at, item.zone, item.rolloverHour)
+    if (item.effectiveOn <= day) definition = item
+  }
+  if (!definition) return undefined
+  // A queued edit may move west. Compare the chosen period's opening instant
+  // in the control's calendar, not two unrelated local date labels. For a
+  // rolling window the anchor day opens after the trailing window begins.
+  let instant: number | undefined
+  for (const item of revisions) {
+    if (!item.control || item.version <= definition.version || item.control.sourceVersion > definition.version ||
+      (control && item.version <= control.version)) continue
+    if (instant === undefined) {
+      instant = typeof at === 'number' ? at : studyClock(definition.rolloverHour, definition.zone)
+        .dayStart(Date.parse(period(definition, at).day) / DAY)
+    }
+    if (item.effectiveOn <= studyDay(instant, item.zone, item.rolloverHour)) control = item
+  }
+  if (!control) return {definition, rule: definition}
+  if (control.control?.sourceVersion === definition.version) return {definition, rule: control}
+  return {definition, rule: Object.freeze({...definition, paused: control.paused}), controlVersion: control.version}
+}
+
 export function nextRevision(rule: Rule, previous: readonly Revision[], now: number, edit: Edit = {kind: 'edit'}): Revision {
   const last = previous.at(-1)
   requireRule(!last || last.id === rule.id)
   const today = (r: Rule) => studyDay(now, r.zone, r.rolloverHour)
-  const active = [...previous].reverse().find(r => r.effectiveOn <= today(r))
+  const active = resolveGoal(previous, now)?.definition
   const basis = active ?? rule
   let effectiveOn = period(basis, today(basis)).day
-  let next = rule
+  const {control: _previousControl, ...next} = rule as Revision
   if (edit.kind === 'backfill') {
     requireRule(edit.confirmed === true && validDay(edit.from) && edit.from <= effectiveOn)
     requireRule(period(rule, edit.from).day === edit.from)
     effectiveOn = edit.from
   } else if (edit.kind === 'pause' || edit.kind === 'resume') {
     requireRule(active)
-    next = {...active, paused: edit.kind === 'pause'}
+    return revision({...active, paused: edit.kind === 'pause', effectiveOn, version: last!.version + 1,
+      control: {kind: edit.kind, sourceVersion: active.version}})
   } else {
     requireRule(edit.kind === 'edit')
     if (last) {

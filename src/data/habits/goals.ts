@@ -43,11 +43,10 @@ async function signedIn(removing = false) {
 /** Load immutable definitions. Local derived history is rebuilt from fresh grants. */
 export async function loadGoal(id: string): Promise<Revision[]> {
   const session = await signedIn()
-  const {data, error} = await session.client.from('habit_goal_revisions').select('definition')
-    .eq('rule_id', id).order('version', {ascending: true})
+  const {data, error} = await session.client.rpc('habit_read_goals_v2', {p_id: id})
   session.assertCurrent()
   if (error || !Array.isArray(data)) throw Error('Goal unavailable')
-  return data.map((entry, index) => {
+  return data.map((entry: {definition: Revision}, index: number) => {
     const item = revision(entry.definition)
     if (item.id !== id || item.version !== index + 1) throw Error('Incomplete goal history')
     return item
@@ -57,9 +56,11 @@ export async function loadGoal(id: string): Promise<Revision[]> {
 export async function saveGoal(rule: Rule, versions: readonly Revision[], edit: Edit = {kind: 'edit'}): Promise<Revision> {
   const session = await signedIn()
   const next = nextRevision(rule, versions, Date.now(), edit)
-  const {data, error} = await session.client.rpc('habit_append_goal', {
-    p_rule: next, p_confirm_backfill: edit.kind === 'backfill' && edit.confirmed === true,
-  })
+  const {data, error} = next.control
+    ? await session.client.rpc('habit_control_goal_v2', {p_rule: next})
+    : await session.client.rpc('habit_append_goal', {
+      p_rule: next, p_confirm_backfill: edit.kind === 'backfill' && edit.confirmed === true,
+    })
   session.assertCurrent()
   if (error || data !== true) throw Error('Refresh the goal before saving')
   return next
