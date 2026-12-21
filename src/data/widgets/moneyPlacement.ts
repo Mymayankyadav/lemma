@@ -3,7 +3,7 @@ import {addDays,studyDay} from '../../lib/calendar'
 import {measures} from '../habits/registry'
 import {approveMoney,type MoneyHost,type MoneyReading,type MoneyScope} from '../money/measures'
 import {prepareReview,revokeWidget,rollbackWidget,widgetVersions} from './index'
-import {measureRequest,readWidgetMeasures} from './measures'
+import {measureRequest,moneyWeek,readWidgetMeasures} from './measures'
 import {packageDigest} from './package'
 import {choice,layoutItem,proposalEnabled,type Choice,type LayoutItem,type Setting} from './moneyChoices'
 
@@ -96,13 +96,12 @@ export async function readMoneyChoice(item:LayoutItem,zone:string,host:MoneyHost
   }
   const measure=item.placement.slot as MoneyScope['measure_id']
   if(!Object.hasOwn(measures,measure)||measures[measure].sensitivity!=='money'||![1,7].includes(item.days))return null
-  const untilMonday=7-(new Date(last+'T00:00:00Z').getUTCDay()+6)%7
-  const weekly=measure==='money.available'||measure==='money.goal'
+  const weekly=moneyWeek(measure,last)
   const scope:MoneyScope={
     measure_id:measure,alias:'total',unit:measures[measure].unit as MoneyScope['unit'],
     purpose:'widget',placement:'money',window:weekly?'rolling':item.days===1?'day':'rolling',
-    start_on:weekly?addDays(last,measure==='money.goal'?untilMonday-7:0):addDays(last,1-item.days),
-    end_on:addDays(last,weekly?untilMonday:1),zone,
+    start_on:weekly?.start_on??addDays(last,1-item.days),
+    end_on:weekly?.end_on??addDays(last,1),zone,
     binding:selectionBinding??await packageDigest(JSON.stringify(item)),
   }
   if(!enabled())return null

@@ -13,9 +13,19 @@ import {HOST_VERSION, readPackage, validSlot, type WidgetSlot} from './package'
 type Source = {alias:string; series:boolean; scopes:(MeasureScope|MoneyScope)[]}
 export type MeasureRequest = {
   start:string; last:string; zone:string; sources:Source[]; money:boolean; share:boolean
+  /** Original civil day for a weekly total whose disclosed end can be in the future. */
+  anchor?:string
 }
 type Consent = {moneySources?:MoneySources; current:()=>boolean; moneyVisible:()=>boolean; signal:AbortSignal}
 const registered = (id:string): id is keyof typeof measures => Object.hasOwn(measures,id)
+
+/** A cash projection runs from today through Sunday. The serving goal uses
+ * the whole civil week. Both sources provide one total, never daily rows. */
+export function moneyWeek(measure:string,day:string) {
+  if (measure!=='money.available' && measure!=='money.goal') return null
+  const untilMonday=7-(new Date(day+'T00:00:00Z').getUTCDay()+6)%7
+  return {start_on:measure==='money.goal'?addDays(day,untilMonday-7):day,end_on:addDays(day,untilMonday)}
+}
 
 /** Build the disclosed window without opening any provider. A scalar gets one
  * aggregate. A series requests a separate, explicitly listed civil day per row. */
@@ -24,7 +34,10 @@ export function measureRequest(version: Version, slot: WidgetSlot, last:string, 
   try { if (last > studyDay(Date.now(),zone,0)) return null } catch { return null }
   const {inputs,manifest} = readPackage(version.source)
   if (!manifest.placements.some(s=>s.slot===slot.slot && s.placement===slot.placement)) return null
-  const start = addDays(last,1-manifest.history_days)
+  const week=slot.placement==='money.widget' ? moneyWeek(slot.slot,last) : null
+  if (week && (inputs.length!==1 || inputs[0].source!==slot.slot || inputs[0].shape!=='scalar' ||
+      manifest.history_days!==(slot.slot==='money.goal'?7:1))) return null
+  const start = week?.start_on ?? addDays(last,1-manifest.history_days)
   if (!validDay(start)) return null
   const sources:Source[] = []
   let money = false, share = false
@@ -43,12 +56,13 @@ export function measureRequest(version: Version, slot: WidgetSlot, last:string, 
     if ((slot.placement==='search.result'||slot.placement==='money.widget') && spec.sensitivity!=='money') return null
     const scopes = Array.from({length:series ? manifest.history_days : 1},(_,i): MeasureScope | MoneyScope =>
       Object.freeze({measure_id:spec.measure_id,unit:spec.unit,alias:input.alias,
-        start_on:addDays(start,i),end_on:addDays(series ? start : last,i+1),zone,
-        window:series || start===last ? 'day' : 'rolling',purpose:'widget',placement:slot.placement==='search.result'?'search':slot.placement==='money.widget'?'money':slot.placement,
+        start_on:addDays(start,i),end_on:week?.end_on ?? addDays(series ? start : last,i+1),zone,
+        window:!week && (series || start===last) ? 'day' : 'rolling',purpose:'widget',placement:slot.placement==='search.result'?'search':slot.placement==='money.widget'?'money':slot.placement,
         binding:version.digest}) as MeasureScope|MoneyScope)
     if (!scopes.every(scope=>isMoneyScope(scope)||validScope(scope))) return null
     sources.push({alias:input.alias,series,scopes})
   }
+  if (week) return {start,last:addDays(week.end_on,-1),anchor:last,zone,sources,money,share}
   return {start,last,zone,sources,money,share}
 }
 
@@ -59,7 +73,7 @@ const reason = (code:string) => code==='hidden' ? 'Values hidden.' :
  * the signed package. No grant, site alias or provider response enters code. */
 export async function readWidgetMeasures(version:Version, slot:WidgetSlot, disclosed:MeasureRequest, consent:Consent) {
   const target = Object.freeze({placement:slot.placement,slot:slot.slot})
-  const requested = measureRequest(version,target,disclosed.last,disclosed.zone)
+  const requested = measureRequest(version,target,disclosed.anchor ?? disclosed.last,disclosed.zone)
   if (!requested || JSON.stringify(requested)!==JSON.stringify(disclosed)) throw Error('Scope changed.')
   const owner = authOwner(), generation = authGeneration()
   const {source,digest} = version

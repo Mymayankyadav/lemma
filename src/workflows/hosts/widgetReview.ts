@@ -48,6 +48,7 @@ export async function checkedProposal(choice:Choice,request:WidgetReviewRequest,
       placements.length!==1||placements[0].placement!==request.placement.placement||
       placements[0].slot!==request.placement.slot||history_days!==request.permitted.days||
       artifact.inputs.length!==1||input.source!==request.permitted.measure||input.alias!==request.permitted.alias||
+      ((choice.measure==='money.available'||choice.measure==='money.goal')&&input.shape!=='scalar')||
       input.unit!==request.permitted.unit||artifact.output.unit!==request.permitted.unit)return null
     const projection:Projection={
       source:'Preview',period:'Fictional inputs',asOf:'Preview',labels:sample.map((_,i)=>'Example '+(i+1)),

@@ -2,6 +2,8 @@ import {webcrypto} from 'node:crypto'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import {evaluateRequest} from '../../../src/widgets/calculation/evaluate'
 import {agentEnabled,proposalEnabled,amount,amountTarget,choice,consultationRevision,layoutItem,moneyChoices,moneySlot,searchSlot,settingsFor,viewQuery} from '../../../src/data/widgets/moneyChoices'
+import {measureRequest,readWidgetMeasures} from '../../../src/data/widgets/measures'
+import {readPackage} from '../../../src/data/widgets/package'
 import {deviceViews} from '../../../src/data/widgets/moneyLayout'
 import {addMoneyChoice,readMoneyChoice} from '../../../src/data/widgets/moneyPlacement'
 import {reviewRequest,checkedProposal,reviewWidget} from '../../../src/workflows/hosts/widgetReview'
@@ -11,7 +13,9 @@ import {publishAuth} from '../../../src/data/authBoundary'
 const app=vi.hoisted(()=>({approve:vi.fn(),lookup:vi.fn(),disabled:''}))
 vi.mock('../../../src/flags',()=>({isFlagOn:(name:string)=>name!==app.disabled}))
 vi.mock('../../../src/data/money/session',()=>({getMoneyOwnerSession:app.lookup}))
-vi.mock('../../../src/data/money/measures',()=>({approveMoney:app.approve}))
+vi.mock('../../../src/data/money/measures',async()=>({
+  approveMoney:app.approve,isMoneyScope:(await import('../../../src/data/money/measures/project')).isMoneyScope,
+}))
 beforeEach(()=>{
   vi.stubGlobal('crypto',webcrypto)
   localStorage.clear()
@@ -124,6 +128,43 @@ it('previews only an exact, locally tested package and rejects a failed fixture,
   expect(await check({...reply,epoch:99})).toBeNull()
   expect(await check({...reply,source:JSON.stringify({...artifact,fixtures:[{sample:'zero',expect:[1,2,3]}]})})).toBeNull()
   expect(await check({...reply,source:JSON.stringify({...artifact,manifest:{...artifact.manifest,placements:[searchSlot('money.expense')]}})})).toBeNull()
+  expect(app.approve).not.toHaveBeenCalled()
+})
+it.each([
+  ['balance','2026-12-16','2026-12-16','2026-12-20','2026-12-21'],
+  ['goal','2026-12-16','2026-12-14','2026-12-20','2026-12-21'],
+  ['balance','2026-12-20','2026-12-20','2026-12-20','2026-12-21'],
+  ['goal','2026-12-30','2026-12-28','2027-01-03','2027-01-04'],
+  ['spending','2026-12-16','2026-12-16','2026-12-16','2026-12-17'],
+] as const)('discloses and rechecks the accepted %s package window on %s',async(id,day,start,last,end)=>{
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(day+'T01:00:00Z'))
+  const item=choice(id),r=reviewRequest(item,4,8,Date.now()+5000)
+  const {measure,unit,days}=r.permitted,slot=moneySlot(measure)
+  const total={shape:'scalar',nullable:true,unit}
+  const source=JSON.stringify({...artifact,manifest:{...artifact.manifest,history_days:days,placements:[slot]},
+    inputs:[{alias:'total',field:'total',source:measure,...total}],
+    calculation:JSON.stringify({version:1,inputs:{total},expression:{op:'read',name:'total'}}),
+    fixtures:[{sample:'boundary',expect:unit==='count'?2:20000},{sample:'missing',expect:null}],
+    output:{field:'amount',...total}})
+  const checked=await checkedProposal(item,r,{...r,result,source},async job=>evaluateRequest(job),()=>true)
+  expect(checked?.tests).toBe(2)
+  const version={...checked!.choice.package!,artifact:readPackage(source),source,passed:2,slots:[]}
+  const disclosed=measureRequest(version,slot,day,'Asia/Kolkata')!
+  expect(disclosed).toMatchObject({start,last,sources:[{series:false,scopes:[{measure_id:measure,
+    start_on:start,end_on:end,zone:'Asia/Kolkata',placement:'money',unit,binding:version.digest}]}]})
+  const consent={signal:new AbortController().signal,current:()=>false,moneyVisible:()=>false}
+  await expect(readWidgetMeasures(version,slot,disclosed,consent)).rejects.toThrow('Measure access denied.')
+  await expect(readWidgetMeasures(version,slot,{...disclosed,last:end},consent)).rejects.toThrow('Scope changed.')
+  expect(measureRequest(version,slot,end,'Asia/Kolkata')).toBeNull()
+  expect(app.approve).not.toHaveBeenCalled()
+})
+it('does not offer a daily series from the single available-balance projection',async()=>{
+  const item=choice('balance'),r=reviewRequest(item,4,8,Date.now()+5000)
+  const slot=moneySlot(item.measure)
+  const source=JSON.stringify({...artifact,manifest:{...artifact.manifest,history_days:1,placements:[slot]},
+    inputs:[{...artifact.inputs[0],source:item.measure}]})
+  expect(await checkedProposal(item,r,{...r,result,source},async job=>evaluateRequest(job),()=>true)).toBeNull()
   expect(app.approve).not.toHaveBeenCalled()
 })
 it('times out a host with no write, cancels the consultation and keeps the request intact',async()=>{
