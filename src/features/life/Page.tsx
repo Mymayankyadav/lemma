@@ -293,7 +293,7 @@ function LifeHub() {
     return <main id="main-content" className="v7-page life-v8-page">
       <AppBar title="Workflows" eyebrow="Life" onBack={() => { void navigate('/life'); }}/>
       <section className="life-data-panel" aria-label="Workflows">
-        {isFlagOn('workflows') ?
+        {isFlagOn('workflows') || new URLSearchParams(search).has('run') ?
           <Suspense fallback={<p role="status">Opening workflows…</p>}><Workflows/></Suspense> :
           <p>Workflows are turned off on this device.</p>}
       </section>
