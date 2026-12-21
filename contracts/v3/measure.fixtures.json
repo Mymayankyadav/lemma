@@ -1,0 +1,11 @@
+{
+  "valid": [
+    {"protocol_version":3,"version":1,"measure_id":"money.expense","unit":"minor_inr","aggregation":"total","windows":["day","week","rolling"],"required_grant":"owner","sensitivity":"money","coverage":"hidden"},
+    {"protocol_version":3,"version":1,"measure_id":"site.visits","unit":"count","aggregation":"total","windows":["day"],"required_grant":"local","sensitivity":"site","coverage":"unavailable"}
+  ],
+  "invalid": [
+    {"protocol_version":3,"version":1,"measure_id":"site.visits","unit":"count","aggregation":"total","windows":["day"],"required_grant":"local","sensitivity":"site","coverage":"complete","domain":"omitted"},
+    {"protocol_version":3,"version":1,"measure_id":"unknown","unit":"count","aggregation":"total","windows":["day"],"required_grant":"owner","sensitivity":"private","coverage":"complete"},
+    {"protocol_version":3,"version":1,"measure_id":"study.completed","unit":"count","aggregation":"total","windows":["day","day"],"required_grant":"owner","sensitivity":"private","coverage":"complete"}
+  ]
+}
