@@ -45,6 +45,8 @@ export const FLAG_DEFAULTS = {
   moneyTerms: false,
   // OS-L97 · an owner reviews a screenshot before any write.
   moneyEvidence: false,
+  // OS-L89 · the selected workspace also needs a tested binding.
+  actionBarAgents: false,
   moneySupplies: false,
   moneyInvest: false,
   moneyChat: false,
@@ -145,6 +147,7 @@ Object.assign(betaDefaults, {universalSearch:true});
 Object.assign(betaDefaults, {moneyWorkspace: true});
 Object.assign(betaDefaults, {moneyTerms: true});
 Object.assign(betaDefaults, {moneyEvidence: true});
+Object.assign(betaDefaults, {actionBarAgents: true});
 
 export type FlagEnv = {
   /** Whether overrides may apply at all (false in production builds). */

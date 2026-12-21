@@ -31,3 +31,8 @@ database fixture a ₹186 payment changed today's spending once, from
 ₹160 to ₹346. The separate ₹64 balance difference left the ledger
 unchanged. Both proof paths, retries and revocation checks are recorded
 in the member notes. Agent proposal and active pickup follow.
+
+OS-L89 now reviews an explicit request for one installation. A
+consultation-only plan, fake response and owner cancellation passed
+locally. A valid reply can be edited privately in the existing outline.
+No live pickup has been observed. OS-L92 follows.

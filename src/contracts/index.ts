@@ -57,6 +57,16 @@ export interface ActDeviceCommand {
   readonly args: ActDeviceArgs
 }
 
+export interface ActionProposal {
+  readonly protocol_version: 3
+  readonly request_id: string
+  readonly revision: number
+  readonly epoch: number
+  readonly candidate_ref: string
+  readonly kind: string
+  readonly result_ref: string
+}
+
 export interface AppointmentStatus {
   readonly kind: "appointment_status"
   readonly ref: string
