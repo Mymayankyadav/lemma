@@ -22,6 +22,9 @@ import {canRememberSearchRow,readSearchHistory,rememberSearchRow,togglePinnedSea
 import {runSearchCommand} from './commands';
 import {browserSearchProviders,hasBrowserSearch,hasBrowserSuggestions,hasBrowserSearchSettings,openBrowserSearchSettings} from './browserProviders';
 import type {SearchAction,SearchGroupName,SearchOptions,SearchRow,SearchScope} from './types';
+import {actionBarEnabled} from './actionRegistry';
+import {AttachmentRow,useIntake} from '../attachments/AttachmentRow';
+import {attachDraft,draftFor} from './attachmentSlot';
 import './lemma-bar.css';
 
 const scopeNames:Record<SearchScope,string>={all:'All',study:'Study',life:'Life',web:'Web',lemma:'Lemma',money:'Money',browser:'Browser',tabs:'Tabs',ask:'Ask'};
@@ -39,6 +42,8 @@ function titleParts(title:string,query:string){
 
 /** OS-L44/45. All query state is in memory; the only persisted rows are owner-scoped device history. */
 export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose,onNavigate,getLocation}:SearchProps&{session:string}){
+ const intakeEnabled=actionBarEnabled()&&isFlagOn('fileIntake')&&!moneyOnly;
+ const {draft:fileDraft}=useIntake(intakeEnabled,draftFor(initial));
  const [query,setQuery]=useState(initial?.query??'');
  const [scope,setScope]=useState<SearchScope>(initial?.universal?.scope??(moneyOnly?'money':'all'));
  const [expanded,setExpanded]=useState<ReadonlySet<SearchGroupName>>(()=>new Set(initial?.universal?.expanded));
@@ -105,8 +110,9 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   return()=>window.removeEventListener('lemma:search-history-changed',changed);
  },[]);
 
- function snapshot(id=activeId):SearchSnapshot{return {query,activeId:id,expanded:[],
-  universal:{scope,expanded:[...expanded],...((intrinsicPrivate||options.privateMoneyHint)?{privateMoney:true}:{})}};}
+ function snapshot(id=activeId):SearchSnapshot{const saved:SearchSnapshot={query,activeId:id,expanded:[],
+  universal:{scope,expanded:[...expanded],...((intrinsicPrivate||options.privateMoneyHint)?{privateMoney:true}:{})}};
+  return intakeEnabled?attachDraft(saved,fileDraft):saved;}
  function navigateRow(row:SearchRow,to:string,state?:Record<string,unknown>){
   const item:SearchItem={id:row.id,group:to.startsWith('/settings')?'Settings':row.group==='Money'?'Money':'Actions',title:row.title,parent:row.subtitle,to};
   if(state)onPick(item,snapshot(row.id),state);else onPick(item,snapshot(row.id));
@@ -257,6 +263,8 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   </div>
   {error&&<p role="alert" className="lemma-bar-error">{error}</p>}
   <div ref={results} className="lemma-bar-results" aria-busy={loading||busy||Boolean(waitingForMoney&&intent.query)}>
+   {intakeEnabled&&<AttachmentRow draft={fileDraft} disabled={busy} locked={locked}
+    onNavigate={to=>navigateRow({id:'attachment-destination',group:'Lemma',title:'Use files in…',score:0,action:{type:'navigate',to}},to)}/>}
    {loading&&<div className="lemma-bar-loading" aria-hidden="true">{Array.from({length:4},(_,index)=><div key={index}><span/><span/></div>)}</div>}
    {unavailable&&<p className="lemma-bar-error" role="alert">Could not load search results. Change the query to try again.</p>}
    <div id={listId} role="listbox" aria-label="Search results">

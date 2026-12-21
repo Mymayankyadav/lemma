@@ -30,3 +30,19 @@ const acknowledgment = {
 - Acknowledge consumed or discarded references individually. Discard revokes the reference without reading. Native de-duplicates repeat acknowledgments, keeps unacknowledged items available for redelivery and invalidates unconsumed references on lock, account change or process loss. The web view de-duplicates delivery IDs per owner. A new share beside a draft offers a choice before replacing it.
 
 This fixture is for A49 implementation and contract tests. Native integration and device checks are pending.
+
+### Selection lifecycle and destinations
+
+`fileIntake` is off by default and on for beta devices. The Search mount also requires `actionBar` and `universalSearch`. With the flags off, the old Search and shared file routing are unchanged. The regular Quick Capture picker keeps its existing contract.
+
+The selection keeps ordered opaque IDs in an owner-bound, in-memory draft. Move, change and remove update its revision. An expired reference offers Pick again. A change of owner, lock or expired background session clears the draft. An ordinary Back uses the existing Search snapshot as an in-memory lookup key. Names, references and bytes are absent from router state and browser storage.
+
+The local chooser filters by type and size, keeps skipped files and shows why they were skipped. One-use reads start only inside the selected destination. A photograph offers Review a payment and Check a balance equally. Existing Study and Money review screens receive only the accepted files. Quick Capture applies its existing 25 MB admission limit after the 50 MB intake limit. OS-L95 through OS-L97 can call `registerFileDestination` with their typed destination and receive the intake, exact reference list and revision for their own review screens.
+
+### Verification
+
+- 135 tests passed across 11 affected Vitest suites. The selection and share tests cover mixed types, cancellation, replacement, order, expired handles, the five-file and 50 MB limits, rejected items, owner change, lock, one-use reads, duplicate delivery, existing text and file routes, and Back. The mounted chooser test verifies the image choices and removal.
+- Four Chromium tests passed in day and night at 390 × 844 and 1180 × 820, including 200% text, keyboard entry, chip names and size, offline behavior, Back, removal and no file metadata or bytes in requests, route state or browser storage. The same four cases also passed at normal scale. Local Playwright used the locked test package and a verified Debian Chromium headless shell with a local Vite server.
+- The existing flags, capture, native share, Money and Search privacy suites passed. There are no financial figures from the acceptance vectors on these screens. Demo-only copy is absent.
+- Android delivery, device lock, TalkBack and platform picker behavior require A49 and the device walk. These checks are deferred to Mayank’s beta testing. No device verification is claimed.
+- TypeScript passed with `tsc -p tsconfig.json --noEmit`.
