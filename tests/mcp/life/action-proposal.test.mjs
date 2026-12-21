@@ -63,3 +63,22 @@ test('typed report uses the original lease, rejecting unapproved actions with a 
     assert.equal(receipts.at(-1).p_reason,'malformed')
   }
 })
+
+test('owner routine handles cannot be reported or delegated through a consultation',async()=>{
+  const handle='rt1_'+randomUUID()
+  const calls=[]
+  const db={rpc:async name=>{
+    calls.push(name)
+    return {data:{...job,input_ref:handle,request_id:handle},error:null}
+  }}
+  const invalid={...report,result_ref:handle,proposal}
+  assert.deepEqual(await callWorkflow(db,caller,key,'workflow.report',invalid,signal),{code:'refused'})
+  assert.deepEqual(calls,[])
+  assert.deepEqual(await callWorkflow(db,caller,key,'workflow.claim',fields,signal),{code:'denied'})
+  assert.deepEqual(calls,['workflow_host_call'])
+  const receipt={rpc:async name=>{
+    assert.equal(name,'action_bar_report')
+    return {data:{status:'reported',input_ref:handle},error:null}
+  }}
+  assert.deepEqual(await callWorkflow(receipt,caller,key,'workflow.report',{...report,proposal},signal),{code:'denied'})
+})
