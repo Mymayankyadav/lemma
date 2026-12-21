@@ -1,4 +1,6 @@
-import { TestConsultation } from '../search/AgentReview'
+import { ActionPickup } from './ActionPickup'
+import { validId } from '../../workflows/hosts/adapters'
+import { agentGate } from '../../data/workflows/consultation'
 import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { authGeneration, onAccountChange } from '../../data/authBoundary'
 import { getMode } from '../../data/mode'
@@ -74,10 +76,11 @@ function OwnerHosts({ enabled }: { enabled: boolean }) {
     <div role="status">{busy ? 'Checking workspaces…' : message}</div>
     {hosts.map(host=>{
       const {binding_id,installation_ref,workspace_ref,host_task_ref} = host
+      const pickup = enabled && agentGate()
       const identity = {binding_id,provider:host.provider,mode:host.mode,installation_ref,workspace_ref,host_task_ref}
       return <article key={binding_id} style={{overflowWrap:'anywhere',minWidth:0}}>
         <h3>{provider[host.provider]} · {workspace_ref}</h3>
-        <p>{mode[host.mode]} · {states[host.state]} · Expires {time(host.expires_at)}</p>
+        <p>{!pickup && mode[host.mode]+' · '}{states[host.state]} · Expires {time(host.expires_at)}</p>
         <p>Last pickup · {time(host.last_pickup)}<br/>Last success · {time(host.last_success)}</p>
         {host.retry_at && <p>Quota backoff until {time(host.retry_at)}</p>}
         <p>{host.pending} pending · {host.phone_pending} waiting for phone
@@ -99,7 +102,7 @@ function OwnerHosts({ enabled }: { enabled: boolean }) {
           </label>
           <button className="v8-control" type="submit" disabled={busy}>Confirm pickup</button>
         </form>}
-        {enabled && host.state==='verified' && <TestConsultation binding={binding_id}/>}
+        {validId(binding_id) && host.state==='verified' && <ActionPickup host={host} enabled={pickup}/>}
         {host.state!=='revoked' && <button className="v8-control" disabled={busy}
           onClick={()=>void refresh(()=>revokeHost(binding_id))}>Revoke {host_task_ref}</button>}
       </article>

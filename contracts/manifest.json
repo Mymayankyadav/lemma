@@ -215,6 +215,10 @@
         {
           "schema": "v3/action-proposal.schema.json",
           "fixtures": "v3/action-proposal.fixtures.json"
+        },
+        {
+          "schema": "v3/action-pickup.schema.json",
+          "fixtures": "v3/action-pickup.fixtures.json"
         }
       ]
     }

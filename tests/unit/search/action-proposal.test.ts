@@ -9,11 +9,11 @@ import {claudeCodeAdapter,codexAdapter,type Binding} from '../../../src/workflow
 import {readProposal,type ShareScope} from '../../../src/workflows/hosts/proposal'
 import fixture from '../../../contracts/v3/action-proposal.fixtures.json'
 
-const api=vi.hoisted(()=>({rpc:vi.fn(),disabled:''}))
+const api=vi.hoisted(()=>({rpc:vi.fn(),disabled:'',owner:'92000000-0000-4000-8000-000000000099'}))
 vi.mock('../../../src/data/mode',()=>({getMode:()=> 'live'}))
 vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag!==api.disabled}))
 vi.mock('../../../src/data/money/session',()=>({getMoneyOwnerSession:async()=>({
-  owner:'one',sessionId:'session',assertCurrent:()=>undefined,client:{rpc:api.rpc},
+  owner:api.owner,sessionId:'session',assertCurrent:()=>undefined,client:{rpc:api.rpc},
 })}))
 vi.mock('../../../src/ui/v7/Sheet',()=>({Sheet:({children}:{children:ReactNode})=>children}))
 
@@ -74,7 +74,7 @@ describe('workspace consultations',()=>{
   }
 
   it('refuses a pending owner switch before sending',async()=>{
-    publishAuth({id:'one'})
+    publishAuth({id:api.owner})
     const store=consultationStore()
     publishAuth({id:'two'})
     await expect(store.send(sendFields(binding,scope.request_id,7,'plan',scope.text))).rejects.toThrow()
@@ -83,7 +83,7 @@ describe('workspace consultations',()=>{
 
   it('opens setup without a binding and makes no request',async()=>{
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
-    publishAuth({id:'one'})
+    publishAuth({id:api.owner})
     api.rpc.mockImplementation(async(name:string)=>({data:name==='action_bar_hosts'?[]:null}))
     const node=document.createElement('div'), root=createRoot(node),setup=vi.fn()
     try {
@@ -97,11 +97,20 @@ describe('workspace consultations',()=>{
 
   it('sends exactly the edited text on the button press and never sends a private Money question',async()=>{
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
-    publishAuth({id:'one'})
+    publishAuth({id:api.owner})
     const node=document.createElement('div'), root=createRoot(node)
+    vi.spyOn(document,'hidden','get').mockReturnValue(false)
+    vi.spyOn(navigator,'onLine','get').mockReturnValue(true)
     const sends:Record<string,string>[]=[]
+    let tested=false
+    const manual={owner:api.owner,binding_id:host.binding,provider:host.provider,installation_ref:host.installation,
+      workspace_ref:host.workspace,host_task_ref:'test-host-task',task_ref:host.task,generation:1,participant_epoch:1,
+      wire_mode:'manual',pickup:'manual',request_id:scope.request_id,receipt_id:lease,cancelled_epoch:1,
+      verified_at:new Date(testStart).toISOString(),binding_expires:until,expires_at:until,paused:false,
+      next_at:null,last_pickup:null,heartbeat_until:null}
     api.rpc.mockImplementation(async(name:string,args:Record<string,string>)=>{
       if (name==='action_bar_hosts') return {data:[host]}
+      if (name==='action_bar_pickup_status') return {data:tested?[manual]:[]}
       if (name==='action_bar_send') {sends.push(args);return {data:args.p_id}}
       return {data:args.p_id?{...queued,id:args.p_id}:null}
     })
@@ -115,10 +124,17 @@ describe('workspace consultations',()=>{
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(box,text)
         box.dispatchEvent(new Event('input',{bubbles:true}))
       })
+      await fill(scope.text)
+      expect(button('Send request').disabled).toBe(true)
+      expect(node.textContent).not.toContain('Pickup · Manual')
+      tested=true
+      await act(async()=>{window.dispatchEvent(new Event('online'))})
+      expect(node.textContent).toContain('Pickup · Manual')
       await fill('Bank balance ₹123')
       expect(button('Send request').disabled).toBe(true)
       await fill(scope.text)
       expect(sends).toHaveLength(0)
+      expect(button('Send request').disabled).toBe(false)
       await act(async()=>button('Send request').click())
       expect(sends).toEqual([{p_id:expect.any(String),p_binding:binding,p_revision:7,p_purpose:'plan',p_text:scope.text}])
     } finally {await act(async()=>root.unmount())}
@@ -129,7 +145,7 @@ describe('workspace consultations',()=>{
     vi.setSystemTime(testStart)
     vi.spyOn(document,'hidden','get').mockReturnValue(false)
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
-    publishAuth({id:'one'})
+    publishAuth({id:api.owner})
     const hostNode=document.createElement('div'),input=document.createElement('input')
     document.body.append(input,hostNode)
     const root=createRoot(hostNode)
