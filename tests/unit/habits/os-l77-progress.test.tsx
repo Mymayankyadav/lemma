@@ -6,7 +6,7 @@ import {createHashRouter, createMemoryRouter, RouterProvider} from 'react-router
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {v12HubSections} from '../../../src/app/v12/Navigation'
 import type {MeasureAccess, MeasureScope} from '../../../src/data/habits'
-import {GoalsPage, GoalsRoute} from '../../../src/features/habits/Goals'
+import {GoalsPage, GoalsRoute, HabitToday} from '../../../src/features/habits/Goals'
 import * as model from '../../../src/features/habits/model'
 import {activeRevision, bindRule, currentDay, editableRule, formatGoalValue, movePeriod, newGoalRule, parseTarget, resultWords} from '../../../src/features/habits/model'
 import {GoalProjection, type GoalServices} from '../../../src/features/habits/projection'
@@ -333,6 +333,28 @@ describe('OS-L77 Progress UI', () => {
     expect(showModal).toHaveBeenCalled()
     history.replaceState({}, '', '/?flags=-habitGoals')
     expect(v12HubSections('Progress').some(item => item.label==='Goals and habits')).toBe(false)
+  })
+
+  it('shows the goals selected for Today from this device without an account read', async () => {
+    const first = await fixture(), second = await fixture('weekly'), third = await fixture('evening'), a = account([first,second,third])
+    expect(a.book.saved().items).toEqual([])
+    await a.book.list()
+    a.book.preferences(first.id,{...details,today:true})
+    a.book.preferences(second.id,{...details,name:'Weekly practice',today:true,archived:true})
+    a.book.preferences(third.id,{...details,name:'Evening walk',today:true})
+    vi.mocked(a.backend.list).mockClear()
+    await show(<HabitToday book={a.book}/>, '/')
+    const row = () => host.querySelector('[aria-label="Selected goals"]')
+    expect(row()?.textContent).toContain('Daily practice'); expect(row()?.textContent).toContain('Evening walk')
+    expect(row()?.textContent).not.toContain('Weekly practice')
+    await click('Hide Daily practice from Today')
+    expect(row()?.textContent).toContain('Evening walk'); expect(row()?.textContent).not.toContain('Daily practice')
+    expect(a.book.saved().items.find(item => item.id === first.id)?.meta.today).toBe(false)
+    // A changed account clears the row that is still on screen instead of showing the previous owner's selection.
+    a.invalidate()
+    await act(async () => { window.dispatchEvent(new Event('lemma:habit-goals-changed')) })
+    expect(row()).toBeNull()
+    expect(a.backend.list).not.toHaveBeenCalled()
   })
 
   it('opens and approves the actual current calendar before a westbound edit takes effect', async () => {

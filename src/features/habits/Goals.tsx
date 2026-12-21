@@ -224,15 +224,16 @@ export function GoalsRoute() {
   const close = () => { const query = new URLSearchParams(location.search); query.delete('section'); navigate({pathname: '/insights', search: query.toString()}, {replace: true}) }
   return <Sheet open={open} onClose={close} title="Goals and habits" page="Progress" full historyEntry={false}>{open && <GoalsPage/>}</Sheet>
 }
-export function HabitToday() {
+export function HabitToday({book: supplied}: {book?: GoalBook} = {}) {
   const owner = useSyncExternalStore(watchOwner, identity, () => '')
   const enabled = isFlagOn('habitGoals')
-  const book = useMemo(ownerGoalBook, [owner, enabled]), [items, setItems] = useState<GoalItem[]>([])
+  const book = useMemo(() => supplied ?? ownerGoalBook(), [supplied, owner, enabled]), [items, setItems] = useState<GoalItem[]>([])
   useEffect(() => {
-    let current = true
-    const refresh = () => { if (book) void book.list().then(value => { if (current) setItems(value.items.filter(item => item.meta.today && !item.meta.archived)) }).catch(() => { if (current) setItems([]) }) }
-    setItems([]); refresh(); window.addEventListener('lemma:habit-goals-changed', refresh)
-    return () => { current = false; window.removeEventListener('lemma:habit-goals-changed', refresh) }
+    // A Today selection exists only on this device, beside the definitions Goals last read here.
+    // Entering Today shows those and sends no account request, which keeps the OS-L52 entry budget.
+    const refresh = () => { try { setItems(book ? book.saved().items.filter(item => item.meta.today && !item.meta.archived) : []) } catch { setItems([]) } }
+    refresh(); window.addEventListener('lemma:habit-goals-changed', refresh)
+    return () => window.removeEventListener('lemma:habit-goals-changed', refresh)
   }, [book])
   if (!isFlagOn('habitGoals') || !items.length) return null
   return <section className="habit-goals habit-today" aria-label="Selected goals"><h2>Goals for Today</h2><ul>{items.map(item => <li key={item.id}>

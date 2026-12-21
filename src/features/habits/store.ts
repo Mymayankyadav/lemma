@@ -93,10 +93,15 @@ export class GoalBook {
       const definitions = await this.backend.list()
       this.assert(); histories(definitions); saved = this.read(); saved.definitions = definitions; this.write(saved, false)
     } catch (error) { this.assert(); cached = true }
+    return {cached, items: this.items(saved)}
+  }
+  /** What this device already holds: the last definitions read in Goals, with its names, preferences and drafts. It never asks the account. */
+  saved(): GoalList { return {cached: true, items: this.items(this.read())} }
+  private items(saved: Saved): GoalItem[] {
     const groups = histories(saved.definitions)
     const ids = new Set([...groups.keys(), ...Object.keys(saved.drafts)])
-    return {cached, items: [...ids].map(id => ({id, revisions: groups.get(id) ?? [],
-      meta: saved.meta[id] ?? saved.drafts[id]?.meta ?? fallback(), draft: saved.drafts[id]}))}
+    return [...ids].map(id => ({id, revisions: groups.get(id) ?? [],
+      meta: saved.meta[id] ?? saved.drafts[id]?.meta ?? fallback(), draft: saved.drafts[id]}))
   }
   draft(rule: Rule, details: GoalMeta, baseVersion: number) {
     nextRevision(rule, [], Date.now())

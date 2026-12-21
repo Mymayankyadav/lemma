@@ -4,7 +4,7 @@ Original goal screen by `chat-731283#c3dy`.
 
 ### Entry and ownership
 
-Progress gains a Goals and habits section only while `habitGoals` is enabled. The v12 entry opens a real full Sheet at `/insights?section=goals`; the legacy Progress entry uses the same screen. Both retain the existing five navigation roots and existing dialog focus/Back behavior. The editing and calculation modules load on demand. Today loads the optional rows only for a signed-in live owner with the feature enabled.
+Progress gains a Goals and habits section only while `habitGoals` is enabled. The v12 entry opens a real full Sheet at `/insights?section=goals`; the legacy Progress entry uses the same screen. Both retain the existing five navigation roots and existing dialog focus/Back behavior. The editing and calculation modules load on demand. Today loads the optional rows only for a signed-in live owner with the feature enabled. Today reads them from the definitions, names and preferences already saved on this device and sends no account request on entry, so the OS-L52 entry budget of three requests is unchanged. Opening Goals refreshes those definitions; a pause made on another device shows in the Today row after that.
 
 The account stores immutable OS-L76 rule revisions. The feature lists them through the existing first-party owner session and RLS table. Goal names, archive visibility, Today preferences and explicit drafts are stored on this device under the owner ID. No grants, observations, derived values or evidence are persisted. A changed account invalidates pending reads and saves. A save reloads the account revision sequence before appending and refuses to overwrite a version that changed elsewhere.
 
