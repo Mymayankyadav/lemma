@@ -17,3 +17,9 @@ Search preserves the snapshot for Back in memory. A weak association restores th
 ### Remaining device checks
 
 TalkBack and keyboard behavior on the physical phone still need device testing. Browser assertions cover accessible names and focus order. The timer and capture effects belong to OS-L87 and OS-L88.
+
+### Waiting file shares
+
+For a waiting file share, a Search sheet that cannot show the attachment row opens the existing Quick capture editor and chooser. This applies to Money-only Search and to a disabled action bar or universal Search. An existing typed Search stays mounted with the same query. No query preset or route change is necessary. The fallback requires file intake and the same owner generation. An owner change removes the editor. Ordinary Search remains unchanged when no share is waiting.
+
+Four synthetic cases failed before the correction. Six handoff cases then passed, including reuse of a mounted action bar and the unchanged off path. The related intake tests passed for a total of 19 checks in three files. They use native metadata fixtures. Physical Android delivery remains a separate check.
