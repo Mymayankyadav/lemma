@@ -22,9 +22,9 @@ import {DEFAULT_PLANNING} from '../../planner/model';
 import {formatClock,formatDuration,formatShortDate,ownerZone} from '../../../lib/format';
 import {useToast} from '../../../ui/Toast';
 import {calendarRange} from '../../calendar/model';
+import {moveDueToDate} from '../../calendar/deadlines/moveDueToDate';
 import {loadAllPracticeTopics} from '../../practice/Page';
 import {ownerCivilDate,savedDayFocus,savedFocusTouchesOwnerDay} from '../model';
-import {civilDay} from '../../tasks/v7/tasksModel';
 import {STEPS,blockTomorrow,closeDayPracticeProgress,closeDayRecord,looseEnds,meters,nextDay,type CloseStep,type LooseEnd} from './closeModel';
 import {Illustration} from '../../../ui/v7/Illustration';
 import {haptic} from '../../../ui/v7/haptics';
@@ -102,7 +102,10 @@ function CloseDayForDate({date,zone,invalid,settings}:{
    const firstStudy=await getStudyApi().listCalendarBlocks(calendarRange(nextDay(date),tz)).then(list=>list.filter(block=>block.status==='planned'&&block.kind==='study').sort((a,b)=>a.startsAt.localeCompare(b.startsAt))[0]??null).catch(()=>null);
    const tomorrow=firstStudy?{title:firstStudy.title,startsAt:firstStudy.startsAt,endsAt:firstStudy.endsAt,suggested:false}
     :await loadSuggestions(nextDay(date),tz).then(next=>{const place=next.result.placements[0];return place?{title:next.tasks.find(task=>task.id===place.taskId)?.title??'Study task',startsAt:place.start,endsAt:place.end,suggested:true}:null;}).catch(()=>null);
-   const reviewsDone=await getApi().getInsightData(7).then(insight=>insight.reviews.filter(review=>civilDay(review.reviewedAt,tz)===date).length).catch(()=>null);
+   // Live insights are bounded aggregates without raw rows: count the owner's civil day exactly.
+   let reviewsDone:number|null=null;
+   try{reviewsDone=await getApi().getReviewCountInRange(range.start,range.end);}
+   catch{/* Optional meter. A failed count must not prevent closing the day. */}
    const practice=await loadAllPracticeTopics('active').then(topics=>closeDayPracticeProgress(topics,date,tz,range)).catch(()=>null);
    if(!live)return;
    setData({plan,tasks,thoughts,saved:entries.filter(entry=>savedFocusTouchesOwnerDay(entry,date,tz)),blocks,tomorrow,reviewsDone,practice});
@@ -129,15 +132,16 @@ function CloseDayForDate({date,zone,invalid,settings}:{
    if(choice==='tomorrow')await study.updateCalendarBlock(end.block.id,end.block.version,blockTomorrow(end.block,tz));
    else await study.updateCalendarBlock(end.block.id,end.block.version,{status:'cancelled'});
   }else if(end.kind==='task'){
-   await getTaskApi().updateTask(end.task.id,end.task.version,{due:choice==='tomorrow'?{kind:'date',date:tomorrowDate}:{kind:'none'}});
+   await getTaskApi().updateTask(end.task.id,end.task.version,{due:choice==='tomorrow'?moveDueToDate(end.task.due,tomorrowDate,tz):{kind:'none'}});
   }else if(choice==='task')await getThoughtApi().convertToTask(end.thought.id,end.thought.version,{title:end.thought.text.slice(0,120),body:end.thought.text});
   else await getThoughtApi().dismissThought(end.thought.id,end.thought.version);
  });
  const moveAll=()=>act(async()=>{
-  for(const end of ends){
-   if(end.kind==='block')await study.updateCalendarBlock(end.block.id,end.block.version,blockTomorrow(end.block,tz));
-   else if(end.kind==='task')await getTaskApi().updateTask(end.task.id,end.task.version,{due:{kind:'date',date:tomorrowDate}});
-  }
+  // Validate the destination wall times before a spring-forward gap can interrupt a batch of writes.
+  const blocks=ends.filter(end=>end.kind==='block').map(({block})=>({block,patch:blockTomorrow(block,tz)}));
+  const tasks=ends.filter(end=>end.kind==='task').map(({task})=>({task,due:moveDueToDate(task.due,tomorrowDate,tz)}));
+  for(const {block,patch} of blocks)await study.updateCalendarBlock(block.id,block.version,patch);
+  for(const {task,due} of tasks)await getTaskApi().updateTask(task.id,task.version,{due});
  });
  async function finish(){
   if(!data||busy)return;

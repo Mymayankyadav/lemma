@@ -88,6 +88,7 @@ import { parseSteps } from "../../lib/fsrs";
 import {clozeOrds} from "./cloze";
 import { slugify } from "../../lib/text";
 import { DAY, studyClock } from "../../lib/calendar";
+import { median } from "../../lib/insights";
 import {fillStressAtlas, fillStressSources, makeStressInsightAggregate, makeStressNotes, makeStressProjectSources, stressSessionEvents, stressSourcePage} from "./stress";
 
 // One parse per module, not once per each of the 1,000 virtual sessions.
@@ -865,6 +866,7 @@ export class DemoAdapter implements LemmaApi {
     return {
       id: cp.id,
       planState:cp.planState,deferredAt:cp.deferredAt,deferredReason:cp.deferredReason,stepMeta:cp.stepMeta,
+      prereqs:[...cp.prereqs],
       code: cp.code,
       title: cp.title,
       position: cp.position,
@@ -2843,6 +2845,25 @@ export class DemoAdapter implements LemmaApi {
     );
     c.pinX = x;
     c.pinY = y;
+  }
+  async getRunReviewGrades(ids: readonly number[]) {
+    const selected = new Set(ids);
+    return this.store.reviews.filter(row => selected.has(row.id) && !row.undoneAt)
+      .map(({ rating, durationMs }) => ({ rating, durationMs }));
+  }
+  async getMedianAnswerMs(start: string, end: string) {
+    const from = Date.parse(start), to = Date.parse(end);
+    return median(this.store.reviews.filter(row => {
+      const at = Date.parse(row.reviewedAt);
+      return !row.undoneAt && at >= from && at <= to && row.durationMs > 0 && row.durationMs <= 600_000;
+    }).map(row => row.durationMs));
+  }
+  async getReviewCountInRange(start:string,end:string): Promise<number> {
+    const from=Date.parse(start),until=Date.parse(end),now=this.now();
+    return this.store.reviews.filter(review=>{
+      const at=Date.parse(review.reviewedAt);
+      return !review.undoneAt && at>=from && at<until && at<=now;
+    }).length;
   }
   async getReviewLog(): Promise<ReviewLogEntry[]> {
     return this.store.reviews

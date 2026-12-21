@@ -9,6 +9,10 @@ import {emptyStudyApi,type StudyEntryRecord,type StudyApi} from '../../../src/da
 import {isFlagOn} from '../../../src/flags';
 import {getMode} from '../../../src/data/mode';
 vi.mock('../../../src/flags',()=>({isFlagOn:vi.fn(()=>true)}));
+vi.mock('../../../src/data/hooks',async importOriginal=>({
+ ...await importOriginal<typeof import('../../../src/data/hooks')>(),
+ useSettings:()=>({data:{timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'},isPending:false}),
+}));
 const at='2026-11-06T09:00:00.000Z',end='2026-11-06T09:30:00.000Z';
 function row(id='row-1',version=1):StudyEntryRecord{
  return {id,intent:'Proof, "lemma"',status:'saved',source:'timer',reflection:null,
