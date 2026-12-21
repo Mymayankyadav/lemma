@@ -8,6 +8,7 @@ import { checked, fail, owner, rows, toDb, settingsRow, styleRow, subjectRow, pr
 import { projectProgress, conceptStatus } from '../../lib/derive'
 import {buildAtlasEnvelope,runAtlasMutation,runAtlasPreview} from './atlas-command'
 import { studyDay } from '../../lib/calendar'
+import { median } from '../../lib/insights'
 import { ingest } from '../../pdf/ingest'
 import type { ProjectSummary, CheckpointView, ReviewItem, Proposal, AtlasGraph, Settings, SessionEvent } from '../types'
 import { BackupTooLargeError, LemmaError, notImplemented } from '../api'
@@ -1256,6 +1257,40 @@ export class LiveAdapter implements LemmaApi {
   if((x===null)!==(y===null)||(x!==null&&!Number.isFinite(x))||(y!==null&&!Number.isFinite(y)))
     throw new LemmaError('invalid','Invalid Atlas coordinates')
   checked(await db.from('concepts').update({pin_x:x,pin_y:y}).eq('id',id).eq('user_id',uid).select('id').single())
+ }
+ async getRunReviewGrades(ids: readonly number[]): ReturnType<LemmaApi['getRunReviewGrades']> {
+  const unique=[...new Set(ids)]
+  if (!unique.length) return []
+  const db=liveClient(),uid=await owner(db)
+  const grades: Awaited<ReturnType<LemmaApi['getRunReviewGrades']>>=[]
+  for (let i=0;i<unique.length;i+=50) {
+   const result=checked(await db.from('reviews').select('rating,duration_ms')
+    .eq('user_id',uid).in('id',unique.slice(i,i+50)).is('undone_at',null)) as Row[]
+   grades.push(...result.map(r=>({rating:r.rating,durationMs:r.duration_ms})))
+  }
+  return grades
+ }
+ async getMedianAnswerMs(start: string, end: string): Promise<number|null> {
+  const db=liveClient(),uid=await owner(db)
+  const durations=(head:boolean)=>db.from('reviews').select('duration_ms',head?{count:'exact',head:true}:undefined)
+   .eq('user_id',uid).is('undone_at',null).gte('reviewed_at',start).lte('reviewed_at',end)
+   .gt('duration_ms',0).lte('duration_ms',600_000)
+  const {count,error}=await durations(true)
+  if (error) fail(error)
+  if (count===null) throw new LemmaError('server','Answer duration count unavailable')
+  if (count===0) return null
+  // Read only the one or two middle rows, never the whole window.
+  const first=Math.floor((count-1)/2),last=Math.floor(count/2)
+  const rows=checked(await durations(false).order('duration_ms').order('id').range(first,last)) as Row[]
+  return median(rows.map(r=>r.duration_ms))
+ }
+ async getReviewCountInRange(start:string,end:string):Promise<number> {
+  const db=liveClient(),uid=await owner(db)
+  const result=await db.from('reviews').select('id',{count:'exact',head:true})
+   .eq('user_id',uid).is('undone_at',null).gte('reviewed_at',start).lt('reviewed_at',end).lte('reviewed_at','now')
+  if(result.error)return fail(result.error)
+  if(result.count===null)throw new LemmaError('server','Review count unavailable')
+  return result.count
  }
  async getReviewLog(...args: Parameters<LemmaApi['getReviewLog']>): ReturnType<LemmaApi['getReviewLog']> {
   const db=liveClient(),uid=await owner(db)

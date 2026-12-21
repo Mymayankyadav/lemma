@@ -396,7 +396,7 @@ jobs:
     # completion starts no workflow_run, so review-merge never saw the green fast-gate when the approvals had already
     # arrived (OS-L38 #2033). Ask review-merge to evaluate the PR now; it merges only when every merge rule holds.
     needs: [fast-gate]
-    if: needs.fast-gate.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.pr != ''
+    if: always() && !cancelled() && needs.fast-gate.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.pr != ''
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:

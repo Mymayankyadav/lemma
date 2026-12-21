@@ -30,3 +30,5 @@ html[data-v7] .lemma-bar-actions .lemma-bar-row {
 .lemma-bar-actions .lemma-bar-field {font:inherit;min-inline-size:var(--v7-space-12);}
 .lemma-bar-actions .lemma-bar-scopes button {font:inherit;}
 .lemma-bar-actions .bar-offline {margin:0;padding:var(--v7-space-1) var(--v7-space-3);}
+.lemma-bar-actions .bar-verbatim {white-space:pre-wrap;overflow-wrap:anywhere;}
+.lemma-bar-actions .v7-capture-field {max-inline-size:100%;min-inline-size:0;inline-size:100%;font:inherit;}

@@ -1,3 +1,4 @@
+import type {TutorWidgetRef} from '../../../supabase/functions/_shared/tutor-widget'
 import {readTutorAcceptedSpans,type TutorAcceptedSpan} from '../../../supabase/functions/_shared/tutor-answer'
 import {IMAGE_ONLY_ANSWER,unresolvedTutorImageIds,type TutorAttachment} from './attachment-types'
 import {freezeLocalTutorExcerpt,type LocalTutorExcerpt} from './local-excerpt'
@@ -81,7 +82,9 @@ export type TutorReplyDraft = Readonly<{
   suggestions: readonly SuggestedActionIntent[]
 }>
 
+export type {TutorWidgetRef}
 export type TutorFinalReply = Readonly<Omit<TutorReplyDraft, 'suggestions'> & {
+  widgetRef?: TutorWidgetRef
   suggestions: readonly SuggestedActionDraft[]
 }>
 

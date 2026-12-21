@@ -1,5 +1,6 @@
 import type {PlanRevision} from '../../contracts'
 import {unresolved, type RunProjection} from '../../data/workflows/runModel'
+import {ResultSlot,runSummary} from '../widgets/ResultView'
 import {rows, title} from './outline'
 
 export function time(value: string) {
@@ -43,5 +44,6 @@ export function RunFacts({run, plan}: {run: RunProjection; plan?: PlanRevision})
         <th scope="row">{effect.node_id}</th><td>{effect.result_ref}</td>
       </tr>)}</tbody>
     </table>}
+    <ResultSlot placement="run" slot={run.run_id} summary={runSummary(run)}/>
   </>
 }
