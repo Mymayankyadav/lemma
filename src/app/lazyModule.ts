@@ -3,9 +3,16 @@ import {createElement, lazy, type ComponentProps, type ComponentType} from 'reac
 const delays=[500,1500];
 let attemptNumber=0;
 
+const moduleFetchFailure=/failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module/i;
+
+/** The browser's message when a dynamic import, or any module in its static graph, could not be fetched. */
+export function isModuleFetchError(error:unknown):boolean {
+ return error instanceof Error&&moduleFetchFailure.test(error.message);
+}
+
 function moduleUrl(error:unknown):URL|null {
- const message=error instanceof Error?error.message:'';
- if(!/failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module/i.test(message))return null;
+ if(!isModuleFetchError(error))return null;
+ const message=(error as Error).message;
  const source=message.match(/(?:https?|capacitor):\/\/[^\s)]+/)?.[0];
  if(!source)return null;
  try{
@@ -14,7 +21,9 @@ function moduleUrl(error:unknown):URL|null {
  }catch{return null;}
 }
 
-/** Cache a successful import and share the same retry budget across intent and rendering. */
+/** Cache a successful import and share the same retry budget across intent and rendering. The `?lemma-retry` import
+ *  recovers a failed top-level module only: the browser keeps a failed static dependency in this document's module map
+ *  under its own URL, so a re-keyed parent fails again. At boot, `runBoot` reloads the document for that case (BUG2219). */
 export function createLazyModule<T>(load:()=>Promise<T>){
  let pending:Promise<T>|undefined, resolved:T|undefined;
  let failedUrl:URL|null=null;
@@ -79,4 +88,45 @@ export function afterPaintOnIdle(run:()=>void){
   cancelAnimationFrame(frame);
   if(task!==undefined){if(supportsIdle)window.cancelIdleCallback(task);else window.clearTimeout(task);}
  };
+}
+
+type BootStorage=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
+export type BootRecovery={storage?:BootStorage|null;reload?:()=>void};
+
+/** BUG2219: set before Lemma reloads itself after a boot chunk failed; cleared once a boot completes. */
+export const BOOT_RELOAD_KEY='lemma.boot-chunk-reload';
+
+function bootStorage(recovery:BootRecovery):BootStorage|null{
+ if(recovery.storage!==undefined)return recovery.storage;
+ try{return typeof sessionStorage==='undefined'?null:sessionStorage;}catch{return null;}
+}
+
+/** A module fetch that failed during boot cannot be retried in this document, so reload it once (a fresh module map).
+ *  The session guard makes a second failure in the reloaded document fall through to the recovery page, never a loop.
+ *  Returns whether a reload was started. */
+export function reloadOnceAfterBootFailure(error:unknown,recovery:BootRecovery={}):boolean{
+ if(!isModuleFetchError(error))return false;
+ const storage=bootStorage(recovery);
+ if(!storage)return false;
+ try{
+  if(storage.getItem(BOOT_RELOAD_KEY)!==null)return false;
+  storage.setItem(BOOT_RELOAD_KEY,String(Date.now()));
+ }catch{return false;}
+ (recovery.reload??(()=>window.location.reload()))();
+ return true;
+}
+
+/** Load the app and mount it. A module-fetch failure of the app load reloads the document once; after that, or for any
+ *  other load failure, `recover` shows the boot recovery page. A chunk that fails after the app mounted (a route or the
+ *  shell) stays with the app's own Retry and Reload app, which ask before discarding unsaved changes. A mount error is
+ *  rethrown unchanged. */
+export async function runBoot<T>(app:{read:()=>Promise<T>},mount:(module:T)=>void,recover:()=>void,
+ recovery:BootRecovery={}):Promise<void>{
+ let module:T;
+ try{module=await app.read();}catch(error){
+  if(!reloadOnceAfterBootFailure(error,recovery))recover();
+  return;
+ }
+ mount(module);
+ try{bootStorage(recovery)?.removeItem(BOOT_RELOAD_KEY);}catch{/* Storage can be unavailable; the guard then never set. */}
 }
