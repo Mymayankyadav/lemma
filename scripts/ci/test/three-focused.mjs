@@ -6,7 +6,7 @@ import { checkRunners, runRound } from '../core-focused.mjs';
 import { focusPlan } from '../focused-plan.mjs';
 import { focusDigest, threeRounds, taskRounds, taskHistory, earlierFinals } from '../focused-proof.mjs';
 
-const head='a'.repeat(40), base='b'.repeat(40), number=2220;
+const head='a'.repeat(40), base='b'.repeat(40), number=2220, modeled={number,head,base};
 const body='Task: OS-L70 · Agent: lemma-1\nFocused tests: tests/unit/flags.test.ts, tests/unit/workflows/';
 const repo={id:1434114168,full_name:CORE};
 const ref=(ref,sha)=>({ref,repo:{...repo},sha});
@@ -14,7 +14,8 @@ const time=n=>new Date(Date.UTC(2026,11,19,2,n)).toISOString();
 const board={'OS-L70':{repo:'lemma',lock:true,lane:'roadmap',done:false,scope:['src/**']}};
 const row=(name,a,b,conclusion='success')=>({name,started_at:time(a),completed_at:time(b),status:'completed',conclusion,
   run_id:121,run_attempt:1,head_sha:head,steps:[]});
-function fixture(role='task'){
+function fixture(role='task',record=modeled){
+  const {number,head,base}=record;
   const final=role==='final';
   const pr={number,body,title:final?FINAL_TITLE:'OS-L70 Workflow',user:{id:69465219,login:'Mymayankyadav'},
     base:ref(final?'main':INTEGRATION,base),head:ref(final?INTEGRATION:'task/OS-L70',head),labels:[],state:'open',draft:false};
@@ -42,6 +43,7 @@ function fixture(role='task'){
     ...Array.from({length:4},(_,i)=>'ui-audit / chromium UI gates ('+(i+1)+'/4)')].map(name=>row(name,14,16));
   const gate=row('fast-gate',17,18);
   if(final)jobs.push(changes,row('typecheck-lint',2,3),row('unit-affected',2,3),row('sql',2,3),...suites,gate);
+  for(const j of [...jobs,...checks])j.head_sha=head;
   const many=async(path,key)=>{
     if(key==='jobs'){assert.equal(path,'/actions/runs/121/attempts/1/jobs');return jobs;}
     assert.equal(key,'workflow_runs');
@@ -232,9 +234,10 @@ test('workflow keeps pre-Ready execution separate from landing and delays each f
   assert.match(read('scripts/ci/core-route.mjs'),/await taskRounds\(task,checks,headAt,merged,many\)/);
 });
 
-function historicalReplay(squash='c'.repeat(40)){
+function historicalReplay(squash='c'.repeat(40),record=modeled){
+  const {number,head,base}=record;
   const initial='9eb4b755f5a8640288a8ea8cc6372d7c336fddaf', blob='d'.repeat(40);
-  const f=fixture(), owner={...f.pr.user,type:'User'};
+  const f=fixture('task',record), owner={...f.pr.user,type:'User'};
   const merged={...f.pr,commits:1,changed_files:1,merged_at:time(20),merged_by:owner,
     state:'closed',merged:true,merge_commit_sha:squash};
   const task='OS-L70', path='src/workflows/changed.ts';
@@ -247,11 +250,11 @@ function historicalReplay(squash='c'.repeat(40)){
     '/pulls?state=open&base=main&head=Mymayankyadav%3Aintegration%2Flemma':[final],
     '/pulls?state=closed&base=integration%2Flemma':[merged],
     '/pulls/2221/commits':[{sha:squash,parents:[{sha:base}],commit:{verification:{verified:true},committer:{name:'GitHub'},
-      message:f.pr.title+' (#2220)\n\n'+taskMessage(task,body)}}],
-    '/pulls/2220':merged,
-    '/pulls/2220/files':[{filename:path,status:'added',sha:blob}],
-    '/pulls/2220/commits':[{sha:head,commit:{message:'Agent: lemma-1'}}],
-    '/issues/2220/comments':[{id:1,body:'Ready · Head: '+head+'\nAgent: lemma-2',
+      message:`${f.pr.title} (#${number})\n\n${taskMessage(task,body)}`}}],
+    ['/pulls/'+number]:merged,
+    [`/pulls/${number}/files`]:[{filename:path,status:'added',sha:blob}],
+    [`/pulls/${number}/commits`]:[{sha:head,commit:{message:'Agent: lemma-1'}}],
+    [`/issues/${number}/comments`]:[{id:1,body:'Ready · Head: '+head+'\nAgent: lemma-2',
       created_at:time(16),updated_at:time(16),author_association:'OWNER'}],
     ['/commits/'+head]:{sha:head,commit:{committer:{date:time(0)}}},
     ['/commits/'+head+'/check-runs?filter=all']:checks,
@@ -573,4 +576,120 @@ test('the historical actor cannot authorize an alias, unapproved main, product e
   const wrongTree=replay();
   wrongTree.result.pop();
   await assert.rejects(wrongTree.replay(),/Main sync tree mismatch/);
+});
+
+// The two pinned landings, with their published identities. Everything around them is modeled.
+const handMerged={number:2243,head:'e52122ac8a5a6a62173d806cc30c606f5a5a2066',base:'e5cb88061144d325738cc840eed8d617210b2ded',
+  squash:'06a9041af15e82e2b2eba50660aa12a0e26e6f20',tree:'48dbc19f356a9d2fe96ac001901c55dfd0bb1b66'};
+const overlapped={number:2247,head:'5c72f932e7cc184ad9506f4ae983c0c680ca801c',base:'f8f0ea9aac2c7daa41accdbd65f7ff1e152c97cf',
+  squash:'5c6f60ac8ca94054cc1e188a1f673ac824c7cdbe',tree:'a275580c763921bfaad597e1d1ba1c188b3784fa'};
+const shared='src/features/ritual/v7/CloseDayV7.tsx';
+function landing(record){
+  const h=historicalReplay(record.squash,record), {number,head,base,squash,tree}=record, {f,task,final,routes,checks,markers,entry}=h;
+  checks.push(...f.checks);
+  const c=routes['/pulls/2221/commits'][0];
+  c.commit.tree={sha:tree};
+  const trees={[base]:[...markers],[head]:[...markers,entry(h.path)],[squash]:[...markers,entry(h.path)]};
+  const read=async(key,name)=>{
+    if(!key.startsWith('/git/trees/'))return h.read(key,name);
+    const sha=key.split('/').at(-1).slice(0,40);
+    return {sha,truncated:false,tree:trees[sha]};
+  };
+  const replay=()=>integrationHistory(final,{[task]:{...board[task],done:true,scope_open:false}},async()=>{},['scripts/ci/**'],read,read);
+  return {...h,record,c,trees,replay,ready:routes[`/issues/${number}/comments`],files:routes[`/pulls/${number}/files`],commits:routes[`/pulls/${number}/commits`]};
+}
+const other='9'.repeat(40);
+// The same landing under any other identity is an ordinary task and needs all its own evidence.
+const identities=['number','head','base','squash','tree'].map(key=>[key,key==='number'?2222:other]);
+
+function byHand(record=handMerged){
+  const x=landing(record);
+  x.c.commit.message='A direct squash\n\n* Note\n\nAgent: lemma-1';
+  x.ready.length=0;
+  x.checks.find(c=>c.name==='fast-gate').conclusion='skipped';
+  return x;
+}
+
+test('the hand-merged note #2243 replays without the bot message, Ready or fast-gate',async()=>{
+  assert.deepEqual((await byHand().replay()).ids,['OS-L70']);
+  for(const [key,value] of identities)
+    await assert.rejects(byHand({...handMerged,[key]:value}).replay(),/Missing signed task squash/,key);
+});
+
+test('#2243 still needs a signed GitHub squash, Scope, three focused passes and its exact files',async()=>{
+  for(const [mutate,message] of [
+    [x=>x.c.commit.verification.verified=false,/Missing signed task squash/],
+    [x=>x.c.commit.committer.name='Someone',/Missing signed task squash/],
+    [x=>x.checks.find(c=>c.name==='scope').conclusion='failure',/original green scope/],
+    [x=>x.f.rounds[1].conclusion='failure',/three focused passes/],
+    [x=>x.files[0].filename='docs/outside.md',/Outside the listed task Scope/],
+    [x=>x.trees[x.squash].push(x.entry('src/unreviewed.ts')),/Squash differs/],
+    [x=>x.commits.length=0,/Incomplete task commit list/],
+  ]){
+    const x=byHand();
+    mutate(x);
+    await assert.rejects(x.replay(),message,String(mutate));
+  }
+});
+
+function overlap(record=overlapped){
+  const x=landing(record), file=sha=>({type:'blob',mode:'100644',sha,path:shared});
+  const versions={[x.record.base]:'8fba5f98e72cddccfac9a756687c931d261b3e70',[x.record.head]:'404029927a59ac34038e223041cae98763e41686',
+    [x.squash]:'7129875b71d3d8b24e8a77cdd49a8fea86f0a7d5'};
+  for(const [sha,blob] of Object.entries(versions))x.trees[sha]=[...x.markers,file(blob)];
+  Object.assign(x.files[0],{filename:shared,status:'modified',sha:versions[x.record.head]});
+  return {...x,shared:sha=>x.trees[sha].find(e=>e.path===shared)};
+}
+
+test('#2247 may hold the lines #2246 landed first in one file, at three exact versions',async()=>{
+  assert.deepEqual((await overlap().replay()).ids,['OS-L70']);
+  for(const [key,value] of identities)
+    await assert.rejects(overlap({...overlapped,[key]:value}).replay(),/Squash differs/,key);
+  for(const mutate of [
+    x=>x.shared(x.record.base).sha=other,
+    x=>x.shared(x.record.head).sha=x.files[0].sha=other,
+    x=>x.shared(x.squash).sha=other,
+    x=>x.shared(x.squash).mode='100755',
+    x=>x.trees[x.squash].push(x.entry('src/unreviewed.ts')),
+    x=>x.trees[x.squash].shift(),
+  ]){
+    const x=overlap();
+    mutate(x);
+    await assert.rejects(x.replay(),/Squash differs/,String(mutate));
+  }
+  for(const [mutate,message] of [
+    [x=>x.ready.length=0,/current-head Ready/],
+    [x=>x.checks.find(c=>c.name==='fast-gate').conclusion='skipped',/original green fast-gate/],
+  ]){
+    const x=overlap();
+    mutate(x);
+    await assert.rejects(x.replay(),message);
+  }
+});
+
+test('a branch past 250 commits is read whole from its comparison with the landing parent',async()=>{
+  const long=(count,mutate=()=>{})=>{
+    const x=landing({...modeled,squash:'c'.repeat(40),tree:'c'.repeat(40)});
+    const all=Array.from({length:count},(_,i)=>({sha:i===count-1?head:(i+1).toString(16).padStart(40,'0'),
+      commit:{message:'Agent: '+(i===0?'lemma-9':'lemma-1')}}));
+    x.merged.commits=count;
+    // GitHub drops the oldest commits from the pull request list and keeps the head.
+    x.commits.splice(0,1,...all.slice(-250));
+    if(count>250)x.routes[`/compare/${base}...${head}`]=all;
+    mutate(x,all);
+    return x;
+  };
+  for(const count of [250,251,259]){
+    const result=await long(count).replay();
+    assert.deepEqual(result.ids,['OS-L70']);
+    // The oldest commit's author, the builder and whoever posted Ready.
+    assert.deepEqual(['lemma-9','lemma-1','lemma-2'].filter(a=>!result.authors.has(a)),[],String(count));
+  }
+  for(const mutate of [
+    (x,all)=>all.shift(),
+    (x,all)=>all[0]=all[1],
+    (x,all)=>all.reverse(),
+    (x,all)=>all.at(-1).sha=other,
+    x=>x.merged.commits++,
+  ])await assert.rejects(long(251,mutate).replay(),/Incomplete task commit list/,String(mutate));
 });

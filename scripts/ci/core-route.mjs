@@ -207,6 +207,48 @@ function syncActor(c) {
 }
 
 
+// Two squashes published on 21 December cannot pass the ordinary proof and cannot
+// be rewritten. Each record pins one of them; every check it does not name still applies.
+// #2243 adds one investigation note. The owner's account merged it by hand, so it has
+// GitHub's default message, no Ready and a skipped fast-gate.
+const handMerged = {
+  number: 2243, head: 'e52122ac8a5a6a62173d806cc30c606f5a5a2066',
+  squash: '06a9041af15e82e2b2eba50660aa12a0e26e6f20',
+  parent: 'e5cb88061144d325738cc840eed8d617210b2ded',
+  tree: '48dbc19f356a9d2fe96ac001901c55dfd0bb1b66',
+};
+// #2246 landed before #2247 and changed other lines of this one file. The published
+// tree is their clean merge. Pin the file as it was before, as reviewed and as landed.
+const overlapped = {
+  number: 2247, head: '5c72f932e7cc184ad9506f4ae983c0c680ca801c',
+  squash: '5c6f60ac8ca94054cc1e188a1f673ac824c7cdbe',
+  parent: 'f8f0ea9aac2c7daa41accdbd65f7ff1e152c97cf',
+  tree: 'a275580c763921bfaad597e1d1ba1c188b3784fa',
+  path: 'src/features/ritual/v7/CloseDayV7.tsx',
+  before: '100644 blob 8fba5f98e72cddccfac9a756687c931d261b3e70',
+  reviewed: '100644 blob 404029927a59ac34038e223041cae98763e41686',
+  landed: '100644 blob 7129875b71d3d8b24e8a77cdd49a8fea86f0a7d5',
+};
+const published = (x, c, task) => c.sha === x.squash && c.parents[0].sha === x.parent &&
+  c.commit?.tree?.sha === x.tree && task.number === x.number && task.head.sha === x.head;
+
+function absorbOverlap(c, task, before, expected, landed) {
+  const { path, ...x } = overlapped;
+  if (published(x, c, task) && entry(before.get(path)) === x.before &&
+      entry(expected.get(path)) === x.reviewed && entry(landed.get(path)) === x.landed)
+    expected.set(path, landed.get(path));
+}
+
+// GitHub lists at most 250 commits of a pull request. Its comparison with the
+// landing parent pages past that. The recorded count and head must still match.
+async function taskCommits(task, parent, many) {
+  const all = task.commits > 250 ? await many(`/compare/${parent}...${task.head.sha}`, 'commits')
+    : await many(`/pulls/${task.number}/commits`);
+  requireProof(all.length && all.length === task.commits && all.at(-1).sha === task.head.sha &&
+    new Set(all.map(c => c.sha)).size === all.length, 'Incomplete task commit list.');
+  return all;
+}
+
 // The aggregate result alone cannot prove the full suite. Match the immutable
 // PR number/head step in the plan and every member of one completed attempt.
 export async function fullCycle(number, head, many = list, focus = null) {
@@ -317,17 +359,20 @@ export async function integrationHistory(p, board, replay, protectedPaths, get =
         task.title === row.title && task.body === row.body && task.head.sha === row.head.sha && task.head.ref === row.head.ref &&
         task.merged === true && task.merge_commit_sha === c.sha && task.merged_at === row.merged_at &&
         owner(task.merged_by) && task.merged_by.type === 'User', 'Task PR and squash do not match.');
+      const byHand = published(handMerged, c, task);
       const message = `${task.title} (#${task.number})\n\n${taskMessage(id, task.body)}`;
       requireProof(c.commit?.verification?.verified === true && c.commit.committer?.name === 'GitHub' &&
-        c.commit.message?.replace(/\r\n/g, '\n').trimEnd() === message, 'Missing signed task squash.');
+        (byHand || c.commit.message?.replace(/\r\n/g, '\n').trimEnd() === message), 'Missing signed task squash.');
       const source = await get('/commits/' + task.head.sha);
       const comments = await many(`/issues/${task.number}/comments`);
       const headAt = Date.parse(source.commit?.committer?.date), merged = Date.parse(task.merged_at);
       const ready = currentReady(comments.filter(x => Date.parse(x.created_at) <= merged), task.head.sha, headAt);
-      requireProof(source.sha === task.head.sha && ready && ready.at <= merged, 'Missing original current-head Ready.');
+      requireProof(source.sha === task.head.sha && (byHand || ready && ready.at <= merged), 'Missing original current-head Ready.');
       const checks = await many(`/commits/${task.head.sha}/check-runs?filter=all`, 'check_runs');
       const states = coreChecks(checks, task.head.sha, headAt, merged);
-      for (const name of ['fast-gate', 'scope']) requireProof(states[name] === 'success', 'Missing original green ' + name + '.');
+      for (const name of byHand ? ['scope'] : ['fast-gate', 'scope']) {
+        requireProof(states[name] === 'success', 'Missing original green ' + name + '.');
+      }
       // Historical landings before the approved rules sync are immutable.
       // Every task after that sync needs all three original steps before merge.
       if ((await h.files(previous)).has(FOCUS_MARKER)) {
@@ -337,14 +382,13 @@ export async function integrationHistory(p, board, replay, protectedPaths, get =
       const error = taskFiles(task, files, board[id], id);
       requireProof(!error, error);
       await replay(task, files, id, previous);
-      const expected = overlay(files, await h.files(previous), await h.files(task.head.sha));
-      requireProof(identical(expected, await h.files(c.sha)), 'Squash differs from the reviewed task delta.');
-      const originals = await many(`/pulls/${task.number}/commits`);
-      requireProof(originals.length && originals.length === task.commits && originals.at(-1).sha === task.head.sha,
-        'Incomplete task commit list.');
-      for (const author of commitTrailers(originals)) authors.add(author);
+      const before = await h.files(previous), landed = await h.files(c.sha);
+      const expected = overlay(files, before, await h.files(task.head.sha));
+      absorbOverlap(c, task, before, expected, landed);
+      requireProof(identical(expected, landed), 'Squash differs from the reviewed task delta.');
+      for (const author of commitTrailers(await taskCommits(task, previous, many))) authors.add(author);
       authors.add(parseLine1(task.body).agent);
-      authors.add(ready.agent);
+      if (ready) authors.add(ready.agent);
       locked ||= board[id].lock;
       tasks.set(id, task); numbers.add(row.number); heads.add(task.head.sha);
     }
