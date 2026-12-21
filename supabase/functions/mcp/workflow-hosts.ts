@@ -1,3 +1,4 @@
+import { routineRef } from '../../../src/workflows/routines/handles.ts'
 import { driveRpc } from './drive/records.ts'
 import { lifeCallerArgs, type LifeDatabase } from './life-gateway.ts'
 import type { LifeAdmission, LifeCallResult, LifeTerminalDenial, OAuthCaller } from './life-profile.ts'
@@ -22,9 +23,9 @@ export async function recordWorkflowDenial(db: LifeDatabase, caller: OAuthCaller
 
 export async function callWorkflow(db: LifeDatabase, caller: OAuthCaller, key: string, tool: WorkflowTool,
   args: JsonObject, signal: AbortSignal): Promise<LifeCallResult> {
-  if (!matchesInput(workflowTools[tool].inputSchema,args)) return { code: 'refused' }
+  if (routineRef(args.result_ref) || !matchesInput(workflowTools[tool].inputSchema,args)) return { code: 'refused' }
   const value = await driveRpc(db,'workflow_host_call',{
     ...lifeCallerArgs(caller), p_request_key: key, p_tool: tool, p_args: args,
   },signal)
-  return isObject(value) ? { value } : { code: 'denied' }
+  return isObject(value) && !routineRef(value.input_ref) ? { value } : { code: 'denied' }
 }
