@@ -23,6 +23,7 @@ import {runSearchCommand} from './commands';
 import {browserSearchProviders,hasBrowserSearch,hasBrowserSuggestions,hasBrowserSearchSettings,openBrowserSearchSettings} from './browserProviders';
 import type {SearchAction,SearchGroupName,SearchOptions,SearchRow,SearchScope} from './types';
 import {actionBarEnabled,matchAction} from './actionRegistry';
+import {ActionWidget,widgetTopic} from './ActionWidget';
 import {ActionCard,ActionFrame,Examples,Now,useLocalAction} from './ActionCard';
 import {NoResults} from '../../ui/v8/UniversalBarSlot';
 import {useOnline} from '../../ui/v7/savedCopy';
@@ -89,6 +90,8 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  }),[scope,session,moneyEnabled,locked,money.data,hidden,invest,supplies,chat,browser,suggestions,waitingForMoney,query,enhanced,submitted,home.data?.projects]);
  const intent=useMemo(()=>resolveSearchIntent(query,options),[query,options]);
  const localIntent=useMemo(()=>enhanced?matchAction(query,options):null,[enhanced,query,options]);
+ const resultTopic=enhanced?widgetTopic(intent.query,intent.scope,intent.privateMoney):null;
+ const resultKey=useMemo(()=>crypto.randomUUID(),[query,scope,session]);
  const drafting=enhanced&&localIntent?.kind==='capture';
  const proposal=useLocalAction({intent:localIntent,session,scope,paths:home.data?.projects,attachmentRefs});
  const intrinsicPrivate=useMemo(()=>resolveSearchIntent(intent.query,{...options,scope:'all',privateMoneyHint:false}).privateMoney,[intent.query,options]);
@@ -342,12 +345,14 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
       request={{current:()=>session===recentSession()&&queryRevision.current===revision&&(!proposal||proposal.request.current())}}
       frame={button=><ActionFrame kind="Workflow" title="Review a plan" subtitle="Choose exactly what to share.">{button}</ActionFrame>}
       setup={()=>navigateLocal('/settings?section=integrations','Connect a workspace')}/>}
+   {resultTopic&&!drafting&&!proposal&&<ActionWidget key={resultKey} topic={resultTopic}
+    masked={hidden||locked} navigate={navigateLocal}/>}
    {intakeEnabled&&<ReviewAttachments draft={fileDraft} disabled={busy} locked={locked}
     onNavigate={to=>navigateLocal(to,'Use files in…')} onCapture={()=>capture(query)}/>}
    {loading&&!proposal&&!typed&&<div className="lemma-bar-loading" aria-hidden="true">{Array.from({length:4},(_,index)=><div key={index}><span/><span/></div>)}</div>}
    {unavailable&&<p className="lemma-bar-error" role="alert">Could not load search results. Change the query to try again.</p>}
    {typed&&proposal&&alternatives.length>0&&<h3 className="lemma-bar-group-name">Alternatives</h3>}
-   {typed&&!idle&&complete&&!proposal&&!drafting&&intent.kind==='text'&&resultsWithoutAsk.every(row=>row.group==='Web')&&
+   {typed&&!idle&&complete&&!proposal&&!drafting&&!resultTopic&&intent.kind==='text'&&resultsWithoutAsk.every(row=>row.group==='Web')&&
     <NoResults query={query} onCapture={()=>capture(query)}/>}
    <div id={listId} role="listbox" aria-label="Search results">
     {groups.map(group=><div key={group.id} role="group" aria-label={group.continued ? groupLabel(group.name)+' continued' : groupLabel(group.name)+', '+group.total+(group.total===1?' result':' results')} className="lemma-bar-group">

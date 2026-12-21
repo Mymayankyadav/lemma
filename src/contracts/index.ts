@@ -2301,6 +2301,16 @@ export interface ScopedSiteRule {
 
 export type ScrollDirection = "up" | "down"
 
+export interface SearchWidgetPlacement {
+  readonly protocol_version: 3
+  readonly version: 1
+  readonly placement: "search.result"
+  readonly slot: string
+  readonly id: string
+  readonly revision: number
+  readonly digest: string
+}
+
 export type SecurityAssess = SecurityAssessmentOutcome | SecurityFactRequest
 
 export interface SecurityAssessmentOutcome {

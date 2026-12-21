@@ -23,6 +23,7 @@ export interface WidgetAuthority {
   allowed(artifact: WidgetPackage, slot: WidgetSlot, digest: string): boolean
   subscribe(notify: () => void): () => void
 }
+const scopedPlacement=(slot: WidgetSlot)=>slot.placement==='search.result'||slot.placement==='money.widget'
 const digestPattern = /^[0-9a-f]{64}$/
 const changed = new EventTarget()
 function guard() {
@@ -30,7 +31,8 @@ function guard() {
   if (!owner || getMode() !== 'live') throw Error('Sign in to manage views')
   return { owner, generation, current: () => owner === authOwner() && generation === authGeneration() && getMode() === 'live' }
 }
-async function rpc(name: 'widget_versions' | 'widget_current' | 'widget_decide', args: Record<string,unknown>, eligible?:()=>boolean) {
+async function rpc(name: 'widget_versions' | 'widget_current' | 'widget_decide' |
+  'widget_placement_status' | 'widget_placement_current' | 'widget_placement_decide', args: Record<string,unknown>, eligible?:()=>boolean) {
   const token = guard()
   const session = await getMoneyOwnerSession()
   if (!token.current() || session.owner !== token.owner || !session.sessionId) throw Error('Session changed')
@@ -60,6 +62,17 @@ export async function widgetVersions(id?: string): Promise<Version[]> {
       versions.push({ id:artifact.id, revision:artifact.revision, artifact, source:row.source,
         digest:row.digest, passed:row.passed, slots:row.slots })
     } catch { continue }
+  }
+  if (versions.some(v=>v.slots.some(s=>scopedPlacement(s)))) {
+    const statuses=await rpc('widget_placement_status',{p_widget:id??null})
+    if (!Array.isArray(statuses)) throw Error('Invalid placement status')
+    for(const v of versions) for(const slot of v.slots) if (scopedPlacement(slot)) {
+      const status=statuses.find(s=>s.id===v.id && s.digest===v.digest && s.placement===slot.placement && s.slot===slot.slot)
+      if (status && Number.isSafeInteger(status.expires_ms) && typeof status.revoked==='boolean') {
+        slot.expires_ms=status.expires_ms
+        slot.revoked=status.revoked
+      }
+    }
   }
   if (!token.current()) throw Error('Session changed')
   return versions
@@ -94,7 +107,7 @@ async function decide(ref: WidgetRef, slot: WidgetSlot, action: 'accept' | 'roll
   prior: string | null, expires: number | null, eligible?:()=>boolean) {
   if (!validSlot(slot) || !digestPattern.test(ref.digest) ||
     ((action==='accept' || action==='rollback') && !isFlagOn('customViews'))) throw Error('Invalid decision')
-  const allowed = await rpc('widget_decide',{ p_widget:ref.id, p_digest:ref.digest, p_placement:slot.placement,
+  const allowed = await rpc(scopedPlacement(slot)?'widget_placement_decide':'widget_decide',{ p_widget:ref.id, p_digest:ref.digest, p_placement:slot.placement,
     p_slot:slot.slot, p_action:action, p_prior:prior, p_expires_ms:expires },eligible)
   if (allowed !== true) throw Error('Decision refused')
   if (action !== 'deny') changed.dispatchEvent(new Event(slotKey(ref,slot)))
@@ -142,7 +155,8 @@ export async function resolveWidget(ref: WidgetRef, slot: WidgetSlot, authority:
   const id = ref.id, digest = ref.digest, revision = ref.revision
   const target = Object.freeze({placement:slot.placement,slot:slot.slot})
   const args = {p_widget:id,p_digest:digest,p_placement:target.placement,p_slot:target.slot}
-  const data = await rpc('widget_current',args) as {
+  const currentRpc=scopedPlacement(target)?'widget_placement_current':'widget_current'
+  const data = await rpc(currentRpc,args) as {
     source:string,revision:number,digest:string,expires_ms:number,enabled:boolean
   } | null
   if (!data || data.digest!==digest || data.revision!==revision || !Number.isSafeInteger(data.expires_ms) ||
@@ -168,7 +182,7 @@ export async function resolveWidget(ref: WidgetRef, slot: WidgetSlot, authority:
   async function revalidate() {
     if (!allowed()) return false
     try {
-      const fresh = await rpc('widget_current',args) as typeof data
+      const fresh = await rpc(currentRpc,args) as typeof data
       if (fresh && fresh.source===data?.source && fresh.digest===digest && fresh.expires_ms===grant.expiresAt &&
           fresh.enabled===data?.enabled && allowed()) return true
     } catch { /* A stale or unavailable grant conceals the projection. */ }

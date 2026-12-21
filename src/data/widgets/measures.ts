@@ -5,12 +5,12 @@ import {authGeneration, authOwner} from '../authBoundary'
 import {subscribeDeviceSession} from '../deviceSession'
 import {approveMeasure, type MeasureAccess, type MeasureScope} from '../habits'
 import {measures, validDay, validScope} from '../habits/registry'
-import {approveMoney, isMoneyScope, type MoneySources} from '../money/measures'
+import {approveMoney, isMoneyScope, type MoneyScope, type MoneySources} from '../money/measures'
 import type {MoneyMeasureStamp} from '../../contracts'
 import {resolveWidget, type Version} from './index'
 import {HOST_VERSION, readPackage, validSlot, type WidgetSlot} from './package'
 
-type Source = {alias:string; series:boolean; scopes:MeasureScope[]}
+type Source = {alias:string; series:boolean; scopes:(MeasureScope|MoneyScope)[]}
 export type MeasureRequest = {
   start:string; last:string; zone:string; sources:Source[]; money:boolean; share:boolean
 }
@@ -40,12 +40,13 @@ export function measureRequest(version: Version, slot: WidgetSlot, last:string, 
       share = true
     }
     if (spec.sensitivity === 'money') money = true
-    const scopes = Array.from({length:series ? manifest.history_days : 1},(_,i): MeasureScope =>
+    if ((slot.placement==='search.result'||slot.placement==='money.widget') && spec.sensitivity!=='money') return null
+    const scopes = Array.from({length:series ? manifest.history_days : 1},(_,i): MeasureScope | MoneyScope =>
       Object.freeze({measure_id:spec.measure_id,unit:spec.unit,alias:input.alias,
         start_on:addDays(start,i),end_on:addDays(series ? start : last,i+1),zone,
-        window:series || start===last ? 'day' : 'rolling',purpose:'widget',placement:slot.placement,
-        binding:version.digest}))
-    if (!scopes.every(validScope)) return null
+        window:series || start===last ? 'day' : 'rolling',purpose:'widget',placement:slot.placement==='search.result'?'search':slot.placement==='money.widget'?'money':slot.placement,
+        binding:version.digest}) as MeasureScope|MoneyScope)
+    if (!scopes.every(scope=>isMoneyScope(scope)||validScope(scope))) return null
     sources.push({alias:input.alias,series,scopes})
   }
   return {start,last,zone,sources,money,share}
@@ -69,6 +70,8 @@ export async function readWidgetMeasures(version:Version, slot:WidgetSlot, discl
   const current = () => !!owner && owner===authOwner() && generation===authGeneration() &&
     !consent.signal.aborted && !live.signal.aborted && Date.now()<expiresAt &&
     isFlagOn('customViews') && isFlagOn('habitGoals') &&
+    (target.placement!=='money.widget' || isFlagOn('moneyWorkspace')) &&
+    (target.placement!=='search.result' || (isFlagOn('actionBar') && isFlagOn('universalSearch'))) &&
     (target.placement!=='run' || isFlagOn('workflows')) &&
     document.visibilityState==='visible' && consent.current() &&
     (!requested.money || (isFlagOn('money') && consent.moneyVisible()))

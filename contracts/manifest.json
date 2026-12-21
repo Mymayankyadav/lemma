@@ -227,6 +227,10 @@
         {
           "schema": "v3/money-measure.schema.json",
           "fixtures": "v3/money-measure.fixtures.json"
+        },
+        {
+          "schema": "v3/search-placement.schema.json",
+          "fixtures": "v3/search-placement.fixtures.json"
         }
       ]
     }

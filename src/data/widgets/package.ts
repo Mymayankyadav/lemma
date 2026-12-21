@@ -3,11 +3,11 @@ import { LIMITS, tooLarge, type CalculationRequest, type CalculationResult, type
   type Scalar } from '../../widgets/calculation/types.ts'
 import { parse, record, unit, validateScalar } from '../../widgets/calculation/validation.ts'
 
-export type WidgetSlot = { placement: 'goal' | 'run' | 'tutor', slot: string }
+export type WidgetSlot = { placement: 'goal' | 'run' | 'tutor' | 'search.result' | 'money.widget', slot: string }
 export type WidgetRef = { id: string, revision: number, digest: string }
 type WidgetInput = InputType & {
   alias: string
-  source: keyof typeof measures | 'goal.summary' | 'run.summary' | 'tutor.parameter'
+  source: keyof typeof measures | 'goal.summary' | 'run.summary' | 'tutor.parameter' | 'study.week'
   field: string
 }
 type Sample = 'zero' | 'boundary' | 'missing'
@@ -41,7 +41,7 @@ function check(condition: unknown): asserts condition {
   if (!condition) throw new Error('Invalid widget package')
 }
 export function validSlot(slot: WidgetSlot) {
-  return slot && ['goal','run','tutor'].includes(slot.placement) &&
+  return slot && ['goal','run','tutor','search.result','money.widget'].includes(slot.placement) &&
     typeof slot.slot === 'string' && slotPattern.test(slot.slot)
 }
 function declaration(type: InputType) {
@@ -119,7 +119,15 @@ export function readPackage(source: string): WidgetPackage {
     seen.add(input.alias)
     const type = record(declarations[input.alias],['unit','shape','nullable'])
     check(type.shape === input.shape && type.unit === input.unit && type.nullable === input.nullable)
-    if (input.source === 'goal.summary' || input.source === 'run.summary' || input.source === 'tutor.parameter') {
+    if (input.source === 'study.week') {
+      // Search may present the existing weekly aggregate. A package cannot
+      // request entries or rewrite the approved day/subject partition.
+      check(inputs.length===1 && input.field==='minutes_by_subject' && input.unit==='minutes' &&
+        input.shape==='series' && output.shape==='series' && output.unit==='minutes' &&
+        manifest.history_days===7 && manifest.placements.every(s=>s.placement==='search.result' && s.slot==='study.week'))
+      const expression=record(program.expression,['op','name'])
+      check(expression.op==='read' && expression.name===input.alias)
+    } else if (input.source === 'goal.summary' || input.source === 'run.summary' || input.source === 'tutor.parameter') {
       check(input.source !== 'tutor.parameter' || manifest.placements.every(s => s.placement === 'tutor'))
     } else {
       check(Object.hasOwn(measures,input.source) && input.unit === measures[input.source].unit &&

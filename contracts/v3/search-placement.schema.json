@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v3/search-placement.schema.json",
+  "title": "SearchWidgetPlacement",
+  "description": "Reference for one reviewed search result. The owner, source mask and live grant are resolved by the host.",
+  "type": "object",
+  "properties": {
+    "protocol_version": {"const": 3},
+    "version": {"const": 1},
+    "placement": {"const": "search.result"},
+    "slot": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"},
+    "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,47}$"},
+    "revision": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+  },
+  "required": ["protocol_version", "version", "placement", "slot", "id", "revision", "digest"],
+  "additionalProperties": false
+}

@@ -6,7 +6,7 @@ import {validAlias} from '../../data/habits/registry'
 import {LIMITS, UNITS, tooLarge, type Unit} from '../../widgets/calculation/types'
 import {VIEW_LIMITS, label, validProjection, type Projection} from '../../widgets/view/layout'
 
-export type Placement = 'run' | 'goal' | 'tutor'
+export type Placement = 'run' | 'goal' | 'tutor' | 'search.result' | 'money.widget'
 export type ViewPackage = Readonly<{
   id: string
   revision: number
@@ -45,7 +45,9 @@ export function access(slot: ViewSlot, grant: ViewGrant, view: ViewPackage): 'hi
         !Number.isFinite(new Date(grant.expiresAt).getTime()) || !Array.isArray(grant.fields) || !grant.fields.length ||
         grant.fields.length > VIEW_LIMITS.columns || grant.fields.some(item =>
           !validAlias(item.field) || !UNITS.includes(item.unit)) ||
-        !['goal', 'run', 'tutor'].includes(slot.placement) || !label(slot.slot) || slot.slot !== grant.slot || slot.placement !== grant.placement ||
+        (slot.placement==='money.widget' && (!isFlagOn('money') || !isFlagOn('moneyWorkspace') || !isFlagOn('customViews'))) ||
+        (slot.placement==='search.result' && (!isFlagOn('actionBar') || !isFlagOn('universalSearch') || !isFlagOn('customViews'))) ||
+        !['goal', 'run', 'tutor', 'search.result', 'money.widget'].includes(slot.placement) || !label(slot.slot) || slot.slot !== grant.slot || slot.placement !== grant.placement ||
         !label(grant.purpose) || !label(grant.period) || !label(grant.source) ||
         !label(view.id) || !Number.isSafeInteger(view.revision) || view.revision < 1 ||
         !/^[a-f0-9]{64}$/.test(view.digest) || grant.digest !== view.digest ||

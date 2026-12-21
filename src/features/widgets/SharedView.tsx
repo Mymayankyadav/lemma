@@ -1,4 +1,6 @@
 import {useState} from 'react'
+import {studyWeek} from '../../widgets/view/studyWeek'
+import {StudyWeekChart} from './StudyWeekChart'
 import {authGeneration, authOwner} from '../../data/authBoundary'
 import {describeRow} from '../../widgets/view/format'
 import {readLayout, type Projection} from '../../widgets/view/layout'
@@ -50,6 +52,15 @@ function Rollback({slot, current, previous}: {
 function Contents(props: SharedViewProps & {enabled: boolean}) {
   const {data, view, grant, inspect, enabled, addToDraft} = props
   if (data === 'unknown') return <p role="status">Unknown</p>
+  if (props.placement==='search.result' && props.slot==='study.week') {
+    const week=studyWeek(data)
+    if (!week) return <p role="status">Unknown</p>
+    if (!week.total) return null
+    const fallback=<StudyWeekChart week={week} tableOnly/>
+    const layout=enabled && readLayout(view.layout,data)
+    return layout && layout.root.kind!=='table'?
+      <ViewBoundary fallback={fallback}><StudyWeekChart week={week}/></ViewBoundary>:fallback
+  }
   if (!data.labels.length) return <p role="status">No values yet</p>
   const inspectRow = inspect && ((row: number) => {
     if (access(props, grant, view) !== 'hidden' && approved(data, grant)) inspect(row)
@@ -74,6 +85,10 @@ export function SharedView(props: SharedViewProps) {
   const [removed, setRemoved] = useState<string>()
   const identity = JSON.stringify([grant.generation, props.placement, props.slot, view.digest])
   if (removed === identity) return null
+  // The Search host keeps navigation, inspection and removal outside the frame.
+  if (props.placement==='search.result') return state==='hidden'?null:
+    <div className="shared-widget"><Contents {...props} key={identity}
+      addToDraft={undefined} draft={undefined} enabled={state==='live'}/></div>
   const ownSlot = () => !!grant.owner && authOwner() === grant.owner && authGeneration() === grant.generation &&
     grant.slot === props.slot && grant.placement === props.placement
   return <section className="shared-widget" aria-label="Result view">
