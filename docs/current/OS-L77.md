@@ -35,3 +35,21 @@ The Progress tests create two goals with different calendars, open the group bui
 All 189 Vitest cases passed across habits, Progress, study goals, navigation, home, local time and flags. Device-only interactions are deferred to Mayank’s beta testing.
 
 TypeScript, generated contracts, repository lint and whitespace checks passed.
+
+### Scheduled edits in Progress
+
+The initial goal, current calendar, source approval and rule lookup use the
+same instant. Previous and Next use explicit civil dates. An edit starts from
+the latest ordinary target, preserves the current pause state and checks the
+latest overall revision on save. The period detail names a separate control
+version when it overlays the target. Hidden results withhold this evidence.
+
+The owner list uses the v2 reader. The device cache keeps each legacy rule
+definition at twelve fields and saves explicit controls beside the definitions
+by goal and version. A pause keeps an unsaved draft for later comparison.
+Legacy cached definitions are still readable. Grants and results stay in memory.
+
+The local one-worker Progress selector passed all 19 cases on the combined
+caller source. New cases cover the cache and draft round trip, current Kolkata
+approval before Los Angeles opens, and editing the queued target after resume.
+The separate workflow selector's initial fixture issue is recorded in OS-L81.

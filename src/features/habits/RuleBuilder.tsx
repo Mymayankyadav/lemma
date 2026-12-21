@@ -3,7 +3,7 @@ import {isFlagOn} from '../../flags'
 import {WorkflowChoice} from './WorkflowChoice'
 import {goalMeasures as measures, type GoalMeasureId, type RunSource} from '../../data/habits/registry'
 import type {Binding, Condition, Rule} from '../../habits/rules'
-import {bindRule, comparisons, inputTarget, newGoalRule, parseTarget, sourceNames} from './model'
+import {bindRule, comparisons, editableRule, inputTarget, newGoalRule, parseTarget, sourceNames} from './model'
 import type {GoalItem, GoalMeta} from './store'
 
 const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
@@ -67,7 +67,7 @@ export function RuleBuilder({item, onSave, onDraft, onCancel}: {
   item?: GoalItem; onSave(rule: Rule, meta: GoalMeta, version: number): Promise<void>;
   onDraft(rule: Rule, meta: GoalMeta, version: number): void; onCancel(): void;
 }) {
-  const [rule, setRule] = useState<Rule>(() => item?.draft?.rule ?? item?.revisions.at(-1) ??
+  const [rule, setRule] = useState<Rule>(() => item?.draft?.rule ?? editableRule(item?.revisions ?? []) ??
     newGoalRule(crypto.randomUUID(), Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'))
   const [details, setDetails] = useState<GoalMeta>(item?.draft?.meta ?? item?.meta ?? {name: '', today: false, archived: false})
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false)

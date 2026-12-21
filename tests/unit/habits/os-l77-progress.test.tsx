@@ -7,7 +7,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {v12HubSections} from '../../../src/app/v12/Navigation'
 import type {MeasureAccess, MeasureScope} from '../../../src/data/habits'
 import {GoalsPage, GoalsRoute} from '../../../src/features/habits/Goals'
-import {bindRule, currentDay, formatGoalValue, movePeriod, newGoalRule, parseTarget, resultWords} from '../../../src/features/habits/model'
+import {activeRevision, bindRule, currentDay, editableRule, formatGoalValue, movePeriod, newGoalRule, parseTarget, resultWords} from '../../../src/features/habits/model'
 import {GoalProjection, type GoalServices} from '../../../src/features/habits/projection'
 import {GoalBook, type GoalBackend, type GoalMeta} from '../../../src/features/habits/store'
 import {nextRevision, period, type Revision, type Rule} from '../../../src/habits/rules'
@@ -104,6 +104,24 @@ describe('OS-L77 owner definitions and explicit drafts', () => {
     await expect(a.book.save(first, details, 1)).rejects.toThrow('changed elsewhere')
     expect(a.backend.append).not.toHaveBeenCalled()
     expect((await a.book.list()).items[0].draft?.baseVersion).toBe(1)
+  })
+
+  it('round trips controls beside legacy definitions without dropping a draft or overriding a queued rule', async () => {
+    const first = await fixture(), queued = nextRevision({...first,rolloverHour:4},[first],now)
+    const a = account([first,queued])
+    await a.book.list()
+    a.book.draft(queued,{...details,name:'Unsaved draft'},2)
+    await a.book.save(first,details,2,{kind:'pause'})
+    const raw = JSON.parse(a.storage.getItem('lemma.habit-goals.v1.fixture-owner')!)
+    expect(raw.definitions.map((d: Revision) => Object.keys(d).length)).toEqual([12,12,12])
+    expect(raw.controls).toEqual({'daily:3':{kind:'pause',sourceVersion:1}})
+    vi.mocked(a.backend.list).mockRejectedValueOnce(Error('Offline'))
+    const local = await a.book.list(), item = local.items[0]
+    expect(local.cached).toBe(true)
+    expect(item.meta).toEqual(details)
+    expect(item.draft).toMatchObject({baseVersion:2,meta:{name:'Unsaved draft'}})
+    expect(activeRevision(item.revisions,'2026-12-20')).toMatchObject({version:2,rolloverHour:4,paused:true})
+    expect(editableRule(item.revisions)).toMatchObject({rolloverHour:4,paused:true})
   })
 
   it('isolates local metadata and rejects late replies after an owner change', async () => {
@@ -223,6 +241,39 @@ describe('OS-L77 Progress UI', () => {
     expect(showModal).toHaveBeenCalled()
     history.replaceState({}, '', '/?flags=-habitGoals')
     expect(v12HubSections('Progress').some(item => item.label==='Goals and habits')).toBe(false)
+  })
+
+  it('opens and approves the actual current calendar before a westbound edit takes effect', async () => {
+    const first = await fixture('daily','Asia/Kolkata')
+    const queued = nextRevision({...first,zone:'America/Los_Angeles'},[first],now)
+    vi.mocked(Date.now).mockReturnValue(Date.parse('2026-12-20T06:00:00Z'))
+    const a = account([first,queued]), fake = sources()
+    await a.book.list(); a.book.preferences(first.id,details)
+    await show(<GoalsPage book={a.book} services={fake.services}/>)
+    await click('Daily practiceUnknown — open to review source accessDaily · Asia/Kolkata')
+    expect(host.textContent).toContain('rule version 1')
+    await click('Allow Manual check-in for this period')
+    expect(fake.scopes[0]).toMatchObject({zone:'Asia/Kolkata',start_on:'2026-12-20'})
+    await click('Next period')
+    expect(host.textContent).toContain('America/Los_Angeles')
+    expect(host.textContent).toContain('rule version 2')
+  })
+
+  it('shows a queued target and its separate resume version, then edits that target', async () => {
+    const first = await fixture(), paused = nextRevision(first,[first],now,{kind:'pause'})
+    const queued = nextRevision({...paused,condition:{op:'count',alias:first.bindings[0].alias,
+      unit:'count',compare:'gte',target:2}},[first,paused],now)
+    const resumed = nextRevision(paused,[first,paused,queued],now,{kind:'resume'})
+    const a = account([first,paused,queued,resumed])
+    vi.mocked(Date.now).mockReturnValue(now+86_400_000)
+    await a.book.list(); a.book.preferences(first.id,details)
+    await show(<GoalsPage book={a.book} services={sources().services}/>)
+    await click('Daily practiceUnknown — open to review source accessDaily · UTC')
+    expect(host.textContent).toContain('rule version 3 · resumed by version 4')
+    await click('Edit goal')
+    expect(host.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.value).toBe('2')
+    await click('Save draft on device')
+    expect((await a.book.list()).items[0].draft).toMatchObject({baseVersion:4,rule:{paused:false,condition:{target:2}}})
   })
 
   it('shows two calendars, source explanations, manual correction and a real accessible builder', async () => {

@@ -4,7 +4,7 @@ import {approvedGoalReads} from '../../data/habits/goals'
 import {GoalHistory} from '../../habits/history'
 import type {GoalResult} from '../../habits/evaluate'
 import {period, type Revision} from '../../habits/rules'
-import {activeRevision, goalScope} from './model'
+import {activeRevision, currentDay, goalScope} from './model'
 
 export type GoalServices = {approve: typeof approveMeasure; checkin: typeof setManualCheckin}
 export const goalServices: GoalServices = {approve: approveMeasure, checkin: setManualCheckin}
@@ -44,13 +44,14 @@ export class GoalProjection {
       .concat([...this.observations.values()].map(value => value.as_of + 60_000))
       .filter(value => value > Date.now()).sort((a,b) => a-b)[0]
   }
-  refresh(day: string, now = Date.now()): Promise<GoalResult> {
+  refresh(day: string | number, now = Date.now()): Promise<GoalResult> {
     if (this.closed) return Promise.reject(Error('This goal screen has closed.'))
     return this.history.refresh(day, now)
   }
-  async allow(alias: string, day: string): Promise<void> {
-    const rule = activeRevision(this.revisions, day), binding = rule?.bindings.find(value => value.alias === alias)
+  async allow(alias: string, anchor: string | number): Promise<void> {
+    const rule = activeRevision(this.revisions, anchor), binding = rule?.bindings.find(value => value.alias === alias)
     if (this.closed || !rule || !binding) throw Error('Refresh this goal before approving a source.')
+    const day = typeof anchor === 'number' ? currentDay(rule, anchor) : anchor
     if (binding.mode !== 'total') throw Error('This source needs separate event access; aggregate access is insufficient.')
     if (binding.measure === 'run.summary') {
       const window = period(rule,day), key = `${alias}:${window.day}:${rule.version}`
