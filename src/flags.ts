@@ -57,6 +57,8 @@ export const FLAG_DEFAULTS = {
   lifeBriefing: false,
   /** OS-L44: the Lemma bar unifies search; Build defaults off outside Beta testing devices. */
   universalSearch: false,
+  /** OS-L85: local action previews require universalSearch and confer no grants. */
+  actionBar: false,
   /** Placeholder used by tests to prove the mechanism; remove when the first real flag lands. */
   ciSelfTest: false,
   /** N198: first study and scoped review use the shared server release control. */
@@ -136,6 +138,8 @@ const betaDefaults = {...FLAG_DEFAULTS, aiInbox:true, v8Look:true, v12Look:true,
 Object.assign(betaDefaults, {workflows:true, workflowHosts:true});
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 Object.assign(betaDefaults, {universalSearch:true});
+// OS-L85
+Object.assign(betaDefaults, {actionBar:true});
 
 export type FlagEnv = {
   /** Whether overrides may apply at all (false in production builds). */
