@@ -22,6 +22,9 @@ import { useBillCommitments } from '../billCommitments';
 import { usePendingBill } from '../BillsOverview';
 import { moneyViewDate } from '../format';
 import { CashBar, ExplanationPage, type Explanation } from './Explanations';
+import { InventorySummary } from './stock/StockWidget';
+import { MoneyWidgetChoices } from './MoneyWidgetChoices';
+import { AddedViews } from './AddedViews';
 import './workspace.css';
 
 interface Props { snapshot: MoneySnapshot; reviewLabel: string; invest: boolean; supplies: boolean }
@@ -177,11 +180,13 @@ function MoneyHome(props: Props & { owner: string | null }) {
             <strong>{card.value}</strong>
             {id === 'available' && !hidden && <CashBar cash={cash}/>}
             <span>{card.source}{card.stamp && ' · ' + card.stamp}</span>
+            {id === 'inventory' && <InventorySummary snapshot={snapshot}/>}
             {card.stale && <span className="mw-link">Update</span>}
             {layout.display[id] !== 'compact' && !card.missing && <span className="mw-link">Open {names[id]}</span>}
           </Link>;
         })}
       </section>
+      <AddedViews owner={owner} snapshot={snapshot} masked={hidden} commitments={obligations}/>
       {!visible(layout).length && <MoneyEmpty title="Choose what to see in Money" action={snapshot.accounts.some(a => !a.archived)
         ? <button className="v12-btn" onClick={() => open('add')} disabled={!stored.writable}>Choose a view</button>
         : <Link to="/money/accounts/new">Add an account</Link>}>Choose a question or attach a receipt.</MoneyEmpty>}
@@ -215,6 +220,7 @@ function MoneyHome(props: Props & { owner: string | null }) {
       </footer>
     </>}
     {mode === 'add' && !selected && <>
+      <MoneyWidgetChoices entry="money" snapshot={snapshot} masked={hidden} done={() => open('home')}/>
       {enabled.filter(id => !draft.order.includes(id)).map(id =>
         <ListRow key={id} title={names[id]} subtitle="Preview" onOpen={() => preview(id)}/>)}
       {enabled.every(id => draft.order.includes(id)) && <MoneyEmpty title="All built-in widgets are on Money home" action={<button onClick={back}>Back to Money</button>}/>}

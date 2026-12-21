@@ -1,0 +1,13 @@
+@layer components {
+  .bar-agent { display: grid; gap: var(--v7-space-3); min-inline-size: 0; overflow-wrap: anywhere; }
+  .bar-agent textarea {
+    display: block; box-sizing: border-box; inline-size: 100%; font: inherit; color: inherit;
+    padding: var(--v7-space-3); background: transparent;
+    border: var(--v7-hairline) solid var(--v7-role-border-subtle); border-radius: var(--v7-space-2);
+  }
+  .bar-agent-note, .bar-agent-state {
+    background: var(--v7-role-selection-subtle); color: var(--v7-role-selection-fg);
+    padding: var(--v7-space-3); border-radius: var(--v7-space-2);
+  }
+  .bar-agent-state { justify-self: start; border-radius: var(--v7-space-5); }
+}

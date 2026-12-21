@@ -1,0 +1,12 @@
+.study-from-files { overflow-wrap: anywhere; }
+.study-from-files .study-source-note {
+  display: flex;
+  gap: var(--v7-space-2);
+  padding: var(--v7-space-3);
+  border-radius: var(--v7-radius-2);
+  background: var(--v7-role-selection-subtle);
+  color: var(--v7-role-selection-fg);
+}
+.study-source-note svg { flex-shrink: 0; }
+.study-from-files [role="status"] { display: block; }
+.study-from-files .v7-newpath-files li strong { white-space: normal; }

@@ -5,7 +5,7 @@ import {isFlagOn} from '../../flags'
 import {authGeneration, authOwner} from '../authBoundary'
 import {getMode} from '../mode'
 import {getMoneyOwnerSession} from '../money/session'
-import {measures, validAlias, validDay, validScope, type MeasureScope} from './registry'
+import {measures, supportsHabit, validAlias, validDay, validScope, type MeasureScope} from './registry'
 import {nativeLocalMeasures, refreshNativeMeasures, workflowMeasureWindow} from './native'
 
 export {measures, type MeasureScope} from './registry'
@@ -60,7 +60,9 @@ function blocked(spec: HabitMeasureDescriptor, host: MeasureHost): Blocked | nul
 /** Discovery does not authorize a read or manufacture coverage for a missing adapter. */
 export function listMeasures(host: MeasureHost = {}): HabitMeasureDescriptor[] {
   const resolved = host.local ? host : {...host, local: nativeLocalMeasures}
-  return Object.values(measures).map(spec => ({...spec, coverage: blocked(spec, resolved)?.coverage ?? 'denied'}))
+  // Money widget aggregates are discovered through the capability-aware host.
+  return Object.values(measures).filter(supportsHabit)
+    .map(spec => ({...spec, coverage: blocked(spec, resolved)?.coverage ?? 'denied'}))
 }
 
 function project(raw: unknown, scope: MeasureScope): MeasureReading {
@@ -93,7 +95,10 @@ export async function approveMeasure(
   if (!validScope(scope) || !Number.isSafeInteger(expiresAt) ||
     expiresAt <= Date.now() || expiresAt > Date.now() + 31 * dayMs) return deny()
   const spec = measures[scope.measure_id]
-  if (!enabled()) return deny(unavailable)
+  // Money widgets must also check the workspace, placement and source
+  // revision. Their dedicated host owns this path, including legacy expense.
+  if (!supportsHabit(spec) || !enabled() ||
+      (spec.sensitivity === 'money' && scope.purpose === 'widget')) return deny(unavailable)
   const generation = authGeneration()
   const owner = authOwner()
   if (!owner) return deny()

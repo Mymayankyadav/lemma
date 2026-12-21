@@ -1,8 +1,14 @@
 import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react'
-import {Link} from 'react-router'
+import {Link,useNavigate} from 'react-router'
+import {StatusBadge} from '../../ui/v7/Status'
+import {Banner} from '../../ui/v7/components'
+import {routinesOn} from '../../workflows/routineFlags'
 import {useSurfaceBeta} from '../../app/surfaceBeta'
 import type {PlanRevision} from '../../contracts'
 import {authGeneration, authOwner, onAccountChange} from '../../data/authBoundary'
+import {inspectBound,resumeReviewed,type ReviewedInputs} from '../../data/workflows/resumeBound'
+import {standardResume} from '../../data/workflows/reviewInputs'
+import {driveOffer, openDrive, type DriveOffer} from '../../data/workflows/driveRun'
 import {enrolledPhone, type Phone} from '../../data/workflows/decision'
 import {
   resolveRun, runPath, sameRun, savedPlan, stale, terminal, unresolved,
@@ -46,10 +52,11 @@ export function RunList({task, store}: {task: string; store: RunStore}) {
   </section>
 }
 
-type Snapshot = {run: RunProjection; plan?: PlanRevision}
+type Snapshot = {run: RunProjection; plan?: PlanRevision; drive?: DriveOffer; inputs?: ReviewedInputs}
 type StopState = 'idle' | 'pending' | 'sending' | 'confirmed'
 
 function OwnerRun({target, store, phone = enrolledPhone}: Props) {
+  const navigate = useNavigate()
   const generation = authGeneration()
   const owner = authOwner()
   const key = 'lemma.workflows.stop.' + encodeURIComponent(owner!) + '.' + target.task + '.' + target.run
@@ -65,6 +72,9 @@ function OwnerRun({target, store, phone = enrolledPhone}: Props) {
   const last = useRef<RunProjection | undefined>(undefined)
   const stopping = useRef(stop)
   const mounted = useRef(false)
+  const opening = useRef(false)
+  const toggling = useRef(false)
+  const [recheck, hold] = useState(false)
   const request = useRef(0)
   const current = () => mounted.current && generation === authGeneration() && owner === authOwner()
   const enabled = isFlagOn('workflows')
@@ -81,7 +91,20 @@ function OwnerRun({target, store, phone = enrolledPhone}: Props) {
         try { localStorage.removeItem(key) } catch { /* Last known status stays visible. */ }
       }
       const plan = isFlagOn('workflows') && !stale(run) ? await savedPlan(store, run).catch(() => undefined) : undefined
-      if (live()) { last.current = run; replace({run, plan}); report('') }
+      if (live()) {
+        last.current = run
+        replace({run, plan})
+        report('')
+        if (plan && stopping.current==='idle') {
+          if (run.state==='paused' && !standardResume(plan)) {
+            const inputs=await inspectBound(target.task,run,plan,()=>live() && stopping.current==='idle')
+            if (inputs && live()) replace({run,plan,inputs})
+          } else {
+            const drive=await driveOffer(store,target,run,plan,live)
+            if (drive && live()) replace({run,plan,drive})
+          }
+        }
+      }
     } catch {
       if (live()) {
         last.current = undefined
@@ -89,7 +112,7 @@ function OwnerRun({target, store, phone = enrolledPhone}: Props) {
         report('Run status unavailable. Check the connection and refresh before continuing.')
       }
     }
-  }, [generation, owner, target.run, store, key])
+  }, [generation, owner, target, store, key])
   useEffect(() => {
     mounted.current = true
     function visibility() {
@@ -136,11 +159,41 @@ function OwnerRun({target, store, phone = enrolledPhone}: Props) {
   const run = snapshot?.run
   const active = () => current() && !document.hidden && stopping.current === 'idle' && isFlagOn('workflows') &&
     !!run && !!last.current && sameRun(run, last.current) && !stale(last.current)
-  async function pause(paused: boolean) {
-    if (!run || !active() || changing || stale(run) || (!paused && (!run.can_resume || unresolved(run)))) return
+  async function handoff() {
+    if (!run || !snapshot?.drive || !snapshot.plan || !active() || changing || opening.current) return
+    opening.current=true
     setChanging(true)
     explain('')
     try {
+      const opened=await openDrive(store,target,run,snapshot.plan,snapshot.drive,active)
+      if (!opened && active()) explain('Drive unavailable or the run changed. Check the latest state here.')
+    } finally {
+      opening.current=false
+      if (current()) { setChanging(false); void refresh() }
+    }
+  }
+  async function pause(paused: boolean) {
+    if (!run || !active() || changing || toggling.current || stale(run) ||
+        (!paused && (recheck || !run.can_resume || unresolved(run) ||
+          (!standardResume(snapshot?.plan) && !snapshot?.inputs)))) return
+    toggling.current=true
+    setChanging(true)
+    explain('')
+    try {
+      if (!paused) {
+        const plan=await savedPlan(store,run)
+        if (!active() || JSON.stringify(plan)!==JSON.stringify(snapshot?.plan)) throw new Error('Changed')
+        if (!standardResume(plan)) {
+          if (!snapshot?.inputs) throw new Error('Changed')
+          const result=await resumeReviewed(store,target.task,run,plan,snapshot.inputs,active)
+          if (current() && stopping.current==='idle' && result!=='resumed') {
+            hold(true)
+            explain(result==='uncertain'?'Checking what happened… Refresh this run before continuing.':
+              'The required file changed. Refresh this run before continuing.')
+          }
+          return
+        }
+      }
       const fresh = await resolveRun(store, target.run)
       if (!active() || !sameRun(run, fresh) || stale(fresh) ||
           (!paused && (!fresh.can_resume || unresolved(fresh)))) throw new Error('Changed')
@@ -152,13 +205,27 @@ function OwnerRun({target, store, phone = enrolledPhone}: Props) {
         await refresh()
         setChanging(false)
       }
+      toggling.current=false
     }
   }
   if (hidden) return null
+  const display = routinesOn() && run
+  const label = !display ? '' : unresolved(display) || display.state==='needs_owner' ? 'Needs review' :
+    display.state==='done' ? 'Finished' : terminal(display.state) ? 'Stopped' :
+    display.state==='paused' || display.state==='pending' ? 'Paused' : 'Running'
+  const inputHold = run?.state==='paused' && !standardResume(snapshot?.plan) && !snapshot?.inputs
   const controls = run && stop === 'idle' && !terminal(run.state) && !stale(run) && enabled
   return <section aria-label="Workflow run" className="workflow-library workflow-run">
     <Link to="/life?section=workflows">Back to workflows</Link>
+    {display && <>
+      <StatusBadge tone={label==='Finished'?'success':label==='Needs review'?'warning':'info'}>{label}</StatusBadge>
+      {unresolved(display)?<p role="status">Checking what happened…</p>:
+        display.state==='pending'?<p>Waiting for your phone</p>:
+        display.state==='paused' && !inputHold && !display.can_resume?<p>Paused — open Drive to continue</p>:
+        display.state==='needs_owner'?<p>Review the next decision on your phone.</p>:null}
+    </>}
     <div className="workflow-fields">
+      {display && (terminal(display.state) || stop!=='idle') && <button type="button" disabled>Stop</button>}
       {stop === 'sending' && <p role="status">Stop pending. Waiting for confirmation.</p>}
       {stop === 'pending' && <>
         <p role="alert">Stop pending. No confirmation yet. Reconnect and retry Stop.</p>
@@ -166,12 +233,23 @@ function OwnerRun({target, store, phone = enrolledPhone}: Props) {
       </>}
       {stop === 'confirmed' && <p role="status">Stop acknowledged. Check the final state below.</p>}
       {stop === 'idle' && (!run || !terminal(run.state)) && <button type="button" onClick={stopRun}>Stop</button>}
+      {controls && snapshot?.inputs && !recheck && !changing &&
+        <p>Required inputs verified · {snapshot.inputs.rows.map(row=>row.port).join(', ')}</p>}
       {changing ? <p role="status">Checking run state…</p> : controls &&
         (run.state !== 'paused' ? <button type="button" onClick={() => pause(true)}>Pause</button> :
+          inputHold || recheck ? <>
+            <button type="button" disabled>Resume</button>
+            {inputHold && <p role="status">{snapshot?.plan?'The required file could not be verified.':'The saved plan is unavailable.'} This run stays paused. Stop is still available. {snapshot?.plan && 'For a replacement, review and approve the new file version in a new run.'}</p>}
+          </> :
           run.owner_paused && run.can_resume && !unresolved(run) ?
             <button type="button" onClick={() => pause(false)}>Resume</button> :
             <p>Resolve any outstanding effect and recheck the device before resuming.</p>)}
-      <button type="button" onClick={refresh}>Refresh</button>
+      {display && controls && snapshot?.drive && !changing &&
+        <button type="button" onClick={handoff}>Open Drive</button>}
+      <button type="button" onClick={async()=>{
+        await refresh()
+        if (current() && last.current && !document.hidden) {hold(false);explain('')}
+      }}>Refresh</button>
     </div>
     {error && <p role="alert">{error}</p>}
     {hint && <p role="status">{hint}</p>}
@@ -187,6 +265,10 @@ function OwnerRun({target, store, phone = enrolledPhone}: Props) {
           <Repairs store={store} run={run} active={active}/>
         </div>}
       </>)}
+    {display && display.state==='done' && !unresolved(display) &&
+      <Banner tone="good" action="Done" onAction={()=>void navigate('/life?section=workflows')}>
+        Run finished. Confirmed outputs · {display.effects.filter(e=>e.result_ref).length}
+      </Banner>}
   </section>
 }
 

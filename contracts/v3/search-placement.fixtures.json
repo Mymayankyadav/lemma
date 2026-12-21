@@ -1,0 +1,52 @@
+{
+  "valid": [
+    {
+      "protocol_version": 3,
+      "version": 1,
+      "placement": "search.result",
+      "slot": "study.week",
+      "id": "week",
+      "revision": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "invalid": [
+    {
+      "protocol_version": 3,
+      "version": 1,
+      "placement": "money",
+      "slot": "study.week",
+      "id": "week",
+      "revision": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "protocol_version": 3,
+      "version": 1,
+      "placement": "search.result",
+      "slot": "study.week",
+      "id": "week",
+      "revision": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "query": "sample"
+    },
+    {
+      "protocol_version": 3,
+      "version": 1,
+      "placement": "search.result",
+      "slot": "study.week",
+      "id": "week",
+      "revision": 0,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "protocol_version": 3,
+      "version": 1,
+      "placement": "search.result",
+      "slot": "study.week",
+      "id": "week",
+      "revision": 1,
+      "digest": "short"
+    }
+  ]
+}

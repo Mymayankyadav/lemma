@@ -215,6 +215,22 @@
         {
           "schema": "v3/workflow-advance.schema.json",
           "fixtures": "v3/workflow-advance.fixtures.json"
+        },
+        {
+          "schema": "v3/action-proposal.schema.json",
+          "fixtures": "v3/action-proposal.fixtures.json"
+        },
+        {
+          "schema": "v3/action-pickup.schema.json",
+          "fixtures": "v3/action-pickup.fixtures.json"
+        },
+        {
+          "schema": "v3/money-measure.schema.json",
+          "fixtures": "v3/money-measure.fixtures.json"
+        },
+        {
+          "schema": "v3/search-placement.schema.json",
+          "fixtures": "v3/search-placement.fixtures.json"
         }
       ]
     }

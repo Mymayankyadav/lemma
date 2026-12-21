@@ -45,6 +45,10 @@ export const FLAG_DEFAULTS = {
   moneyWorkspace: false,
   // OS-L101 · dated terms are independent of the workspace.
   moneyTerms: false,
+  // OS-L97 · an owner reviews a screenshot before any write.
+  moneyEvidence: false,
+  // OS-L89 · the selected workspace also needs a tested binding.
+  actionBarAgents: false,
   moneySupplies: false,
   moneyInvest: false,
   moneyChat: false,
@@ -67,6 +71,8 @@ export const FLAG_DEFAULTS = {
   actionBar: false,
   /** OS-L94: allow an owner-local draft to select files before choosing a destination. */
   fileIntake: false,
+  /** OS-L103: preview Money views. Grant checks remain separate for every placement. */
+  moneyWidgetProposals: false,
   /** Placeholder used by tests to prove the mechanism; remove when the first real flag lands. */
   ciSelfTest: false,
   /** N198: first study and scoped review use the shared server release control. */
@@ -159,6 +165,10 @@ Object.assign(betaDefaults, {actionBar:true});
 Object.assign(betaDefaults, {fileIntake:true});
 Object.assign(betaDefaults, {moneyWorkspace: true});
 Object.assign(betaDefaults, {moneyTerms: true});
+Object.assign(betaDefaults, {moneyEvidence: true});
+Object.assign(betaDefaults, {actionBarAgents: true});
+// OS-L103
+Object.assign(betaDefaults, {moneyWidgetProposals:true});
 
 export type FlagEnv = {
   /** Whether overrides may apply at all (false in production builds). */

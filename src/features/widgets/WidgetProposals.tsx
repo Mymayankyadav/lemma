@@ -94,7 +94,9 @@ function OwnerVersions(props: Props & {on: boolean}) {
       const canRollback = granted && active && active.revision>version.revision && diff && !diff.wider &&
         slot.expires_ms!>Date.now() && slot.expires_ms!<=(currentSlot?.expires_ms ?? 0)
       const {manifest,inputs,output} = version.artifact
-      const requestable = active===version && granted && !slot.denied && slot.expires_ms!>Date.now() &&
+      // Search and Money own their one active result and its explicit read.
+      const requestable = slot.placement!=='search.result' && slot.placement!=='money.widget' &&
+        active===version && granted && !slot.denied && slot.expires_ms!>Date.now() &&
         inputs.some(field=>Object.hasOwn(measures,field.source)) &&
         (slot.placement!=='tutor' || props.allowTutorMeasures!==undefined)
       const authorized = () => {

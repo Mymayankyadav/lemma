@@ -265,7 +265,13 @@ try {
  const exportable=tableNames.filter(name=>!privateTables.includes(name));
  const expectedBodies=new Set([final.body,secondLocal.body]);
  const exportId=await one('select public.begin_owner_export() result');
- const tables=(await one('select public.owner_export_page($1) result',[exportId])).rows.map(r=>r.table_name);
+ // The table list is paged like every other page of the export: follow its cursor to the end.
+ const tables=[];
+ for(let cursor=0;cursor!==null;){
+  const page=await one('select public.owner_export_page($1,null,$2) result',[exportId,cursor]);
+  tables.push(...page.rows.map(r=>r.table_name));cursor=page.nextCursor===null?null:Number(page.nextCursor);
+ }
+ assert.equal(new Set(tables).size,tables.length);
  for(const name of exportable)assert.ok(tables.includes(name),name);
  for(const name of privateTables)assert.ok(!tables.includes(name),name);
  const exported=await one("select public.owner_export_page($1,'tutor_replies') result",[exportId]);

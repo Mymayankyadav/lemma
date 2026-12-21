@@ -46,3 +46,9 @@
   gap: var(--gap);
 }
 .shared-widget .widget-version-compare section { min-inline-size: 0; }
+
+.shared-widget .widget-table-scroll { overflow-x: auto; }
+.shared-widget .widget-table-scroll table { width: max-content; min-width: 100%; }
+.shared-widget .widget-table-scroll :is(td, th) { font-family: var(--font-num); }
+.search-widget-host { overflow-wrap: anywhere; min-inline-size: 0; }
+.search-widget-host .widget-controls { flex-wrap: wrap; }
