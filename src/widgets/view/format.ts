@@ -15,6 +15,11 @@ export function display(column: Series, row: number): string {
   return value + ' ' + units[column.unit]
 }
 
-export function describeRow(data: Projection, index: number): string {
-  return [data.labels[index], ...data.series.map(s => s.label + ' ' + display(s, index))].join(' · ')
+export function rowParts(data: Projection, index: number): string[] {
+  return [data.labels[index], ...data.series.map(s => s.label + ' ' + display(s, index))]
+}
+
+export function describeRow(data: Projection, index: number, selected?: readonly boolean[]): string {
+  const parts = rowParts(data, index)
+  return parts.filter((_, i) => !selected || selected[i] === true).join(' · ')
 }

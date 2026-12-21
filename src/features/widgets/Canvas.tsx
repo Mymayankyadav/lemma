@@ -1,5 +1,5 @@
 import {Component, useState, type ReactNode} from 'react'
-import {describeRow, display, heading} from '../../widgets/view/format'
+import {describeRow, display, heading, rowParts} from '../../widgets/view/format'
 import type {Layout, Projection, Series, ViewNode} from '../../widgets/view/layout'
 
 type Inspection = (index: number) => void
@@ -47,27 +47,35 @@ function Plot({series, data, inspect}: Props & {series: Series}) {
   </figure>
 }
 
+// An opaque host version and capacity only. The canvas never sees the draft.
+export type DraftTarget = {version: object; remaining: number}
+
 type CanvasProps = Props & {
+  draft?: DraftTarget
   layout: Layout
   /** Host-owned composer action, never passed to a layout node. */
-  append?: (index: number, text: string) => void
+  append?: (index: number, text: string, selected?: readonly boolean[]) => void
 }
 
 /** One selected position drives all controls, text and comparisons. A package
  * cannot specify handlers, values, ranges, URLs, attributes or class names. */
-export function Canvas({data, layout, inspect, append}: CanvasProps) {
+export function Canvas({data, layout, inspect, append, draft}: CanvasProps) {
   const [selected, select] = useState(0)
   const [table, showTable] = useState(false)
-  const [confirming, preview] = useState(false)
+  const [pending, preview] = useState<{version?: object; selected?: boolean[]}>()
+  const confirming = pending && pending.version === draft?.version ? pending : undefined
   const last = data.labels.length - 1
   const index = Math.min(last, selected)
   const change = (value: number) => {
     if (Number.isInteger(value) && value >= 0 && value <= last) {
-      preview(false)
+      preview(undefined)
       select(value)
     }
   }
   const row = describeRow(data, index)
+  const parts = rowParts(data, index)
+  const selectedText = describeRow(data, index, confirming?.selected)
+  const tooLong = !!draft && selectedText.length > draft.remaining
   const fields = new Map(data.series.map(s => [s.field, s]))
   const detail = (field: string) => {
     const series = fields.get(field)!
@@ -97,12 +105,28 @@ export function Canvas({data, layout, inspect, append}: CanvasProps) {
     <button type="button" onClick={() => showTable(!table)}>{table ? 'Show chart and controls' : 'View as table'}</button>
     {table ? <Table data={data} inspect={inspect}/> : render(layout.root)}
     <p role="status" aria-atomic="true">{row}</p>
+    {draft && <button type="button" onClick={() => {change(0); showTable(false)}}>Reset</button>}
     {append && (confirming ? <section aria-label="Draft preview">
-      <p>{row}</p>
+      {confirming.selected && <fieldset>
+        <legend>Include in your draft</legend>
+        {parts.map((part, i) => <label key={i}>
+          <input type="checkbox" checked={confirming.selected![i]} onChange={() =>
+            preview({...confirming, selected:confirming.selected!.map((yes,j)=>i===j ? !yes : yes)})}/>
+          {part}
+        </label>)}
+      </fieldset>}
+      <p aria-live="polite">{selectedText || 'Select a value to add.'}</p>
+      {tooLong && <p role="status">There is not enough room in this draft. Choose fewer values or shorten your answer.</p>}
       <div className="widget-controls">
-        <button type="button" onClick={() => preview(false)}>Cancel</button>
-        <button type="button" onClick={() => { preview(false); append(index, row) }}>Add to draft</button>
+        <button type="button" onClick={() => preview(undefined)}>Cancel</button>
+        <button type="button" disabled={!selectedText || tooLong} onClick={() => {
+          preview(undefined)
+          append(index, selectedText, confirming.selected)
+        }}>Add to draft</button>
       </div>
-    </section> : <button type="button" onClick={() => preview(true)}>Use result</button>)}
+    </section> : <>
+      {draft && pending && <p role="status">Your draft changed. Review the result again.</p>}
+      <button type="button" onClick={() => preview({version:draft?.version, selected:draft ? parts.map(()=>true) : undefined})}>Use result</button>
+    </>)}
   </>
 }

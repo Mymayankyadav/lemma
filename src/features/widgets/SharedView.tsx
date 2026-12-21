@@ -3,7 +3,7 @@ import {authGeneration, authOwner} from '../../data/authBoundary'
 import {describeRow} from '../../widgets/view/format'
 import {readLayout, type Projection} from '../../widgets/view/layout'
 import {access, approved, useAccess, type ViewGrant, type ViewPackage, type ViewSlot} from './access'
-import {Canvas, DefaultTable, ViewBoundary} from './Canvas'
+import {Canvas, DefaultTable, ViewBoundary, type DraftTarget} from './Canvas'
 import './widgets.css'
 
 type Revision = Readonly<{view: ViewPackage; grant: ViewGrant}>
@@ -12,6 +12,7 @@ export type SharedViewProps = ViewSlot & Revision & {
   data: Projection | 'unknown'
   inspect?: (row: number) => void
   addToDraft?: (text: string) => void
+  draft?: DraftTarget
   remove: () => void
   previous?: Revision & {rollback: () => void}
 }
@@ -57,11 +58,11 @@ function Contents(props: SharedViewProps & {enabled: boolean}) {
   if (!enabled) return fallback
   const layout = readLayout(view.layout, data)
   if (!layout) return fallback
-  const append = props.placement === 'tutor' && addToDraft ? (row: number, text: string) => {
-    if (access(props, grant, view) === 'live' && approved(data, grant) && describeRow(data, row) === text) addToDraft(text)
+  const append = props.placement === 'tutor' && addToDraft ? (row: number, text: string, selected?: readonly boolean[]) => {
+    if (access(props, grant, view) === 'live' && approved(data, grant) && text && describeRow(data, row, selected) === text) addToDraft(text)
   } : undefined
   return <ViewBoundary fallback={fallback}>
-    <Canvas layout={layout} data={data} inspect={inspectRow} append={append}/>
+    <Canvas layout={layout} data={data} inspect={inspectRow} append={append} draft={props.placement==='tutor' ? props.draft : undefined}/>
   </ViewBoundary>
 }
 
