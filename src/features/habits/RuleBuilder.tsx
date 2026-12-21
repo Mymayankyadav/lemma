@@ -43,7 +43,11 @@ function ConditionFields({node, bindings, change, replaceBinding, addBinding, de
   </fieldset>
   const binding = bindings.find(value => value.alias === node.alias)!
   return <div className="habit-fields">
-    <label>Activity<select value={binding.measure} onChange={event => change(leaf(replaceBinding(binding.alias, event.target.value as GoalMeasureId)))}>
+    <label>Activity<select value={binding.measure} onChange={event => {
+      const next = replaceBinding(binding.alias, event.target.value as GoalMeasureId)
+      // The same-unit input keeps its edited value. Keep its target and comparison with it.
+      if (measures[next.measure].unit !== node.unit) change(leaf(next))
+    }}>
       {Object.entries(measures).filter(([id, value]) => value.unit !== 'boolean' &&
         (id !== 'run.summary' || binding.measure === id || isFlagOn('workflows'))).map(([id]) =>
         <option value={id} key={id}>{sourceNames[id as GoalMeasureId]}</option>)}
