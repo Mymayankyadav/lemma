@@ -134,6 +134,8 @@ export interface Project {
  id: string; slug: string; title: string; goal: string; style: string; status: ProjectStatus; subjectId: string; createdAt: IsoDate
 }
 export interface CheckpointView {
+ /** Declared prerequisite checkpoint codes. Older saved summaries may omit them. */
+ prereqs?: string[];
  planState?: 'active' | 'deferred' | 'skipped';
  deferredReason?: string | null;
  deferredAt?: IsoDate | null;

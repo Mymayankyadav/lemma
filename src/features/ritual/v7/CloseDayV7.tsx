@@ -25,7 +25,6 @@ import {calendarRange} from '../../calendar/model';
 import {moveDueToDate} from '../../calendar/deadlines/moveDueToDate';
 import {loadAllPracticeTopics} from '../../practice/Page';
 import {ownerCivilDate,savedDayFocus,savedFocusTouchesOwnerDay} from '../model';
-import {civilDay} from '../../tasks/v7/tasksModel';
 import {STEPS,blockTomorrow,closeDayPracticeProgress,closeDayRecord,looseEnds,meters,nextDay,type CloseStep,type LooseEnd} from './closeModel';
 import {Illustration} from '../../../ui/v7/Illustration';
 import {haptic} from '../../../ui/v7/haptics';
@@ -103,7 +102,10 @@ function CloseDayForDate({date,zone,invalid,settings}:{
    const firstStudy=await getStudyApi().listCalendarBlocks(calendarRange(nextDay(date),tz)).then(list=>list.filter(block=>block.status==='planned'&&block.kind==='study').sort((a,b)=>a.startsAt.localeCompare(b.startsAt))[0]??null).catch(()=>null);
    const tomorrow=firstStudy?{title:firstStudy.title,startsAt:firstStudy.startsAt,endsAt:firstStudy.endsAt,suggested:false}
     :await loadSuggestions(nextDay(date),tz).then(next=>{const place=next.result.placements[0];return place?{title:next.tasks.find(task=>task.id===place.taskId)?.title??'Study task',startsAt:place.start,endsAt:place.end,suggested:true}:null;}).catch(()=>null);
-   const reviewsDone=await getApi().getInsightData(7).then(insight=>insight.reviews.filter(review=>civilDay(review.reviewedAt,tz)===date).length).catch(()=>null);
+   // Live insights are bounded aggregates without raw rows: count the owner's civil day exactly.
+   let reviewsDone:number|null=null;
+   try{reviewsDone=await getApi().getReviewCountInRange(range.start,range.end);}
+   catch{/* Optional meter. A failed count must not prevent closing the day. */}
    const practice=await loadAllPracticeTopics('active').then(topics=>closeDayPracticeProgress(topics,date,tz,range)).catch(()=>null);
    if(!live)return;
    setData({plan,tasks,thoughts,saved:entries.filter(entry=>savedFocusTouchesOwnerDay(entry,date,tz)),blocks,tomorrow,reviewsDone,practice});
