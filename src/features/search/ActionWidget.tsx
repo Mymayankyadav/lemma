@@ -10,7 +10,7 @@ import {studyDay} from '../../lib/calendar'
 import {Button} from '../../ui/v7/components'
 import {SearchSlot} from '../widgets/SearchSlot'
 import {WidgetProposals} from '../widgets/WidgetProposals'
-import {amountsRevealed} from '../money/amountReveal'
+import {amountsRevealed, useAmountsRevealed} from '../money/amountReveal'
 import type {NavigateLocal} from './ActionCard'
 import type {MoneySnapshot} from '../../data/money/contract'
 import {MoneyWidgetChoices} from '../money/workspace/MoneyWidgetChoices'
@@ -34,11 +34,13 @@ export function ActionWidget(props:Props) {
   const enabled=useSyncExternalStore(subscribeSurfaceBeta,searchEnabled,()=>false)
   const generation=useSyncExternalStore(onAccountChange,authGeneration,authGeneration)
   const study=props.topic==='study.week'
+  const revealed=useAmountsRevealed()
+  const masked=props.masked || (!study && !revealed)
   const open=()=>props.navigate(study?'/insights?range=7':'/money/spend',study?'Study time':'Spending')
   const available=enabled && getMode()==='live' && !!authOwner()
   return <div className="bar-action-card v7-card">
     <Button onClick={open}>{study?'Open study time':'Open spending'}</Button>
-    {available && <OwnerResult key={generation+'-'+String(props.masked)} {...props} open={open}/>}
+    {available && <OwnerResult key={generation+'-'+String(masked)} {...props} masked={masked} open={open}/>}
   </div>
 }
 

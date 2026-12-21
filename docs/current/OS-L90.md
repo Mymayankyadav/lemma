@@ -23,7 +23,9 @@ The additive migration reuses the OS-L80 package lifecycle and records separate 
 | Existing OS-L80 package runner | 50 PGlite checks passed |
 | Generated contracts, repository lint and TypeScript | Passed |
 
-After adding source timestamps and exclusions to Money readings, `vitest run tests/unit/search/action-widget.test.tsx tests/unit/widgets/search-slot.test.ts tests/unit/money-files/measures.test.ts` passed 48 cases in three files. These include all 12 current Search placement and host cases. The PGlite placement runner passed all 46 checks after the combined branch reached 371 migrations.
+After adding source timestamps and exclusions to Money readings, `vitest run tests/unit/search/action-widget.test.tsx tests/unit/widgets/search-slot.test.ts tests/unit/money-files/measures.test.ts` passed 48 cases in three files. These include all 12 then-current Search placement and host cases. The PGlite placement runner passed all 46 checks after the combined branch reached 371 migrations.
+
+Search now shows **Amount hidden** until an owner reveals amounts for this visit, even when the general blur setting is off. The owner can still choose **Open spending**. A change to the visit reveal clears the active widget, and the existing permission check still runs at read time. All eight tests passed with `vitest run --maxWorkers=1 tests/unit/search/action-widget.test.tsx`, including the new case that checks the hidden state, absence of a version lookup and the ordinary spending destination.
 
 A synthetic Chromium host exercised the shared view at 390 × 844 and 1180 × 820 in light and dark themes at 200% text. Keyboard selection preserved the action count. The same 285 minutes appeared in the chart and table. Revocation removed the table and its spoken labels.
 

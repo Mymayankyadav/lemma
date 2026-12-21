@@ -140,6 +140,16 @@ it('does not infer a source or echo any query to an approved view',async()=>{
   expect(host.textContent).toContain('Open spending')
 })
 
+it('keeps Spending available without offering a widget read before a visit reveal',async()=>{
+  const versions=vi.spyOn(broker,'widgetVersions').mockResolvedValue([])
+  await show(<ActionWidget topic="money.expense" masked={false} navigate={open}/>)
+  expect(host.querySelector('[role="status"]')?.textContent).toBe('Amount hidden')
+  expect(versions).not.toHaveBeenCalled()
+  expect(host.textContent).not.toContain('Allow reading')
+  await click('Open spending')
+  expect(open).toHaveBeenCalledWith('/money/spend','Spending')
+})
+
 it('keeps a destination when off, signed out or without a matching grant',async()=>{
   const versions=vi.spyOn(broker,'widgetVersions').mockResolvedValue([])
   await show(<ActionWidget topic="study.week" masked={false} navigate={open}/>)
