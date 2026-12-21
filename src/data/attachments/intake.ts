@@ -95,6 +95,11 @@ export class Intake {
     }
     this.publish(items, limited ? 'Only the first five files were kept.' : '');
   }
+  reportDropped(count?: number) {
+    if (this.current() && count !== undefined && Number.isSafeInteger(count) && count > 0) {
+      this.publish(this.state.items,'Only the first five files were kept.');
+    }
+  }
   receive(inputs: Input[]) {
     if (!this.current() || !this.state.items.length) {this.add(inputs);return;}
     this.incoming.push(...inputs);

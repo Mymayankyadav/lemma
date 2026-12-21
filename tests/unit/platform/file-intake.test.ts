@@ -27,3 +27,15 @@ it('delivers once, never exposes native handles, discards without reading and re
   expect(native.shareAck).toHaveBeenCalledWith({id:'delivery-1',session:'fixture',
     references:[{transientRef:'attachment-1',disposition:'discarded'}]});
 });
+
+it('reports the native five-file boundary and renders only registered rejection reasons',()=>{
+  const intake = new Intake(),native={shareAck:vi.fn(async()=>{})};
+  const rejection: SharedItem = {...item,id:'delivery-2',droppedCount:2,
+    references:(['too_large','unsupported_type','unreadable'] as const).map((reason,i)=>({
+      ...item.references![0],transientRef:'rejection-'+i,reason,accessState:'denied',
+    }))};
+  expect(stageNative(intake,rejection,native,'fixture',()=>true)).toBe(true);
+  expect(intake.get().notice).toBe('Only the first five files were kept.');
+  expect(intake.get().items.map(row=>row.reason)).toEqual(['Too large (over 50 MB)','Lemma cannot open this type','Could not read the file — pick again']);
+  expect(native.shareAck).toHaveBeenCalledTimes(3);
+});

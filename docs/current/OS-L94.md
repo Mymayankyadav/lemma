@@ -46,3 +46,20 @@ The local chooser filters by type and size, keeps skipped files and shows why th
 - The existing flags, capture, native share, Money and Search privacy suites passed. There are no financial figures from the acceptance vectors on these screens. Demo-only copy is absent.
 - Android delivery, device lock, TalkBack and platform picker behavior require A49 and the device walk. These checks are deferred to Mayank’s beta testing. No device verification is claimed.
 - TypeScript passed with `tsc -p tsconfig.json --noEmit`.
+
+### A49 rejection fields and web registration
+
+The optional field SharedItem.droppedCount holds the positive integer number of files beyond the first five. Keep the first five in order, including rejected descriptors. A rejected SharedReference carries accessState denied and optional reason too_large, unsupported_type or unreadable. Expired grants use accessState expired. Never send an exception string. The core chip supplies its own wording.
+
+Use the named export registerFileDestination from src/features/attachments/AttachmentRow.tsx. It returns an unregister callback. Register the destination once when its owner is available and release it on unmount. The supported destination IDs for Study, Workflows and Money are newPath, workflowInput, payment and balance. The handler type is DestinationHandler.
+
+    import {registerFileDestination, type DestinationHandler} from '../attachments/AttachmentRow';
+
+    const review: DestinationHandler = async (draft, acceptedRefs, revision) => {
+      const files = await draft.resolve('newPath', revision, acceptedRefs);
+      if (!draft.current() || draft.get().revision !== revision) return;
+      openSourceReview(files);
+    };
+    const unregister = registerFileDestination('newPath', review);
+
+The draft type is Intake from src/data/attachments/intake.ts. The destination owns openSourceReview in this example, and the remaining destinations resolve with their own IDs. Registration confers no read or write permission. The host validates the current grants separately and starts work only after the named action.

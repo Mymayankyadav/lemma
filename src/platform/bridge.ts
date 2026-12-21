@@ -142,8 +142,9 @@ export interface SharedReference {
   size: number;
   source: 'share' | 'picker';
   accessState: 'ready' | 'expired' | 'denied';
+  reason?: 'too_large' | 'unsupported_type' | 'unreadable';
 }
-export interface SharedItem {id?: string; kind: 'text' | 'file'; references?: SharedReference[]; text?: string; subject?: string; files?: {path: string; name: string; mime: string; size: number}[]}
+export interface SharedItem {id?: string; kind: 'text' | 'file'; references?: SharedReference[]; droppedCount?: number; text?: string; subject?: string; files?: {path: string; name: string; mime: string; size: number}[]}
 export interface ShareTakeOptions {
   session: string;
   fileIntake?: true;

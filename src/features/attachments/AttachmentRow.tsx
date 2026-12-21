@@ -9,10 +9,10 @@ import {holdMoneyShare,holdSharedSources} from '../../platform/share';
 import {getIntake,mountIntake,rememberIntake,shareWaiting,webInputs,image,propose,type Destination,type Intake,type Item} from '../../data/attachments/intake';
 import './attachments.css';
 
-type Handler = (draft: Intake, acceptedRefs: readonly string[], revision: number) => Promise<void>;
-const destinations = new Map<Destination,Handler>();
+export type DestinationHandler = (draft: Intake, acceptedRefs: readonly string[], revision: number) => Promise<void>;
+const destinations = new Map<Destination,DestinationHandler>();
 /** Feature owners supply the review path. Selection never gives the recipient write access. */
-export function registerFileDestination(destination: Destination, handler: Handler) {
+export function registerFileDestination(destination: Destination, handler: DestinationHandler) {
   if (destinations.has(destination)) throw Error('Destination already registered');
   destinations.set(destination,handler);
   return ()=>{if (destinations.get(destination) === handler) destinations.delete(destination);};

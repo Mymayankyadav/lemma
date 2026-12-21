@@ -45,7 +45,10 @@ export function stageNative(intake: Intake, item: SharedItem, native: Pick<Lemma
     inputs.push({
       displayName:descriptor.displayName, declaredType:descriptor.declaredType, size:descriptor.size,
       source:picker ? 'picker' : 'share',
-      reason:descriptor.accessState === 'ready' ? undefined :
+      reason:descriptor.reason === 'too_large' ? 'Too large (over 50 MB)' :
+        descriptor.reason === 'unsupported_type' ? 'Lemma cannot open this type' :
+        descriptor.reason === 'unreadable' ? 'Could not read the file — pick again' :
+        descriptor.accessState === 'ready' ? undefined :
         descriptor.accessState === 'expired' ? 'Pick again' : 'Could not read the file — pick again',
       read:async()=>{if (!current()) throw Error('Pick again'); return readLocal(descriptor);},
       release(used) {
@@ -58,6 +61,7 @@ export function stageNative(intake: Intake, item: SharedItem, native: Pick<Lemma
   if (!inputs.length) return false;
   seen.add(id);
   if (picker) intake.add(inputs,replace); else intake.receive(inputs);
+  intake.reportDropped(item.droppedCount);
   return true;
 }
 export async function pickNative(intake: Intake, replace?: string) {
