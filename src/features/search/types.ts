@@ -58,6 +58,8 @@ export interface SearchOptions {
   session: string;
   money?: MoneySearchAccess;
   providers?: readonly SearchProvider[];
+  /** The action bar searches cached paths until the owner submits the query. */
+  onDevicePaths?: readonly Pick<import('../../data/types').ProjectSummary, 'id'|'slug'|'title'|'subject'|'system'|'deletion'|'status'>[];
   webFirst?: boolean;
   deferExternal?: boolean;
   privateMoneyHint?: boolean;
