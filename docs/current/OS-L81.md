@@ -83,3 +83,16 @@ A changed catalog rejects the stale result, a later attempt replays and no
 workflow starts. The first mismatched control still stops before catalog access.
 The one-worker workflow selector then passed all 13 cases. The correction
 changed the new fixture only. Original assertions and dispatch guards remain.
+
+### Saving a paused goal
+
+An explicit Pause can still disable a linked goal without loading the workflow
+catalog. A paused edit or confirmed backfill can change its bindings, so both
+must pass the same dependency check as a running goal. Resume also rechecks
+the current catalog. Previously saved revisions remain immutable.
+
+On the pre-fix source all three new cases reached an unexpected save through
+the real goal code and a simulated owner service. With the narrower exemption,
+all 16 cases in the one-worker link selector passed. Both cyclic changes stop
+before either write, an unrelated trigger can still start, and missing workflow
+access blocks editing and resuming while allowing an explicit Pause.

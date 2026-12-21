@@ -45,7 +45,8 @@ export async function ownerCatalog(): Promise<OwnerCatalog> {
 }
 
 export async function checkGoalSave(next: Revision) {
-  if (next.paused || !next.bindings.some(b => b.measure === 'run.summary')) return
+  // Pause reuses the active bindings. A paused edit or backfill can introduce a new dependency.
+  if (next.control?.kind === 'pause' || !next.bindings.some(b => b.measure === 'run.summary')) return
   assertAcyclic(await ownerCatalog(),next)
 }
 export async function checkPlanSave(task: string, plan: PlanRevision) {

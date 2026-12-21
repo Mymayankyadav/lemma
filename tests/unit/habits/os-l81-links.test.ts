@@ -1,12 +1,13 @@
 import {webcrypto} from 'node:crypto'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import {publishAuth} from '../../../src/data/authBoundary'
+import {saveGoal} from '../../../src/data/habits/goals'
 import {goalMeasures,measures,type RunSource} from '../../../src/data/habits/registry'
 import {completedRuns} from '../../../src/data/habits/runSummary'
 import {deliverTransition,lastTransition} from '../../../src/data/habits/transitions'
 import {checkGoalSave,checkPlanSave} from '../../../src/data/habits/workflowLinks'
 import type {WorkflowOccurrence,WorkflowRunView} from '../../../src/data/workflows'
-import {bindRule,newGoalRule} from '../../../src/features/habits/model'
+import {bindRule,editableRule,newGoalRule} from '../../../src/features/habits/model'
 import {GoalProjection} from '../../../src/features/habits/projection'
 import {blankPlan} from '../../../src/features/workflows/outline'
 import type {GoalResult} from '../../../src/habits/evaluate'
@@ -122,6 +123,35 @@ it('rejects a feedback path both when saving a goal and when saving a workflow',
   await expect(checkGoalSave(first)).rejects.toThrow(/cannot depend/)
   expect(rpc).toHaveBeenCalledWith('habit_read_goals_v2',{p_id:null})
   await expect(checkPlanSave(task,{...b.plan,input_schema:blankPlan('B').input_schema})).rejects.toThrow(/manual inputs/)
+})
+it.each(['edit','backfill'] as const)('blocks a paused goal %s that closes a cycle before append',async kind => {
+  const first = await goal('held')
+  const held = nextRevision(first,[first],now,{kind:'pause'})
+  const rows = [first,held], plan = linked(source.plan,first)
+  const draft = editableRule(rows)!
+  const edit = await bindRule({...draft,bindings:[{alias:draft.bindings[0].alias,measure:'run.summary',
+    mode:'total',source,digest:'0'.repeat(64)}]},now)
+  expect(edit.paused).toBe(true)
+  rpc.mockImplementation(async (name:string) => ({data:name === 'habit_read_goals_v2' ?
+    rows.map(definition=>({definition})) : name === 'workflow_task_contexts' ? [context] :
+      name === 'workflow_saved' ? [plan] : true}))
+  await expect(saveGoal(edit,rows,kind === 'edit' ? {kind} : {kind,from:day,confirmed:true})).rejects.toThrow(/cannot depend/)
+  expect(rpc.mock.calls.map(([name])=>name)).not.toContain('habit_append_goal')
+  expect(rpc.mock.calls.map(([name])=>name)).not.toContain('habit_control_goal_v2')
+  const f = await linkedFixture()
+  f.target.catalog.mockResolvedValue({goals:[...rows,f.rule],plans:[plan,f.plan],tasks:[context]})
+  expect(await f.send()).toBe('started')
+  expect(f.start).toHaveBeenCalledOnce()
+})
+it('allows explicit pause without workflow access but rechecks linked edits and resume',async () => {
+  const first = await goal('linked',source)
+  history.replaceState(null,'','/?flags=habitGoals,-workflows')
+  rpc.mockResolvedValue({data:true})
+  const held = await saveGoal(first,[first],{kind:'pause'})
+  expect(held.control).toEqual({kind:'pause',sourceVersion:1})
+  await expect(saveGoal(held,[first,held])).rejects.toThrow(/both goals and workflows/)
+  await expect(saveGoal(held,[first,held],{kind:'resume'})).rejects.toThrow(/both goals and workflows/)
+  expect(rpc.mock.calls).toEqual([['habit_control_goal_v2',{p_rule:held}]])
 })
 it('does not bind a goal to an unrelated task with the same plan name', async () => {
   const first = await goal('first',source)
