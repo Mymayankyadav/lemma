@@ -23,7 +23,7 @@ vi.mock('../../../src/flags',()=>({isFlagOn:(name:string)=>name==='universalSear
 vi.mock('../../../src/data/money/queries',()=>({useMoneySnapshot:()=>({})}));
 vi.mock('../../../src/features/money/appLock',()=>({useMoneyLocked:()=>true}));
 vi.mock('../../../src/features/money/amountReveal',()=>({useAmountsRevealed:()=>false}));
-vi.mock('../../../src/app/v7/focus',()=>({useActiveFocus:()=>({entry:null})}));
+vi.mock('../../../src/app/v7/focus',()=>({useActiveFocus:()=>({entry:null}),useNow:()=>Date.now()}));
 vi.mock('../../../src/features/search/browserProviders',()=>({
   browserSearchProviders:[{id:'local',budgetMs:500,search:f.browser,localOnly:true},{id:'remote',budgetMs:300,search:f.external}],
   hasBrowserSearch:()=>false,hasBrowserSuggestions:()=>false,hasBrowserSearchSettings:()=>false,

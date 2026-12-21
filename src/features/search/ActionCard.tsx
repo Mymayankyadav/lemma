@@ -6,11 +6,12 @@ import {authOwner} from '../../data/authBoundary';
 import type {ProjectSummary} from '../../data/types';
 import {recentSession} from '../../ui/v7/recentScope';
 import {Button} from '../../ui/v7/Controls';
+import {LinkedFocus} from './LinkedFocus';
 import {useActiveFocus} from '../../app/v7/focus';
 import {createActionRequest, unavailable, type ActionRequest, type LocalIntent, type Result} from './actionRegistry';
 import type {SearchScope} from './types';
 
-export type NavigateLocal = (to:string,title:string,subtitle?:string)=>void;
+export type NavigateLocal = (to:string,title:string,subtitle?:string)=>void|Promise<void>;
 type Proposal = {request:ActionRequest; result:Result};
 type Read = {
   intent:LocalIntent|null; session:string; paths:readonly ProjectSummary[]|undefined;
@@ -97,10 +98,7 @@ export function ActionCard({proposal,navigate,onCapture}:{
   if (result.kind==='Preview' && cp) {
     const minutes = result.orderedActions[0].minutes;
     return <ActionFrame kind="Suggested action" title={target.title} subtitle={cp.title}>
-      <ol><li>Start a {minutes}-minute timer</li><li>Open {cp.title}</li></ol>
-      <div className="bar-action-buttons">
-        <Button disabled={busy} onClick={()=>void open(ref)}>Open only</Button>
-      </div>
+      <LinkedFocus request={request} candidate={ref} minutes={minutes} target={target} navigate={navigate}/>
     </ActionFrame>;
   }
   return <ActionFrame kind="Best match" title={target.title} subtitle={cp?.title??'Path'}>
