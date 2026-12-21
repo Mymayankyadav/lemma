@@ -1,0 +1,66 @@
+import type {
+  HabitMeasureDescriptor, HabitMeasureId, HabitMeasureSensitivity, HabitMeasureUnit, HabitMeasureWindow,
+} from '../../contracts'
+
+export type MeasureScope = Readonly<{
+  measure_id: HabitMeasureId
+  unit: HabitMeasureUnit
+  alias: string
+  start_on: string
+  end_on: string
+  zone: string
+  window: HabitMeasureWindow
+  purpose: 'goal' | 'workflow' | 'widget'
+  placement: 'goal' | 'run' | 'tutor' | 'today' | 'notification'
+  /** Digest of the precise rule, workflow revision or accepted package. */
+  binding: string
+}>
+
+const periods = Object.freeze(['day', 'week', 'rolling'] as const)
+function descriptor(measure_id: HabitMeasureId, unit: HabitMeasureUnit, sensitivity: HabitMeasureSensitivity): HabitMeasureDescriptor {
+  const once = measure_id === 'device.location_match'
+  const local = sensitivity === 'device' || sensitivity === 'site'
+  return Object.freeze({
+    protocol_version: 3, version: 1, measure_id, unit, sensitivity,
+    aggregation: once ? 'observation' : 'total',
+    windows: once ? Object.freeze(['once'] as const) : periods,
+    required_grant: once ? 'foreground' : local ? 'local' : 'owner',
+    coverage: local ? 'unavailable' : 'denied',
+  })
+}
+
+export const measures = Object.freeze({
+  'money.expense': descriptor('money.expense', 'minor_inr', 'money'),
+  'study.completed': descriptor('study.completed', 'count', 'private'),
+  'focus.seconds': descriptor('focus.seconds', 'seconds', 'private'),
+  'manual.checkins': descriptor('manual.checkins', 'count', 'private'),
+  'time.logs': descriptor('time.logs', 'count', 'private'),
+  'device.app_seconds': descriptor('device.app_seconds', 'seconds', 'device'),
+  'device.location_match': descriptor('device.location_match', 'boolean', 'device'),
+  'site.visits': descriptor('site.visits', 'count', 'site'),
+  'site.active_seconds': descriptor('site.active_seconds', 'seconds', 'site'),
+} satisfies Record<HabitMeasureId, HabitMeasureDescriptor>)
+
+export const validAlias = (alias: string) => typeof alias === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,47}$/.test(alias)
+export function validDay(day: string): boolean {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false
+  const ms = Date.parse(day)
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === day
+}
+
+/** Canonical civil windows are half-open. Never silently add a field to a grant. */
+export function validScope(scope: MeasureScope): boolean {
+  if (!scope || typeof scope !== 'object' || Object.keys(scope).length !== 10 ||
+    Object.values(scope).some(value => typeof value !== 'string') ||
+    !Object.hasOwn(measures, scope.measure_id) || !validAlias(scope.alias) ||
+    !validDay(scope.start_on) || !validDay(scope.end_on) ||
+    typeof scope.binding !== 'string' || !/^[0-9a-f]{64}$/.test(scope.binding) ||
+    typeof scope.zone !== 'string' || scope.zone.length > 64 ||
+    !['goal', 'workflow', 'widget'].includes(scope.purpose) ||
+    !['goal', 'run', 'tutor', 'today', 'notification'].includes(scope.placement)) return false
+  try { new Intl.DateTimeFormat('en', {timeZone: scope.zone}) } catch { return false }
+  const days = (Date.parse(scope.end_on) - Date.parse(scope.start_on)) / 86400000
+  const spec = measures[scope.measure_id]
+  return spec.unit === scope.unit && spec.windows.includes(scope.window) &&
+    (scope.window === 'rolling' ? days >= 1 && days <= 31 : days === (scope.window === 'week' ? 7 : 1))
+}

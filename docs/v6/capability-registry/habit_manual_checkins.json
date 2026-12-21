@@ -1,0 +1,35 @@
+{
+  "table": "habit_manual_checkins",
+  "version": 1,
+  "description": "One manual check-in per owner, alias and civil day. An approved measure counts matching days in the authorized period.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "The check-in command resolves the first-party owner. Only the first-party owner can select their check-ins. In src/data/habits/index.ts, setManualCheckin calls habit_set_checkin. habit_read_measure returns the count for the approved alias and period. Direct client table writes are revoked.",
+      "mcpPath": "No direct MCP table access or MCP write command.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "habit_set_checkin with present=false removes the owner's check-in for one alias and day. Explicit erasure of a manual measure through habit_remove_measure removes all of that owner's check-ins for the alias. Ordinary grant revocation preserves check-ins. Account deletion removes the owner's check-ins."
+    },
+    "alias": {
+      "classification": "command-managed",
+      "appPath": "The command validates the supplied alias. Only the first-party owner can select their check-ins. In src/data/habits/index.ts, setManualCheckin calls habit_set_checkin. habit_read_measure returns the count for the approved alias and period. Direct client table writes are revoked.",
+      "mcpPath": "No direct MCP table access or MCP write command.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "habit_set_checkin with present=false removes the owner's check-in for one alias and day. Explicit erasure of a manual measure through habit_remove_measure removes all of that owner's check-ins for the alias. Ordinary grant revocation preserves check-ins. Account deletion removes the owner's check-ins."
+    },
+    "checked_on": {
+      "classification": "command-managed",
+      "appPath": "The command requires a finite civil date. Only the first-party owner can select their check-ins. In src/data/habits/index.ts, setManualCheckin calls habit_set_checkin. habit_read_measure returns the count for the approved alias and period. Direct client table writes are revoked.",
+      "mcpPath": "No direct MCP table access or MCP write command.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "habit_set_checkin with present=false removes the owner's check-in for one alias and day. Explicit erasure of a manual measure through habit_remove_measure removes all of that owner's check-ins for the alias. Ordinary grant revocation preserves check-ins. Account deletion removes the owner's check-ins."
+    },
+    "revision": {
+      "classification": "derived",
+      "appPath": "Insertion generates a UUID. Repeating an existing check-in leaves the row intact. Only the first-party owner can select their check-ins. In src/data/habits/index.ts, setManualCheckin calls habit_set_checkin. habit_read_measure returns the count for the approved alias and period. Direct client table writes are revoked.",
+      "mcpPath": "No direct MCP table access or MCP write command.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "habit_set_checkin with present=false removes the owner's check-in for one alias and day. Explicit erasure of a manual measure through habit_remove_measure removes all of that owner's check-ins for the alias. Ordinary grant revocation preserves check-ins. Account deletion removes the owner's check-ins."
+    }
+  }
+}

@@ -1,0 +1,19 @@
+## OS-L86 · One next action in Search
+
+### Contract and implementation
+
+The existing universal sheet hosts the card only with both `universalSearch` and `actionBar` enabled. `fileIntake` separately controls the attachment row. This adds no new route, flag or provider. The owner’s recent destinations, active timer, authorized running workflow and latest path supply the idle groups. The workflow row uses the Life workflow route with the task and run references understood by OS-L73. With that detail screen absent the route opens the workflow library.
+
+Local path matching and local browser providers handle partial typing. Enter on ordinary text submits to the owner’s index or leaves the proposal available for inspection. An explicit internal open or selected internal destination can navigate. A slash command with a write has its own button outside the listbox. Capture text and private Money text stay out of external suggestions. Search keeps the existing Ask action last. An active host binding remains OS-L89’s responsibility. Its reviewed proposals can use the optional host label on `ActionFrame`.
+
+Search preserves the snapshot for Back in memory. A weak association restores the cursor and scroll without routing those values. IME composition holds the last selection until composition ends. Keyboard dismissal keeps the existing shell’s focus return. Late batches append under the selection.
+
+### Verification
+
+- 164 tests passed in 10 files across the search, privacy and flag suites, including the original slash-command, browser and Money checks. Tests cover the flag-off markup, a tied target, delayed results, IME, cursor and scroll restoration, accessible names, workflow selection and Enter without writes.
+- Four Chromium checks passed at 200% text in day and night themes at 390 × 844 and 1180 × 820. They exercise Ctrl+K, the owner’s example, the card’s accessible name and button size, Ask placement and Escape.
+- The TypeScript check passed before the workflow row was connected. The final bundle check covers the complete tree.
+
+### Remaining device checks
+
+TalkBack and keyboard behavior on the physical phone still need device testing. Browser assertions cover accessible names and focus order. The timer and capture effects belong to OS-L87 and OS-L88.

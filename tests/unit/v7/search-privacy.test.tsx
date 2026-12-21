@@ -16,7 +16,7 @@ import {SnackbarProvider} from '../../../src/ui/v8';
 import {readRoomRecent,rememberRoomItem} from '../../../src/ui/v7/room';
 import type {MoneySnapshot} from '../../../src/data/money/contract';
 
-const f=vi.hoisted(()=>({home:{projects:[] as any[],due:0},atlas:{concepts:[]},room:false,universal:false,money:false,locked:false,
+const f=vi.hoisted(()=>({home:{projects:[] as any[],due:0},atlas:{concepts:[]},room:false,actionBar:false,universal:false,money:false,locked:false,
  snapshot:undefined as MoneySnapshot|undefined,pending:false,rpc:vi.fn(),suggest:vi.fn()}));
 vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:f.home}),useAtlas:()=>({data:f.atlas})}));
 vi.mock('../../../src/data',()=>({getApi:()=>({getProject:async()=>null,searchCards:async()=>[]})}));
@@ -26,7 +26,7 @@ vi.mock('../../../src/data/money/session',async importOriginal=>({
  ...await importOriginal<typeof import('../../../src/data/money/session')>(),
  getMoneyOwnerSession:vi.fn(),
 }));
-vi.mock('../../../src/flags',()=>({isFlagOn:(name:string)=>name==='v7Room'?f.room:name==='universalSearch'?f.universal:name.startsWith('money')?f.money:false}));
+vi.mock('../../../src/flags',()=>({isFlagOn:(name:string)=>name==='actionBar'?f.actionBar:name==='v7Room'?f.room:name==='universalSearch'?f.universal:name.startsWith('money')?f.money:false}));
 vi.mock('../../../src/data/money/queries',()=>({useMoneySnapshot:()=>({data:f.snapshot,isFetching:f.pending,refetch:vi.fn()})}));
 vi.mock('../../../src/features/money/appLock',()=>({useMoneyLocked:()=>f.locked}));
 vi.mock('../../../src/features/money/amountReveal',async importOriginal=>({
@@ -54,7 +54,7 @@ async function rememberThroughSearch(){
 beforeEach(()=>{
  localStorage.clear();sessionStorage.clear();history.replaceState({},'','/?demo=0');
  publishAuth(null);publishAuth({id:'owner-a'});f.home={projects:[],due:0};f.room=false;
- f.universal=false;f.money=false;f.locked=false;f.snapshot=undefined;f.pending=false;f.rpc.mockReset().mockResolvedValue([]);f.suggest.mockReset().mockResolvedValue([]);
+ f.actionBar=false;f.universal=false;f.money=false;f.locked=false;f.snapshot=undefined;f.pending=false;f.rpc.mockReset().mockResolvedValue([]);f.suggest.mockReset().mockResolvedValue([]);
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
  host=document.createElement('div');document.body.append(host);root=createRoot(host);client=new QueryClient();
 });
@@ -321,3 +321,15 @@ it('OS-L54 keeps live Money Entries typing, clearing, and results on the device'
   vi.unstubAllGlobals();
  }
 });
+
+it.each(['task Ask about supplier', 'note draft contents', 'last paid to Chai'])(
+ 'OS-L86 keeps protected requests on device with actionBar enabled · %s', async query=>{
+  f.universal=true;f.actionBar=true;f.money=true;f.locked=true;
+  const opened=vi.spyOn(window,'open').mockReturnValue(null);
+  await render(query);
+  const field=host.querySelector('input')!;
+  await act(async()=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true})));
+  expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();expect(opened).not.toHaveBeenCalled();
+  expect(host.querySelector('[data-group="Ask"],[data-group="Web"]')).toBeNull();
+  if(query.startsWith('last'))expect(host.textContent).toContain('Unlock Money to see results');
+ });

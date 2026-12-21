@@ -1,3 +1,4 @@
+import {LinkedTimer} from '../LinkedTimer';
 import {warmV7Screen} from '../../../app/v7/routeScreens';
 import {CheckpointReadiness} from '../../adaptive/panels/LearningDetails';
 import {LemmaError} from '../../../data/api';
@@ -72,6 +73,7 @@ export default function CheckpointV7(){
   {/* V18: the collapsed header names the checkpoint, not its code ("CP4"). V12 (frame checkpoint, Q1): a detail screen
       under its path, "Compactness" over "Real Analysis". */}
   <DetailHeader title={view.title} back={back} parent={title}/>
+  {isFlagOn('universalSearch')&&isFlagOn('actionBar')&&<LinkedTimer checkpointId={view.id}/>}
   {/* N157 · U1 S11 (flag v7Margin): sources and pages, prerequisites and the recheck, beside the page. */}
   <Margin notes={[
    ...(detail.sourceShort||detail.pages?[{title:'Sources',body:<p><Link to={back+'?tab=sources'}>{detail.sourceShort??'Source'}</Link>{detail.pages?', p. '+detail.pages:''}</p>}]:[]),
