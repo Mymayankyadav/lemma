@@ -210,7 +210,8 @@ function MoneyRoute({ snapshot, path, entryState }: { snapshot: MoneySnapshot; p
   const [entrySearch, setEntrySearch] = useState(false);
   const invest = isFlagOn('moneyInvest'), supplies = isFlagOn('moneySupplies'), chat = isFlagOn('moneyChat');
   const execute = isFlagOn('moneyExecute') && isNative() && snapshot.mode === 'live';
-  const workspace = isFlagOn('moneyWorkspace');
+  // The workspace is drawn in the V12 frame only; with that look off, the original overview and names stay.
+  const workspace = isFlagOn('moneyWorkspace') && v12On();
   const stockLabel = workspace ? inventoryLabel : 'Stock';
   const tabs = [{ to: '/money', label: 'Overview' }, { to: '/money/spend', label: 'Spend' },
     ...(invest ? [{ to: '/money/invest', label: 'Invest' }] : []),
