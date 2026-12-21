@@ -130,3 +130,28 @@ Deno.test('ordinary connector discovers, reads, claims and returns a learner ans
   active = false
   assert.equal((await call('get', {what: 'tutor_turn', id: handoffId})).isError, true)
 })
+
+Deno.test('study replies keep handoff authority outside the widget proposal',async()=>{
+  const turnId=randomUUID(), grant=randomUUID(), id=turnId+'.'+grant, userId=randomUUID()
+  const ref={id:'slope',revision:1,digest:'d'.repeat(64),fallback:'The slope is 4.'}
+  const patch={body:ref.fallback,claimId:randomUUID(),generation:1,messageId:randomUUID()}
+  const command={operation:'reply',resource:'tutor_turns',schemaVersion:1 as const,
+    target:{id},operationId:randomUUID(),expectedVersion:2}
+  const names:string[]=[]
+  const ctx:Context={userId,db:{
+    from(){throw Error('No direct reads')},
+    async rpc(name,args={}){
+      names.push(name)
+      assert.equal(args.p_owner,userId)
+      assert.equal(args.p_grant_operation_id,grant)
+      assert.deepEqual(args.p_command,{...patch,turnId,operation:'reply',operationId:command.operationId,expectedVersion:2})
+      assert.deepEqual(args.p_widget,name==='tutor_widget_command'?ref:undefined)
+      return {data:{status:'completed'},error:null}
+    },
+  }}
+  const api=tutorConnector(ctx,'1'.repeat(48))
+  for(const widgetRef of [ref,{...ref,owner:randomUUID()},{...ref,fallback:'unshared'}]){
+    assert.equal((await api.write({command:{...command,patch:{...patch,widgetRef}}})).status,'completed')
+  }
+  assert.deepEqual(names,['tutor_widget_command','tutor_connector_command','tutor_connector_command'])
+})
