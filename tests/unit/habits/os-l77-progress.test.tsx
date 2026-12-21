@@ -7,6 +7,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {v12HubSections} from '../../../src/app/v12/Navigation'
 import type {MeasureAccess, MeasureScope} from '../../../src/data/habits'
 import {GoalsPage, GoalsRoute} from '../../../src/features/habits/Goals'
+import * as model from '../../../src/features/habits/model'
 import {activeRevision, bindRule, currentDay, editableRule, formatGoalValue, movePeriod, newGoalRule, parseTarget, resultWords} from '../../../src/features/habits/model'
 import {GoalProjection, type GoalServices} from '../../../src/features/habits/projection'
 import {GoalBook, type GoalBackend, type GoalMeta} from '../../../src/features/habits/store'
@@ -260,6 +261,37 @@ describe('OS-L77 builder and correction regressions', () => {
       expect(rule.bindings[0].measure).toBe('study.completed')
       expect(rule.condition).toMatchObject({children: [{target: 5}]})
     }
+  })
+
+  it.each(['2.5', ''])('keeps a prior draft when the displayed count is invalid (%j)', async value => {
+    const a = account(), drafted = vi.spyOn(a.book, 'draft')
+    await show(<GoalsPage book={a.book}/>)
+    await click('New goal')
+    const form = host.querySelector('form')!
+    const target = form.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!
+    const input = (field: HTMLInputElement, text: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text)
+      field.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    await input(form.querySelector<HTMLInputElement>('input[maxlength="80"]')!, 'Daily practice')
+    await input(target, '3')
+    await click('Save draft on device')
+    await act(async () => { await vi.waitFor(() => expect(drafted).toHaveBeenCalledOnce()) })
+    const before = (await a.book.list()).items[0].draft
+    expect(before?.rule.condition).toMatchObject({children: [{target: 3}]})
+    expect(host.textContent).toContain('Draft saved on this device.')
+    await input(target, '5')
+    await input(target, value)
+    expect(target.validity.valid).toBe(false)
+    // If an invalid click started a real asynchronous binding, let it settle before checking storage.
+    const bound = vi.spyOn(model, 'bindRule')
+    await click('Save draft on device')
+    await act(async () => { await Promise.all(bound.mock.results.map(result => result.value)) })
+    expect.soft((await a.book.list()).items[0].draft).toEqual(before)
+    expect.soft(drafted).toHaveBeenCalledOnce()
+    expect.soft(host.textContent).not.toContain('Draft saved on this device.')
+    expect(target.value).toBe(value)
+    expect(a.backend.append).not.toHaveBeenCalled()
   })
 
   it('focuses the manual entry date without replacing the hash route or closing the selected goal', async () => {

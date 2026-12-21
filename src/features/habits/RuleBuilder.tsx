@@ -117,7 +117,10 @@ export function RuleBuilder({item, onSave, onDraft, onCancel}: {
     <p>Names, Today preferences and drafts stay on this device. Saved rules belong to your account. Changes to an existing rule take effect in its next eligible period; past results keep their rule version.</p>
     {message && <p role="alert">{message}</p>}
     <div className="habit-actions"><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save goal'}</button>
-      <button type="button" disabled={busy} onClick={async () => {
+      <button type="button" disabled={busy} onClick={async event => {
+        // The rule retains the last valid target while the owner edits the input.
+        setMessage('')
+        if (!event.currentTarget.form?.reportValidity()) return
         try { onDraft(await bindRule(rule), details, version); setMessage('Draft saved on this device. It has not changed your account goal.') }
         catch (error) { setMessage((error as Error).message) }
       }}>Save draft on device</button>

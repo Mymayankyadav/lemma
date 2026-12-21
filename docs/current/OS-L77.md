@@ -72,3 +72,16 @@ existing cases were outside this focused run. TypeScript reported zero
 syntax and semantic diagnostics in the three changed code and test files.
 These checks used local jsdom with synthetic account storage and React
 Router's hash history. Browser and device verification remain pending.
+
+### Invalid draft targets
+
+A draft uses the current form's validity before binding its rule. If an
+entries target is empty or fractional, the builder keeps the typed text,
+clears the old save confirmation and leaves the saved draft untouched.
+
+The two new local Progress cases saved a target of 3, then entered 5 followed
+by 2.5 or an empty field. Both failed on the previous implementation at
+`25d03abb`. It saved 5 over 3 and showed confirmation. With the validity
+check both cases passed in one worker with the same assertions. The original
+draft remained intact and no account append ran. This focused filter
+excluded the other 21 cases. The local account service was simulated.
