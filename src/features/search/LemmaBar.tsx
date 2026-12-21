@@ -23,6 +23,7 @@ import {runSearchCommand} from './commands';
 import {browserSearchProviders,hasBrowserSearch,hasBrowserSuggestions,hasBrowserSearchSettings,openBrowserSearchSettings} from './browserProviders';
 import type {SearchAction,SearchGroupName,SearchOptions,SearchRow,SearchScope} from './types';
 import {actionBarEnabled,matchAction} from './actionRegistry';
+import {InlineCapture} from './InlineCapture';
 import {ActionCard,Examples,Now,useLocalAction} from './ActionCard';
 import {NoResults} from '../../ui/v8/UniversalBarSlot';
 import {useOnline} from '../../ui/v7/savedCopy';
@@ -49,6 +50,7 @@ function titleParts(title:string,query:string){
 export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose,onNavigate,getLocation}:SearchProps&{session:string}){
  const enhanced=actionBarEnabled()&&!moneyOnly;
  const online=useOnline();
+ const captureOrigin=useRef('');
  const composing=useRef(false);
  const [composition,setComposition]=useState<string|null>(null);
  const [submitted,setSubmitted]=useState(false);
@@ -155,6 +157,8 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   onPick({id:'local-destination',title,parent:subtitle,group:'Actions',to},snapshot());
  }
  function capture(text=''){
+  if(drafting)return;
+  captureOrigin.current=query;setScope('all');
   updateQuery('note '+text);
   input.current?.focus();
  }
@@ -283,7 +287,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  let cursor=0;
  return <section className={'lemma-bar'+(settled?' lemma-bar-settled':'')+(enhanced?' lemma-bar-actions':'')} aria-label="Lemma search">
   <div className="lemma-bar-entry">
-   <div className="lemma-bar-field-wrap"><Search aria-hidden="true"/><input ref={input} data-v7-autofocus="true" type="search" role="combobox" className="lemma-bar-field"
+   <div className="lemma-bar-field-wrap"><Search aria-hidden="true"/><input ref={input} data-v7-autofocus="true" type="search" role="combobox" className="lemma-bar-field" readOnly={drafting&&busy}
     aria-label="Search" aria-autocomplete="list" aria-expanded={list.length>0} aria-controls={listId}
     aria-activedescendant={activeRow?listId+'-'+active:undefined} autoComplete="off" autoCorrect="off" spellCheck={false}
     enterKeyHint={intent.kind==='url'?'go':'search'} placeholder={enhanced?'Search or ask Lemma…':settled&&intent.scope==='ask'?'Ask Claude…':'Search, ask or type a command'} value={composition??query}
@@ -314,12 +318,12 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
       if(activeId===null&&activeRow.group==='Ask'&&intent.scope==='all'&&intent.kind==='text')searchWeb(event.altKey);
       else void activate(activeRow,event.altKey);
      }
-    }}/>{query&&<button className="lemma-bar-clear" type="button" tabIndex={-1} aria-label="Clear query" onClick={()=>{updateQuery('');input.current?.focus();}}><X aria-hidden="true"/></button>}</div>
+    }}/>{query&&<button className="lemma-bar-clear" type="button" tabIndex={-1} aria-label="Clear query" disabled={drafting&&busy} onClick={()=>{updateQuery('');input.current?.focus();}}><X aria-hidden="true"/></button>}</div>
    {enhanced&&!drafting&&<Button variant="ghost" onClick={()=>capture()}>Capture</Button>}
-   <div className="lemma-bar-scopes" role="group" aria-label="Search scopes">
+   {!drafting&&<div className="lemma-bar-scopes" role="group" aria-label="Search scopes">
     {chips.map(chip=><button key={chip} type="button" aria-pressed={intent.scope===chip} onClick={()=>chooseScope(chip)}>
      {intent.scope===chip&&<Check aria-hidden="true"/>}{scopeNames[chip]}</button>)}
-   </div>
+   </div>}
   </div>
   {enhanced&&!online&&<p role="status" className="bar-offline">Offline · Showing results on this device</p>}
   {error&&<p role="alert" className="lemma-bar-error">{error}</p>}
@@ -328,10 +332,14 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
     <p>{row.subtitle}</p><Button disabled={busy} onClick={()=>void activate(row)}>{row.title}</Button>
    </div>)}
    {typed&&idle&&<Now navigate={navigateLocal}/>}
-   {proposal&&<ActionCard key={proposal.request.invocationId} proposal={proposal} navigate={navigateLocal}
-    onCapture={()=>{onClose?.();window.dispatchEvent(new Event('v7:capture'));}}/>}
+   {proposal&&(proposal.result.kind==='CaptureDraft'?<InlineCapture key={proposal.request.invocationId}
+    session={session} query={query} request={proposal.request} result={proposal.result} intake={intakeEnabled?fileDraft:undefined}
+    busyChanged={setBusy} finish={()=>{
+     if(intakeEnabled)fileDraft.clear();
+     updateQuery(captureOrigin.current);captureOrigin.current='';input.current?.focus();
+    }}/>:<ActionCard key={proposal.request.invocationId} proposal={proposal} navigate={navigateLocal}/>)}
    {intakeEnabled&&<AttachmentRow draft={fileDraft} disabled={busy} locked={locked}
-    onNavigate={to=>navigateLocal(to,'Use files in…')} onCapture={()=>capture(query)}/>}
+    onNavigate={to=>navigateLocal(to,'Use files in…')} onCapture={drafting?undefined:()=>capture(query)}/>}
    {loading&&!proposal&&!typed&&<div className="lemma-bar-loading" aria-hidden="true">{Array.from({length:4},(_,index)=><div key={index}><span/><span/></div>)}</div>}
    {unavailable&&<p className="lemma-bar-error" role="alert">Could not load search results. Change the query to try again.</p>}
    {typed&&proposal&&alternatives.length>0&&<h3 className="lemma-bar-group-name">Alternatives</h3>}

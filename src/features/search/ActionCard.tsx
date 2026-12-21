@@ -55,8 +55,8 @@ export function ActionFrame({kind,title,subtitle,host,children}:{
 }
 
 /** The card, including all effectful buttons, stays outside the Search listbox. */
-export function ActionCard({proposal,navigate,onCapture}:{
-  proposal:Proposal; navigate:NavigateLocal; onCapture:()=>void;
+export function ActionCard({proposal,navigate}:{
+  proposal:Proposal; navigate:NavigateLocal;
 }) {
   const {request} = proposal;
   const [result,setResult] = useState(proposal.result);
@@ -87,9 +87,6 @@ export function ActionCard({proposal,navigate,onCapture}:{
   if (result.kind === 'Unavailable') return <div className="bar-action-card" role="status">
     <p>{result.message}</p>{result.reasonCode==='offline'&&<Button onClick={()=>navigate('/focus','Timer only')}>Timer only</Button>}
   </div>;
-  if (result.kind === 'CaptureDraft') return <ActionFrame kind="Quick capture" title={result.captureKind==='task'?'Task':'Note'} subtitle={result.editableText}>
-    <Button onClick={onCapture}>Open in editor</Button>
-  </ActionFrame>;
   if (result.kind !== 'Navigate' && result.kind !== 'Preview') return null;
   const ref = result.kind === 'Navigate' ? result.candidateRef : result.orderedActions[0].candidateRef;
   const target = request.target(ref);

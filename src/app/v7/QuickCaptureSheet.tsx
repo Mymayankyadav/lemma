@@ -9,6 +9,7 @@ import {readCaptureCounts} from '../../data/ai-inbox';
 import {authGeneration,onAccountChange} from '../../data/authBoundary';
 import {captureSettingsOwner,settingsOwnerClient} from '../../features/settings/v8/settingsOwnerWrite';
 import {useToast} from '../../ui/Toast';
+import {captureFiles} from '../../features/attachments/adapters/capture';
 import {AttachmentRow,useIntake} from '../../features/attachments/AttachmentRow';
 import {propose,forgetIntake,webInputs} from '../../data/attachments/intake';
 import {OverlayFrame} from './LazyOverlay';
@@ -21,11 +22,11 @@ type Draft=QuickCaptureDraftFile&{preview:string|null};
 const size=(bytes:number)=>bytes<1024*1024?Math.max(1,Math.round(bytes/1024))+' KB':(bytes/1024/1024).toFixed(1)+' MB';
 
 /** N303 (Owner): Quick capture. Type, take a photo or add files; it is saved as it is for an agent to sort later. */
-export default function QuickCaptureSheet({onClose,initialBody,captureNotice}:{onClose:()=>void;initialBody?:string;captureNotice?:string}){
+export default function QuickCaptureSheet({onClose,initialBody,captureNotice,draftId,onSaved}:{onClose:()=>void;initialBody?:string;captureNotice?:string;draftId?:string;onSaved?:(item:QuickCapture)=>void}){
  const notify=useToast();
  const editor=useRef<HTMLTextAreaElement>(null);
  const intakeEnabled=isFlagOn('fileIntake');
- const {draft,state:selection}=useIntake(intakeEnabled);
+ const {draft,state:selection}=useIntake(intakeEnabled,draftId);
  const proposal=propose(selection.items,'capture');
  const [body,setBody]=useState(initialBody??''),[files,setFiles]=useState<Draft[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -98,14 +99,15 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice}:{o
   try{
    const api=getQuickCaptureApi();
    if(intakeEnabled&&proposal.acceptedRefs.length){
-    const selected=await draft.resolve('capture',selection.revision,proposal.acceptedRefs);
-    snapshot.files=selected.map((file,index)=>({file,id:proposal.acceptedRefs[index],name:quickCaptureName(file.name,file.type),preview:null}));
+    const selected=await captureFiles(draft,selection.revision,proposal.acceptedRefs);
+    snapshot.files=selected.map(file=>({...file,preview:null}));
    }
    if(generation!==authGeneration())return;
    const made=await api.save(snapshot);
    if(generation!==authGeneration())return;
    if(intakeEnabled)forgetIntake(draft);
-   notify('Saved for sorting',{tone:'success',action:{label:'Undo',onClick:()=>api.discard(made.id).catch(problem=>
+   onSaved?.(made);
+   if(!onSaved)notify('Saved for sorting',{tone:'success',action:{label:'Undo',onClick:()=>api.discard(made.id).catch(problem=>
     notify(problem instanceof Error?problem.message:'Could not remove the quick capture.',{tone:'danger'}))}});
    // A saved draft is not unsaved work: clear it so closing does not ask to discard it.
    for(const item of snapshot.files)if(item.preview)URL.revokeObjectURL(item.preview);
