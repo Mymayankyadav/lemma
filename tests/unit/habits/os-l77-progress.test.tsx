@@ -2,7 +2,7 @@ import {webcrypto} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {act, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {createMemoryRouter, RouterProvider} from 'react-router'
+import {createHashRouter, createMemoryRouter, RouterProvider} from 'react-router'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {v12HubSections} from '../../../src/app/v12/Navigation'
 import type {MeasureAccess, MeasureScope} from '../../../src/data/habits'
@@ -226,6 +226,66 @@ describe('OS-L77 evidence and source boundaries', () => {
     await current.allow(alias,'2026-12-19'); const result = await current.refresh('2026-12-19',now)
     vi.mocked(Date.now).mockReturnValue(now+15*60_000)
     expect(current.evidence(result)).toEqual({}); expect((await current.refresh('2026-12-19')).status).toBe('hidden'); current.close()
+  })
+})
+
+describe('OS-L77 builder and correction regressions', () => {
+  it('saves the displayed weekly target in both draft and account after a same-unit activity change', async () => {
+    const a = account(), drafted = vi.spyOn(a.book, 'draft')
+    await show(<GoalsPage book={a.book}/>)
+    await click('New goal')
+    const form = host.querySelector('form')!
+    const input = (field: HTMLInputElement, value: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value)
+      field.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    const choose = (value: string) => act(() => {
+      const field = form.querySelector<HTMLOptionElement>(`option[value="${value}"]`)!.closest('select')!
+      field.value = value
+      field.dispatchEvent(new Event('change', {bubbles: true}))
+    })
+    await input(form.querySelector<HTMLInputElement>('input[maxlength="80"]')!, 'Weekly study')
+    await choose('week')
+    await input(form.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!, '5')
+    await choose('study.completed')
+    expect(form.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.value).toBe('5')
+    await click('Save draft on device')
+    await act(async () => { await vi.waitFor(() => expect(drafted).toHaveBeenCalledOnce()) })
+    const draft = (await a.book.list()).items[0].draft!.rule
+    await click('Save goal')
+    await act(async () => { await vi.waitFor(() => expect(a.backend.append).toHaveBeenCalledOnce()) })
+    const saved = (await a.book.list()).items[0].revisions[0]
+    for (const rule of [draft, saved]) {
+      expect(rule.cycle.kind).toBe('week')
+      expect(rule.bindings[0].measure).toBe('study.completed')
+      expect(rule.condition).toMatchObject({children: [{target: 5}]})
+    }
+  })
+
+  it('focuses the manual entry date without replacing the hash route or closing the selected goal', async () => {
+    const first = await fixture(), a = account([first])
+    await a.book.list()
+    a.book.preferences(first.id, details)
+    const route = '#/insights?section=goals'
+    history.replaceState({}, '', '/?flags=habitGoals' + route)
+    const router = createHashRouter([
+      {path: '/insights', element: <GoalsPage book={a.book} services={sources().services}/>},
+      {path: '*', element: <p>Unknown route</p>},
+    ])
+    try {
+      await act(async () => root.render(<RouterProvider router={router}/>))
+      await click('Daily practiceUnknown — open to review source accessDaily · UTC')
+      const link = host.querySelector<HTMLAnchorElement>('a[href="#habit-checkins"]')!
+      const date = host.querySelector<HTMLInputElement>('#habit-checkins input[type="date"]')!
+      link.focus()
+      await act(async () => {
+        link.click()
+        await new Promise(resolve => setTimeout(resolve, 0))
+      })
+      expect(location.hash).toBe(route)
+      expect(document.activeElement).toBe(date)
+      expect(host.querySelector('section[aria-label="Daily practice"]')).not.toBeNull()
+    } finally { router.dispose() }
   })
 })
 
