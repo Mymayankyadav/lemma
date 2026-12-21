@@ -1,4 +1,5 @@
 // N24 live task adapter; all reads run under the browser client's owner RLS.
+import {authOwner,authGeneration} from '../authBoundary';
 import { LemmaError } from '../api';
 import type { NewTask, TaskApi, TaskDue, TaskPatch, TaskPriority, TaskQuery, TaskRecord, TaskStatus } from './contract';
 import type { StudyReceipt } from '../study/contract';
@@ -161,11 +162,12 @@ export function createLiveTaskApi():TaskApi {
     return row?mapTask(row):null;
   }
   async function write<T>(
-    operation:Operation,args:Row,resolve:(changed:Changed)=>Promise<T>,
+    operation:Operation,args:Row,resolve:(changed:Changed)=>Promise<T>,explicitId?:string,
   ):Promise<StudyReceipt<T>> {
     const base={schemaVersion:1,resource:'tasks',operation,...args};
-    const key=JSON.stringify(base);
-    const operationId=retryIds.get(key)??uuid();
+    const key=explicitId??JSON.stringify(base);
+    const operationId=explicitId??retryIds.get(key)??uuid();
+    if(explicitId!==undefined&&!idPattern.test(explicitId))fail('invalid','Invalid operation identifier');
     const envelope={operationId,...base};
     let applied=false;
     try {
@@ -208,9 +210,22 @@ export function createLiveTaskApi():TaskApi {
       return {items,total:total!,nextCursor};
     },
     getTask:readTask,
+    async createdTask(operationId) {
+      if(!idPattern.test(operationId))return fail('invalid','Invalid operation identifier');
+      const generation=authGeneration(),owner=authOwner();
+      if(!owner)throw new LemmaError('auth','Sign in to check your task');
+      const api=await client();
+      const row=unwrap<{result:CommandReceipt}|null>(await api.from('command_receipts').select('result')
+        .eq('user_id',owner).eq('resource','tasks').eq('operation_id',operationId).maybeSingle());
+      if(generation!==authGeneration())throw new LemmaError('auth','The account changed.');
+      if(!row)return null;
+      const change=row.result?.changed?.[0];
+      if(row.result?.status!=='ok'||!change||!idPattern.test(change.id))return fail('conflict','Check your task.');
+      return readTask(change.id);
+    },
     async createTask(input:NewTask) {
       const patch=patchColumns({...input,due:input.due??{kind:'none'}});
-      return write('create',{patch},async changed=>(await readTask(changed.id))??fail('not_found','Created task not found'));
+      return write('create',{patch},async changed=>(await readTask(changed.id))??fail('not_found','Created task not found'),input.operationId);
     },
     async updateTask(key:string,expectedVersion:number,patch:TaskPatch) {
       version(expectedVersion);

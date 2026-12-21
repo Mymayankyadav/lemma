@@ -57,7 +57,7 @@ describe('v7 Calendar Day model',()=>{
 });
 
 describe('v7 Path map model',()=>{
- const cps=[cp('CP1','done',{demonstratedAt:'2026-11-02'}),cp('CP2','done'),cp('CP3','now',{currentStep:2,stepsTotal:4,dueCards:4}),cp('CP4','proposed'),cp('CP5','next',{dueCards:2}),cp('CP6','locked')];
+ const cps=[cp('CP1','done',{demonstratedAt:'2026-11-02'}),cp('CP2','done'),cp('CP3','now',{currentStep:2,stepsTotal:4,dueCards:4}),cp('CP4','proposed'),cp('CP5','next',{dueCards:2}),cp('CP6','locked',{prereqs:['CP5']})];
  it('maps every checkpoint state to one of the five nodes, with a size each',()=>{
   expect(cps.map(item=>nodeStateOf(item.ui))).toEqual(['demonstrated','demonstrated','current','proposed','up_next','locked']);
   expect(nodeStateOf('revisit')).toBe('demonstrated');

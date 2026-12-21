@@ -37,8 +37,18 @@ export const FLAG_DEFAULTS = {
   phoneDataEntry: false,
   /** OS-L49: desktop Open beside, iPad link hint and floating study views. */
   popOut: false,
+  /** OS-L75: approved habit measures. Source consent is always separate. */
+  habitGoals: false,
   /** N261: Money is Build work. Each capability needs its own release qualification. */
   money: false,
+  // OS-L98 · layout preferences are read only inside Money.
+  moneyWorkspace: false,
+  // OS-L101 · dated terms are independent of the workspace.
+  moneyTerms: false,
+  // OS-L97 · an owner reviews a screenshot before any write.
+  moneyEvidence: false,
+  // OS-L89 · the selected workspace also needs a tested binding.
+  actionBarAgents: false,
   moneySupplies: false,
   moneyInvest: false,
   moneyChat: false,
@@ -57,10 +67,20 @@ export const FLAG_DEFAULTS = {
   lifeBriefing: false,
   /** OS-L44: the Lemma bar unifies search; Build defaults off outside Beta testing devices. */
   universalSearch: false,
+  /** OS-L85: local action previews require universalSearch and confer no grants. */
+  actionBar: false,
+  /** OS-L94: allow an owner-local draft to select files before choosing a destination. */
+  fileIntake: false,
+  /** OS-L103: preview Money views. Grant checks remain separate for every placement. */
+  moneyWidgetProposals: false,
   /** Placeholder used by tests to prove the mechanism; remove when the first real flag lands. */
   ciSelfTest: false,
   /** N198: first study and scoped review use the shared server release control. */
   uiRepairV1: true,
+  /** OS-L78: bounded custom calculations. Each source still needs its own grant. */
+  customViews: false,
+  /** OS-L82: Checkpoint Tutor embeds also need customViews and a live placement grant. */
+  tutorWidgets: false,
   /** Manual copy/paste tutoring is a default-off, demo-only preview. */
   tutorManualDemo: false,
   /** Owner-requested tutor page. Live writes also require the server release capability. */
@@ -135,7 +155,20 @@ const betaDefaults = {...FLAG_DEFAULTS, aiInbox:true, v8Look:true, v12Look:true,
 
 Object.assign(betaDefaults, {workflows:true, workflowHosts:true});
 export type FlagName = keyof typeof FLAG_DEFAULTS;
+Object.assign(betaDefaults, {habitGoals:true});
 Object.assign(betaDefaults, {universalSearch:true});
+Object.assign(betaDefaults, {customViews:true});
+Object.assign(betaDefaults, {tutorWidgets:true});
+// OS-L85
+Object.assign(betaDefaults, {actionBar:true});
+// OS-L94
+Object.assign(betaDefaults, {fileIntake:true});
+Object.assign(betaDefaults, {moneyWorkspace: true});
+Object.assign(betaDefaults, {moneyTerms: true});
+Object.assign(betaDefaults, {moneyEvidence: true});
+Object.assign(betaDefaults, {actionBarAgents: true});
+// OS-L103
+Object.assign(betaDefaults, {moneyWidgetProposals:true});
 
 export type FlagEnv = {
   /** Whether overrides may apply at all (false in production builds). */

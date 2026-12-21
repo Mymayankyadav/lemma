@@ -187,3 +187,5 @@ html[data-v8][data-v12] .v12-rail > .v12-rail-sections { flex: 0 1 auto; min-blo
 @media (min-width: 1200px) {
   html[data-v8][data-v12] .v12-rail-sections a { justify-content: flex-start; padding-inline-start: 40px; text-align: start; font-size: 14px; }
 }
+.v12-progress-goals{position:fixed;inset-inline-end:1rem;bottom:calc(6.5rem + env(safe-area-inset-bottom));max-width:calc(100vw - 2rem);min-height:44px;padding:.7rem 1rem;border:1px solid var(--line);border-radius:.7rem;background:var(--surface);color:var(--ink);white-space:normal;overflow-wrap:anywhere;z-index:var(--v7-z-dock)}
+body:has(dialog[open]) .v12-progress-goals{display:none}

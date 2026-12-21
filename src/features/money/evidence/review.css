@@ -1,0 +1,18 @@
+@layer components {
+  .image-review, .image-review fieldset { min-inline-size: 0; overflow-wrap: anywhere; }
+  .image-review fieldset { margin: 0; }
+  .image-review fieldset :is(input:not([type=checkbox]), select) { min-block-size: 48px; min-inline-size: 0; max-inline-size: 100%; }
+  .image-review-balance dl > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--v7-space-2);
+    padding-block: var(--v7-space-3);
+    border-block-end: var(--v7-hairline) solid var(--v7-role-border-subtle);
+  }
+  .image-review-balance dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .image-review-keep { display: flex; align-items: center; min-block-size: 48px; gap: var(--v7-space-2); }
+  .image-review-match, .image-review-note { padding: var(--v7-space-3); border-radius: var(--v7-space-2); }
+  .image-review-match { color: var(--v7-role-status-success); background: var(--v7-role-status-success-subtle); }
+  .image-review-note { color: var(--v7-role-selection-fg); background: var(--v7-role-selection-subtle); }
+}

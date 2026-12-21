@@ -1,3 +1,4 @@
+import {readProposal, readShareScope, type Proposal, type ShareScope} from './proposal.ts'
 export type Provider = 'claude_code' | 'codex'
 export type Mode = 'pull' | 'manual' | 'wake'
 export interface HostIdentity {
@@ -34,8 +35,9 @@ export interface Consultation {
   input_ref: string
   kind: 'start' | 'consult'
   deadline_ms: number
+  scope?: ShareScope
 }
-export type Answer = { result_ref: string } | { quota: true }
+export type Answer = { result_ref: string; proposal?: Proposal } | { quota: true }
 export type Pickup =
   | { status: 'unsupported' | 'unverified' | 'expired' | 'idle' | 'phone_pending' | 'denied' }
   | { status: 'backoff', retry_at: string }
@@ -82,19 +84,25 @@ function adapter(provider: Provider, runtime: HostRuntime, now = Date.now) {
         (synthetic ? job.revision !== 0 || job.epoch !== 0 : job.revision === 0)) return { status: 'denied' }
     const deadline_ms = Math.min(stamp(job.lease_until), stamp(job.deadline), binding.expires_ms)
     if (!(deadline_ms > now())) return { status: 'expired' }
+    const scope = 'scope' in job ? readShareScope(job.scope,job.request_id,job.epoch as number,now()) : null
+    if ('scope' in job && (!scope || job.kind !== 'consult' || job.input_ref !== job.request_id)) return {status:'denied'}
     let reply: Answer
     if (synthetic) reply = { result_ref: job.input_ref }
     else if (job.kind === 'consult' || job.kind === 'start') {
-      reply = await answer({ request_id: job.request_id, input_ref: job.input_ref, kind: job.kind, deadline_ms })
+      reply = await answer({ request_id: job.request_id, input_ref: job.input_ref, kind: job.kind, deadline_ms, ...(scope && {scope}) })
     } else return { status: 'denied' }
-    if (!record(reply) || Object.keys(reply).length !== 1 ||
+    if (!record(reply)) return {status:'denied'}
+    if (scope && !('quota' in reply)) {
+      if (Object.keys(reply).length !== 2 || !readProposal(reply.proposal,scope,now()) ||
+          reply.proposal?.envelope.result_ref !== reply.result_ref) return {status:'denied'}
+    } else if (Object.keys(reply).length !== 1 ||
         !('quota' in reply ? reply.quota === true : validRef(reply.result_ref))) return { status: 'denied' }
     const current = await probe(binding)
     if (current !== 'available') return { status: current }
     if (deadline_ms <= now()) return { status: 'expired' }
     const result = await runtime.call('workflow.report', {
       ...identity, lease_id: job.lease_id, request_id: job.request_id, epoch: job.epoch, revision: job.revision,
-      ...('quota' in reply ? { outcome: 'quota' } : { outcome: 'ok', result_ref: reply.result_ref }),
+      ...('quota' in reply ? { outcome: 'quota' } : { outcome: 'ok', result_ref: reply.result_ref, ...(scope && {proposal:reply.proposal}) }),
     })
     if (!record(result)) return { status: 'denied' }
     if (result.status === 'backoff' && typeof result.retry_at === 'string' && stamp(result.retry_at) > now()) {

@@ -1,5 +1,6 @@
 import {McpServer,createMcpHandler,z} from './deps.ts'
 import type {Db} from './db.ts'
+import {tutorCommandRpc,tutorWidgetHelp} from '../_shared/tutor-widget.ts'
 import {tutorGrantHash} from '../_shared/tutor-connector.ts'
 import {examTutorImageRows,tutorFollowupFields,tutorImageRows,tutorTurnContent} from './tutor-images.ts'
 
@@ -18,6 +19,8 @@ export const tutorInputSchemas={
  renew:z.object(leased).strict(),
  reply:z.object({...leased,expectedVersion:z.number().int().positive(),messageId:uuid,
   body:replyText,
+  // Decode separately so a malformed optional proposal cannot discard valid text.
+  widgetRef:z.unknown().optional().describe(tutorWidgetHelp),
   nextQuestion:replyText.describe('Full next question copied verbatim from body, including display math and paragraph breaks.').optional(),
   timedSeconds:z.number().int().min(1).max(36000).optional(),
   reportedHost:z.string().min(1).max(100).optional(),
@@ -47,7 +50,8 @@ export async function serveTutor(req:Request,db:Db):Promise<Response>{
    server.registerTool(name,{description:operation==='get'
     ?'Read the granted turn with any drawings and photos in composition order.'
     :name.replaceAll('_',' '),inputSchema:tutorInputSchemas[operation],annotations:{readOnlyHint:operation==='get'}},async(args:Record<string,unknown>)=>{
-    const {data,error}=await db.rpc('tutor_grant_command',{p_token_hash:digest,p_command:{...args,operation}})
+    const call=tutorCommandRpc({p_token_hash:digest},{...args,operation})
+    const {data,error}=await db.rpc(call.name,call.args)
     const pending=operation==='get'&&data?.status==='pending'
     if(error?.code==='P2281')return {isError:true,content:[{type:'text' as const,text:'The learner posted more messages. Use get_tutor_turn to read them before replying.'}]}
     if(error||pending&&(typeof args.turnId!=='string'||data.turnId!==args.turnId.toLowerCase())) {

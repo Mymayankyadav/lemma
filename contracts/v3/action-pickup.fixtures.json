@@ -1,0 +1,43 @@
+{
+  "valid": [
+    {
+      "protocol_version": 3,
+      "mode": "manual",
+      "request_id": "92000000-0000-4000-8000-000000000000"
+    },
+    {
+      "protocol_version": 3,
+      "mode": "scheduled",
+      "request_id": "92000000-0000-4000-8000-000000000001",
+      "next_at": "2026-12-21T09:30:00Z"
+    },
+    {
+      "protocol_version": 3,
+      "mode": "active",
+      "request_id": "92000000-0000-4000-8000-000000000002"
+    }
+  ],
+  "invalid": [
+    {
+      "protocol_version": 3,
+      "mode": "wake",
+      "request_id": "92000000-0000-4000-8000-000000000000"
+    },
+    {
+      "protocol_version": 3,
+      "mode": "scheduled",
+      "request_id": "92000000-0000-4000-8000-000000000000"
+    },
+    {
+      "protocol_version": 3,
+      "mode": "active",
+      "request_id": "92000000-0000-4000-8000-000000000002",
+      "extra": true
+    },
+    {
+      "protocol_version": 3,
+      "mode": "active",
+      "request_id": "other"
+    }
+  ]
+}

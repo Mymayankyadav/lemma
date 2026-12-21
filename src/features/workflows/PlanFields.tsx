@@ -1,8 +1,10 @@
+import type {ReactNode} from 'react'
 import type {PlanResource, PlanRevision, PlanTrigger} from '../../contracts'
+import {GoalChoice} from './GoalChoice'
 import {Count, Name, Ports, Select} from './Fields'
 import {resource, title, type Change} from './outline'
 
-type Props = {plan: PlanRevision; change: Change}
+type Props = {plan: PlanRevision; change: Change; inputs?: ReactNode}
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const policies = ['skip', 'keep_one'] as const
 
@@ -41,6 +43,7 @@ function Trigger({plan, change}: Props) {
     {(t.kind === 'goal' || t.kind === 'approved_event') &&
       <Select label="Trigger resource" options={plan.resources.filter(r => r.kind === t.kind).map(r => r.alias)}
         value={t.alias} set={alias => set({...t, alias})}/>}
+    {t.kind === 'goal' && <GoalChoice plan={plan} change={change}/>}
     {t.kind === 'goal' && <Select label="Transition" value={t.transition} options={['met','missed'] as const}
       set={transition => set({...t, transition})}/>}
     {t.kind !== 'manual' && <>
@@ -51,13 +54,14 @@ function Trigger({plan, change}: Props) {
   </fieldset>
 }
 
-export function PlanFields({plan, change}: Props) {
+export function PlanFields({plan, change, inputs}: Props) {
   return <>
     <Trigger plan={plan} change={change}/>
     <details><summary>Inputs, results and resources</summary>
       <p>Use short names starting with a letter. Enter references only. A reference cannot authorize access.</p>
       <fieldset><legend>Inputs</legend>
         <Ports label="Input" value={plan.input_schema} set={input_schema => change({...plan, input_schema})}/>
+        {inputs}
       </fieldset>
       <fieldset><legend>Results</legend>
         <Ports label="Result" value={plan.output_schema} set={output_schema => change({...plan, output_schema})}/>

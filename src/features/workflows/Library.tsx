@@ -1,19 +1,24 @@
-import {useEffect, useState, useSyncExternalStore} from 'react'
+import {useEffect, useState, useSyncExternalStore, type ReactNode} from 'react'
 import {useSurfaceBeta} from '../../app/surfaceBeta'
 import type {PlanRevision} from '../../contracts'
 import {authGeneration, authOwner, onAccountChange} from '../../data/authBoundary'
+import {checkPlanSave} from '../../data/habits/workflowLinks'
 import {workflowStore, type SavedWorkflow} from '../../data/workflows'
 import {draftStore, type Draft} from '../../data/workflows/drafts'
 import {isFlagOn} from '../../flags'
 import type {WorkflowTaskContext as Context} from '../../workflows/hosts'
 import {validatePlan} from '../../workflows/plan'
 import {blankPlan, title} from './outline'
+import {History} from './History'
+import {RunByName} from './RunByName'
 import {Editor} from './Editor'
+import {checkedFiles, chooseFile} from '../../data/workflows/reviewInputs'
 import './editor.css'
 
 type Backend = Pick<ReturnType<typeof workflowStore>, 'list' | 'publish' | 'setEnabled'>
 type Props = {
   discover: () => Promise<Context[]>
+  runs?: (task: string) => ReactNode
   store?: (task: string) => Backend
 }
 
@@ -22,7 +27,7 @@ function load(store: ReturnType<typeof draftStore>) {
   catch { return {items: [], message: 'Local drafts could not be read. Check this device’s storage.'} }
 }
 
-function OwnerLibrary({discover, store = workflowStore}: Props) {
+function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
   const [local] = useState(draftStore)
   const [restored] = useState(() => load(local))
   const [drafts, setDrafts] = useState<Draft[]>(restored.items)
@@ -89,6 +94,20 @@ function OwnerLibrary({discover, store = workflowStore}: Props) {
     save({id, plan, ...(fork && {task: selected})})
     open(id)
   }
+  function convert(plan: PlanRevision) {
+    if (!local.current()) return
+    const id = crypto.randomUUID()
+    save({id, plan})
+    open(id)
+  }
+  function discard(id: string) {
+    if (!local.current()) return
+    try {
+      local.remove(id)
+      setDrafts(previous => previous.filter(d => d.id !== id))
+      say('Draft discarded.')
+    } catch { say('Could not remove this draft. Check local storage.') }
+  }
   async function publish() {
     if (!local.current() || !active || !chosen || !allowed(chosen) || reason || busy) return
     pending(true)
@@ -98,6 +117,21 @@ function OwnerLibrary({discover, store = workflowStore}: Props) {
         say('Revision already exists. Edit the published version to fork a new draft.')
         return
       }
+      try { await checkPlanSave(selected,plan) }
+      catch (error) { say((error as Error).message); return }
+      if (!local.current()) return
+      const task = (await discover()).find(t=>t.task_ref===selected)
+      if (!task || task.participant_ref!==chosen.participant_ref || !allowed(task) || !local.current()) {
+        say('Choose a current task to publish.')
+        return
+      }
+      try {
+        await checkedFiles({task:selected, title:task.title, draft:active.id, plan:plan.plan_id, revision:plan.revision}, plan)
+      } catch {
+        say(chooseFile)
+        return
+      }
+      if (!local.current() || !allowed(task)) return
       const revision = await store(selected).publish(plan)
       if (!local.current() || revision !== plan.revision) return
       list([{plan, enabled: false}, ...saved])
@@ -113,6 +147,8 @@ function OwnerLibrary({discover, store = workflowStore}: Props) {
     if (!chosen || !allowed(chosen) || !local.current() || busy) return
     pending(true)
     try {
+      if (!item.enabled) await checkPlanSave(selected,item.plan)
+      if (!local.current()) return
       const enabled = await store(selected).setEnabled(item.plan.plan_id, item.plan.revision, !item.enabled)
       if (!local.current()) return
       list(saved.map(row => row.plan.plan_id === item.plan.plan_id ?
@@ -146,16 +182,22 @@ function OwnerLibrary({discover, store = workflowStore}: Props) {
     </div>
     {busy && <p role="status">Saving to the selected task. Wait for its response before making changes.</p>}
     {active ? <Editor key={active.id} value={active.plan} busy={busy} unavailable={reason}
+      files={chosen && (!active.task || active.task === selected) ? {task:selected, title:chosen.title, draft:active.id,
+        plan:active.plan.plan_id, revision:active.plan.revision} : undefined}
       change={plan => save({...active, plan})} close={() => open(undefined)} publish={publish}/> : <>
       {reason && <p>{reason}</p>}
+      {chosen ? <History key={chosen.task_ref} task={chosen.task_ref} convert={convert}/> :
+        <p>Select a task to create a routine from history.</p>}
       <label>Search workflows<input type="search" value={search} onChange={e => find(e.target.value)}/></label>
       <button type="button" aria-keyshortcuts="Alt+N" disabled={busy} onClick={() => create()}>New workflow</button>
+      {chosen && runs?.(chosen.task_ref)}
       <h2>Drafts</h2>
       {!drafts.some(d => matches(d.plan)) && <p>No matching drafts on this device.</p>}
       <ul>{drafts.filter(d => matches(d.plan)).map(d => <li key={d.id}>
         <strong>{title(d.plan.plan_id)} · v{d.plan.revision}</strong>
         <button type="button" disabled={busy} onClick={() => open(d.id)}>Resume draft</button>
         <button type="button" disabled={busy} onClick={() => create(d.plan)}>Duplicate</button>
+        <button type="button" disabled={busy} onClick={() => discard(d.id)}>Discard draft</button>
       </li>)}</ul>
       <h2>Saved</h2>
       {!saved.some(item => matches(item.plan)) && <p>No matching plans for this task.</p>}
@@ -165,6 +207,7 @@ function OwnerLibrary({discover, store = workflowStore}: Props) {
           <strong>{title(plan.plan_id)} · v{plan.revision}</strong>
           <button type="button" disabled={busy} onClick={() => create(plan, true)}>Edit as new revision</button>
           <button type="button" disabled={busy} onClick={() => create(plan)}>Duplicate</button>
+          {chosen && <RunByName key={chosen.task_ref} task={chosen.task_ref} plan={plan} busy={busy}/>}
           {plan.trigger.kind !== 'manual' && <button type="button" disabled={busy} onClick={() => toggle(item)}>
             {item.enabled ? 'Pause trigger' : 'Enable trigger'}
           </button>}

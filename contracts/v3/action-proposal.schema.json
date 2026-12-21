@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v3/action-proposal.schema.json",
+  "title": "ActionProposal",
+  "type": "object",
+  "properties": {
+    "protocol_version": {
+      "const": 3
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?![\\s\\S])"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "candidate_ref": {
+      "type": "string",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?![\\s\\S])"
+    },
+    "kind": {
+      "type": "string",
+      "pattern": "^(Workflow|View|Clarify|Unavailable)(?![\\s\\S])",
+      "minLength": 4,
+      "maxLength": 11
+    },
+    "result_ref": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{8,96}(?![\\s\\S])",
+      "minLength": 8,
+      "maxLength": 96
+    }
+  },
+  "required": [
+    "protocol_version",
+    "request_id",
+    "revision",
+    "epoch",
+    "candidate_ref",
+    "kind",
+    "result_ref"
+  ],
+  "additionalProperties": false
+}

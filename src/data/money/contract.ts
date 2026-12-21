@@ -266,6 +266,8 @@ export interface MoneyApi {
   readonly mode: 'demo' | 'live';
   snapshot(): Promise<MoneySnapshot>;
   command(command: MoneyCommand): Promise<MoneyReceipt>;
+  stockActivity?(itemId: string, goals: boolean): Promise<import('./stockActivity').StockActivity | null>;
+  recordStock?(itemId: string, expected: number, operationId: string, command: import('./stockActivity').StockCommand): Promise<boolean>;
   supplyHistory?(itemId: string): Promise<SupplyObservation[]>;
   listEntries(query?: EntryQuery): Promise<EntryPage>;
   getEntry(id: string): Promise<Entry | null>;

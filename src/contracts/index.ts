@@ -57,6 +57,37 @@ export interface ActDeviceCommand {
   readonly args: ActDeviceArgs
 }
 
+export type ActionPickup = ActionPickupManual | ActionPickupScheduled | ActionPickupActive
+
+export interface ActionPickupActive {
+  readonly protocol_version: 3
+  readonly mode: "active"
+  readonly request_id: string
+}
+
+export interface ActionPickupManual {
+  readonly protocol_version: 3
+  readonly mode: "manual"
+  readonly request_id: string
+}
+
+export interface ActionPickupScheduled {
+  readonly protocol_version: 3
+  readonly mode: "scheduled"
+  readonly request_id: string
+  readonly next_at: string
+}
+
+export interface ActionProposal {
+  readonly protocol_version: 3
+  readonly request_id: string
+  readonly revision: number
+  readonly epoch: number
+  readonly candidate_ref: string
+  readonly kind: string
+  readonly result_ref: string
+}
+
 export interface AppointmentStatus {
   readonly kind: "appointment_status"
   readonly ref: string
@@ -1178,6 +1209,32 @@ export interface FixedSiteRule {
   readonly decision: "blocked"
 }
 
+export type HabitMeasureAggregation = "total" | "observation"
+
+export type HabitMeasureCoverage = "complete" | "partial" | "stale" | "unavailable" | "denied" | "hidden"
+
+export interface HabitMeasureDescriptor {
+  readonly protocol_version: 3
+  readonly version: 1
+  readonly measure_id: HabitMeasureId
+  readonly unit: HabitMeasureUnit
+  readonly aggregation: HabitMeasureAggregation
+  readonly windows: ReadonlyArray<HabitMeasureWindow>
+  readonly required_grant: HabitMeasureGrantKind
+  readonly sensitivity: HabitMeasureSensitivity
+  readonly coverage: HabitMeasureCoverage
+}
+
+export type HabitMeasureGrantKind = "owner" | "local" | "foreground"
+
+export type HabitMeasureId = "money.expense" | "study.completed" | "focus.seconds" | "manual.checkins" | "time.logs" | "device.app_seconds" | "device.location_match" | "site.visits" | "site.active_seconds"
+
+export type HabitMeasureSensitivity = "private" | "money" | "device" | "site"
+
+export type HabitMeasureUnit = "minor_inr" | "count" | "seconds" | "boolean"
+
+export type HabitMeasureWindow = "day" | "week" | "rolling" | "once"
+
 export type HandoffTurnStateV2 = "open" | "claimed" | "answered" | "expired"
 
 export interface HandoffTurnV2 {
@@ -1335,6 +1392,28 @@ export interface MediaInfoV2 {
 }
 
 export type MediaSaveSiteDecisionV2 = "blocked" | "ask-every-time" | "allow"
+
+export type MoneyMeasureCoverage = "complete" | "partial" | "stale" | "unavailable" | "denied" | "hidden"
+
+export type MoneyMeasureExclusion = "investments" | "deposits" | "pending" | "transfers" | "reversals" | "unverified" | "unpriced" | "unobserved" | "expected_income" | "uncredited_interest"
+
+export interface MoneyMeasureStamp {
+  readonly protocol_version: 3
+  readonly version: 1
+  readonly measure_id: MoneyWidgetMeasureId
+  readonly alias: string
+  readonly unit: MoneyMeasureUnit
+  readonly start_on: string
+  readonly end_on: string
+  readonly zone: string
+  readonly as_of: string
+  readonly coverage: MoneyMeasureCoverage
+  readonly exclusions: ReadonlyArray<MoneyMeasureExclusion>
+}
+
+export type MoneyMeasureUnit = "minor_inr" | "count"
+
+export type MoneyWidgetMeasureId = "money.expense" | "money.available" | "money.portfolio" | "money.unrealised" | "money.maturity" | "money.interest" | "money.estimate" | "money.stock" | "money.goal"
 
 export type NextDeviceArgs = Readonly<Record<PropertyKey, never>>
 
@@ -2221,6 +2300,16 @@ export interface ScopedSiteRule {
 }
 
 export type ScrollDirection = "up" | "down"
+
+export interface SearchWidgetPlacement {
+  readonly protocol_version: 3
+  readonly version: 1
+  readonly placement: "search.result"
+  readonly slot: string
+  readonly id: string
+  readonly revision: number
+  readonly digest: string
+}
 
 export type SecurityAssess = SecurityAssessmentOutcome | SecurityFactRequest
 

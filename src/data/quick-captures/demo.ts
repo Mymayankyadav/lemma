@@ -27,6 +27,16 @@ export function createDemoQuickCaptureApi():QuickCaptureApi{
    const open=read().filter(item=>item.status==='open');
    return {items:open.slice(0,limit).map(item=>structuredClone(item)),total:open.length};
   },
+  async undoCreate(receipt){
+   const rows=read();
+   const index=rows.findIndex(item=>item.id===receipt.id&&item.status==='open'&&
+    item.version===1&&item.version===receipt.version&&item.createdAt===receipt.createdAt);
+   if(index<0)return 'changed';
+   rows.splice(index,1);
+   write(rows);
+   if(read().some(item=>item.id===receipt.id))throw Error('Could not remove the note.');
+   return 'removed';
+  },
   async discard(id){write(read().filter(item=>item.id!==id));},
   async retryCleanup(){return 0;},
  };

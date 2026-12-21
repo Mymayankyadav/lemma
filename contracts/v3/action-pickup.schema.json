@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v3/action-pickup.schema.json",
+  "title": "ActionPickup",
+  "oneOf": [
+    {
+      "title": "ActionPickupManual",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 3
+        },
+        "mode": {
+          "const": "manual"
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "protocol_version",
+        "mode",
+        "request_id"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "ActionPickupScheduled",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 3
+        },
+        "mode": {
+          "const": "scheduled"
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?![\\s\\S])"
+        },
+        "next_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "protocol_version",
+        "mode",
+        "request_id",
+        "next_at"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "ActionPickupActive",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 3
+        },
+        "mode": {
+          "const": "active"
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "protocol_version",
+        "mode",
+        "request_id"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

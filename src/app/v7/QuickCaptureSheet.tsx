@@ -9,6 +9,9 @@ import {readCaptureCounts} from '../../data/ai-inbox';
 import {authGeneration,onAccountChange} from '../../data/authBoundary';
 import {captureSettingsOwner,settingsOwnerClient} from '../../features/settings/v8/settingsOwnerWrite';
 import {useToast} from '../../ui/Toast';
+import {captureFiles} from '../../features/attachments/adapters/capture';
+import {AttachmentRow,useIntake} from '../../features/attachments/AttachmentRow';
+import {propose,forgetIntake,webInputs} from '../../data/attachments/intake';
 import {OverlayFrame} from './LazyOverlay';
 
 type Waiting=
@@ -19,8 +22,12 @@ type Draft=QuickCaptureDraftFile&{preview:string|null};
 const size=(bytes:number)=>bytes<1024*1024?Math.max(1,Math.round(bytes/1024))+' KB':(bytes/1024/1024).toFixed(1)+' MB';
 
 /** N303 (Owner): Quick capture. Type, take a photo or add files; it is saved as it is for an agent to sort later. */
-export default function QuickCaptureSheet({onClose,initialBody,captureNotice}:{onClose:()=>void;initialBody?:string;captureNotice?:string}){
+export default function QuickCaptureSheet({onClose,initialBody,captureNotice,draftId,onSaved}:{onClose:()=>void;initialBody?:string;captureNotice?:string;draftId?:string;onSaved?:(item:QuickCapture)=>void}){
  const notify=useToast();
+ const editor=useRef<HTMLTextAreaElement>(null);
+ const intakeEnabled=isFlagOn('fileIntake');
+ const {draft,state:selection}=useIntake(intakeEnabled,draftId);
+ const proposal=propose(selection.items,'capture');
  const [body,setBody]=useState(initialBody??''),[files,setFiles]=useState<Draft[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const generation=useSyncExternalStore(onAccountChange,authGeneration,authGeneration);
@@ -63,12 +70,15 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice}:{o
   // Files left by an earlier removal that failed or lost its reply are removed now; a failure waits for next time.
   if(initialBody===undefined)void getQuickCaptureApi().retryCleanup().catch(()=>undefined);
  },[initialBody]);
- const reason=useMemo(()=>quickCaptureProblem(body,files),[body,files]);
+ const baseReason=useMemo(()=>quickCaptureProblem(body,files),[body,files]);
+ const reason=intakeEnabled&&selection.items.length ? proposal.rejected[0]?.reason??'' : baseReason;
+ useEffect(()=>{if(intakeEnabled)setId(quickCaptureId());},[intakeEnabled,selection.revision]);
  function add(event:ChangeEvent<HTMLInputElement>){
   const chosen=[...(event.target.files??[])];
   event.target.value='';
   if(!chosen.length)return;
   setError('');setId(quickCaptureId());
+  if(intakeEnabled){draft.add(webInputs(chosen));return;}
   const made=chosen.map(file=>({id:quickCaptureId(),file,name:quickCaptureName(file.name,file.type),
    preview:file.type.startsWith('image/')&&typeof URL.createObjectURL==='function'?URL.createObjectURL(file):null}));
   setFiles(current=>{
@@ -88,8 +98,17 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice}:{o
   const snapshot={id,body,files};
   try{
    const api=getQuickCaptureApi();
+   if(intakeEnabled&&proposal.acceptedRefs.length){
+    const selected=await captureFiles(draft,selection.revision,proposal.acceptedRefs);
+    snapshot.files=selected.map(file=>({...file,preview:null}));
+   }
+   if(generation!==authGeneration())return;
    const made=await api.save(snapshot);
-   notify('Saved for sorting',{tone:'success',action:{label:'Undo',onClick:()=>api.discard(made.id).catch(problem=>
+   if(generation!==authGeneration())return;
+   // A caller-owned selection stays available in the parent for Undo.
+   if(intakeEnabled&&!draftId)forgetIntake(draft);
+   onSaved?.(made);
+   if(!onSaved)notify('Saved for sorting',{tone:'success',action:{label:'Undo',onClick:()=>api.discard(made.id).catch(problem=>
     notify(problem instanceof Error?problem.message:'Could not remove the quick capture.',{tone:'danger'}))}});
    // A saved draft is not unsaved work: clear it so closing does not ask to discard it.
    for(const item of snapshot.files)if(item.preview)URL.revokeObjectURL(item.preview);
@@ -103,14 +122,14 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice}:{o
   catch(problem){setError(problem instanceof Error?problem.message:'Could not remove the quick capture.');}
   finally{refresh();}
  }
- const dirty=!!body.trim()||files.length>0;
+ const dirty=!!body.trim()||files.length>0||(intakeEnabled&&selection.items.length>0);
  return <OverlayFrame title={initialBody===undefined?'Quick capture':'New note'} dirty={dirty}
   footer={<>{reason&&dirty&&<p id="v7-quick-capture-reason" className="v7-disabled-reason v7-footer-reason">{reason}</p>}
    <Button variant="primary" loading={busy} disabled={!!reason} aria-describedby={reason&&dirty?'v7-quick-capture-reason':undefined} onClick={()=>{void save();}}>Save</Button></>}>
   <div className="v7-capture-step v7-quick-capture">
    {captureNotice&&<p role="status">{captureNotice}</p>}
    {/* Read-only while saving: the saved text is the snapshot sent, so nothing typed meanwhile can be lost. */}
-   <textarea data-v7-autofocus="true" className="v7-capture-field" rows={3} maxLength={4000} aria-label="Quick capture text"
+   <textarea ref={editor} data-v7-autofocus="true" className="v7-capture-field" rows={3} maxLength={4000} aria-label="Quick capture text"
     readOnly={busy} aria-busy={busy||undefined}
     placeholder="Type, or add a photo or file" value={body} onChange={event=>{if(busy)return;setBody(event.target.value);setId(quickCaptureId());}}/>
    <div className="v7-quick-capture-add" role="group" aria-label="Add">
@@ -121,6 +140,7 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice}:{o
     <input ref={photos} type="file" accept="image/*" multiple hidden onChange={add} aria-label="Choose photos"/>
     <input ref={others} type="file" multiple hidden onChange={add} aria-label="Choose files"/>
    </div>
+   {intakeEnabled&&<AttachmentRow quickCapture draft={draft} disabled={busy} onCapture={()=>editor.current?.focus()}/>}
    {files.length>0&&<ul className="v7-quick-capture-files" aria-label="Attached">{files.map(item=><li key={item.id}>
     {item.preview?<img src={item.preview} alt=""/>:<span className="v7-quick-capture-icon" aria-hidden="true"><FileText/></span>}
     <span className="v7-quick-capture-name"><span>{item.name}</span><small>{size(item.file.size)}</small></span>
