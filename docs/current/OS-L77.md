@@ -53,3 +53,22 @@ The local one-worker Progress selector passed all 19 cases on the combined
 caller source. New cases cover the cache and draft round trip, current Kolkata
 approval before Los Angeles opens, and editing the queued target after resume.
 The separate workflow selector's initial fixture issue is recorded in OS-L81.
+
+### Goal editing and correction links
+
+Switching between activities with the same unit now keeps the displayed
+threshold and comparison in the saved rule. For example, changing a weekly
+manual check-in target of five to Completed study keeps five in the draft
+and account definition. Switching units still selects the new unit's default.
+
+**Correct manual entry** now focuses the date field in the current goal.
+The action leaves the Progress hash route and selected goal in place.
+
+The two new rendered regressions in `tests/unit/habits/os-l77-progress.test.tsx`
+failed on `8284d6c9`. The stored target was 1 while the input displayed 5,
+and the link replaced `#/insights?section=goals` with `#habit-checkins`.
+Both passed on `58ad9ea6` with the same assertions and filter. Nineteen
+existing cases were outside this focused run. TypeScript reported zero
+syntax and semantic diagnostics in the three changed code and test files.
+These checks used local jsdom with synthetic account storage and React
+Router's hash history. Browser and device verification remain pending.
