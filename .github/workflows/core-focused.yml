@@ -82,6 +82,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Detect MCP TypeScript tests
+        id: runtimes
+        run: |
+          node -e 'const paths = JSON.parse(process.env.FOCUS_PATHS);
+            console.log("deno=" + paths.some(path => /^tests\/mcp\/.+\.test\.ts$/.test(path)))' >> "$GITHUB_OUTPUT"
+      - name: Install Deno for MCP TypeScript tests
+        if: steps.runtimes.outputs.deno == 'true'
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: '2.5.6'
       - run: npm ci
       - run: node scripts/v7/install-chromium.mjs
         if: contains(env.FOCUS_PATHS, 'tests/e2e/')
