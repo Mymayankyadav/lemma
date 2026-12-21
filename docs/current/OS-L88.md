@@ -14,3 +14,9 @@ A lost note response checks open captures before retrying. A task carries an ope
 - Chromium exercised an edited note with an attachment, Save, Undo and query restoration at 200% text at 390 × 844 and 1180 × 820 in day and night modes. No draft text, file name or content appeared in the observed requests or route state.
 - The SQL runner passed on PGlite and PostgreSQL 17 for role grants, two owners, mismatched receipts, a resolved and reopened note, duplicate Undo and file cleanup. PostgreSQL also exercised two concurrent transactions in both orders, including a blocked second writer.
 - TypeScript passed. Android TalkBack, native stream delivery and live database connectivity remain device or environment checks.
+
+### Editor handoff and receipt
+
+Removing an oversized PDF or pasting a file could remount the nested editor and lose the new text. A task receipt could discard a file it never saved, and a note receipt could discard files selected later. Chromium reproduced all four failures on 281ac674. The editor now stays open across selection changes. A nested save returns the actual saved text and references. Undo restores that draft. Done removes only the files saved with the note and leaves excluded files in Search.
+
+After the correction 148 tests passed across 13 Vitest files, including the two OS-L94 selection regressions. TypeScript passed. The production preview built in 13.10 seconds. One Chromium worker passed all 17 affected cases in 2.2 minutes with no retries, including the four new cases in `tests/e2e/action-bar/editor.spec.ts` and the previous bar, capture and intake tests. The 413-test combined run above predates the OS-L74 and OS-L73 carries.

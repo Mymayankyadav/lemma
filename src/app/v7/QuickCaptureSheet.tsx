@@ -105,7 +105,8 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice,dra
    if(generation!==authGeneration())return;
    const made=await api.save(snapshot);
    if(generation!==authGeneration())return;
-   if(intakeEnabled)forgetIntake(draft);
+   // A caller-owned selection stays available in the parent for Undo.
+   if(intakeEnabled&&!draftId)forgetIntake(draft);
    onSaved?.(made);
    if(!onSaved)notify('Saved for sorting',{tone:'success',action:{label:'Undo',onClick:()=>api.discard(made.id).catch(problem=>
     notify(problem instanceof Error?problem.message:'Could not remove the quick capture.',{tone:'danger'}))}});

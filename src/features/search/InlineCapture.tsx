@@ -67,11 +67,19 @@ export function InlineCapture({result,request,intake,session,query,busyChanged,f
     finally{lock.current=false;if(current()){setStatus('');busyChanged(false);}}
   }
   function done(){
+    if(!current())return;
+    // A task takes no files. A note owns only the selection used for this receipt.
+    if(receipt?.kind==='note'&&intake?.current()){
+      for(const item of intake.get().items)if(draft.refs.includes(item.ref))intake.remove(item.ref);
+    }
     clearDraft(draft);finish();
   }
   function savedElsewhere(value:Saved){
     if(!current())return;
-    draft.saved=value;retainDraft(draft);setReceipt(value);setEditor(false);invalidate();
+    const savedText=value.kind==='task'?value.item.title:value.item.body;
+    const savedRefs=value.kind==='note'?value.item.attachments.map(file=>file.id):refs;
+    const saved=freshDraft(session,query,value.kind,savedText,savedRefs);
+    saved.saved=value;retainDraft(saved);setDraft(saved);setReceipt(value);setEditor(false);invalidate();
   }
   if(receipt)return <ActionFrame kind="Quick capture" title={receipt.kind==='task'?'Saved in Tasks':'Saved in Quick capture'} subtitle="Just now">
     <p className="bar-verbatim">{receipt.kind==='task'?receipt.item.title:receipt.item.body}</p>
