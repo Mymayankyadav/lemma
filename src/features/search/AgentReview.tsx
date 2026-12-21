@@ -1,5 +1,6 @@
 import {pickupLine,refreshPickup,usePickup} from '../../workflows/hosts/pickupStatus'
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useRef,useState,type ReactNode} from 'react'
+import {reviewable,type ReviewRequest} from './reviewAction'
 import {agentGate,consultationStore,moneyPrompts,sendFields,testText,
   type BarReceipt,type Workspace,type MoneyViewIntent} from '../../data/workflows/consultation'
 import {draftStore,type Draft} from '../../data/workflows/drafts'
@@ -16,7 +17,8 @@ export type {MoneyViewIntent,MoneyViewReply}
 export interface ViewProps {
   intent:MoneyViewIntent; revision:number; onReview:(reply:MoneyViewReply)=>void; onClose:()=>void
 }
-type Props={view?:ViewProps; probe?:string; setup?:()=>void; revision:number}
+type BarProps={revision:number; request?:ReviewRequest; frame?:(button:ReactNode)=>ReactNode}
+type Props=BarProps & {view?:ViewProps; probe?:string; setup?:()=>void}
 const hostName=(value:Workspace['provider'])=>value==='codex'?'Codex':'Claude Code'
 const time=(instant:string)=>new Date(instant).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 const waiting=(row:BarReceipt|null)=>row?.status==='Queued' || row?.status==='Picked up'
@@ -26,7 +28,7 @@ function safeText(text:string) {
 }
 
 /** No search string, selected file or Money object is accepted at this boundary. */
-function Request({view,probe,setup,revision}:Props) {
+function Request({view,probe,setup,revision,request,frame}:Props) {
   const [store]=useState(consultationStore)
   const [open,show]=useState(!!view)
   const [hosts,list]=useState<Workspace[]>([])
@@ -43,14 +45,19 @@ function Request({view,probe,setup,revision}:Props) {
   const sequence=useRef(0)
   const selected=hosts.find(h=>h.binding===(row?.binding??binding))
   const pickup=usePickup(open ? selected : undefined)
-  const current=(n:number)=>n===sequence.current && store.current()
+  const valid=()=>store.current() && (!request || request.current())
+  const current=(n:number)=>n===sequence.current && valid()
   const loaded=(next:BarReceipt|null) => {
     if (!next || probe && next.binding!==probe || next.purpose!==purpose) return
     if (view && (next.revision!==revision || next.text!==moneyPrompts[view.intent])) return
+    if (request && next.reply && !reviewable(next,request,revision)) {
+      setRow({...next,reply:null,text:null,late:true})
+      return
+    }
     setRow(next)
   }
   useEffect(()=>{
-    if (!store.current()) return
+    if (!valid()) return
     const n=++sequence.current
     Promise.all([store.hosts(),store.receipt()]).then(([all,prior])=>{
       if (!current(n)) return
@@ -78,10 +85,10 @@ function Request({view,probe,setup,revision}:Props) {
     const timer=setTimeout(()=>setRow({...row,status:'Expired',text:null,reply:null}),Math.max(0,Date.parse(row.expires)-Date.now()))
     return ()=>clearTimeout(timer)
   },[row])
-  if (!store.current()) return null
+  if (!valid()) return null
   function close() {show(false);view?.onClose()}
   async function execute(action:()=>Promise<BarReceipt|null>,after?:(r:BarReceipt)=>void) {
-    if (busy || !store.current()) return
+    if (busy || !valid()) return
     const n=++sequence.current
     working(true)
     say('')
@@ -111,6 +118,9 @@ function Request({view,probe,setup,revision}:Props) {
   const review=()=>row && execute(()=>store.receipt(row.id),fresh=>{
     if (!fresh.reply || fresh.late || !row.reply || fresh.id!==row.id || fresh.epoch!==row.epoch ||
       fresh.reply.envelope.result_ref!==row.reply.envelope.result_ref) return
+    if (request && (!reviewable(fresh,request,revision) || fresh.candidate!==row.candidate ||
+      fresh.binding!==row.binding || fresh.task!==row.task || fresh.provider!==row.provider ||
+      fresh.text!==row.text || JSON.stringify(fresh.reply)!==JSON.stringify(row.reply))) return
     const {plan,result}=fresh.reply
     if (view && result.kind==='View') {view.onReview(result);return}
     if (plan && result.kind==='Workflow') {
@@ -124,8 +134,13 @@ function Request({view,probe,setup,revision}:Props) {
   const heading=draft?'Workflows':row?.reply?'Review plan':row?'Agent request':'Review request'
   const label=row?.late?receiptLabel(row):probe?'Test pickup':row?.reply?receiptLabel(row):row?'Agent request':
     hosts.length?'Ask a workspace':'Connect a workspace'
+  const launch=<Button size="large" onClick={()=>{
+    if (!valid()) return
+    if (!row && !hosts.length && setup) setup()
+    else show(true)
+  }}>{label}</Button>
   return <>
-    {!view && <Button size="large" onClick={()=>{if(!row && !hosts.length && setup) setup();else show(true)}}>{label}</Button>}
+    {!view && (frame?frame(launch):launch)}
     {open && <Sheet open title={heading} onClose={close} page="Workspace">
       <div className="bar-agent">
         {message && <p role="status">{message}</p>}
@@ -206,8 +221,8 @@ function Request({view,probe,setup,revision}:Props) {
   </>
 }
 
-export function PlanRequest({revision,setup}:{revision:number;setup:()=>void}) {
-  return agentGate()?<Request revision={revision} setup={setup}/>:null
+export function PlanRequest(props:BarProps & {setup:()=>void}) {
+  return agentGate()?<Request {...props}/>:null
 }
 export function TestConsultation({binding}:{binding:string}) {
   return agentGate()?<Request revision={1} probe={binding}/>:null

@@ -22,13 +22,14 @@ import {canRememberSearchRow,readSearchHistory,rememberSearchRow,togglePinnedSea
 import {runSearchCommand} from './commands';
 import {browserSearchProviders,hasBrowserSearch,hasBrowserSuggestions,hasBrowserSearchSettings,openBrowserSearchSettings} from './browserProviders';
 import type {SearchAction,SearchGroupName,SearchOptions,SearchRow,SearchScope} from './types';
-import {PlanRequest} from './AgentReview';
 import {actionBarEnabled,matchAction} from './actionRegistry';
-import {ActionCard,Examples,Now,useLocalAction} from './ActionCard';
+import {ActionCard,ActionFrame,Examples,Now,useLocalAction} from './ActionCard';
 import {NoResults} from '../../ui/v8/UniversalBarSlot';
 import {useOnline} from '../../ui/v7/savedCopy';
 import './actionBar.css';
-import {AttachmentRow,useIntake} from '../attachments/AttachmentRow';
+import {useIntake} from '../attachments/AttachmentRow';
+import {ReviewAttachments} from '../attachments/ReviewAttachments';
+import {PlanRequest} from './AgentReview';
 import {attachDraft,draftFor} from './attachmentSlot';
 import './lemma-bar.css';
 
@@ -58,6 +59,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  const attachmentRefs=useMemo(()=>intakeEnabled?selection.items.map(item=>item.ref):[],[selection.items,intakeEnabled]);
  const [query,setQuery]=useState(initial?.query??'');
  const queryRevision=useRef(1);
+ const revision=queryRevision.current;
  const [scope,setScope]=useState<SearchScope>(initial?.universal?.scope??(moneyOnly?'money':'all'));
  const [expanded,setExpanded]=useState<ReadonlySet<SearchGroupName>>(()=>new Set(initial?.universal?.expanded));
  const [activeId,setActiveId]=useState<string|null>(initial?.activeId??null);
@@ -171,6 +173,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   if(results.current)results.current.scrollTop=0;
  }
  function chooseScope(next:SearchScope){
+  if(!intent.prefix&&next!==scope)queryRevision.current++;
   cancelPress();setResultMenu(null);
   // Clearing a prefixed chip must also clear the textual prefix, so it truly returns to All.
   if(intent.prefix)updateQuery(intent.query);
@@ -324,8 +327,6 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
      {intent.scope===chip&&<Check aria-hidden="true"/>}{scopeNames[chip]}</button>)}
    </div>
   </div>
-  {!moneyOnly&&!intent.privateMoney&&!waitingForMoney&&intent.scope==='ask'&&onNavigate&&
-    <PlanRequest revision={queryRevision.current} setup={()=>onNavigate('/settings?section=integrations')}/>}
   {enhanced&&!online&&<p role="status" className="bar-offline">Offline · Showing results on this device</p>}
   {error&&<p role="alert" className="lemma-bar-error">{error}</p>}
   <div ref={results} className="lemma-bar-results" aria-busy={loading||busy||Boolean(waitingForMoney&&intent.query)}>
@@ -335,7 +336,13 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
    {typed&&idle&&<Now navigate={navigateLocal}/>}
    {proposal&&<ActionCard key={proposal.request.invocationId} proposal={proposal} navigate={navigateLocal}
     onCapture={()=>{onClose?.();window.dispatchEvent(new Event('v7:capture'));}}/>}
-   {intakeEnabled&&<AttachmentRow draft={fileDraft} disabled={busy} locked={locked}
+   {enhanced&&online&&!drafting&&!intent.privateMoney&&!intrinsicPrivate&&!options.privateMoneyHint&&!waitingForMoney&&
+    (intent.scope==='ask'||typed&&intent.kind==='text'&&(proposal||submitted))&&
+    <PlanRequest key={revision} revision={revision}
+      request={{current:()=>session===recentSession()&&queryRevision.current===revision&&(!proposal||proposal.request.current())}}
+      frame={button=><ActionFrame kind="Workflow" title="Review a plan" subtitle="Choose exactly what to share.">{button}</ActionFrame>}
+      setup={()=>navigateLocal('/settings?section=integrations','Connect a workspace')}/>}
+   {intakeEnabled&&<ReviewAttachments draft={fileDraft} disabled={busy} locked={locked}
     onNavigate={to=>navigateLocal(to,'Use files in…')} onCapture={()=>capture(query)}/>}
    {loading&&!proposal&&!typed&&<div className="lemma-bar-loading" aria-hidden="true">{Array.from({length:4},(_,index)=><div key={index}><span/><span/></div>)}</div>}
    {unavailable&&<p className="lemma-bar-error" role="alert">Could not load search results. Change the query to try again.</p>}

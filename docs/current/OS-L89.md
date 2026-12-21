@@ -53,6 +53,11 @@ passed 72 checks of the gates, lease, replay, two owners, cancellation,
 expiry, export and account removal.
 
 No live provider pickup has been observed in this environment. These
-checks confer no provider eligibility. The incoming OS-L85 and OS-L94
-mounts still need verification against the merged base. Browser and
-screen reader checks remain with CI and beta testing respectively.
+checks confer no provider eligibility. The Workflow card now sits beside
+the local action, outside the results listbox. Capture, private Money
+and unresolved financial searches keep the card hidden. Each response
+must pass the current request check and the registry's issued-result
+comparison. Explicit review rechecks the fresh receipt before opening
+the local editor. Tests reject a changed owner selection, epoch,
+reference, revision, extra field or expiry. Browser and screen reader
+checks remain with CI and beta testing respectively.

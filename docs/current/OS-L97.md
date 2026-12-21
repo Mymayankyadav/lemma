@@ -44,5 +44,7 @@ rechecks the owner, account and match under the Money command lock.
 PGlite passed 48 checks. Vitest passed 81 tests in eight files including
 the existing review, share, app lock and workspace suites. The browser
 tests for the two target widths, the flag rollback and enlarged text
-await CI. Native shares, TalkBack and the final OS-L94 mount still
-need verification on the integrated build.
+await CI. The mounted intake tests select Payment and Balance separately
+from a mixed draft, resolve only the image, invalidate it on a changed
+selection and confirm zero uploads or saves. The original Search draft
+is the Back destination. Native shares and TalkBack need device checks.

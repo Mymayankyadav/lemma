@@ -106,6 +106,7 @@ export function ImageReview({snapshot,purpose}:{snapshot:MoneySnapshot;purpose:P
     if (current()) { saved(next); void refresh(); }
   });
   const leave=(restore:boolean) => {
+    if (draft.fromBar) {releaseScreenshot(draft);void navigate(-1);return;}
     if (restore) draft.restore();
     releaseScreenshot(draft);
     void navigate(restore ? draft.origin : draft.origin==='/money/share' ? '/money' : draft.origin,{replace:true});

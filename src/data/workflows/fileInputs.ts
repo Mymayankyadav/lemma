@@ -1,4 +1,4 @@
-import {isFlagOn, type FlagName} from '../../flags';
+import {isFlagOn} from '../../flags';
 import {authGeneration, authOwner} from '../authBoundary';
 import {getMoneyOwnerSession} from '../money/session';
 import {getMode} from '../mode';
@@ -9,11 +9,11 @@ export type InputContext = {task: string; draft: string; plan: string; revision:
 export type FileOptions = {files: FileChoice[]; manager: string | null; reader: string; until: string};
 export type BindingRequest = {
   id: string; alias: string; port: string; kind: 'document' | 'capture';
-  read: boolean; selection: FileChoice | File;
+  read: boolean; selection: FileChoice | File; current?: () => boolean;
 };
 
 export function taskFilesOn() {
-  return isFlagOn('workflows') && isFlagOn('driveTasks') && isFlagOn('fileIntake' as FlagName);
+  return isFlagOn('workflows') && isFlagOn('driveTasks') && isFlagOn('fileIntake');
 }
 
 const text = (x: unknown): x is string => typeof x === 'string' && x.length > 0;
@@ -71,25 +71,31 @@ export function fileInputStore(task: string) {
     async bind(context: InputContext, request: BindingRequest): Promise<InputBinding> {
       if (task !== context.task) throw new Error('Task changed');
       const auth = await session();
+      const valid=()=>{
+        auth.assertCurrent();
+        if(!taskFilesOn() || request.current && !request.current()) throw new Error('Pick again');
+      };
+      valid();
       const file = request.selection;
       const offer = file instanceof File ? {
         name: file.name, size: file.size, mime: file.type, sha256: await sha256Hex(await file.arrayBuffer()),
       } : null;
-      auth.assertCurrent();
+      valid();
       const {data,error} = await auth.client.rpc('workflow_input_bind',{
         p_task:task, p_id:request.id, p_draft:context.draft, p_read:request.read,
         p_mapping:{plan:context.plan, revision:context.revision, port:request.port, alias:request.alias, kind:request.kind},
         p_version:'ref' in file ? file.ref : null, p_offer:offer,
       });
-      auth.assertCurrent();
+      valid();
       if (error || data?.binding?.id !== request.id) throw new Error('Input refused');
       const row = binding(data.binding,task);
       if (data.staging !== null) {
         const target = data.staging;
         if (!(file instanceof File) || !text(target) || !/^staging\/[A-Za-z0-9_-]+\/[a-f0-9]{32}\/[a-f0-9]{32}$/.test(target)
           || target.split('/')[1] !== task || row.state !== 'Waiting for manager') throw new Error('Unconfirmed offer');
+        valid();
         const upload = await auth.client.storage.from('drive-workspace').upload(target,file,{upsert:false,contentType:file.type});
-        auth.assertCurrent();
+        valid();
         if (upload.error) throw new Error('Unconfirmed upload');
       }
       return row;

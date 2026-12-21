@@ -1,3 +1,4 @@
+import {reviewable} from '../../../src/features/search/reviewAction'
 import {afterEach,describe,expect,it,vi} from 'vitest'
 import {act,createElement,type ReactNode} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -177,5 +178,36 @@ describe('workspace consultations',()=>{
       expect(setup).not.toHaveBeenCalled()
       expect(hostNode.textContent).not.toContain('Review in Workflows')
     } finally {await act(async()=>root.unmount());hostNode.remove();input.remove()}
+  })
+})
+
+describe('bar review stays inside its original request',()=>{
+  it('accepts only a current issued draft, including reordered JSONB fields',()=>{
+    const receipt=parseReceipt({...queued,status:'Reply ready',reply:readProposal(wire,scope)})
+    const request={current:()=>true}
+    expect(reviewable(receipt,request,7)).toBe(true)
+    expect(reviewable(receipt,{current:()=>false},7)).toBe(false)
+    for (const patch of [{late:true},{epoch:1},{revision:8},{candidate:lease},{expires:new Date(0).toISOString()}])
+      expect(reviewable({...receipt,...patch},request,7)).toBe(false)
+    const changed={...receipt.reply!,result:{...receipt.reply!.result,url:'/settings'}}
+    expect(reviewable({...receipt,reply:changed},request,7)).toBe(false)
+  })
+  it('never discloses or opens a reply when the selection changes during retrieval',async()=>{
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
+    publishAuth({id:api.owner})
+    const node=document.createElement('div'), root=createRoot(node),setup=vi.fn()
+    let current=true,resolve!:(value:unknown)=>void
+    api.rpc.mockImplementation(async(name:string)=>name==='action_bar_hosts'?{data:[host]}:
+      new Promise(done=>{resolve=done}))
+    try {
+      await act(async()=>root.render(createElement(PlanRequest,{revision:7,setup,request:{current:()=>current}})))
+      expect(resolve).toBeTypeOf('function')
+      current=false
+      await act(async()=>resolve({data:{...queued,status:'Reply ready',reply:wire}}))
+      expect(node.textContent).not.toContain('Reply from')
+      expect(node.textContent).not.toContain('Review in Workflows')
+      expect(api.rpc.mock.calls.map(([name])=>name)).not.toContain('action_bar_send')
+      expect(setup).not.toHaveBeenCalled()
+    } finally {await act(async()=>root.unmount())}
   })
 })

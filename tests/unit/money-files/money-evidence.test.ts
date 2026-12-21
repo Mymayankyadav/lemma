@@ -1,3 +1,9 @@
+import {act,createElement,StrictMode,type ReactNode} from 'react';
+import {createRoot} from 'react-dom/client';
+import {Intake,webInputs} from '../../../src/data/attachments/intake';
+import {fileReview} from '../../../src/data/attachments/fileReview';
+import {ReviewAttachments} from '../../../src/features/attachments/ReviewAttachments';
+vi.mock('../../../src/ui/v7/Sheet',()=>({Sheet:({children}:{children:ReactNode})=>children}));
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {buildMoneyPersona} from '../../../src/data/money/persona';
@@ -97,4 +103,96 @@ describe('reviewing an image in Money',()=>{
       expect(request).toEqual(expect.objectContaining(update));
       expect(api.rpc.mock.calls[1][1].p_action).toBe('note');
     });
+});
+
+describe('selected file review destinations',()=>{
+  for (const [label,path,target] of [
+    ['New path','/projects/new','newPath'],
+    ['Use in Workflows','/life?section=workflows','workflowInput'],
+    ['Review a payment','/money/evidence/payment','payment'],
+    ['Check a balance','/money/evidence/balance','balance'],
+  ] as const) it('hands the explicit selection to '+label+' with no upload or save',async()=>{
+    publishAuth({id:'one'});
+    for (const flag of ['money','fileIntake','moneyEvidence','workflows','driveTasks']) api.flags.add(flag);
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+    const paper=new File(['paper'],'chapter.pdf',{type:'application/pdf'});
+    const image=source(),pdfRead=vi.fn(async()=>paper),imageRead=vi.fn(async()=>image);
+    const draft=new Intake();
+    draft.add([{...webInputs([paper])[0],read:pdfRead},{...webInputs([image])[0],read:imageRead}]);
+    const view=document.createElement('div'),root=createRoot(view),go=vi.fn();
+    const button=(title:string)=>Array.from(view.querySelectorAll('button')).find(b=>b.textContent?.startsWith(title))!;
+    try {
+      await act(async()=>root.render(createElement(StrictMode,null,
+        createElement(ReviewAttachments,{draft,onNavigate:go}))));
+      await act(async()=>button('Use files in…').click());
+      expect(pdfRead).not.toHaveBeenCalled();
+      expect(imageRead).not.toHaveBeenCalled();
+      await act(async()=>button(label).click());
+      if (target!=='workflowInput') {
+        expect(go).not.toHaveBeenCalled();
+        expect(view.textContent).toContain('Choose the destination again');
+        await act(async()=>button(label).click());
+      }
+      expect(go.mock.calls).toEqual([[path]]);
+      const study=target==='newPath',task=target==='workflowInput';
+      expect(pdfRead).toHaveBeenCalledTimes(study||task?1:0);
+      expect(imageRead).toHaveBeenCalledTimes(study?0:1);
+      const selected=study||task?fileReview(target):takeScreenshot(target);
+      expect(selected?.current()).toBe(true);
+      if (selected && 'files' in selected) expect(selected.files).toEqual(task?[paper,image]:[paper]);
+      else expect(selected?.file).toBe(image);
+      expect(api.rpc).not.toHaveBeenCalled();
+      expect(api.upload).not.toHaveBeenCalled();
+      await act(async()=>draft.remove(draft.get().items[0].ref));
+      expect(selected?.current()).toBe(false);
+      expect(study||task?fileReview(target):takeScreenshot(target)).toBeUndefined();
+    } finally {
+      await act(async()=>root.unmount());
+      draft.revoke();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+it('retains the first staged file until replacement and rejects an invalidated selection before binding',async()=>{
+  publishAuth({id:'one'});
+  for(const key of ['workflows','driveTasks','fileIntake']) api.flags.add(key);
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+  const [{FileInputs},{blankPlan,port,resource},{stageReview}]=await Promise.all([
+    import('../../../src/features/workflows/FileInputs'),
+    import('../../../src/features/workflows/outline'),
+    import('../../../src/data/attachments/fileReview'),
+  ]);
+  const draft=new Intake();
+  draft.add(webInputs(['First.pdf','Second.pdf'].map(name=>new File([name],name,{type:'application/pdf'}))));
+  const {revision,items}=draft.get();
+  stageReview('workflowInput',draft,revision,await draft.resolve('workflowInput',revision,items.map(i=>i.ref)));
+  const until=new Date(Date.now()+300000).toISOString();
+  api.rpc.mockImplementation(async(name:string)=>({data:name==='workflow_input_options'?
+    {files:[],manager:'Admin',reader:'Tutor',until}:[]}));
+  const plan={...blankPlan('Review'),input_schema:[port('notes','document')],
+    resources:[{...resource('lesson','file'),ports:[port('source','document')]}]};
+  const context={task:'lesson-task',draft:'draft-001',plan:plan.plan_id,revision:plan.revision,title:'Lesson task'};
+  const view=document.createElement('div'),root=createRoot(view);
+  const button=(label:string)=>Array.from(view.querySelectorAll('button')).find(b=>b.textContent?.trim()===label)!;
+  try {
+    await act(async()=>root.render(createElement(FileInputs,{context,plan,preview:false,invalidate:vi.fn()})));
+    await act(async()=>button('Use First.pdf').click());
+    await act(async()=>button('Use Second.pdf').click());
+    expect(view.textContent).toContain('This input takes one file.');
+    expect(view.textContent).toContain('First.pdf · Lesson task');
+    expect(view.textContent).not.toContain('Second.pdf · Lesson task');
+    expect(view.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(false);
+    const send=button('Ask the manager');
+    expect(send.disabled).toBe(false);
+    await act(async()=>draft.remove(items[0].ref));
+    expect(send.disabled).toBe(true);
+    expect(view.textContent).toContain('Pick again');
+    expect(api.rpc.mock.calls.map(([name])=>name)).not.toContain('workflow_input_bind');
+    expect(api.upload).not.toHaveBeenCalled();
+  } finally {
+    await act(async()=>root.unmount());
+    draft.revoke();
+    vi.unstubAllGlobals();
+  }
 });
