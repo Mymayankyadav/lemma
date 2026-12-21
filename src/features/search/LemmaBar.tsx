@@ -23,7 +23,8 @@ import {runSearchCommand} from './commands';
 import {browserSearchProviders,hasBrowserSearch,hasBrowserSuggestions,hasBrowserSearchSettings,openBrowserSearchSettings} from './browserProviders';
 import type {SearchAction,SearchGroupName,SearchOptions,SearchRow,SearchScope} from './types';
 import {actionBarEnabled,matchAction} from './actionRegistry';
-import {ActionWidget,widgetTopic} from './ActionWidget';
+import {ActionWidget,MoneyViewResult,widgetTopic} from './ActionWidget';
+import {proposalEnabled,viewQuery} from '../../data/widgets/moneyChoices';
 import {ActionCard,ActionFrame,Examples,Now,useLocalAction} from './ActionCard';
 import {NoResults} from '../../ui/v8/UniversalBarSlot';
 import {useOnline} from '../../ui/v7/savedCopy';
@@ -83,11 +84,12 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  const miniAvailable=useMiniBrowserAvailable();
  const miniSearch=isFlagOn('miniBrowser')&&(miniAvailable||browserAvailable());
  const invest=isFlagOn('moneyInvest'),supplies=isFlagOn('moneySupplies'),chat=isFlagOn('moneyChat');
+ const viewRequest=actionBarEnabled()&&(!moneyOnly||scope==='money')&&proposalEnabled()&&viewQuery(query,scope);
  const options=useMemo<SearchOptions>(()=>({scope,session,
   money:{enabled:moneyEnabled,locked,snapshot:moneyEnabled?money.data:undefined,hidden,invest,supplies,chat},
   providers:enhanced?browserSearchProviders.filter(p=>p.localOnly):browserSearchProviders,
-  onDevicePaths:enhanced&&!submitted?(home.data?.projects??[]):undefined,webFirst:browser||suggestions,deferExternal:waitingForMoney,privateMoneyHint:privateQueries.current.has(privateQueryKey(query)),
- }),[scope,session,moneyEnabled,locked,money.data,hidden,invest,supplies,chat,browser,suggestions,waitingForMoney,query,enhanced,submitted,home.data?.projects]);
+  onDevicePaths:enhanced&&!submitted?(home.data?.projects??[]):undefined,webFirst:browser||suggestions,deferExternal:waitingForMoney,privateMoneyHint:viewRequest||privateQueries.current.has(privateQueryKey(query)),
+ }),[scope,session,moneyEnabled,locked,money.data,hidden,invest,supplies,chat,browser,suggestions,waitingForMoney,query,enhanced,submitted,home.data?.projects,viewRequest]);
  const intent=useMemo(()=>resolveSearchIntent(query,options),[query,options]);
  const localIntent=useMemo(()=>enhanced?matchAction(query,options):null,[enhanced,query,options]);
  const resultTopic=enhanced?widgetTopic(intent.query,intent.scope,intent.privateMoney):null;
@@ -102,13 +104,13 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   if(intrinsicPrivate||options.privateMoneyHint){
    privateQueries.current.add(privateQueryKey(query));privateQueries.current.add(privateQueryKey(intent.query));
   }
-  if(drafting){
+  if(drafting||viewRequest){
    setResult({query,options,rows:[]});setCompletion({query,options,failed:false});return;
   }
   return startSearch(query,options,rows=>{
    if(session===recentSession())setResult({query,options,rows});
   },failed=>{if(session===recentSession())setCompletion({query,options,failed});});
- },[query,options,session,idleHistoryRevision,intrinsicPrivate,intent.query,drafting]);
+ },[query,options,session,idleHistoryRevision,intrinsicPrivate,intent.query,drafting,viewRequest]);
  // Never display a previous query/account/lock's rows while the new effect is being installed.
  const settled=v12On()&&!moneyOnly;
  const idle=!query.trim();
@@ -345,7 +347,9 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
       request={{current:()=>session===recentSession()&&queryRevision.current===revision&&(!proposal||proposal.request.current())}}
       frame={button=><ActionFrame kind="Workflow" title="Review a plan" subtitle="Choose exactly what to share.">{button}</ActionFrame>}
       setup={()=>navigateLocal('/settings?section=integrations','Connect a workspace')}/>}
-   {resultTopic&&!drafting&&!proposal&&<ActionWidget key={resultKey} topic={resultTopic}
+   {viewRequest&&!drafting&&!proposal&&!locked&&<MoneyViewResult key={resultKey}
+    initialQuery={query} snapshot={money.data} masked={hidden}/>}
+   {!viewRequest&&resultTopic&&!drafting&&!proposal&&<ActionWidget key={resultKey} topic={resultTopic}
     masked={hidden||locked} navigate={navigateLocal}/>}
    {intakeEnabled&&<ReviewAttachments draft={fileDraft} disabled={busy} locked={locked}
     onNavigate={to=>navigateLocal(to,'Use files in…')} onCapture={()=>capture(query)}/>}

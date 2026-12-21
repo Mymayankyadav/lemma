@@ -12,6 +12,8 @@ import {SearchSlot} from '../widgets/SearchSlot'
 import {WidgetProposals} from '../widgets/WidgetProposals'
 import {amountsRevealed} from '../money/amountReveal'
 import type {NavigateLocal} from './ActionCard'
+import type {MoneySnapshot} from '../../data/money/contract'
+import {MoneyWidgetChoices} from '../money/workspace/MoneyWidgetChoices'
 
 type Topic='study.week'|'money.expense'
 type Props={topic:Topic;masked:boolean;navigate:NavigateLocal}
@@ -132,4 +134,10 @@ function OwnerResult({topic,masked,open}:Props & {open:()=>void}) {
     {review && <WidgetProposals {...placement} canReview={pkg=>searchEnabled()&&supportsSearch(pkg,topic)}
       onChange={()=>{showReview(false);reset()}}/>}
   </>
+}
+
+export function MoneyViewResult(props:{initialQuery:string;snapshot?:MoneySnapshot;masked:boolean}){
+  const enabled=useSyncExternalStore(subscribeSurfaceBeta,searchEnabled,()=>false)
+  if(!enabled)return null
+  return <MoneyWidgetChoices entry="search" {...props}/>
 }
