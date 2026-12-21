@@ -33,3 +33,9 @@ The merge of integration c8736ffe into af53fecb preserves all thirteen OS-L78 pa
 The nine canonical selectors in the bundle specification are unchanged. The additional paths exercised were `tests/e2e/action-bar/bar.spec.ts` · `tests/e2e/action-bar/capture.spec.ts` · `tests/e2e/action-bar/editor.spec.ts` · `tests/e2e/action-bar/focus.spec.ts` · `tests/unit/platform/file-intake.test.ts` · `tests/unit/quick-captures/undo-create.test.ts` · `tests/unit/v7/search-file-intake.test.tsx`.
 
 Android delivery, TalkBack and a live backend remain separate checks. No migration was deployed and this packet requests no Ready action.
+
+### Stable Search options (OS-L86)
+
+The Search options in `LemmaBar` listed the home path list as a dependency even with the action bar off. When `useHome` returned a new list on each render, every render restarted the search, and its first rows triggered another render. Two existing suites mock `useHome` that way: `tests/unit/v7/lemma-bar-actions.test.tsx` and `tests/unit/v7/lemma-bar-phone.test.tsx`. Both then never finished and kept a test worker fully busy. Neither reported a result in the cancelled hosted unit job at `70cd5439`; the sibling OS-L76 job passed both in under 2 s. The options now depend on the path list only while the action bar shows on-device paths. A missing list reuses one shared empty list.
+
+`tests/unit/search/action-bar-render.test.tsx` mounts Search with the action bar off and a new home list on every read. It failed with the render-loop guard before the change and passes after it. Locally, `lemma-bar-actions` (9 tests) and `lemma-bar-phone` (11 tests) each passed in about 3 s after the change. Before it, each was stopped unfinished at the 150 s limit. A fixed sample of 40 unchanged unit files showed no other slowdown against integration.

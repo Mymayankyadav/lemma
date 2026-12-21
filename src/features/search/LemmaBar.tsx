@@ -33,6 +33,8 @@ import {attachDraft,draftFor} from './attachmentSlot';
 import './lemma-bar.css';
 
 type SubmittedSearch={session:string;query:string;scope:SearchScope;selected:string};
+// One shared empty list: a new array on each render would restart the search on every render.
+const noPaths:NonNullable<SearchOptions['onDevicePaths']>=[];
 const positions = new WeakMap<SearchSnapshot,{start:number;end:number;scroll:number;submitted?:SubmittedSearch}>();
 const scopeNames:Record<SearchScope,string>={all:'All',study:'Study',life:'Life',web:'Web',lemma:'Lemma',money:'Money',browser:'Browser',tabs:'Tabs',ask:'Ask'};
 const groupIcons={ 'Go to':Globe,Commands:Command,Answers:Calculator,Money:Wallet,Lemma:BookOpen,'Saved links':BookOpen,
@@ -87,11 +89,12 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  const miniAvailable=useMiniBrowserAvailable();
  const miniSearch=isFlagOn('miniBrowser')&&(miniAvailable||browserAvailable());
  const invest=isFlagOn('moneyInvest'),supplies=isFlagOn('moneySupplies'),chat=isFlagOn('moneyChat');
+ const devicePaths=enhanced&&!submitted?(home.data?.projects??noPaths):undefined;
  const options=useMemo<SearchOptions>(()=>({scope,session,
   money:{enabled:moneyEnabled,locked,snapshot:moneyEnabled?money.data:undefined,hidden,invest,supplies,chat},
   providers:enhanced?browserSearchProviders.filter(p=>p.localOnly):browserSearchProviders,
-  onDevicePaths:enhanced&&!submitted?(home.data?.projects??[]):undefined,webFirst:browser||suggestions,deferExternal:waitingForMoney,privateMoneyHint:privateQueries.current.has(privateQueryKey(query)),
- }),[scope,session,moneyEnabled,locked,money.data,hidden,invest,supplies,chat,browser,suggestions,waitingForMoney,query,enhanced,submitted,home.data?.projects]);
+  onDevicePaths:devicePaths,webFirst:browser||suggestions,deferExternal:waitingForMoney,privateMoneyHint:privateQueries.current.has(privateQueryKey(query)),
+ }),[scope,session,moneyEnabled,locked,money.data,hidden,invest,supplies,chat,browser,suggestions,waitingForMoney,query,enhanced,devicePaths]);
  const intent=useMemo(()=>resolveSearchIntent(query,options),[query,options]);
  const localIntent=useMemo(()=>enhanced?matchAction(query,options):null,[enhanced,query,options]);
  const drafting=enhanced&&localIntent?.kind==='capture';
