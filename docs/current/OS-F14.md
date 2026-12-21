@@ -18,13 +18,28 @@ The member totals overlap. Each linked note records its own test scope.
 The optional modes require current installation evidence. No live provider
 pickup was verified during this build.
 
-### Remaining integration checks
+### Shared action bar and file intake
 
-The lower action bar and file intake are still being delivered. After
-the Money branch carries those changes, connect the destinations to
-the published intake and action registry. Check Back, changed selections
-and owner switches using the final shared interfaces. The existing
-picker, manual entry, local actions and revocation remain available.
+The Money branch now includes the published action bar. The destination
+adapter registers Study, workflow inputs, payment review and balance
+checks. The owner confirms a partial match before any accepted file is
+read. Each route rechecks the original selection and keeps the Search
+draft available for Back. The Workflow card preserves the current local
+request and compares the proposed action with its authorized result.
+
+The mounted tests passed for all four destinations, invalidation while
+reviewing a workflow input, rejection of a second document, stale
+requests and altered responses. TypeScript, generated contracts and
+lint passed. The integrated database fixture passed 29 input checks,
+48 Money checks, 72 consultation checks and 137 pickup checks.
+
+### Remaining checks
+
+The first integrated unit run passed 285 of 286 tests. The Reader Undo
+case stopped at the PDF worker import before its assertions. After
+placing the pinned PDF package in this checkout, the command suite
+passed eight of nine tests with the same module path error. This case
+remains unresolved.
 
 The browser cases await CI. Device checks include TalkBack, large text
 and the complete share journey. Before enabling a provider, confirm its
