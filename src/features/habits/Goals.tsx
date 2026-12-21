@@ -21,17 +21,24 @@ import './goals.css'
 const identity = () => `${authOwner() ?? ''}:${authGeneration()}`
 const watchOwner = (change: () => void) => onAccountChange(change)
 
-function Evidence({condition, trace, item, versions, values}: {condition: Condition; trace?: Trace; item: GoalItem; versions: GoalResult['versions']; values: ReturnType<GoalProjection['evidence']>}) {
+function Evidence({condition, trace, item, versions, values, onCorrect}: {
+  condition: Condition; trace?: Trace; item: GoalItem; versions: GoalResult['versions']
+  values: ReturnType<GoalProjection['evidence']>; onCorrect(): void
+}) {
   const bindings = item.revisions.find(value => value.version === item.revisions.at(-1)?.version)?.bindings ?? []
   const group = 'children' in condition
   return <li>
     <strong>{conditionWords(condition, bindings)}</strong><p>{traceWords(trace)}</p>
-    {group ? <ul>{condition.children.map((child, index) => <Evidence key={index} condition={child} trace={trace?.children?.[index]} item={item} versions={versions} values={values}/>)}</ul> :
+    {group ? <ul>{condition.children.map((child, index) => <Evidence key={index} condition={child} trace={trace?.children?.[index]} item={item} versions={versions} values={values} onCorrect={onCorrect}/>)}</ul> :
       <ul>{(trace?.aliases ?? (condition.op === 'custom' ? condition.aliases : condition.op === 'ordered' ? [condition.first, condition.second] : [condition.alias])).map(alias => {
         const binding = bindings.find(value => value.alias === alias)
         const value = values[alias]
         return binding ? <li key={alias}>{sourceNames[binding.measure]} · {value && typeof value.value === 'number' ? `${formatGoalValue(value.value, value.unit)} · ` : ''}{versions[alias] ? `source version ${versions[alias]}` : 'No complete approved source version'}{' '}
-          {binding.measure === 'manual.checkins' ? <a href="#habit-checkins">Correct manual entry</a> : <Link to={sourceLinks[binding.measure]}>Open source to correct it</Link>}
+          {binding.measure === 'manual.checkins' ? <a href="#habit-checkins" onClick={event => {
+            // Keep the hash router on the selected goal while moving focus within the sheet.
+            event.preventDefault()
+            onCorrect()
+          }}>Correct manual entry</a> : <Link to={sourceLinks[binding.measure]}>Open source to correct it</Link>}
         </li> : null
       })}</ul>}
   </li>
@@ -47,6 +54,7 @@ function GoalDetail({item, book, refreshList, onBack, onEdit, services, host}: {
   const [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
   const current = activeRevision(item.revisions)
   const [entryDay, setEntryDay] = useState(() => currentDay(current ?? newest))
+  const entryDate = useRef<HTMLInputElement>(null)
   const generation = useRef(0), mounted = useRef(true)
   const projection = useMemo(() => new GoalProjection(item.revisions, host, services), [item.revisions, host, services])
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; generation.current++; projection.close() } }, [projection])
@@ -117,7 +125,8 @@ function GoalDetail({item, book, refreshList, onBack, onEdit, services, host}: {
     {rule && <>
       <h3>Why this result</h3>
       {shown?.status === 'hidden' || masked ? <p>Evidence stays hidden while any contributing source is private or removed.</p> :
-        <ul className="habit-evidence"><Evidence condition={rule.condition} trace={shown?.trace} item={{...item, revisions: [rule]}} versions={shown?.versions ?? {}} values={values}/></ul>}
+        <ul className="habit-evidence"><Evidence condition={rule.condition} trace={shown?.trace} item={{...item, revisions: [rule]}} versions={shown?.versions ?? {}} values={values}
+          onCorrect={() => entryDate.current?.focus()}/></ul>}
       <h3>Source access for this period</h3>
       <p>Each permission is for this goal’s exact rule, source and dates for 15 minutes. Opening this screen grants nothing. Changing the period needs a new permission.</p>
       <ul className="habit-sources">{rule.bindings.map(binding => <li key={binding.alias}>
@@ -131,7 +140,7 @@ function GoalDetail({item, book, refreshList, onBack, onEdit, services, host}: {
           }) }}>Remove {sourceNames[binding.measure]} access</button></div>
       </li>)}</ul>
       {rule.bindings.some(binding => binding.measure === 'manual.checkins') && <fieldset id="habit-checkins"><legend>Manual entry and correction</legend>
-        <label>Entry date<input type="date" value={entryDay} onChange={event => setEntryDay(event.target.value)}/></label>
+        <label>Entry date<input ref={entryDate} type="date" value={entryDay} onChange={event => setEntryDay(event.target.value)}/></label>
         <p>A check-in contributes once on its date. Removing it corrects every affected daily or rolling period.</p>
         {rule.bindings.filter(binding => binding.measure === 'manual.checkins').map((binding, index) => <div className="habit-actions" key={binding.alias}>
           <button type="button" disabled={busy} onClick={() => void action(() => projection.checkin(binding.alias, entryDay, true), 'correction')}>Record check-in {index + 1}</button>
