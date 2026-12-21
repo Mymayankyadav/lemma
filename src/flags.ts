@@ -41,6 +41,8 @@ export const FLAG_DEFAULTS = {
   money: false,
   // OS-L98 · layout preferences are read only inside Money.
   moneyWorkspace: false,
+  // OS-L101 · dated terms are independent of the workspace.
+  moneyTerms: false,
   moneySupplies: false,
   moneyInvest: false,
   moneyChat: false,
@@ -139,6 +141,7 @@ Object.assign(betaDefaults, {workflows:true, workflowHosts:true});
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 Object.assign(betaDefaults, {universalSearch:true});
 Object.assign(betaDefaults, {moneyWorkspace: true});
+Object.assign(betaDefaults, {moneyTerms: true});
 
 export type FlagEnv = {
   /** Whether overrides may apply at all (false in production builds). */
