@@ -32,7 +32,8 @@ import {AttachmentRow,useIntake} from '../attachments/AttachmentRow';
 import {attachDraft,draftFor} from './attachmentSlot';
 import './lemma-bar.css';
 
-const positions = new WeakMap<SearchSnapshot,{start:number;end:number;scroll:number}>();
+type SubmittedSearch={session:string;query:string;scope:SearchScope;selected:string};
+const positions = new WeakMap<SearchSnapshot,{start:number;end:number;scroll:number;submitted?:SubmittedSearch}>();
 const scopeNames:Record<SearchScope,string>={all:'All',study:'Study',life:'Life',web:'Web',lemma:'Lemma',money:'Money',browser:'Browser',tabs:'Tabs',ask:'Ask'};
 const groupIcons={ 'Go to':Globe,Commands:Command,Answers:Calculator,Money:Wallet,Lemma:BookOpen,'Saved links':BookOpen,
  Browser:Globe,Web:Search,Ask:MessageCircle,Recents:History,Pinned:Pin };
@@ -53,7 +54,13 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  const captureOrigin=useRef('');
  const composing=useRef(false);
  const [composition,setComposition]=useState<string|null>(null);
- const [submitted,setSubmitted]=useState(false);
+ const [submitted,setSubmitted]=useState(()=>{
+  // Only an actual Back visit may repeat an explicitly submitted account search.
+  const prior=enhanced&&initial?positions.get(initial)?.submitted:undefined;
+  return !!(prior&&initial&&prior.session===session&&session===recentSession()&&
+    prior.query===initial.query&&prior.scope===initial.universal?.scope&&
+    prior.selected===initial.activeId&&!initial.universal?.privateMoney);
+ });
  const intakeEnabled=enhanced&&isFlagOn('fileIntake');
  const {draft:fileDraft,state:selection}=useIntake(intakeEnabled,draftFor(initial));
  const attachmentRefs=useMemo(()=>intakeEnabled?selection.items.map(item=>item.ref):[],[selection.items,intakeEnabled]);
@@ -150,7 +157,12 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
 
  function snapshot(id=activeId):SearchSnapshot{const saved:SearchSnapshot={query,activeId:id,expanded:[],
   universal:{scope,expanded:[...expanded],...((intrinsicPrivate||options.privateMoneyHint)?{privateMoney:true}:{})}};
-  if(enhanced)positions.set(saved,{start:input.current?.selectionStart??query.length,end:input.current?.selectionEnd??query.length,scroll:results.current?.scrollTop??0});
+  if(enhanced)positions.set(saved,{
+   start:input.current?.selectionStart??query.length,end:input.current?.selectionEnd??query.length,
+   scroll:results.current?.scrollTop??0,
+   submitted:submitted&&id?.startsWith('lemma:')&&!intent.privateMoney&&!intrinsicPrivate&&!options.privateMoneyHint
+    ?{query,scope,session,selected:id}:undefined,
+  });
   return intakeEnabled?attachDraft(saved,fileDraft):saved;}
  function navigateLocal(to:string,title:string,subtitle?:string){
   if(session!==recentSession())return;

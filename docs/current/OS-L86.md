@@ -23,3 +23,9 @@ TalkBack and keyboard behavior on the physical phone still need device testing. 
 For a waiting file share, a Search sheet that cannot show the attachment row opens the existing Quick capture editor and chooser. This applies to Money-only Search and to a disabled action bar or universal Search. An existing typed Search stays mounted with the same query. No query preset or route change is necessary. The fallback requires file intake and the same owner generation. An owner change removes the editor. Ordinary Search remains unchanged when no share is waiting.
 
 Four synthetic cases failed before the correction. Six handoff cases then passed, including reuse of a mounted action bar and the unchanged off path. The related intake tests passed for a total of 19 checks in three files. They use native metadata fixtures. Physical Android delivery remains a separate check.
+
+### Back from an account search
+
+Enter on ordinary text submits a search to the current owner’s index. After the owner opens a result, Back can repeat that search and restore the selected row. The in-memory return record must still match the same session, query, scope and selection. It grants no access to private Money text. Typing or choosing a scope clears the submission, even when an edit returns to the same text.
+
+At `70cd5439`, the hosted OS-F5 and OS-L51 cases looked for account results before submitting their queries. The OS-F5 return path also exposed a separate omission. Back restored the field and selection ID but lost the explicit submission. The scoped unit suite `tests/unit/search/action-bar.test.tsx` passed 19 tests in one local run, including the return sequence and rejection of a copied or changed snapshot, owner rotation and private text. The two browser cases require a separate check after their fixture scope is approved.

@@ -76,6 +76,51 @@ it('names one best match as a sentence, keeps Ask last and restores cursor and s
   expect(host.querySelector('.lemma-bar-results')!.scrollTop).toBe(53);
   await key('Escape');expect(f.close).toHaveBeenCalledOnce();
 });
+async function openAccountSource(){
+  f.paths=[];
+  f.index.mockResolvedValue([{kind:'source',ref_id:'handout',title:'Implication practice handout',
+    snippet:'sheet seven',url:'/p/logic?tab=sources&source=handout',host:null,score:.8}]);
+  await render('sheet seven');
+  expect(f.index).not.toHaveBeenCalled();
+  await key('Enter');
+  expect(f.index).toHaveBeenCalledExactlyOnceWith('sheet seven',expect.anything());
+  const row=options().find(el=>el.textContent?.includes('Implication practice handout'))!;
+  await act(async()=>row.click());
+  expect(f.pick.mock.calls[0][0].to).toBe('/p/logic?tab=sources&source=handout');
+  await act(async()=>root.unmount());
+  f.index.mockClear();root=createRoot(host);
+  return f.pick.mock.calls[0][1] as SearchSnapshot;
+}
+it('restores a submitted account result on Back and keeps editing local again',async()=>{
+  const saved=await openAccountSource();
+  await render('',saved);
+  expect(f.index).toHaveBeenCalledExactlyOnceWith('sheet seven',expect.anything());
+  expect(options().find(el=>el.textContent?.includes('Implication practice handout'))?.getAttribute('aria-selected')).toBe('true');
+  await key('Enter');
+  expect(f.pick).toHaveBeenCalledTimes(2);
+  const back=f.pick.mock.calls[1][1] as SearchSnapshot;
+  await act(async()=>root.unmount());root=createRoot(host);await render('',back);
+  f.index.mockClear();
+  for(const query of ['sheet sev','sheet seven']){
+    await act(async()=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field(),query);
+      field().dispatchEvent(new Event('input',{bubbles:true}));
+    });
+  }
+  expect(f.index).not.toHaveBeenCalled();
+  expect(f.external).not.toHaveBeenCalled();
+});
+it.each(['copy','query','scope','selection','private','owner'])('does not restore submitted search for a changed %s',async change=>{
+  const saved=await openAccountSource();
+  if(change==='query')saved.query='edited phrase';
+  if(change==='selection')saved.activeId='lemma:source:another';
+  if(change==='scope')saved.universal={...saved.universal!,scope:'study'};
+  if(change==='private')saved.universal={...saved.universal!,privateMoney:true};
+  if(change==='owner')publishAuth({id:'another-owner'});
+  await render('',change==='copy'?{...saved}:saved);
+  expect(f.index).not.toHaveBeenCalled();
+  expect(f.external).not.toHaveBeenCalled();
+});
 it('prevents Enter during composition and defers selection changes until composition ends',async()=>{
   await render('Open Topology');
   await act(async()=>{
