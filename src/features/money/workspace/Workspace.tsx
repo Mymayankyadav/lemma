@@ -1,6 +1,6 @@
 import { Eye, EyeOff, Info, Plus, Search } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { openSearch } from '../../../app/v7/PageHeaders';
 import { authOwner, authSignedOut } from '../../../data/authBoundary';
 import { readDeviceSession, subscribeDeviceSession } from '../../../data/deviceSession';
@@ -17,6 +17,11 @@ import { DeviceIntakeCoverage } from '../DeviceIntakeCoverage';
 import { PendingMoneyChanges } from '../PendingMoneyChanges';
 import { useMoneyReviewQueue } from '../ReviewQueue';
 import { inventoryLabel, names, routes, widgetCard } from './widgets';
+import { weeklyCash } from '../../../data/money/workspace-projections';
+import { useBillCommitments } from '../billCommitments';
+import { usePendingBill } from '../BillsOverview';
+import { moneyViewDate } from '../format';
+import { CashBar, ExplanationPage, type Explanation } from './Explanations';
 import './workspace.css';
 
 interface Props { snapshot: MoneySnapshot; reviewLabel: string; invest: boolean; supplies: boolean }
@@ -58,6 +63,12 @@ const headings: Record<Mode, string> = { home: 'Money', edit: 'Edit workspace', 
 function MoneyHome(props: Props & { owner: string | null }) {
   const { snapshot, owner, reviewLabel, invest, supplies } = props;
   const { items } = useMoneyReviewQueue(snapshot, true);
+  const location = useLocation();
+  const view = new URLSearchParams(location.search).get('view');
+  const detail: Explanation | null = view === 'available' || view === 'deposits' || (view === 'investments' && invest) ? view : null;
+  const pendingBill = usePendingBill(snapshot.mode);
+  const obligations = useBillCommitments(snapshot, pendingBill);
+  const cash = weeklyCash(snapshot, moneyViewDate(snapshot), [...obligations.needs, ...obligations.other], obligations.incomplete);
   const { hidden, reveal, conceal } = useMoneyPrivacy();
   const navigate = useNavigate(), runUndo = useUndo();
   const enabled = enabledWidgets(invest, supplies);
@@ -99,6 +110,7 @@ function MoneyHome(props: Props & { owner: string | null }) {
       apply() {
         saved = saveLayout(owner, previous, next);
         setStored(saved); open('home');
+        if (detail) void navigate('/money', { replace: true });
       },
       revert() {
         if (owner !== currentOwner()) return;
@@ -115,6 +127,7 @@ function MoneyHome(props: Props & { owner: string | null }) {
   const back = () => {
     if (selected) { setSelected(undefined); focusHead.current = true; }
     else if (mode !== 'home') open('home');
+    else if (detail) void navigate('/money', { replace: true });
     else void navigate('/life');
   };
   const move = (id: WidgetId, delta: -1 | 1) => {
@@ -126,9 +139,10 @@ function MoneyHome(props: Props & { owner: string | null }) {
     setSelected(id);
   };
   const tools = () => open('tools');
-  const home = mode === 'home';
+  const home = mode === 'home' && !detail;
+  const explaining = mode === 'home' && detail;
   return <main id="main-content" className="v7-page money-page v8-money-page v12-money-page mw-home" data-view="workspace">
-    <V12Bar tier={home ? 'hub' : 'detail'} title={selected ? 'Edit widget' : headings[mode]} headingRef={header}
+    <V12Bar tier={home ? 'hub' : 'detail'} title={selected ? 'Edit widget' : explaining ? names[explaining] : headings[mode]} headingRef={header}
       sub={home ? undefined : 'Money'} onBack={back}
       actions={[{ label: hidden ? 'Show amounts' : 'Hide amounts', icon: hidden ? <Eye/> : <EyeOff/>, onClick: hidden ? reveal : conceal },
         ...(home ? [{ label: 'Edit', icon: null, onClick: () => open('edit'), disabled: !stored.writable }] : [])]}
@@ -137,6 +151,15 @@ function MoneyHome(props: Props & { owner: string | null }) {
     {!stored.writable && <Banner kind="error" title="Using the default layout" detail="Your saved layout is unchanged."/>}
     {error && <Banner kind="error" title={error}/>}
     <div role="status" aria-live="polite" className="v7-sr-only">{notice}</div>
+    {explaining && <>
+      <ExplanationPage id={explaining} snapshot={snapshot} cash={cash} invest={invest}/>
+      <footer className="mw-actions mw-dock">
+        <button type="button" className="v12-btn" disabled={!stored.writable}
+          onClick={() => { open(layout.order.includes(explaining) ? 'edit' : 'add'); preview(explaining); }}>Edit widget</button>
+        {!layout.order.includes(explaining) && <button type="button" className="v12-btn v12-primary"
+          disabled={busy || !stored.writable} onClick={() => save(toggleWidget(layout, explaining))}>Add to Money</button>}
+      </footer>
+    </>}
     {home && <>
       <div className="mw-ask v7-card">
         <Link to="/money/receipt" aria-label="Attach receipt"><Plus aria-hidden="true"/></Link>
@@ -148,10 +171,11 @@ function MoneyHome(props: Props & { owner: string | null }) {
       <DeviceIntakeCoverage live={snapshot.mode === 'live'}/>
       <section className="mw-grid" aria-label="Money widgets">
         {visible(layout).map(id => {
-          const card = widgetCard(snapshot, id, hidden);
-          return <Link key={id} className="mw-widget v7-card" to={card.to} data-widget={id}>
+          const card = widgetCard(snapshot, id, hidden, cash, invest);
+          return <Link key={id} className="mw-widget v7-card" to={id === 'deposits' ? '/money?view=deposits' : card.to} data-widget={id}>
             <h2>{names[id]}</h2>
             <strong>{card.value}</strong>
+            {id === 'available' && !hidden && <CashBar cash={cash}/>}
             <span>{card.source}{card.stamp && ' · ' + card.stamp}</span>
             {card.stale && <span className="mw-link">Update</span>}
             {layout.display[id] !== 'compact' && !card.missing && <span className="mw-link">Open {names[id]}</span>}
@@ -205,7 +229,7 @@ function MoneyHome(props: Props & { owner: string | null }) {
       <Segmented label="Widget size" value={draft.display[selected] ?? 'detailed'}
         options={[{ value: 'compact', label: 'Compact' }, { value: 'detailed', label: 'Detailed' }]}
         onChange={size => setDraft({ ...draft, display: { ...draft.display, [selected]: size } })}/>
-      <Link className="mw-link" to={routes[selected]}>Open {names[selected]}</Link>
+      <Link className="mw-link" to={['available', 'investments', 'deposits'].includes(selected) ? '/money?view=' + selected : routes[selected]}>Open {names[selected]}</Link>
       <footer className="mw-actions mw-dock">
         <button type="button" className="v12-btn" disabled={busy} onClick={back}>Back</button>
         <button type="button" className="v12-btn v12-primary" disabled={busy}

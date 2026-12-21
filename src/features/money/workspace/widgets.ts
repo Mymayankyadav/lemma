@@ -2,7 +2,7 @@ import type { MoneySnapshot } from '../../../data/money/contract';
 import type { WidgetId } from '../../../data/money/workspace';
 import { localWallParts } from '../../time-log/local-time';
 import { moneyClock, moneyDate, moneyText, moneyViewDate } from '../format';
-import { moneyOverviewFigures } from '../overviewPresentation';
+import { investments, spending, weeklyCash } from '../../../data/money/workspace-projections';
 
 export const inventoryLabel = 'Inventory';
 export const names: Record<WidgetId, string> = {
@@ -27,10 +27,10 @@ export interface Card {
   missing?: boolean;
 }
 
-export function widgetCard(snapshot: MoneySnapshot, id: WidgetId, hidden: boolean): Card {
+export function widgetCard(snapshot: MoneySnapshot, id: WidgetId, hidden: boolean, knownCash?: ReturnType<typeof weeklyCash>, invest = true): Card {
   const today = moneyViewDate(snapshot);
   const accounts = snapshot.accounts.filter(a => !a.archived);
-  const to = routes[id];
+  const to = ['available', 'investments'].includes(id) ? '/money?view=' + id : routes[id];
   const supplies = snapshot.supplies.filter(item => !item.archived);
   const firstDate = (dates: string[]) => dates.filter(Boolean).sort()[0];
   const make = (text: string | undefined, source: string, asOf: string | undefined, stale = false, repair = to): Card => {
@@ -46,24 +46,23 @@ export function widgetCard(snapshot: MoneySnapshot, id: WidgetId, hidden: boolea
   }
   switch (id) {
     case 'available': {
-      const figures = moneyOverviewFigures(snapshot);
-      return make(amountText(figures.safeToSpendMinor), 'Cash forecast', snapshot.safeToSpend?.asOf,
-        snapshot.safeToSpend?.grade === 'stale', '/money/accounts');
+      const cash = knownCash ?? weeklyCash(snapshot, today);
+      return make(amountText(cash.remaining), 'Spendable accounts', firstDate(cash.accounts.map(row => row.account.asOf)),
+        cash.accounts.some(row => row.account.grade === 'stale'));
     }
-    case 'spending': {
-      const reversed = new Set(snapshot.entries.filter(e => e.status === 'posted' && e.kind === 'reversal').map(e => e.reversesEntryId));
-      const expenses = snapshot.entries.filter(e => e.kind === 'expense' && e.status === 'posted' &&
-        !reversed.has(e.id) && e.valueOn.startsWith(today.slice(0, 7)) && e.valueOn <= today);
-      return make(expenses.length ? amountText(expenses.reduce((sum, e) => sum + Math.abs(e.amountMinor), 0)) : undefined,
-        'Entries this month', snapshot.asOf);
-    }
+    case 'spending':
+      return make(amountText(spending(snapshot, today).monthMinor), 'Entries this month', snapshot.asOf);
     case 'inventory':
       return make(supplies.length ? String(supplies.length) + (supplies.length === 1 ? ' item' : ' items') : undefined,
         'Tracked supplies', firstDate(supplies.map(s => s.observedOn)), supplies.some(s => s.grade === 'stale'));
-    case 'investments':
-      return make(snapshot.holdings.length && snapshot.investmentValue.grade !== 'missing' ? amountText(snapshot.investmentValue.value) : undefined,
-        'Market value', snapshot.investmentValue.asOf, snapshot.investmentValue.grade === 'stale');
+    case 'investments': {
+      if (!invest) return { value: 'Access removed', source: 'Investments', to: '/money', missing: true };
+      const market = investments(snapshot);
+      return make(amountText(market.market), 'Market value', market.asOf, market.rows.some(h => h.grade === 'stale'));
+    }
     case 'deposits': {
+      // This count is specifically the number of deposit accounts. The details
+      // combine accounts with the independent holdings feed by instrument.
       const deposits = accounts.filter(a => a.kind === 'fd' || a.kind === 'rd');
       return make(deposits.length ? String(deposits.length) + (deposits.length === 1 ? ' deposit' : ' deposits') : undefined,
         'Deposit accounts', firstDate(deposits.map(a => a.asOf)));
