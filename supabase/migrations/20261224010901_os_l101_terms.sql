@@ -14,6 +14,8 @@ create table public.money_terms_versions (
 alter table public.money_terms_versions enable row level security;
 revoke insert, update, delete, truncate on public.money_terms_versions from anon, authenticated;
 grant select on public.money_terms_versions to authenticated;
+create trigger lemma_account_delete_write_guard before insert or update or delete on public.money_terms_versions
+  for each row execute function public.lemma_block_account_deletion_writes();
 
 create function public.money_terms_session_valid() returns boolean
 language sql stable security invoker set search_path = '' as $$
