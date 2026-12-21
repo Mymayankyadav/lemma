@@ -273,6 +273,7 @@ describe('OS-L77 Progress UI', () => {
     await click('Edit goal')
     expect(host.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.value).toBe('2')
     await click('Save draft on device')
+    await vi.waitFor(() => expect(host.textContent).toContain('Draft saved on this device.'))
     expect((await a.book.list()).items[0].draft).toMatchObject({baseVersion:4,rule:{paused:false,condition:{target:2}}})
   })
 
