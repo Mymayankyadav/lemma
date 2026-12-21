@@ -164,3 +164,51 @@ it('routes one file paste only to the nested editor and honors its busy state',a
     host.remove();
   }
 });
+
+it('keeps Quick Capture photo previews local and releases them with the selected file',async()=>{
+  const {act,createElement}=await import('react');
+  const {createRoot}=await import('react-dom/client');
+  const {AttachmentRow}=await import('../../../src/features/attachments/AttachmentRow');
+  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+  const host=document.createElement('div');
+  document.body.append(host);
+  const root=createRoot(host),draft=getIntake();
+  rememberIntake(draft);
+  const nativeRead=vi.fn(async()=>img), release=vi.fn();
+  const create=vi.fn(()=> 'blob:board-photo'),revoke=vi.fn();
+  vi.stubGlobal('URL',class extends URL {
+    static createObjectURL=create;
+    static revokeObjectURL=revoke;
+  });
+  const board=new File(['photo'],'board.png',{type:'image/png'});
+  try {
+    draft.add([...webInputs([board]),{source:'picker',displayName:'native.png',declaredType:'image/png',
+      size:img.size,read:nativeRead,release}]);
+    await act(async()=>root.render(createElement(AttachmentRow,{draft})));
+    expect(host.querySelector('ul[aria-label="Attached files"]')).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
+    await act(async()=>root.render(createElement(AttachmentRow,{draft,quickCapture:true})));
+    const list=host.querySelector('ul[aria-label="Attached"]')!;
+    expect(list.textContent).toContain('board.png');
+    expect(list.querySelectorAll('img')).toHaveLength(1);
+    expect(create).toHaveBeenCalledExactlyOnceWith(board);
+    expect(draft.get().items[0]).not.toHaveProperty('localPhoto');
+    expect(JSON.stringify(draft.get())).not.toContain('blob:');
+    const ref=draft.get().items[0].ref;
+    await act(async()=>draft.add(webInputs([pdf]),ref));
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:board-photo');
+    expect(draft.createPhotoPreview(ref)).toBeUndefined();
+    expect(list.querySelector('img')).toBeNull();
+    await act(async()=>draft.add(webInputs([board])));
+    expect(create).toHaveBeenCalledTimes(2);
+    await act(async()=>{window.dispatchEvent(new Event('lemma:locked'));});
+    expect(revoke).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('img')).toBeNull();
+    expect(nativeRead).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledExactlyOnceWith(false);
+  } finally {
+    await act(async()=>root.unmount());
+    vi.unstubAllGlobals();
+    host.remove();
+  }
+});

@@ -140,7 +140,7 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice,dra
     <input ref={photos} type="file" accept="image/*" multiple hidden onChange={add} aria-label="Choose photos"/>
     <input ref={others} type="file" multiple hidden onChange={add} aria-label="Choose files"/>
    </div>
-   {intakeEnabled&&<AttachmentRow draft={draft} disabled={busy} onCapture={()=>editor.current?.focus()}/>}
+   {intakeEnabled&&<AttachmentRow quickCapture draft={draft} disabled={busy} onCapture={()=>editor.current?.focus()}/>}
    {files.length>0&&<ul className="v7-quick-capture-files" aria-label="Attached">{files.map(item=><li key={item.id}>
     {item.preview?<img src={item.preview} alt=""/>:<span className="v7-quick-capture-icon" aria-hidden="true"><FileText/></span>}
     <span className="v7-quick-capture-name"><span>{item.name}</span><small>{size(item.file.size)}</small></span>

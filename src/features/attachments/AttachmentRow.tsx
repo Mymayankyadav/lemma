@@ -48,8 +48,19 @@ export function useIntake(enabled: boolean, draftId?: string) {
   return {draft,state};
 }
 
-export function AttachmentRow({draft,disabled=false,onNavigate,onCapture,locked=false}:{
-  draft:Intake; disabled?:boolean; onNavigate?:(to:string)=>void; onCapture?:()=>void; locked?:boolean;
+function CapturePhoto({draft,fileRef}:{draft:Intake;fileRef:string}) {
+  const [src,setSrc] = useState<string>();
+  useEffect(()=>{
+    const url = draft.createPhotoPreview(fileRef);
+    if (!url) return;
+    setSrc(url);
+    return ()=>URL.revokeObjectURL(url);
+  },[draft,fileRef]);
+  return src ? <img className="attachment-photo" src={src} alt=""/> : null;
+}
+
+export function AttachmentRow({draft,disabled=false,onNavigate,onCapture,locked=false,quickCapture=false}:{
+  draft:Intake; disabled?:boolean; onNavigate?:(to:string)=>void; onCapture?:()=>void; locked?:boolean; quickCapture?:boolean;
 }) {
   const state = useSyncExternalStore(draft.subscribe,draft.get,draft.get);
   const {items,revision} = state;
@@ -113,8 +124,10 @@ export function AttachmentRow({draft,disabled=false,onNavigate,onCapture,locked=
     } catch {setMessage('Could not read the file — pick again');}
     finally {dispatching.current=false;setBusy(false);}
   }
-  const chips = <ul className="attachment-chips" aria-label="Attached files">
+  const showPhotos = quickCapture && !open && !locked;
+  const chips = <ul className="attachment-chips" aria-label={showPhotos?'Attached':'Attached files'}>
     {items.map((item,index)=><li key={item.ref}>
+      {showPhotos && !item.reason && <CapturePhoto draft={draft} fileRef={item.ref}/>}
       <span title={item.displayName}><span>{shortName(item.displayName)}</span>
         <small>{describe(item)}</small>{item.reason && <span role="status">{item.reason}</span>}</span>
       <div>
