@@ -65,7 +65,9 @@ export function AttachmentRow({draft,disabled=false,onNavigate,onCapture,locked=
   useEffect(()=>{if (locked && open) setSelected(undefined);},[locked,open]);
   useEffect(()=>{
     const paste = (event:ClipboardEvent)=>{
-      if (disabled || busy || !event.clipboardData?.files.length) return;
+      if (event.defaultPrevented || disabled || busy || !event.clipboardData?.files.length) return;
+      // Ignore a paste in another sheet, including a busy nested editor.
+      if (event.target instanceof Element && event.target.closest('dialog') !== input.current?.closest('dialog')) return;
       event.preventDefault();
       draft.add(webInputs([...event.clipboardData.files],'paste'));
     };

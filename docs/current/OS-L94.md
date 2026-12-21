@@ -67,3 +67,7 @@ Use the named export registerFileDestination from src/features/attachments/Attac
 The draft type is Intake from src/data/attachments/intake.ts. The destination owns openSourceReview in this example, and the remaining destinations resolve with their own IDs. Registration confers no read or write permission. The host validates the current grants separately and starts work only after the named action.
 
 After the A49 binding clarification, 11 intake and Share tests passed, including the unbound demo picker case.
+
+### Shared editor selection
+
+The Search sheet and its note editor can mount the same selection. Each now holds its own registration. Closing one leaves the other mounted, and the last close releases the files once. Only the receiving dialog handles a paste, even when the editor is busy. Two isolated tests first reproduced the premature release and the duplicate pasted file on 281ac674. Both passed after the correction.

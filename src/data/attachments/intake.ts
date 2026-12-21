@@ -158,19 +158,21 @@ export class Intake {
 // Draft IDs can be carried in an in-memory Search snapshot. Do not persist vaults or IDs.
 const drafts = new Map<string,Intake>();
 let waiting: Intake | undefined;
-const mounted = new Set<Intake>();
+// A nested editor can share its parent’s selection. Each mount owns only its own registration.
+const mounted = new Set<{draft: Intake}>();
 const retained = new WeakSet<Intake>();
 export function retainForBack(draft:Intake) {
   if(draft.current()) retained.add(draft);
 }
 export function mountIntake(draft: Intake) {
   retained.delete(draft);
-  mounted.add(draft);
+  const registration = {draft};
+  mounted.add(registration);
   return ()=>{
-    mounted.delete(draft);
+    mounted.delete(registration);
     // A sheet can remount in the same render, including a development StrictMode replay.
     queueMicrotask(()=>{
-      if (!mounted.has(draft) && !retained.has(draft) && waiting!==draft) forgetIntake(draft);
+      if (![...mounted].some(entry=>entry.draft===draft) && !retained.has(draft) && waiting!==draft) forgetIntake(draft);
     });
   };
 }
@@ -195,7 +197,7 @@ export function forgetIntake(intake: Intake) {
   intake.revoke();
 }
 export function incomingIntake() {
-  const draft = [...mounted].reverse().find(item=>item.current());
+  const draft = [...mounted].reverse().find(entry=>entry.draft.current())?.draft;
   waiting = draft ?? getIntake();
   return waiting;
 }

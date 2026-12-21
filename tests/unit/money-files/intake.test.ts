@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {clearIntakes,getIntake,Intake,propose,rememberIntake,webInputs,byteLimit} from '../../../src/data/attachments/intake';
+import {clearIntakes,getIntake,Intake,mountIntake,propose,rememberIntake,webInputs,byteLimit} from '../../../src/data/attachments/intake';
 import {attachDraft,draftFor} from '../../../src/features/search/attachmentSlot';
 
 const pdf = new File(['data'],'Text.pdf',{type:'application/pdf'});
@@ -112,5 +112,52 @@ it('mounts the existing picker and chooser, keeps two image choices equal, and r
     expect(navigate).not.toHaveBeenCalled();
   } finally {
     await act(async()=>root.unmount());host.remove();history.replaceState({},'','/');
+  }
+});
+
+it('keeps a shared selection until both the editor and its parent have unmounted',async()=>{
+  const draft=getIntake();
+  const release=vi.fn();
+  draft.add([{...webInputs([pdf])[0],release}]);
+  rememberIntake(draft);
+  const parent=mountIntake(draft),editor=mountIntake(draft);
+  editor();
+  await Promise.resolve();
+  expect(getIntake(draft.draftId)).toBe(draft);
+  expect(draft.current()).toBe(true);
+  expect(release).not.toHaveBeenCalled();
+  parent();
+  await Promise.resolve();
+  expect(release).toHaveBeenCalledOnce();
+  expect(draft.current()).toBe(false);
+});
+
+it('routes one file paste only to the nested editor and honors its busy state',async()=>{
+  const {act,createElement}=await import('react');
+  const {createRoot}=await import('react-dom/client');
+  const {AttachmentRow}=await import('../../../src/features/attachments/AttachmentRow');
+  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+  const host=document.createElement('div');
+  document.body.append(host);
+  const root=createRoot(host),draft=getIntake();
+  function mount(disabled:boolean){
+    root.render(createElement('dialog',{open:true},createElement(AttachmentRow,{draft}),
+      createElement('dialog',{open:true},createElement('textarea'),createElement(AttachmentRow,{draft,disabled}))));
+  }
+  function paste(){
+    const event=new Event('paste',{bubbles:true,cancelable:true});
+    Object.defineProperty(event,'clipboardData',{value:{files:[pdf]}});
+    host.querySelector('textarea')!.dispatchEvent(event);
+  }
+  try{
+    await act(async()=>mount(false));
+    await act(async()=>paste());
+    expect(draft.get().items.map(item=>item.displayName)).toEqual(['Text.pdf']);
+    await act(async()=>mount(true));
+    await act(async()=>paste());
+    expect(draft.get().items.map(item=>item.displayName)).toEqual(['Text.pdf']);
+  }finally{
+    await act(async()=>root.unmount());
+    host.remove();
   }
 });
