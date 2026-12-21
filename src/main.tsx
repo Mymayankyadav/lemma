@@ -11,7 +11,7 @@ import {bootReduceEffects} from './ui/v7/effects'
 import {bootSurfaceBeta,SURFACE_BETA_CHANGED} from './app/surfaceBetaPreference'
 import {installSheetDrag} from './ui/v7/sheetDrag'
 import {isFlagOn} from './flags'
-import {createLazyModule} from './app/lazyModule'
+import {createLazyModule,runBoot} from './app/lazyModule'
 import {warmInitialRoute} from './app/warmInitialRoute'
 if(isV7Route())setShellRoot('v7')
 bootReduceEffects()
@@ -25,7 +25,7 @@ if(!nativeApp){markIPad();markAndroid()}
 const root=document.getElementById('root')!
 const app=createLazyModule(()=>import('./app/mount'))
 warmInitialRoute()
-void app.read().then(({mountApp})=>{
+void runBoot(app,({mountApp})=>{
  mountApp(root)
  // Start the owner-bound Money outbox after the app mounts, including on the web.
  const startMoneyOutbox=()=>{
