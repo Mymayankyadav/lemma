@@ -72,6 +72,9 @@ test('undo, remove, restore display settings, original detail link and flag roll
   await expect(home).toHaveCount(0);
   await page.goto(path(false, '/money/supplies'));
   await expect(page.locator('main.money-page').getByRole('heading', { name: 'Stock' }).first()).toBeAttached();
+  await page.goto(path(true).replace(',v12Look', ',-v12Look'));
+  await expect(page.locator('main[data-view=overview]')).toBeVisible();
+  await expect(home).toHaveCount(0);
 });
 test('empty account, offline use and layout reset do not invent a balance', async ({ page }) => {
   await prepare(page, 'day', emptyMoneySnapshot('demo', MONEY_PERSONA_AS_OF));

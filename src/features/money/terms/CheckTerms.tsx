@@ -34,7 +34,7 @@ export function ProductDraft({ snapshot }: { snapshot: MoneySnapshot }) {
   const [saved, setSaved] = useState(false);
   const previous = useRef('');
   const candidates = productCandidates(snapshot.accounts, name);
-  if (hidden) return <MoneySection title="Account terms"><ShowAmounts/></MoneySection>;
+  if (hidden) return <MoneySection title="Account terms"><ShowAmounts>Show account terms</ShowAmounts></MoneySection>;
   return <MoneySection title="Account terms">
     <div className="v7-card money-stack">
       <Field label="Bank or product" value={name} maxLength={80} autoComplete="off"
@@ -93,7 +93,7 @@ export function CheckTerms(props: TermsProps) {
   const { hidden } = useMoneyPrivacy();
   return <MoneySection title="Interest">
     <div className="v7-card money-stack">
-      {hidden ? <ShowAmounts/> : <Button onClick={() => setOpen(true)}>Check terms</Button>}
+      {hidden ? <ShowAmounts>Show interest terms</ShowAmounts> : <Button onClick={() => setOpen(true)}>Check terms</Button>}
     </div>
     {open && !hidden && <Sheet title="Check terms" open className="money-sheet" onClose={() => setOpen(false)}>
       <TermsPanel {...props}/>
