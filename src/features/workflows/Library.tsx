@@ -12,6 +12,7 @@ import {blankPlan, title} from './outline'
 import {History} from './History'
 import {RunByName} from './RunByName'
 import {Editor} from './Editor'
+import {checkedFiles, chooseFile} from '../../data/workflows/reviewInputs'
 import './editor.css'
 
 type Backend = Pick<ReturnType<typeof workflowStore>, 'list' | 'publish' | 'setEnabled'>
@@ -119,6 +120,18 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
       try { await checkPlanSave(selected,plan) }
       catch (error) { say((error as Error).message); return }
       if (!local.current()) return
+      const task = (await discover()).find(t=>t.task_ref===selected)
+      if (!task || task.participant_ref!==chosen.participant_ref || !allowed(task) || !local.current()) {
+        say('Choose a current task to publish.')
+        return
+      }
+      try {
+        await checkedFiles({task:selected, title:task.title, draft:active.id, plan:plan.plan_id, revision:plan.revision}, plan)
+      } catch {
+        say(chooseFile)
+        return
+      }
+      if (!local.current() || !allowed(task)) return
       const revision = await store(selected).publish(plan)
       if (!local.current() || revision !== plan.revision) return
       list([{plan, enabled: false}, ...saved])

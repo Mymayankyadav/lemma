@@ -1,4 +1,4 @@
-import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type PointerEvent} from 'react';
+import {lazy,Suspense,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type PointerEvent} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {ArrowUpRight,BookOpen,Calculator,Check,Command,Globe,History,MessageCircle,Pin,Search,Wallet,X} from 'lucide-react';
 import type {SearchProps} from '../../app/v7/SearchSheet';
@@ -23,6 +23,7 @@ import {runSearchCommand} from './commands';
 import {browserSearchProviders,hasBrowserSearch,hasBrowserSuggestions,hasBrowserSearchSettings,openBrowserSearchSettings} from './browserProviders';
 import type {SearchAction,SearchGroupName,SearchOptions,SearchRow,SearchScope} from './types';
 import {actionBarEnabled,matchAction} from './actionRegistry';
+import {routineQuery} from './routineQuery';
 import {ActionWidget,MoneyViewResult,widgetTopic} from './ActionWidget';
 import {proposalEnabled,viewQuery} from '../../data/widgets/moneyChoices';
 import {ActionCard,ActionFrame,Examples,Now,useLocalAction} from './ActionCard';
@@ -35,6 +36,7 @@ import {PlanRequest} from './AgentReview';
 import {attachDraft,draftFor} from './attachmentSlot';
 import './lemma-bar.css';
 
+const ActionWorkflow=lazy(()=>import('./ActionWorkflow').then(m=>({default:m.ActionWorkflow})));
 const positions = new WeakMap<SearchSnapshot,{start:number;end:number;scroll:number}>();
 const scopeNames:Record<SearchScope,string>={all:'All',study:'Study',life:'Life',web:'Web',lemma:'Lemma',money:'Money',browser:'Browser',tabs:'Tabs',ask:'Ask'};
 const groupIcons={ 'Go to':Globe,Commands:Command,Answers:Calculator,Money:Wallet,Lemma:BookOpen,'Saved links':BookOpen,
@@ -92,6 +94,8 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  }),[scope,session,moneyEnabled,locked,money.data,hidden,invest,supplies,chat,browser,suggestions,waitingForMoney,query,enhanced,submitted,home.data?.projects,viewRequest]);
  const intent=useMemo(()=>resolveSearchIntent(query,options),[query,options]);
  const localIntent=useMemo(()=>enhanced?matchAction(query,options):null,[enhanced,query,options]);
+ const routine=useMemo(()=>enhanced?routineQuery(intent.query,intent.scope,intent.privateMoney):null,
+  [enhanced,intent.query,intent.scope,intent.privateMoney]);
  const resultTopic=enhanced?widgetTopic(intent.query,intent.scope,intent.privateMoney):null;
  const resultKey=useMemo(()=>crypto.randomUUID(),[query,scope,session]);
  const drafting=enhanced&&localIntent?.kind==='capture';
@@ -104,13 +108,13 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   if(intrinsicPrivate||options.privateMoneyHint){
    privateQueries.current.add(privateQueryKey(query));privateQueries.current.add(privateQueryKey(intent.query));
   }
-  if(drafting||viewRequest){
+  if(drafting||viewRequest||routine){
    setResult({query,options,rows:[]});setCompletion({query,options,failed:false});return;
   }
   return startSearch(query,options,rows=>{
    if(session===recentSession())setResult({query,options,rows});
   },failed=>{if(session===recentSession())setCompletion({query,options,failed});});
- },[query,options,session,idleHistoryRevision,intrinsicPrivate,intent.query,drafting,viewRequest]);
+ },[query,options,session,idleHistoryRevision,intrinsicPrivate,intent.query,drafting,viewRequest,routine]);
  // Never display a previous query/account/lock's rows while the new effect is being installed.
  const settled=v12On()&&!moneyOnly;
  const idle=!query.trim();
@@ -347,6 +351,9 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
       request={{current:()=>session===recentSession()&&queryRevision.current===revision&&(!proposal||proposal.request.current())}}
       frame={button=><ActionFrame kind="Workflow" title="Review a plan" subtitle="Choose exactly what to share.">{button}</ActionFrame>}
       setup={()=>navigateLocal('/settings?section=integrations','Connect a workspace')}/>}
+   {routine&&!drafting&&!proposal&&<Suspense fallback={<p role="status">Checking saved routines…</p>}>
+    <ActionWorkflow key={resultKey} request={routine} navigate={navigateLocal}/>
+   </Suspense>}
    {viewRequest&&!drafting&&!proposal&&!locked&&<MoneyViewResult key={resultKey}
     initialQuery={query} snapshot={money.data} masked={hidden}/>}
    {!viewRequest&&resultTopic&&!drafting&&!proposal&&<ActionWidget key={resultKey} topic={resultTopic}
@@ -356,7 +363,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
    {loading&&!proposal&&!typed&&<div className="lemma-bar-loading" aria-hidden="true">{Array.from({length:4},(_,index)=><div key={index}><span/><span/></div>)}</div>}
    {unavailable&&<p className="lemma-bar-error" role="alert">Could not load search results. Change the query to try again.</p>}
    {typed&&proposal&&alternatives.length>0&&<h3 className="lemma-bar-group-name">Alternatives</h3>}
-   {typed&&!idle&&complete&&!proposal&&!drafting&&!resultTopic&&intent.kind==='text'&&resultsWithoutAsk.every(row=>row.group==='Web')&&
+   {typed&&!idle&&complete&&!proposal&&!drafting&&!resultTopic&&!routine&&intent.kind==='text'&&resultsWithoutAsk.every(row=>row.group==='Web')&&
     <NoResults query={query} onCapture={()=>capture(query)}/>}
    <div id={listId} role="listbox" aria-label="Search results">
     {groups.map(group=><div key={group.id} role="group" aria-label={group.continued ? groupLabel(group.name)+' continued' : groupLabel(group.name)+', '+group.total+(group.total===1?' result':' results')} className="lemma-bar-group">
