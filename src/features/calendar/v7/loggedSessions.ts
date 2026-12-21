@@ -1,7 +1,8 @@
+import {effectiveFocusSpans} from '../../../lib/studyTime';
 import type {StudyEntryRecord} from '../../../data/study/contract';
 
-/** One stretch of a saved session: time you focused, paused (no interval at all) or took as a break. */
-export interface SessionStretch {kind:'focus'|'pause'|'break';start:string;end:string;minutes:number}
+/** Recorded focus, time excluded from it, breaks and unrecorded pauses. */
+export interface SessionStretch {kind:'focus'|'pause'|'break'|'excluded';start:string;end:string;minutes:number}
 /**
  * N168: one saved timer session drawn as one calendar card, from its first focus to its last.
  * Pausing records nothing between the closed focus stretch and the next one, so a pause is the gap
@@ -25,35 +26,45 @@ function union(spans:Span[]):Span[]{
  for(const [a,b] of sorted){const last=out.at(-1);if(last&&a<=last[1])last[1]=Math.max(last[1],b);else out.push([a,b]);}
  return out;
 }
-/** Splits [a,b) into the parts covered by `cover` (break) and the parts not covered (pause), in order. */
-function splitGap(a:number,b:number,cover:Span[]):{kind:'pause'|'break';span:Span}[]{
- const out:{kind:'pause'|'break';span:Span}[]=[];let at=a;
- for(const [s,e] of cover){
-  if(e<=at||s>=b)continue;
-  const from=Math.max(s,at),to=Math.min(e,b);
-  if(from>at)out.push({kind:'pause',span:[at,from]});
-  out.push({kind:'break',span:[from,to]});at=to;
+/** Partition a stretch by sorted, disjoint coverage. */
+function partition([start,end]:Span,cover:Span[]):{span:Span;covered:boolean}[]{
+ const parts:{span:Span;covered:boolean}[]=[];
+ let at=start;
+ for(const [from,to] of cover){
+  if(to<=at)continue;
+  if(from>=end)break;
+  if(from>at)parts.push({span:[at,from],covered:false});
+  const until=Math.min(end,to);
+  parts.push({span:[Math.max(at,from),until],covered:true});
+  at=until;
  }
- if(at<b)out.push({kind:'pause',span:[at,b]});
- return out;
+ if(at<end)parts.push({span:[at,end],covered:false});
+ return parts;
 }
-const minutesOf=(spans:Span[])=>spans.reduce((sum,[a,b])=>sum+(b-a)/MINUTE,0);
 
 /** The session one saved entry stands for, or null when it has no closed focus time. */
 export function sessionOf(entry:StudyEntryRecord):LoggedSession|null{
- const closed=entry.intervals.filter(i=>i.end!==null).map(i=>({kind:i.kind,span:[Date.parse(i.start),Date.parse(i.end!)] as Span}));
- const focus=union(closed.filter(i=>i.kind==='focus').map(i=>i.span));
+ const closed=entry.intervals.filter(i=>i.end!==null);
+ const spanOf=(i:typeof closed[number]):Span=>[Date.parse(i.start),Date.parse(i.end!)];
+ const focus=union(closed.filter(i=>i.kind==='focus').map(spanOf));
  if(!focus.length)return null;
- const breaks=union(closed.filter(i=>i.kind==='break').map(i=>i.span));
+ const breaks=union(closed.filter(i=>i.kind==='break').map(spanOf));
+ const effective=union(effectiveFocusSpans({...entry,intervals:closed}));
  const stretches:SessionStretch[]=[];
  const push=(kind:SessionStretch['kind'],[a,b]:Span)=>stretches.push({kind,start:iso(a),end:iso(b),minutes:(b-a)/MINUTE});
  focus.forEach((span,index)=>{
-  if(index>0)for(const part of splitGap(focus[index-1][1],span[0],breaks))push(part.kind,part.span);
-  push('focus',span);
+  if(index>0){
+   for(const part of partition([focus[index-1][1],span[0]],breaks))push(part.covered?'break':'pause',part.span);
+  }
+  // Rehydrated breaks can overlap a recorded focus interval.
+  for(const part of partition(span,breaks)){
+   if(part.covered)push('break',part.span);
+   else for(const effort of partition(part.span,effective))push(effort.covered?'focus':'excluded',effort.span);
+  }
  });
  const total=(kind:SessionStretch['kind'])=>stretches.filter(s=>s.kind===kind).reduce((sum,s)=>sum+s.minutes,0);
  return {id:'session:'+entry.id,entry,start:iso(focus[0][0]),end:iso(focus.at(-1)![1]),stretches,
-  focusMinutes:minutesOf(focus),pausedMinutes:total('pause'),breakMinutes:total('break'),pauses:stretches.filter(s=>s.kind==='pause').length};
+  focusMinutes:total('focus'),pausedMinutes:total('pause'),breakMinutes:total('break'),pauses:stretches.filter(s=>s.kind==='pause').length};
 }
 
 /** Saved, not voided sessions that touch [range.start, range.end), one per entry, in start order. */
