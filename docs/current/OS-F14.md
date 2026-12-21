@@ -1,0 +1,23 @@
+## OS-F14 · Files into Study, workflows and Money, and agent plans with active pickup
+
+This build starts from the Money workspace branch. A selected file stays
+with its draft until the owner chooses where to use it. A plan returned by
+an agent always goes through review.
+
+### Verification plan
+
+| Member | Check |
+| --- | --- |
+| OS-L95 | Start one private path from ordered sources. Retry a failed source and recover a lost acknowledgement without creating another path. |
+| OS-L96 | Bind one file version for one run. Check admission and reading separately, then revoke while waiting and confirm no further reads. |
+| OS-L97 | Save one payment and detect its duplicate. A separate balance observation can add an item to review while leaving the ledger unchanged. |
+| OS-L89 | Check the exact text before sending, edit a returned draft in Workflows and cancel another request before its reply arrives. |
+| OS-L92 | Check pickup per installation. Keep unverified modes hidden and the original request available after a disconnect. |
+
+With these features off, manual entry, existing source upload, revocation,
+local actions and hand editing must remain available. Each member's note
+will record the checks run and any outstanding evidence.
+
+### Progress
+
+Claim recorded. The member checks above are pending.
