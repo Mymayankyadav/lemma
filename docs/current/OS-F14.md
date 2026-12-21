@@ -1,38 +1,31 @@
 ## OS-F14 · Files into Study, workflows and Money, and agent plans with active pickup
 
-This build starts from the Money workspace branch. A selected file stays
-with its draft until the owner chooses where to use it. A plan returned by
-an agent always goes through review.
+A selected file stays on the device until the owner chooses where to use
+it. Opening a preview grants no workspace access. Every agent proposal
+requires a separate review before it becomes an editable local draft.
 
-### Verification plan
+### What the member checks cover
 
-| Member | Check |
+| Member | Owner action and checks |
 | --- | --- |
-| OS-L95 | Start one private path from ordered sources. Retry a failed source and recover a lost acknowledgement without creating another path. |
-| OS-L96 | Bind one file version for one run. Check admission and reading separately, then revoke while waiting and confirm no further reads. |
-| OS-L97 | Save one payment and detect its duplicate. A separate balance observation can add an item to review while leaving the ledger unchanged. |
-| OS-L89 | Check the exact text before sending, edit a returned draft in Workflows and cancel another request before its reply arrives. |
-| OS-L92 | Check pickup per installation. Keep unverified modes hidden and the original request available after a disconnect. |
+| [OS-L95](OS-L95.md) | Create one private path from ordered sources. Retry a failed upload on that path and recover a lost acknowledgement. The local suite passed 50 tests covering the queue and existing source paths. |
+| [OS-L96](OS-L96.md) | Bind one admitted version to one workflow input. Simulation reads no bytes. The 52 focused tests and 29 database checks cover grant removal, expiry, replacement and the next run. |
+| [OS-L97](OS-L97.md) | Review an image before saving. The 81 focused tests and 48 database checks include a ₹186 payment counted once and a balance ₹64 below the recorded value. Only the payment changes spending. |
+| [OS-L89](OS-L89.md) | Select an installation and edit the exact text to share. The tests cover owner isolation, typed replies, review, cancellation and expiry. A delayed reply leaves focus and the selected row intact. All 72 database checks passed. |
+| [OS-L92](OS-L92.md) | Test pickup on the chosen installation. The checks cover bounded listening, expiry and the same request on a tested scheduled or manual fallback. Both provider fixtures are synthetic. |
 
-With these features off, manual entry, existing source upload, revocation,
-local actions and hand editing must remain available. Each member's note
-will record the checks run and any outstanding evidence.
+The member totals overlap. Each linked note records its own test scope.
+The optional modes require current installation evidence. No live provider
+pickup was verified during this build.
 
-### Progress
+### Remaining integration checks
 
-OS-L95 has a local queue, picker and share destination. Its focused host
-checks pass. Final OS-L94 wiring and browser checks remain. OS-L96 adds
-one-run task mappings with separate admission and reader access. Its
-52 focused tests and 29 database checks pass. OS-L97 follows, then
-OS-L89 and OS-L92.
+The lower action bar and file intake are still being delivered. After
+the Money branch carries those changes, connect the destinations to
+the published intake and action registry. Check Back, changed selections
+and owner switches using the final shared interfaces. The existing
+picker, manual entry, local actions and revocation remain available.
 
-OS-L97 uses Money's existing expense command and review queue. In the
-database fixture a ₹186 payment changed today's spending once, from
-₹160 to ₹346. The separate ₹64 balance difference left the ledger
-unchanged. Both proof paths, retries and revocation checks are recorded
-in the member notes. Agent proposal and active pickup follow.
-
-OS-L89 now reviews an explicit request for one installation. A
-consultation-only plan, fake response and owner cancellation passed
-locally. A valid reply can be edited privately in the existing outline.
-No live pickup has been observed. OS-L92 follows.
+The browser cases await CI. Device checks include TalkBack, large text
+and the complete share journey. Before enabling a provider, confirm its
+real test request, reply and cancellation on the chosen installation.
