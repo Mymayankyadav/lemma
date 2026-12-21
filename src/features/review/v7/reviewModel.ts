@@ -94,12 +94,13 @@ export const hasScheduledReviews=(days:readonly PathReviewForecastDay[]|undefine
 
 export interface MemoryStats{recallPct:number|null;reviews:number;typicalSeconds:number|null}
 /** Recall and review count over the insight window, and the typical answer time (median, not mean). */
-export function memoryStats(reviews:InsightData['reviews'],aggregate?:InsightData['aggregate']):MemoryStats{
+export function memoryStats(reviews:InsightData['reviews'],aggregate?:InsightData['aggregate'],medianMs?:number|null):MemoryStats{
  // Live insights deliberately return aggregate counts, not raw review rows.
- // The aggregate has no answer-duration median; never invent one.
+ // The aggregate has no answer-duration median: it comes from a separate bounded read, never invented.
  if(aggregate&&Number.isFinite(aggregate.reviews)&&Number.isFinite(aggregate.right))return {
   recallPct:aggregate.reviews>0?Math.round(100*aggregate.right/aggregate.reviews):null,
-  reviews:aggregate.reviews,typicalSeconds:null,
+  reviews:aggregate.reviews,
+  typicalSeconds:medianMs==null||!Number.isFinite(medianMs)?null:Math.max(1,Math.round(medianMs/1000)),
  };
  const rated=reviews.filter(review=>review.rating>=1);
  const times=rated.map(review=>review.durationMs).filter(ms=>ms>0&&ms<=600_000);
@@ -118,10 +119,16 @@ const names:Record<Rating,keyof GradeSplit>={1:'again',2:'hard',3:'good',4:'easy
 export function roundSummary(reviews:InsightData['reviews'],run:{startedAt:string;endedAt:string|null;graded:number}):RoundSummary{
  const from=Date.parse(run.startedAt),to=run.endedAt?Date.parse(run.endedAt):Infinity;
  const inside=reviews.filter(review=>{const at=Date.parse(review.reviewedAt);return at>=from&&at<=to;});
+ return recordedRoundSummary(inside,run,true);
+}
+
+/** A durable round supplies its own grades. Only an older run without receipt IDs may fall back to elapsed time. */
+export function recordedRoundSummary(inside:readonly Pick<InsightData['reviews'][number],'rating'|'durationMs'>[],
+ run:{startedAt:string;endedAt:string|null;graded:number},allowElapsed=false):RoundSummary{
  const grades:GradeSplit={again:0,hard:0,good:0,easy:0};
  for(const review of inside)grades[names[review.rating]]+=1;
  const timed=inside.reduce((sum,review)=>sum+Math.max(0,review.durationMs),0);
- const window=run.endedAt?Math.max(0,Date.parse(run.endedAt)-Date.parse(run.startedAt)):0;
+ const window=allowElapsed&&run.endedAt?Math.max(0,Date.parse(run.endedAt)-Date.parse(run.startedAt)):0;
  const counted=inside.length;
  return {
   cards:run.graded,

@@ -3,6 +3,7 @@ import {Fragment} from 'react';
 import {Link, useLocation} from 'react-router';
 import {isFlagOn} from '../../flags';
 import {readerEnabled} from '../../features/reader/library/entry';
+import {GoalsRoute} from '../../features/habits/entry';
 import {useMinWidth} from '../v7/useMinWidth';
 import {Mark} from '../../ui/v12/Mark';
 import {V12Icon, type V12IconName} from '../../ui/v12/icons';
@@ -73,6 +74,7 @@ export function v12HubSections(hub: string): HubSection[] {
     ];
     case 'Progress': return [
       {to: '/insights?tab=learning', label: 'Learning'}, {to: '/insights/life', label: 'Life stats'}, {to: '/log', label: 'Time log'},
+      ...(isFlagOn('habitGoals') ? [{to: '/insights?section=goals', label: 'Goals and habits'}] : []),
     ];
     default: return [];
   }
@@ -119,6 +121,8 @@ export function V12Navigation({destinations, due, capture, session}: {
   });
   // The navigation, Capture and the running session keep the v8 dock's "App controls" landmark (a box-less wrapper).
   if (!wide) return <aside className="v12-controls" aria-label="App controls">
+    <GoalsRoute/>
+    {destinations[active]?.label === 'Progress' && isFlagOn('habitGoals') && <Link className="v12-progress-goals" to="/insights?section=goals">Goals and habits</Link>}
     {session && <div className="v12-session">{session}</div>}
     <nav className="v12-nav" data-kind="app" aria-label="Main navigation" data-v12-chrome="">
       <div className="v12-nav-bar">{items}</div>
@@ -126,6 +130,7 @@ export function V12Navigation({destinations, due, capture, session}: {
     </nav>
   </aside>;
   return <aside className="v12-controls" aria-label="App controls">
+    <GoalsRoute/>
     {session && <div className="v12-session">{session}</div>}
     <nav className="v12-rail" aria-label="Main navigation" data-v12-chrome="">
       {desktop

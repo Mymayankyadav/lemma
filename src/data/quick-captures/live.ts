@@ -39,6 +39,18 @@ export function createLiveQuickCaptureApi():QuickCaptureApi{
    if(error)throw failed('Could not load quick captures.');
    return {items:(data??[]).map(row=>quickCaptureFromRow(row as Record<string,unknown>)),total:count??(data?.length??0)};
   },
+  async undoCreate(receipt){
+   const user=owner(),db=await client();
+   if(owner()!==user)throw failed('The signed-in account changed.');
+   const {data,error}=await db.rpc('quick_capture_undo_create',{
+    p_id:receipt.id,p_expected_version:receipt.version,p_created_at:receipt.createdAt,
+   });
+   if(error||owner()!==user)throw failed('Could not undo the capture.');
+   if(data?.removed!==true)return 'changed';
+   try{await removeFiles(db,user,pendingKeys(data.files,user));}
+   catch{return 'cleanup';}
+   return 'removed';
+  },
   async discard(id){
    const user=owner(),db=await client();
    const {data,error}=await db.rpc('quick_capture_discard',{p_id:id});

@@ -19,6 +19,7 @@ type Read = {
 };
 export function useLocalAction({intent,session,paths,scope,attachmentRefs}:Read) {
   const revision = useRef(0);
+  const [review,setReview] = useState(0);
   const [proposal,setProposal] = useState<(Proposal & {intent: LocalIntent})|null>(null);
   useEffect(()=>{
     const number = ++revision.current;
@@ -39,8 +40,12 @@ export function useLocalAction({intent,session,paths,scope,attachmentRefs}:Read)
     }
     void read();
     return ()=>{live=false;};
-  },[intent,session,paths,scope,attachmentRefs]);
-  return proposal?.intent === intent && proposal.request.current() ? proposal : null;
+  },[intent,session,paths,scope,attachmentRefs,review]);
+  if (!proposal || proposal.intent !== intent) return null;
+  const reviewCapture = () => {
+    if (proposal.request.expiredCapture()) setReview(value=>value+1);
+  };
+  return proposal.request.current() || proposal.request.expiredCapture() ? {...proposal,reviewCapture} : null;
 }
 
 export function ActionFrame({kind,title,subtitle,host,children}:{
@@ -55,8 +60,8 @@ export function ActionFrame({kind,title,subtitle,host,children}:{
 }
 
 /** The card, including all effectful buttons, stays outside the Search listbox. */
-export function ActionCard({proposal,navigate,onCapture}:{
-  proposal:Proposal; navigate:NavigateLocal; onCapture:()=>void;
+export function ActionCard({proposal,navigate}:{
+  proposal:Proposal; navigate:NavigateLocal;
 }) {
   const {request} = proposal;
   const [result,setResult] = useState(proposal.result);
@@ -87,9 +92,6 @@ export function ActionCard({proposal,navigate,onCapture}:{
   if (result.kind === 'Unavailable') return <div className="bar-action-card" role="status">
     <p>{result.message}</p>{result.reasonCode==='offline'&&<Button onClick={()=>navigate('/focus','Timer only')}>Timer only</Button>}
   </div>;
-  if (result.kind === 'CaptureDraft') return <ActionFrame kind="Quick capture" title={result.captureKind==='task'?'Task':'Note'} subtitle={result.editableText}>
-    <Button onClick={onCapture}>Open in editor</Button>
-  </ActionFrame>;
   if (result.kind !== 'Navigate' && result.kind !== 'Preview') return null;
   const ref = result.kind === 'Navigate' ? result.candidateRef : result.orderedActions[0].candidateRef;
   const target = request.target(ref);

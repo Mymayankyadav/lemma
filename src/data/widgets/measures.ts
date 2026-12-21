@@ -1,0 +1,125 @@
+import {isFlagOn} from '../../flags'
+import {addDays, studyDay} from '../../lib/calendar'
+import type {Bindings, Scalar} from '../../widgets/calculation'
+import {authGeneration, authOwner} from '../authBoundary'
+import {subscribeDeviceSession} from '../deviceSession'
+import {approveMeasure, type MeasureAccess, type MeasureScope} from '../habits'
+import {measures, validDay, validScope} from '../habits/registry'
+import {resolveWidget, type Version} from './index'
+import {HOST_VERSION, readPackage, validSlot, type WidgetSlot} from './package'
+
+type Source = {alias:string; series:boolean; scopes:MeasureScope[]}
+export type MeasureRequest = {
+  start:string; last:string; zone:string; sources:Source[]; money:boolean; share:boolean
+}
+type Consent = {current:()=>boolean; moneyVisible:()=>boolean; signal:AbortSignal}
+const registered = (id:string): id is keyof typeof measures => Object.hasOwn(measures,id)
+
+/** Build the disclosed window without opening any provider. A scalar gets one
+ * aggregate. A series requests a separate, explicitly listed civil day per row. */
+export function measureRequest(version: Version, slot: WidgetSlot, last:string, zone:string): MeasureRequest | null {
+  if (!validSlot(slot) || !validDay(last)) return null
+  try { if (last > studyDay(Date.now(),zone,0)) return null } catch { return null }
+  const {inputs,manifest} = readPackage(version.source)
+  if (!manifest.placements.some(s=>s.slot===slot.slot && s.placement===slot.placement)) return null
+  const start = addDays(last,1-manifest.history_days)
+  if (!validDay(start)) return null
+  const sources:Source[] = []
+  let money = false, share = false
+  for (const input of inputs) {
+    if (!registered(input.source)) return null
+    const spec = measures[input.source]
+    const series = input.shape === 'series'
+    if (spec.required_grant !== 'owner') {
+      // A47's only widget purpose in these placements is a single shared
+      // site summary for Tutor. Never substitute a goal or workflow grant.
+      if (spec.sensitivity !== 'site' || slot.placement !== 'tutor' || share ||
+          (series && manifest.history_days !== 1)) return null
+      share = true
+    }
+    if (spec.sensitivity === 'money') money = true
+    const scopes = Array.from({length:series ? manifest.history_days : 1},(_,i): MeasureScope =>
+      Object.freeze({measure_id:spec.measure_id,unit:spec.unit,alias:input.alias,
+        start_on:addDays(start,i),end_on:addDays(series ? start : last,i+1),zone,
+        window:series || start===last ? 'day' : 'rolling',purpose:'widget',placement:slot.placement,
+        binding:version.digest}))
+    if (!scopes.every(validScope)) return null
+    sources.push({alias:input.alias,series,scopes})
+  }
+  return {start,last,zone,sources,money,share}
+}
+
+const reason = (code:string) => code==='hidden' ? 'Values hidden.' :
+  code==='denied' ? 'Measure access denied.' : 'A complete reading is unavailable.'
+
+/** Only an owner action enters this path. Re-derive the exact request from
+ * the signed package. No grant, site alias or provider response enters code. */
+export async function readWidgetMeasures(version:Version, slot:WidgetSlot, disclosed:MeasureRequest, consent:Consent) {
+  const target = Object.freeze({placement:slot.placement,slot:slot.slot})
+  const requested = measureRequest(version,target,disclosed.last,disclosed.zone)
+  if (!requested || JSON.stringify(requested)!==JSON.stringify(disclosed)) throw Error('Scope changed.')
+  const owner = authOwner(), generation = authGeneration()
+  const {source,digest} = version
+  const grants:MeasureAccess[] = []
+  const live = new AbortController()
+  let expiresAt = Date.now()+60_000
+  const current = () => !!owner && owner===authOwner() && generation===authGeneration() &&
+    !consent.signal.aborted && !live.signal.aborted && Date.now()<expiresAt &&
+    isFlagOn('customViews') && isFlagOn('habitGoals') &&
+    (target.placement!=='run' || isFlagOn('workflows')) &&
+    document.visibilityState==='visible' && consent.current() &&
+    (!requested.money || (isFlagOn('money') && consent.moneyVisible()))
+  const close = () => live.abort()
+  if (!current()) throw Error('Measure access denied.')
+  const unsubscribe = subscribeDeviceSession(close)
+  const timeout = setTimeout(close,60_000)
+  live.signal.addEventListener('abort',()=>{
+    unsubscribe()
+    clearTimeout(timeout)
+    for (const access of grants.splice(0)) void access.remove(false).catch(()=>false)
+  },{once:true})
+  consent.signal.addEventListener('abort',close,{once:true,signal:live.signal})
+  document.addEventListener('visibilitychange',close,{signal:live.signal})
+  window.addEventListener('pagehide',close,{signal:live.signal})
+  try {
+    const pin = await resolveWidget(version,target,{
+      hostVersion:HOST_VERSION,revoked:live.signal,subscribe:subscribeDeviceSession,
+      allowed:(artifact,selected,actual) => current() && actual===digest &&
+        selected.placement===target.placement && selected.slot===target.slot &&
+        JSON.stringify(artifact)===JSON.stringify(readPackage(source)),
+    })
+    if (!pin || !pin.compatible || !current()) throw Error('Widget permission unavailable.')
+    expiresAt = Math.min(expiresAt,pin.grant.expiresAt)
+    pin.grant.revoked.addEventListener('abort',close,{once:true,signal:live.signal})
+    const data = await pin.calculate(async ()=>{
+      const bindings:Bindings = Object.create(null)
+      for (const request of requested.sources) {
+        const values:Scalar[] = []
+        for (const scope of request.scopes) {
+          if (!current() || !await pin.revalidate()) throw Error('Scope changed.')
+          const grant = await approveMeasure(scope,expiresAt,{moneyVisible:consent.moneyVisible})
+          if (!grant.approved) throw Error(reason(grant.coverage))
+          if (!current()) {
+            await grant.access.remove(false)
+            throw Error('Scope changed.')
+          }
+          grants.push(grant.access)
+          if (!await pin.revalidate()) throw Error('Scope changed.')
+          const reading = await grant.access.read()
+          if (!current() || reading.coverage!=='complete') throw Error(reason(reading.coverage))
+          expiresAt = Math.min(expiresAt,reading.as_of+60_000)
+          values.push(reading.value)
+        }
+        bindings[request.alias]={unit:request.scopes[0].unit,value:request.series ? values : values[0]}
+      }
+      return bindings
+    })
+    if (!current() || data==='unknown') throw Error('A complete reading is unavailable.')
+    const expiry = setTimeout(close,Math.max(0,expiresAt-Date.now()))
+    live.signal.addEventListener('abort',()=>clearTimeout(expiry),{once:true})
+    return {pin,data,close,expiresAt}
+  } catch (error) {
+    close()
+    throw error
+  }
+}

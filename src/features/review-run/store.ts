@@ -2,7 +2,7 @@ import {create} from 'zustand'
 import type {Confidence,QueueFilter,Rating,ReviewItem,CardState} from '../../data/types'
 import type {QueueSettings,ReviewQueue} from '../../lib/queue'
 import {advanceQueue,buildQueue,nextCard} from '../../lib/queue'
-import {afterRoundGrade,type RetryEntry} from './retry'
+import {afterCardWrites,afterRoundGrade,type RetryEntry} from './retry'
 
 export interface Answer {
  card:ReviewItem
@@ -76,7 +76,9 @@ export const useReviewSession=create<ReviewState>((set,get)=>({
  undoCommitted(){
   const {lastUndo,answers}=get()
   if(!lastUndo || answers.at(-1)?.reviewId!==lastUndo.reviewId)return null
-  set({current:lastUndo.card,queue:lastUndo.queueBefore,pendingAgain:lastUndo.pendingBefore,roundOrder:lastUndo.orderBefore,answers:answers.slice(0,-1),
+  // Confirmed grade and undo each advance the version, even as undo restores the old FSRS state.
+  const restored=afterCardWrites(lastUndo.card,2)
+  set({current:restored,queue:lastUndo.queueBefore,pendingAgain:lastUndo.pendingBefore,roundOrder:lastUndo.orderBefore,answers:answers.slice(0,-1),
    lastUndo:null,confidence:null,revealed:false,submitting:false,startTime:Date.now()})
   return lastUndo
  },

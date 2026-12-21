@@ -29,6 +29,7 @@ import {kitSubject} from '../../atlas/v7/model';
 import {resumeRun,type DurableRun} from '../../review-run/v6/adapter';
 import {useReviewEstimate} from '../v6/estimate';
 import {defaultSelection,manageableReviewBatch,reviewBatch} from '../v6/selection';
+import {studyClock} from '../../../lib/calendar';
 import {activeSubject,subjectForecast,memoryStats,selectionFor,selectionForSlug,slugOf,reviewDataVersion,hasScheduledReviews} from './reviewModel';
 import {useStartRound} from './useStartRound';
 import FirstCardPanel from '../../cards/v7/FirstCardPanel';
@@ -63,7 +64,7 @@ export default function ReviewHubV7(){
  const {start,busy,issue}=useStartRound();
  useEffect(()=>{
   let live=true;
-  void Promise.resolve().then(resumeRun).then(run=>{if(live)setActive(run);})
+  void Promise.resolve().then(()=>resumeRun()).then(run=>{if(live)setActive(run);})
    .catch(()=>{if(live)setRestoreFailed(true);}).finally(()=>{if(live)setRestored(true);});
   return()=>{live=false;};
  },[restoreAttempt]);
@@ -93,7 +94,17 @@ export default function ReviewHubV7(){
   return [...counts].map(([subject,due])=>({subject,due})).sort((a,b)=>b.due-a.due||a.subject.localeCompare(b.subject));
  },[batch,subjectOf]);
  const current=useMemo(()=>activeSubject(nodes,subjectOf,enabled),[nodes,subjectOf,enabled]);
- const memory=useMemo(()=>memoryStats(insights.data?.reviews??[],insights.data?.aggregate),[insights.data]);
+ const aggregate=insights.data?.aggregate;
+ // The bounded aggregate carries no durations: read the median of the same thirty study days separately.
+ const answerMedian=useQuery({queryKey:['review-answer-median',insights.dataUpdatedAt,settings.data?.timeZone,settings.data?.rolloverHour],
+  enabled:!!aggregate?.reviews&&!!settings.data,staleTime:300_000,
+  queryFn:()=>{
+   // The same window as the aggregate it completes.
+   const clock=studyClock(settings.data!.rolloverHour,settings.data!.timeZone),now=insights.dataUpdatedAt;
+   const start=clock.dayStart(clock.dayIndex(now)-29);
+   return getApi().getMedianAnswerMs(new Date(start).toISOString(),new Date(now).toISOString());
+  }});
+ const memory=useMemo(()=>memoryStats(insights.data?.reviews??[],aggregate,answerMedian.data),[insights.data,aggregate,answerMedian.data]);
  const outlook=useMemo(()=>subjectForecast(forecast.data??[]),[forecast.data]);
  // Home supplies both the after-exam state and the OS-F9 consistency check.
  // Keep the same layout through background reads with an existing snapshot.

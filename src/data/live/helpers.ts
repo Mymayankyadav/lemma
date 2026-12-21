@@ -92,7 +92,7 @@ export function sessionRow(r: Row, projectSlug: string, checkpointCode: string |
     startedAt:r.started_at,lastActivityAt:r.last_activity_at,minutes:r.minutes}
 }
 export function checkpointRow(r: Row, prereqs: readonly CheckpointView[] = [], today?: string): CheckpointView {
-  return {id:r.id,code:r.code,title:r.title,position:r.position,
+  return {id:r.id,code:r.code,title:r.title,position:r.position,prereqs:prereqs.map(parent=>parent.code),
     planState:r.plan_state??'active',deferredReason:r.deferred_reason,deferredAt:r.deferred_at,stepMeta:r.step_meta??[],
     ui:checkpointUi({status:r.status,needsRevisit:r.needs_revisit,recheckDue:r.recheck_due},prereqs.map(p=>p.ui),today),
     currentStep:r.current_step,stepsTotal:(r.steps as string[]).length,

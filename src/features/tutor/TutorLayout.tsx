@@ -24,7 +24,7 @@ import {formatShortDate} from '../../lib/format';
 import {V12Bar, V12Icon, BarSlot, v12On} from '../../ui/v12';
 
 
-export type TutorPageContext = {project: ProjectDetail; detail: CheckpointDetail; client: 'claude' | 'chatgpt';exam?:SittingRecord;activeExam?:SittingRecord};
+export type TutorPageContext = {project: ProjectDetail; detail: CheckpointDetail; client: 'claude' | 'chatgpt';exam?:SittingRecord;activeExam?:SittingRecord;examStatusUnavailable?:boolean};
 type Props = {
   page: TutorPageContext; sequence: number; children: ReactNode;
   overview?: boolean; offline?: boolean; onOverview?: () => void; onQuestion?: () => void;

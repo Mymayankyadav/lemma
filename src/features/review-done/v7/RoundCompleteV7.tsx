@@ -11,7 +11,7 @@ import {Button} from '../../../ui/v7/components';
 import {getRun,type DurableRun} from '../../review-run/v6/adapter';
 import {offerNotificationsOnce} from '../../../platform/permissions';
 import {defaultSelection,reviewBatch} from '../../review/v6/selection';
-import {clock,roundSummary,type GradeSplit} from '../../review/v7/reviewModel';
+import {clock,recordedRoundSummary,type GradeSplit} from '../../review/v7/reviewModel';
 import {useStartRound} from '../../review/v7/useStartRound';
 import '../../review/v7/review-hub.css';
 import {Loader} from '../../../ui/v7/Loader';
@@ -44,11 +44,15 @@ export default function RoundCompleteV7(){
    .catch(failure=>{if(live)setError(failure instanceof Error?failure.message:'Could not restore results');});
   return()=>{live=false;};
  },[id]);
- const insights=useQuery({queryKey:['insights','round',id],queryFn:()=>getApi().getInsightData(7),enabled:!!run,staleTime:0});
+ const receiptIds=useMemo(()=>run?.items.flatMap(item=>item.state==='graded'&&item.reviewId!=null?[item.reviewId]:[])??[],[run]);
+ const gradesQuery=useQuery({queryKey:['round-review-grades',id,run?.version],enabled:!!run&&run.id===id,
+  queryFn:()=>getApi().getRunReviewGrades(receiptIds),staleTime:0});
  const forecast=useQuery({queryKey:['review-forecast'],queryFn:()=>getApi().getReviewForecast(),staleTime:0});
  const decks=useDeckTree(),cards=useReviewItems(allFilter);
  const {start,busy,issue}=useStartRound();
- const summary=useMemo(()=>run?roundSummary(insights.data?.reviews??[],{startedAt:run.startedAt,endedAt:run.endedAt,graded:run.progress.graded}):null,[run,insights.data]);
+ const summary=useMemo(()=>run&&run.id===id&&gradesQuery.data
+  ?recordedRoundSummary(gradesQuery.data,{startedAt:run.startedAt,endedAt:run.endedAt,graded:run.progress.graded},
+   !receiptIds.length&&run.progress.graded>0):null,[run,id,gradesQuery.data,receiptIds]);
  const nodes=useMemo(()=>(decks.data??[]).filter(node=>node.due>0||node.children.some(child=>child.due>0)),[decks.data]);
  const more=useMemo(()=>{
   const selected=defaultSelection(nodes);
@@ -62,7 +66,8 @@ export default function RoundCompleteV7(){
    :<span className="v7-rc-proof" aria-hidden="true"><Check/></span>}
   <h1 className="v7-rc-title">{run&&!run.progress.done?'Round paused':id?'Round complete':'Review results'}</h1>
   {error&&<p role="alert" className="v7-rv-note">{error}</p>}
-  {id&&!run&&!error&&<Loader className="v7-rv-note" label="Loading saved review results…"/>}
+  {gradesQuery.isError&&<p role="alert" className="v7-rv-note">Could not load the saved grades for this round.</p>}
+  {id&&(!run||gradesQuery.isPending)&&!error&&<Loader className="v7-rv-note" label="Loading saved review results…"/>}
   {!id&&<p className="v7-rv-note">Finish a review round to see your results.</p>}
   {run&&summary&&<>
    {run.progress.skipped>0&&<p className="v7-rv-note">{run.progress.skipped} {run.progress.skipped===1?'card was':'cards were'} skipped because {run.progress.skipped===1?'it':'they'} changed since you started.</p>}

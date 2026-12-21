@@ -24,10 +24,14 @@ export type ConnectorSubmission=
 export type TutorMessageRef={id:string;kind:'question'|'reply'|'followup'}
 export const tutorMessageKey=({kind,id}:TutorMessageRef)=>kind+':'+id
 export function withTutorMessageDeletions(turns:readonly SavedTutorTurn[],removed:ReadonlySet<string>):readonly SavedTutorTurn[] {
- if(!removed.size)return turns
+ if(!removed.size&&!turns.some(t=>t.questionDeleted||t.replyDeleted))return turns
  return turns.map(turn=>{
   const questionDeleted=turn.questionDeleted||removed.has(tutorMessageKey({kind:'question',id:turn.id}))||undefined
   const replyDeleted=turn.replyDeleted||(turn.status==='completed'&&removed.has(tutorMessageKey({kind:'reply',id:turn.finalReply.messageId})))||undefined
+  if((questionDeleted||replyDeleted)&&turn.status==='completed'&&turn.finalReply.widgetRef){
+   const {widgetRef:_,...finalReply}=turn.finalReply
+   return {...turn,finalReply,questionDeleted,replyDeleted}
+  }
   return {...turn,questionDeleted,replyDeleted}
  })
 }

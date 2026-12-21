@@ -35,6 +35,8 @@ export interface TaskRecord extends TaskLinks {
 }
 
 export interface NewTask extends TaskLinks {
+ /** Optional stable operation identifier for an explicit draft retry. */
+ operationId?: string;
  title: string;
  body?: string;
  estimateMinutes?: number | null;
@@ -62,6 +64,8 @@ export interface TaskApi {
  /** Ordered by status, then position, then createdAt. */
  listTasks(query?: TaskQuery): Promise<TaskPage>;
  getTask(id: string): Promise<TaskRecord | null>;
+ /** Look up a create receipt before repeating an uncertain write. */
+ createdTask?(operationId:string): Promise<TaskRecord | null>;
  createTask(input: NewTask): Promise<StudyReceipt<TaskRecord>>;
  /** Fails with a conflict when expectedVersion is stale. Setting status completed sets completedAt; leaving it clears completedAt. */
  updateTask(id: string, expectedVersion: number, patch: TaskPatch): Promise<StudyReceipt<TaskRecord>>;

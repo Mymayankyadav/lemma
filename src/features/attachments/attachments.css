@@ -7,6 +7,7 @@
 .attachment-chips li {background:var(--v7-role-surface-track);border-radius:var(--v7-radius-2);padding-inline:var(--v7-space-2);}
 .attachment-chips li>span {display:grid;flex:1;min-inline-size:var(--v7-space-12);padding-block:var(--v7-space-2);}
 .attachment-chips small {color:var(--v7-role-text-secondary);font-family:var(--font-num);}
+.attachment-photo {inline-size:var(--v7-space-12);block-size:var(--v7-space-12);object-fit:cover;border-radius:var(--v7-radius-2);}
 .attachment-fact {color:var(--v7-role-status-success);}
 .lemma-bar-results>.attachment-row {margin-block-end:var(--v7-space-3);}
 html[data-selection-hidden] .attachment-row {visibility:hidden;}

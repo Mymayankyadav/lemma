@@ -24,7 +24,7 @@ async function show(raw='start 25 min timer and let’s study topology') {
   const request=createActionRequest(matchAction(raw,options)!,{...options,current:()=>options},{paths:[path],read});
   const result=await request.resolve();
   if(!result)throw Error('No result');
-  await act(async()=>root.render(<ActionCard proposal={{request,result}} navigate={navigate} onCapture={()=>{}}/>));
+  await act(async()=>root.render(<ActionCard proposal={{request,result}} navigate={navigate}/>));
 }
 async function press(label:string,twice=false) {
   const button=[...host.querySelectorAll('button')].find(b=>b.textContent===label)!;
