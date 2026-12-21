@@ -2,7 +2,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest'
 import {approvedGoalReads} from '../../../src/data/habits/goals'
 import type {MeasureAccess} from '../../../src/data/habits'
 import {GoalHistory} from '../../../src/habits/history'
-import {nextRevision, period, revision, type Binding, type Condition, type Revision} from '../../../src/habits/rules'
+import {nextRevision, period, resolveGoal, revision, type Binding, type Condition, type Revision} from '../../../src/habits/rules'
 import type {GoalEvent, Projection, ReadProjection} from '../../../src/habits/evaluate'
 import {evaluateRequest} from '../../../src/widgets/calculation/evaluate'
 import type {CalculationRequest} from '../../../src/widgets/calculation'
@@ -192,6 +192,104 @@ describe('OS-L76 compound periods', () => {
     const backfill = nextRevision(changed,[initial,next],now,{kind:'backfill',from:first,confirmed:true})
     await book.apply(backfill,now)
     expect(book.results().map(r => [r.status,r.version])).toEqual([['missed',3],['missed',3]])
+  })
+
+  it('keeps the next target through pause and resume while an explicit backfill can replace it', async () => {
+    const initial = rule({bindings:[{...manual,measure:'study.completed'}],condition:checked})
+    const edited = nextRevision({...initial,condition:{...checked,target:2}},[initial],stamp(1))
+    const saved = [initial,edited]
+    const paused = nextRevision(initial,saved,stamp(1),{kind:'pause'})
+    const held = [...saved,paused]
+    const one: ReadProjection = async () => ({coverage:'complete',unit:'count',value:1,version:'one',as_of:now})
+    const book = new GoalHistory(saved,one)
+    expect(await book.refresh(day(2),now)).toMatchObject({version:2,status:'missed'})
+    await book.apply(paused,now)
+    expect(book.results()[0]).toMatchObject({version:2,controlVersion:3,status:'paused'})
+    const resumed = nextRevision(paused,held,stamp(1),{kind:'resume'})
+    await book.apply(resumed,now)
+    expect(await book.refresh(first,now)).toMatchObject({version:4,status:'met'})
+    expect(book.results()[1]).toMatchObject({version:2,controlVersion:4,status:'missed'})
+    const restored = new GoalHistory([...held,resumed],one)
+    expect(await restored.refresh(day(2),now)).toMatchObject({version:2,status:'missed'})
+
+    const backfill = nextRevision(initial,held,stamp(1),{kind:'backfill',from:first,confirmed:true})
+    const replaced = new GoalHistory([...held,backfill],one)
+    expect(await replaced.refresh(day(2),now)).toMatchObject({version:4,status:'met'})
+
+    const later = nextRevision(paused,held,stamp(3),{kind:'resume'})
+    const delayed = new GoalHistory([...held,later],one)
+    expect((await delayed.refresh(day(2),now)).status).toBe('paused')
+    expect(await delayed.refresh(day(3),now)).toMatchObject({version:4,status:'missed'})
+  })
+
+  it('resumes a queued weekly edit made while paused without changing its zone, binding or stored state', async () => {
+    const initial = rule()
+    const paused = nextRevision(initial,[initial],stamp(1),{kind:'pause'})
+    const changed = {...paused,cycle:{kind:'week',startsOn:1} as const,zone:'Asia/Kolkata',
+      bindings:[manual],condition:checked}
+    const queued = nextRevision(changed,[initial,paused],stamp(1))
+    expect(queued.effectiveOn).toBe(day(5))
+    expect(queued.control).toBeUndefined()
+    const held = [initial,paused,queued]
+    const resumed = nextRevision(paused,held,stamp(2),{kind:'resume'})
+    const records = [...held,resumed]
+    expect(resolveGoal(records,Date.parse('2026-01-04T18:29Z'))?.rule.version).toBe(4)
+    expect(resolveGoal(records,Date.parse('2026-01-04T18:30Z'))).toMatchObject({
+      rule:{version:3,paused:false,bindings:[manual],condition:checked},controlVersion:4,
+    })
+    const read: ReadProjection = async binding => binding.alias===manual.alias
+      ? {coverage:'complete',unit:'count',value:1,version:'done',as_of:now} : {coverage:'unavailable'}
+    const book = new GoalHistory(records,read)
+    expect(await book.refresh(day(7),now)).toMatchObject({status:'met',version:3,controlVersion:4,
+      period:{zone:'Asia/Kolkata',startOn:day(5),endOn:day(12)},versions:{practice:'done'}})
+    expect(queued.paused).toBe(true)
+    expect(Object.isFrozen(queued)).toBe(true)
+    const replacement = nextRevision(changed,records,now,{kind:'backfill',from:day(5),confirmed:true})
+    expect(replacement.control).toBeUndefined()
+    await book.apply(replacement,now)
+    expect(book.results()[0]).toMatchObject({status:'paused',version:5})
+    expect(book.results()[0].controlVersion).toBeUndefined()
+  })
+
+  it('applies a pause before a westbound edit opens even when its issuing calendar is one day ahead', async () => {
+    const initial = rule({zone:'Asia/Kolkata'})
+    const queued = nextRevision({...initial,zone:'America/Los_Angeles',rolloverHour:16},[initial],stamp(1))
+    const pauseAt = Date.parse('2026-01-02T20:00Z'), after = Date.parse('2026-01-03T00:30Z')
+    const pause = nextRevision(initial,[initial,queued],pauseAt,{kind:'pause'})
+    expect([queued.effectiveOn,pause.effectiveOn]).toEqual([day(2),day(3)])
+    const read = vi.fn(async () => total(1))
+    const book = new GoalHistory([initial,queued],read)
+    await book.refresh(day(2),after)
+    read.mockClear()
+    await book.apply(pause,after)
+    expect(book.results()[0]).toMatchObject({version:2,status:'paused',controlVersion:3})
+    const restored = new GoalHistory([initial,queued,pause],read)
+    expect(await restored.refresh(day(2),after)).toMatchObject({version:2,status:'paused',controlVersion:3})
+    expect(await restored.refresh(after,after)).toMatchObject({version:2,status:'paused',controlVersion:3})
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('keeps the current period distinct from a future civil date across a westbound edit and correction', async () => {
+    const initial = rule({zone:'Asia/Kolkata'})
+    const queued = nextRevision({...initial,zone:'America/Los_Angeles'},[initial],stamp(1))
+    const before = Date.parse('2026-01-02T06:00Z')
+    const book = new GoalHistory([initial,queued],async () => total(1))
+    expect(await book.refresh(before,before)).toMatchObject({version:1,period:{day:day(2),zone:initial.zone}})
+    await book.correct('spend',day(2),before)
+    expect(book.results()[0]).toMatchObject({version:1,period:{day:day(2),zone:initial.zone}})
+    expect(await book.refresh(day(2),before)).toMatchObject({version:2,period:{day:day(2),zone:queued.zone}})
+  })
+
+  it('rejects malformed control markers and controls that use another control as a definition', () => {
+    const initial = rule()
+    const paused = nextRevision(initial,[initial],stamp(2),{kind:'pause'})
+    expect(Object.keys(initial)).toHaveLength(12)
+    expect(paused.control).toEqual({kind:'pause',sourceVersion:1})
+    expect(() => revision({...paused,paused:false})).toThrow()
+    expect(() => revision({...paused,control:{kind:'pause',sourceVersion:2}})).toThrow()
+    expect(() => revision({...paused,control:{...paused.control!,extra:1} as typeof paused.control})).toThrow()
+    const invalid = revision({...paused,version:3,control:{kind:'pause',sourceVersion:2}})
+    expect(() => new GoalHistory([initial,paused,invalid],async()=>total(0))).toThrow()
   })
 
   it('makes pause neutral, unknown suspend confirmation and a miss break the streak', async () => {

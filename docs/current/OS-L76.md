@@ -149,3 +149,38 @@ files passed. Only this verification note follows those checks.
 The actual OS-L75 provider case remains with Control and CI. These tests
 used synthetic native replies. The OS-L75 and OS-L78 integration landings,
 independent import and published-head checks still need verification.
+
+## Scheduled edits and pause controls
+
+A pause or resume could silently replace a future target. On a one-entry day,
+the original one-entry target reported success after a two-entry edit was
+scheduled and paused, then resumed. The corrected result uses rule version 2,
+its two-entry target and the later control version 4. One entry misses the target.
+
+An explicit control now appends a normal twelve-field snapshot plus an owner-scoped
+marker in the same transaction. The v2 reader joins those markers. Old definitions,
+unmarked writes and explicit confirmed backfills retain their meaning. Existing
+unmarked snapshots cannot reliably distinguish a pause from an identical backfill.
+Updated readers and writers require the additive migration before rollout.
+
+When a scheduled target activates, it keeps its calendar and source bindings.
+Only the later control's pause state overlays it. Results identify a separate
+control version when needed and hide that evidence after revocation. Current
+selection uses an instant in each candidate's own calendar. Explicit browsing
+uses the chosen period's civil anchor and checks controls at that opening instant.
+Corrections retain the original selection, including across a westbound change.
+
+Local checks used synthetic fixtures on the working tree above `78b84430`.
+
+- `node_modules/.bin/vitest run --maxWorkers=1 tests/unit/habits/goals.test.ts`
+  reproduced the lost target and then passed 20 cases. Two follow-up cases failed
+  on the earlier candidate. All 22 passed after preserving the opening instant
+  across the Kolkata to Los Angeles calendar change and a later correction.
+- `node tests/mcp/sql/os-l76-goals.mjs` passed 39 PGlite assertions. An earlier
+  36-assertion run expired the wrong session in its final fixture and is superseded.
+  The corrected test verifies the same owner's visible row, accepts the exact
+  next control inside a savepoint, rolls it back and rejects it after expiration.
+  Both legacy and v2 reads clear. The migration stayed unchanged.
+
+The account UI and linked workflow callers are tracked separately in OS-F15.
+No deployed database, hosted checks or device behavior are inferred here.
