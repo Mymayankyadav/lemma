@@ -1,0 +1,9 @@
+{
+  "valid": [
+    {"protocol_version":3,"version":1,"measure_id":"money.available","alias":"cash","unit":"minor_inr","start_on":"2026-12-14","end_on":"2026-12-21","zone":"Asia/Kolkata","as_of":"2026-12-20T15:00:00Z","coverage":"complete","exclusions":["investments","deposits"]}
+  ],
+  "invalid": [
+    {"protocol_version":3,"version":1,"measure_id":"money.available","alias":"cash","unit":"minor_inr","start_on":"2026-12-14","end_on":"2026-12-21","zone":"Asia/Kolkata","as_of":"2026-12-20T15:00:00Z","coverage":"hidden","exclusions":[],"value":430000},
+    {"protocol_version":3,"version":1,"measure_id":"money.available","alias":"cash","unit":"minor_inr","start_on":"2026-12-14","end_on":"2026-12-21","zone":"Asia/Kolkata","as_of":"2026-12-20T15:00:00Z","coverage":"partial","exclusions":["entry"]}
+  ]
+}

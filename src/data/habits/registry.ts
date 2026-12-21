@@ -1,9 +1,12 @@
 import type {
-  HabitMeasureDescriptor, HabitMeasureId, HabitMeasureSensitivity, HabitMeasureUnit, HabitMeasureWindow,
-} from '../../contracts'
+  HabitMeasureDescriptor, HabitMeasureId, MoneyWidgetMeasureId, HabitMeasureSensitivity, HabitMeasureUnit, HabitMeasureWindow,
+} from '../../contracts/index.ts'
+
+type SourceId = HabitMeasureId | MoneyWidgetMeasureId
+type Descriptor<I extends SourceId> = Omit<HabitMeasureDescriptor, 'measure_id'> & {readonly measure_id:I}
 
 export type MeasureScope = Readonly<{
-  measure_id: HabitMeasureId
+  measure_id: SourceId
   unit: HabitMeasureUnit
   alias: string
   start_on: string
@@ -17,7 +20,7 @@ export type MeasureScope = Readonly<{
 }>
 
 const periods = Object.freeze(['day', 'week', 'rolling'] as const)
-function descriptor(measure_id: HabitMeasureId, unit: HabitMeasureUnit, sensitivity: HabitMeasureSensitivity): HabitMeasureDescriptor {
+function descriptor<I extends SourceId>(measure_id: I, unit: HabitMeasureUnit, sensitivity: HabitMeasureSensitivity): Descriptor<I> {
   const once = measure_id === 'device.location_match'
   const local = sensitivity === 'device' || sensitivity === 'site'
   return Object.freeze({
@@ -29,7 +32,7 @@ function descriptor(measure_id: HabitMeasureId, unit: HabitMeasureUnit, sensitiv
   })
 }
 
-export const measures = Object.freeze({
+const shared = {
   'money.expense': descriptor('money.expense', 'minor_inr', 'money'),
   'study.completed': descriptor('study.completed', 'count', 'private'),
   'focus.seconds': descriptor('focus.seconds', 'seconds', 'private'),
@@ -39,7 +42,23 @@ export const measures = Object.freeze({
   'device.location_match': descriptor('device.location_match', 'boolean', 'device'),
   'site.visits': descriptor('site.visits', 'count', 'site'),
   'site.active_seconds': descriptor('site.active_seconds', 'seconds', 'site'),
-} satisfies Record<HabitMeasureId, HabitMeasureDescriptor>)
+} satisfies Record<HabitMeasureId, HabitMeasureDescriptor>
+
+export function supportsHabit(spec: Descriptor<SourceId>): spec is HabitMeasureDescriptor {
+  return Object.hasOwn(shared, spec.measure_id)
+}
+export const measures = Object.freeze({
+  ...shared,
+  // OS-L102 · widget-only aggregates. Permission and availability stay at the host.
+  'money.available': descriptor('money.available', 'minor_inr', 'money'),
+  'money.portfolio': descriptor('money.portfolio', 'minor_inr', 'money'),
+  'money.unrealised': descriptor('money.unrealised', 'minor_inr', 'money'),
+  'money.maturity': descriptor('money.maturity', 'minor_inr', 'money'),
+  'money.interest': descriptor('money.interest', 'minor_inr', 'money'),
+  'money.estimate': descriptor('money.estimate', 'minor_inr', 'money'),
+  'money.stock': descriptor('money.stock', 'count', 'money'),
+  'money.goal': descriptor('money.goal', 'count', 'money'),
+} satisfies Record<SourceId, Descriptor<SourceId>>)
 
 export const validAlias = (alias: string) => typeof alias === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,47}$/.test(alias)
 export function validDay(day: string): boolean {
@@ -61,14 +80,14 @@ export function validScope(scope: MeasureScope): boolean {
   try { new Intl.DateTimeFormat('en', {timeZone: scope.zone}) } catch { return false }
   const days = (Date.parse(scope.end_on) - Date.parse(scope.start_on)) / 86400000
   const spec = measures[scope.measure_id]
-  return spec.unit === scope.unit && spec.windows.includes(scope.window) &&
+  return (supportsHabit(spec) || scope.purpose === 'widget') && spec.unit === scope.unit && spec.windows.includes(scope.window) &&
     (scope.window === 'rolling' ? days >= 1 && days <= 31 : days === (scope.window === 'week' ? 7 : 1))
 }
 
 /** Run summaries are owner projections, never routed through the closed
  * measure RPC. A source must pin a task, plan and immutable revision. */
 export type RunSource = Readonly<{task: string; plan: string; revision: number}>
-export const goalMeasures = Object.freeze({...measures, 'run.summary': Object.freeze({
+export const goalMeasures = Object.freeze({...shared, 'run.summary': Object.freeze({
   measure_id: 'run.summary', aggregation: 'total', unit: 'count', windows: periods,
   sensitivity: 'private', required_grant: 'owner', coverage: 'denied',
 } as const)})

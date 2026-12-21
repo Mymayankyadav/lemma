@@ -1372,6 +1372,28 @@ export interface MediaInfoV2 {
 
 export type MediaSaveSiteDecisionV2 = "blocked" | "ask-every-time" | "allow"
 
+export type MoneyMeasureCoverage = "complete" | "partial" | "stale" | "unavailable" | "denied" | "hidden"
+
+export type MoneyMeasureExclusion = "investments" | "deposits" | "pending" | "transfers" | "reversals" | "unverified" | "unpriced" | "unobserved" | "expected_income" | "uncredited_interest"
+
+export interface MoneyMeasureStamp {
+  readonly protocol_version: 3
+  readonly version: 1
+  readonly measure_id: MoneyWidgetMeasureId
+  readonly alias: string
+  readonly unit: MoneyMeasureUnit
+  readonly start_on: string
+  readonly end_on: string
+  readonly zone: string
+  readonly as_of: string
+  readonly coverage: MoneyMeasureCoverage
+  readonly exclusions: ReadonlyArray<MoneyMeasureExclusion>
+}
+
+export type MoneyMeasureUnit = "minor_inr" | "count"
+
+export type MoneyWidgetMeasureId = "money.expense" | "money.available" | "money.portfolio" | "money.unrealised" | "money.maturity" | "money.interest" | "money.estimate" | "money.stock" | "money.goal"
+
 export type NextDeviceArgs = Readonly<Record<PropertyKey, never>>
 
 export interface NextDeviceCommand {

@@ -5,6 +5,8 @@ import {authGeneration, authOwner} from '../authBoundary'
 import {subscribeDeviceSession} from '../deviceSession'
 import {approveMeasure, type MeasureAccess, type MeasureScope} from '../habits'
 import {measures, validDay, validScope} from '../habits/registry'
+import {approveMoney, isMoneyScope, type MoneySources} from '../money/measures'
+import type {MoneyMeasureStamp} from '../../contracts'
 import {resolveWidget, type Version} from './index'
 import {HOST_VERSION, readPackage, validSlot, type WidgetSlot} from './package'
 
@@ -12,7 +14,7 @@ type Source = {alias:string; series:boolean; scopes:MeasureScope[]}
 export type MeasureRequest = {
   start:string; last:string; zone:string; sources:Source[]; money:boolean; share:boolean
 }
-type Consent = {current:()=>boolean; moneyVisible:()=>boolean; signal:AbortSignal}
+type Consent = {moneySources?:MoneySources; current:()=>boolean; moneyVisible:()=>boolean; signal:AbortSignal}
 const registered = (id:string): id is keyof typeof measures => Object.hasOwn(measures,id)
 
 /** Build the disclosed window without opening any provider. A scalar gets one
@@ -60,7 +62,8 @@ export async function readWidgetMeasures(version:Version, slot:WidgetSlot, discl
   if (!requested || JSON.stringify(requested)!==JSON.stringify(disclosed)) throw Error('Scope changed.')
   const owner = authOwner(), generation = authGeneration()
   const {source,digest} = version
-  const grants:MeasureAccess[] = []
+  const grants:Pick<MeasureAccess,'remove'>[] = []
+  const stamps:MoneyMeasureStamp[] = []
   const live = new AbortController()
   let expiresAt = Date.now()+60_000
   const current = () => !!owner && owner===authOwner() && generation===authGeneration() &&
@@ -97,6 +100,20 @@ export async function readWidgetMeasures(version:Version, slot:WidgetSlot, discl
         const values:Scalar[] = []
         for (const scope of request.scopes) {
           if (!current() || !await pin.revalidate()) throw Error('Scope changed.')
+          if (isMoneyScope(scope)) {
+            const money = await approveMoney(scope,expiresAt,{
+              current, signal:live.signal, moneyVisible:consent.moneyVisible, unmount:close,
+              sources:consent.moneySources,
+            })
+            if (!money) throw Error(consent.moneyVisible() ? 'Access removed' : 'Amount hidden')
+            grants.push(money)
+            const reading = await money.read()
+            if (reading.coverage !== 'complete') throw Error(reading.text)
+            if (!current() || !await pin.revalidate()) throw Error('Access removed')
+            stamps.push(reading.stamp)
+            values.push(reading.value)
+            continue
+          }
           const grant = await approveMeasure(scope,expiresAt,{moneyVisible:consent.moneyVisible})
           if (!grant.approved) throw Error(reason(grant.coverage))
           if (!current()) {
@@ -117,7 +134,7 @@ export async function readWidgetMeasures(version:Version, slot:WidgetSlot, discl
     if (!current() || data==='unknown') throw Error('A complete reading is unavailable.')
     const expiry = setTimeout(close,Math.max(0,expiresAt-Date.now()))
     live.signal.addEventListener('abort',()=>clearTimeout(expiry),{once:true})
-    return {pin,data,close,expiresAt}
+    return {pin,data,close,expiresAt,moneyStamps:Object.freeze(stamps)}
   } catch (error) {
     close()
     throw error
