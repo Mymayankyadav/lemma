@@ -1,6 +1,6 @@
 ## OS-L98 · Money workspace
 
-`moneyWorkspace` is off by default and on in beta. Money itself must be enabled. The root uses the existing Money snapshot, route privacy provider and lock. The switch leaves the original overview and Stock names in place when off. The workspace calls stock Inventory and keeps the supplies URL.
+`moneyWorkspace` is off by default and on in beta. Money itself must be enabled. The root uses the existing Money snapshot, route privacy provider and lock. The switch leaves the original overview and Stock names in place when off. The workspace is drawn only in the V12 frame, so without the V12 look the original overview and names stay even while the switch is on. The workspace calls stock Inventory and keeps the supplies URL.
 
 ### What changed and what checks it
 
