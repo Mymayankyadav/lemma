@@ -9,6 +9,8 @@ import {isFlagOn} from '../../flags'
 import type {WorkflowTaskContext as Context} from '../../workflows/hosts'
 import {validatePlan} from '../../workflows/plan'
 import {blankPlan, title} from './outline'
+import {History} from './History'
+import {RunByName} from './RunByName'
 import {Editor} from './Editor'
 import './editor.css'
 
@@ -91,6 +93,20 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
     save({id, plan, ...(fork && {task: selected})})
     open(id)
   }
+  function convert(plan: PlanRevision) {
+    if (!local.current()) return
+    const id = crypto.randomUUID()
+    save({id, plan})
+    open(id)
+  }
+  function discard(id: string) {
+    if (!local.current()) return
+    try {
+      local.remove(id)
+      setDrafts(previous => previous.filter(d => d.id !== id))
+      say('Draft discarded.')
+    } catch { say('Could not remove this draft. Check local storage.') }
+  }
   async function publish() {
     if (!local.current() || !active || !chosen || !allowed(chosen) || reason || busy) return
     pending(true)
@@ -155,6 +171,8 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
     {active ? <Editor key={active.id} value={active.plan} busy={busy} unavailable={reason}
       change={plan => save({...active, plan})} close={() => open(undefined)} publish={publish}/> : <>
       {reason && <p>{reason}</p>}
+      {chosen ? <History key={chosen.task_ref} task={chosen.task_ref} convert={convert}/> :
+        <p>Select a task to create a routine from history.</p>}
       <label>Search workflows<input type="search" value={search} onChange={e => find(e.target.value)}/></label>
       <button type="button" aria-keyshortcuts="Alt+N" disabled={busy} onClick={() => create()}>New workflow</button>
       {chosen && runs?.(chosen.task_ref)}
@@ -164,6 +182,7 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
         <strong>{title(d.plan.plan_id)} · v{d.plan.revision}</strong>
         <button type="button" disabled={busy} onClick={() => open(d.id)}>Resume draft</button>
         <button type="button" disabled={busy} onClick={() => create(d.plan)}>Duplicate</button>
+        <button type="button" disabled={busy} onClick={() => discard(d.id)}>Discard draft</button>
       </li>)}</ul>
       <h2>Saved</h2>
       {!saved.some(item => matches(item.plan)) && <p>No matching plans for this task.</p>}
@@ -173,6 +192,7 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
           <strong>{title(plan.plan_id)} · v{plan.revision}</strong>
           <button type="button" disabled={busy} onClick={() => create(plan, true)}>Edit as new revision</button>
           <button type="button" disabled={busy} onClick={() => create(plan)}>Duplicate</button>
+          {chosen && <RunByName key={chosen.task_ref} task={chosen.task_ref} plan={plan} busy={busy}/>}
           {plan.trigger.kind !== 'manual' && <button type="button" disabled={busy} onClick={() => toggle(item)}>
             {item.enabled ? 'Pause trigger' : 'Enable trigger'}
           </button>}
