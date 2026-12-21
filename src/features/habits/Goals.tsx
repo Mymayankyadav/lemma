@@ -1,5 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
 import {Link, useLocation, useNavigate} from 'react-router'
+import {ResultSlot,goalSummary} from '../widgets/ResultView'
+import {deliverTransition,explain,type Cause,type Reason} from '../../data/habits/transitions'
 import {isFlagOn} from '../../flags'
 import {authGeneration, authOwner, onAccountChange} from '../../data/authBoundary'
 import {subscribeDeviceSession} from '../../data/deviceSession'
@@ -41,6 +43,7 @@ function GoalDetail({item, book, refreshList, onBack, onEdit, services, host}: {
   const newest = item.revisions.at(-1)!
   const [anchor, setAnchor] = useState(() => currentDay(newest)), [result, setResult] = useState<GoalResult>()
   const [values, setValues] = useState<ReturnType<GoalProjection['evidence']>>({})
+  const [transition,setTransition] = useState<Reason>()
   const [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
   const [entryDay, setEntryDay] = useState(() => currentDay(newest))
   const generation = useRef(0), mounted = useRef(true)
@@ -49,13 +52,34 @@ function GoalDetail({item, book, refreshList, onBack, onEdit, services, host}: {
   useEffect(() => subscribeDeviceSession(() => { generation.current++; projection.close(); setResult(undefined); setNotice('The account or session changed. Reopen Goals.') }), [projection])
   const rule = activeRevision(item.revisions, anchor)
   const window = rule ? period(rule, anchor) : undefined
-  const masked = !!rule?.bindings.some(binding => binding.measure === 'money.expense') && !host.moneyVisible?.()
-  const refresh = useCallback(async () => {
-    const token = ++generation.current; setResult(undefined); setValues({})
+  const moneyMasked = !!rule?.bindings.some(binding => binding.measure === 'money.expense') && !host.moneyVisible?.()
+  const masked = moneyMasked || (!!rule?.bindings.some(binding => binding.measure === 'run.summary') && !isFlagOn('workflows'))
+  const refresh = useCallback(async (cause: Cause = 'restore', previous?: GoalResult) => {
+    const token = ++generation.current; setResult(undefined); setValues({}); setTransition(undefined)
     if (!rule) return
-    try { const next = await projection.refresh(anchor); if (mounted.current && token === generation.current) { setResult(next); setValues(projection.evidence(next)) } }
+    try {
+      const next = await projection.refresh(anchor)
+      const active = () => mounted.current && token === generation.current && !masked && !item.meta.archived &&
+        document.visibilityState === 'visible'
+      if (!mounted.current || token !== generation.current) return
+      setResult(next); setValues(projection.evidence(next))
+      if (active() && next.closed && ['met','missed'].includes(next.status) && isFlagOn('workflows')) {
+        const outcome = await deliverTransition(rule,previous,next,cause,active)
+        if (active()) setTransition(outcome)
+      }
+    }
     catch (error) { if (mounted.current && token === generation.current) setNotice((error as Error).message) }
-  }, [projection, rule, anchor])
+  }, [projection, rule, anchor, masked, item.meta.archived])
+  useEffect(() => {
+    if (!result || result.closed || busy || masked || item.meta.archived || !isFlagOn('workflows') ||
+        !['open','within','at-or-above'].includes(result.status) || document.visibilityState !== 'visible') return
+    const delay = result.period.end - Date.now()
+    if (delay < 0) return
+    const timer = globalThis.setTimeout(() => {
+      if (document.visibilityState === 'visible') void refresh('clock',result)
+    },delay)
+    return () => globalThis.clearTimeout(timer)
+  }, [result,busy,masked,item.meta.archived,refresh])
   useEffect(() => { void refresh() }, [refresh, masked])
   useEffect(() => {
     const expiry = projection.expiresAt()
@@ -68,14 +92,16 @@ function GoalDetail({item, book, refreshList, onBack, onEdit, services, host}: {
     document.addEventListener('visibilitychange', visible)
     return () => document.removeEventListener('visibilitychange', visible)
   }, [refresh])
-  async function action(work: () => Promise<void>) {
+  async function action(work: () => Promise<void>, cause: Cause = 'restore') {
     setBusy(true); setNotice('')
-    try { await work(); if (mounted.current) await refresh() }
+    try { await work(); if (mounted.current) await refresh(cause) }
     catch (error) { if (mounted.current) setNotice((error as Error).message) }
     finally { if (mounted.current) setBusy(false) }
   }
   const shown = masked && result ? {...result, status: 'hidden' as const, versions: {}, trace: undefined} : result
-  const words = masked ? {label: 'Hidden', explanation: 'Money is private or locked. Contributing evidence stays hidden.'} : resultWords(shown)
+  const words = masked ? {label: 'Hidden', explanation: moneyMasked ?
+    'Money is private or locked. Contributing evidence stays hidden.' :
+    'Workflows are off. Contributing evidence stays hidden.'} : resultWords(shown)
   return <section className="habit-detail" aria-label={item.meta.name}>
     <button type="button" onClick={onBack}>Back to goals</button><h2>{item.meta.name}</h2>
     <div className="habit-period" aria-label="Goal period">
@@ -93,7 +119,9 @@ function GoalDetail({item, book, refreshList, onBack, onEdit, services, host}: {
       <p>Each permission is for this goal’s exact rule, source and dates for 15 minutes. Opening this screen grants nothing. Changing the period needs a new permission.</p>
       <ul className="habit-sources">{rule.bindings.map(binding => <li key={binding.alias}>
         <strong>{sourceNames[binding.measure]}</strong><p>{window?.startOn} to {window?.endOn} (end excluded) · {rule.zone} · {binding.mode === 'events' ? 'Event timing — separate access unavailable here' : 'Aggregate total'}</p>
-        <div className="habit-actions"><button type="button" disabled={busy || binding.mode === 'events'} onClick={() => void action(() => projection.allow(binding.alias, anchor))}>Allow {sourceNames[binding.measure]} for this period</button>
+        {binding.measure === 'run.summary' && <p>{binding.source.plan} · v{binding.source.revision} · Completed run count only</p>}
+        <div className="habit-actions"><button type="button" disabled={busy || binding.mode === 'events' ||
+          (binding.measure === 'run.summary' && !isFlagOn('workflows'))} onClick={() => void action(() => projection.allow(binding.alias, anchor))}>Allow {sourceNames[binding.measure]} for this period</button>
           <button type="button" disabled={busy} onClick={() => { generation.current++; setResult(result ? {...result, status: 'hidden', versions: {}} : undefined); void action(async () => {
             const removed = await projection.remove(binding.alias)
             setNotice(removed ? 'Source removed. Its evidence is hidden.' : 'Evidence hidden now. Removal could not be confirmed; refresh before approving again.')
@@ -103,11 +131,15 @@ function GoalDetail({item, book, refreshList, onBack, onEdit, services, host}: {
         <label>Entry date<input type="date" value={entryDay} onChange={event => setEntryDay(event.target.value)}/></label>
         <p>A check-in contributes once on its date. Removing it corrects every affected daily or rolling period.</p>
         {rule.bindings.filter(binding => binding.measure === 'manual.checkins').map((binding, index) => <div className="habit-actions" key={binding.alias}>
-          <button type="button" disabled={busy} onClick={() => void action(() => projection.checkin(binding.alias, entryDay, true))}>Record check-in {index + 1}</button>
-          <button type="button" disabled={busy} onClick={() => void action(() => projection.checkin(binding.alias, entryDay, false))}>Remove check-in {index + 1}</button>
+          <button type="button" disabled={busy} onClick={() => void action(() => projection.checkin(binding.alias, entryDay, true), 'correction')}>Record check-in {index + 1}</button>
+          <button type="button" disabled={busy} onClick={() => void action(() => projection.checkin(binding.alias, entryDay, false), 'correction')}>Remove check-in {index + 1}</button>
         </div>)}
       </fieldset>}
     </>}
+    {rule && <ResultSlot placement="goal" slot={item.id} summary={shown && !masked ? goalSummary(shown) : null}
+      readable={!!shown && !masked && !item.meta.archived && ['open','within','at-or-above'].includes(shown.status)}/>}
+    {transition && !masked && shown?.status !== 'hidden' && isFlagOn('workflows') &&
+      <p role="status">Workflow transition · {explain(transition)}</p>}
     {notice && <p role="alert">{notice}</p>}
     <div className="habit-actions">
       <button type="button" disabled={busy} onClick={onEdit}>Edit goal</button>

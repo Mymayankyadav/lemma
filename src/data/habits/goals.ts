@@ -1,3 +1,4 @@
+import {checkGoalSave} from './workflowLinks'
 import {isFlagOn} from '../../flags'
 import {GoalHistory} from '../../habits/history'
 import type {ReadProjection} from '../../habits/evaluate'
@@ -57,6 +58,8 @@ export async function loadGoal(id: string): Promise<Revision[]> {
 export async function saveGoal(rule: Rule, versions: readonly Revision[], edit: Edit = {kind: 'edit'}): Promise<Revision> {
   const session = await signedIn()
   const next = nextRevision(rule, versions, Date.now(), edit)
+  await checkGoalSave(next)
+  session.assertCurrent()
   const {data, error} = await session.client.rpc('habit_append_goal', {
     p_rule: next, p_confirm_backfill: edit.kind === 'backfill' && edit.confirmed === true,
   })

@@ -1,10 +1,13 @@
 import type {HabitMeasureId, HabitMeasureUnit} from '../contracts'
-import {measures, validAlias, validDay} from '../data/habits/registry'
+import {goalMeasures as measures, validAlias, validDay, validRunSource, type RunSource} from '../data/habits/registry'
 import {DAY, addDays, studyClock, studyDay} from '../lib/calendar'
 import {LIMITS, tooLarge} from '../widgets/calculation/types'
 
 export type Cycle = {kind: 'day'} | {kind: 'week'; startsOn: number} | {kind: 'rolling'; days: number}
-export type Binding = {alias: string; digest: string; measure: HabitMeasureId; mode: 'total' | 'events'}
+export type Binding = {alias: string; digest: string} & (
+  | {measure: HabitMeasureId; mode: 'total' | 'events'}
+  | {measure: 'run.summary'; mode: 'total'; source: RunSource}
+)
 export type Condition =
   | {op: 'all' | 'any'; children: readonly Condition[]}
   | {op: 'count' | 'sum' | 'duration'; alias: string; unit: HabitMeasureUnit;
@@ -50,7 +53,10 @@ function validate(rule: Rule) {
   requireRule(rule.bindings.length > 0 && rule.bindings.length <= 32)
   const bindings = new Map<string, Binding>()
   for (const binding of rule.bindings) {
-    requireRule(Object.keys(binding).length === 4 && validAlias(binding.alias) && !bindings.has(binding.alias) && Object.hasOwn(measures, binding.measure))
+    requireRule(binding.measure === 'run.summary' ?
+      Object.keys(binding).length === 5 && binding.mode === 'total' && validRunSource(binding.source) :
+      Object.keys(binding).length === 4)
+    requireRule(validAlias(binding.alias) && !bindings.has(binding.alias) && Object.hasOwn(measures, binding.measure))
     requireRule(typeof binding.digest === 'string' && /^[a-f0-9]{64}$/.test(binding.digest))
     requireRule(binding.mode === 'total' || (binding.mode === 'events' &&
       ['study.completed','focus.seconds','manual.checkins','time.logs'].includes(binding.measure)))

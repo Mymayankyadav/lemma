@@ -1,16 +1,16 @@
-import type {HabitMeasureId, HabitMeasureUnit} from '../../contracts'
-import {measures, type MeasureScope} from '../../data/habits/registry'
+import type {HabitMeasureUnit} from '../../contracts'
+import {measures, type GoalMeasureId, type MeasureScope} from '../../data/habits/registry'
 import type {GoalResult, Trace} from '../../habits/evaluate'
 import {nextRevision, period, type Binding, type Condition, type Revision, type Rule} from '../../habits/rules'
 import {addDays, studyDay} from '../../lib/calendar'
 
-export const sourceNames: Record<HabitMeasureId, string> = {
-  'money.expense': 'Spending', 'study.completed': 'Completed study', 'focus.seconds': 'Focused time',
+export const sourceNames: Record<GoalMeasureId, string> = {
+  'run.summary': 'Completed workflow runs', 'money.expense': 'Spending', 'study.completed': 'Completed study', 'focus.seconds': 'Focused time',
   'manual.checkins': 'Manual check-in', 'time.logs': 'Time log entries', 'device.app_seconds': 'App time',
   'device.location_match': 'Location observation', 'site.visits': 'Site visits', 'site.active_seconds': 'Active site time',
 }
-export const sourceLinks: Record<HabitMeasureId, string> = {
-  'money.expense': '/money/spend', 'study.completed': '/insights?tab=learning', 'focus.seconds': '/log',
+export const sourceLinks: Record<GoalMeasureId, string> = {
+  'run.summary': '/life?section=workflows', 'money.expense': '/money/spend', 'study.completed': '/insights?tab=learning', 'focus.seconds': '/log',
   'manual.checkins': '/insights?section=goals', 'time.logs': '/log', 'device.app_seconds': '/settings',
   'device.location_match': '/settings', 'site.visits': '/settings', 'site.active_seconds': '/settings',
 }
@@ -51,7 +51,10 @@ export async function bindRule(rule: Rule, now = Date.now()): Promise<Rule> {
   }
   collect(rule.condition)
   const plain = {...ruleOnly(rule), bindings: rule.bindings.filter(binding => aliases.has(binding.alias))}
-  const source = JSON.stringify({...plain, bindings: plain.bindings.map(({alias, measure, mode}) => ({alias, measure, mode}))})
+  const source = JSON.stringify({...plain, bindings: plain.bindings.map(binding => ({
+    alias: binding.alias, measure: binding.measure, mode: binding.mode,
+    ...(binding.measure === 'run.summary' && {source: binding.source}),
+  }))})
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source))
   const digest = [...new Uint8Array(bytes)].map(value => value.toString(16).padStart(2, '0')).join('')
   const bound = {...plain, bindings: plain.bindings.map(binding => ({...binding, digest}))}
@@ -66,6 +69,7 @@ export function movePeriod(rule: Rule, anchor: string, direction: -1 | 1): strin
   return addDays(period(rule, anchor).day, direction * (rule.cycle.kind === 'week' ? 7 : 1))
 }
 export function goalScope(binding: Binding, rule: Revision, anchor: string): MeasureScope {
+  if (binding.measure === 'run.summary') throw Error('Use a run summary grant.')
   const window = period(rule, anchor)
   return {measure_id: binding.measure, unit: measures[binding.measure].unit, alias: binding.alias,
     start_on: window.startOn, end_on: window.endOn, zone: rule.zone, window: rule.cycle.kind,

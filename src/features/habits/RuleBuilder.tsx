@@ -1,6 +1,7 @@
 import {useState, type FormEvent} from 'react'
-import type {HabitMeasureId} from '../../contracts'
-import {measures} from '../../data/habits/registry'
+import {isFlagOn} from '../../flags'
+import {WorkflowChoice} from './WorkflowChoice'
+import {goalMeasures as measures, type GoalMeasureId, type RunSource} from '../../data/habits/registry'
 import type {Binding, Condition, Rule} from '../../habits/rules'
 import {bindRule, comparisons, inputTarget, newGoalRule, parseTarget, sourceNames} from './model'
 import type {GoalItem, GoalMeta} from './store'
@@ -13,7 +14,7 @@ function leaf(binding: Binding): Condition {
 }
 function ConditionFields({node, bindings, change, replaceBinding, addBinding, depth = 0}: {
   node: Condition; bindings: readonly Binding[]; change(value: Condition): void;
-  replaceBinding(alias: string, measure: HabitMeasureId): Binding; addBinding(): Binding; depth?: number;
+  replaceBinding(alias: string, measure: GoalMeasureId, source?: RunSource): Binding; addBinding(): Binding; depth?: number;
 }) {
   if ('children' in node) return <fieldset className="habit-group">
     <legend>Condition group</legend>
@@ -42,10 +43,13 @@ function ConditionFields({node, bindings, change, replaceBinding, addBinding, de
   </fieldset>
   const binding = bindings.find(value => value.alias === node.alias)!
   return <div className="habit-fields">
-    <label>Activity<select value={binding.measure} onChange={event => change(leaf(replaceBinding(binding.alias, event.target.value as HabitMeasureId)))}>
-      {Object.entries(measures).filter(([, value]) => value.unit !== 'boolean').map(([id]) =>
-        <option value={id} key={id}>{sourceNames[id as HabitMeasureId]}</option>)}
+    <label>Activity<select value={binding.measure} onChange={event => change(leaf(replaceBinding(binding.alias, event.target.value as GoalMeasureId)))}>
+      {Object.entries(measures).filter(([id, value]) => value.unit !== 'boolean' &&
+        (id !== 'run.summary' || binding.measure === id || isFlagOn('workflows'))).map(([id]) =>
+        <option value={id} key={id}>{sourceNames[id as GoalMeasureId]}</option>)}
     </select></label>
+    {binding.measure === 'run.summary' && <WorkflowChoice source={binding.source}
+      choose={source => replaceBinding(binding.alias,'run.summary',source)}/>}
     <label>Target direction<select value={node.compare} onChange={event => change({...node, compare: event.target.value as typeof node.compare})}>
       {Object.entries(comparisons).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
     </select></label>
@@ -69,8 +73,10 @@ export function RuleBuilder({item, onSave, onDraft, onCancel}: {
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false)
   const version = item?.draft?.baseVersion ?? item?.revisions.at(-1)?.version ?? 0
   // Keep every update from a single click (binding then condition) in React's update queue.
-  function replaceBinding(alias: string, measure: HabitMeasureId): Binding {
-    const value: Binding = {alias, digest: '0'.repeat(64), measure, mode: 'total'}
+  function replaceBinding(alias: string, measure: GoalMeasureId, source?: RunSource): Binding {
+    const value: Binding = measure === 'run.summary' ?
+      {alias, digest: '0'.repeat(64), measure, mode: 'total', source: source ?? {task:'',plan:'',revision:0}} :
+      {alias, digest: '0'.repeat(64), measure, mode: 'total'}
     setRule(current => ({...current, bindings: current.bindings.map(entry => entry.alias === alias ? value : entry)}))
     return value
   }
