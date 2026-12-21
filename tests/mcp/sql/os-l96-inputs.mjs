@@ -1,3 +1,4 @@
+import {verifyBound} from './fixtures/os-l96-bound.mjs'
 import {assert, randomUUID, db, q, value, call, owner, other, client, task, member,
   setup, checks, equal, denied, signedIn, admin, eraseOwner} from './fixtures/os-f14.mjs'
 
@@ -67,6 +68,7 @@ try {
   equal((await check(third,'launch',run)).state,'Ready')
   equal((await check(third,'read',run)).state,'Ready')
   equal((await check(third,'launch',await launch('second'))).state,'Expired — choose again')
+  await verifyBound({run,third,version,bind,grant,check,map,plan})
   await admin()
   await call('drive_task_revoke_grant',[owner,task,grant])
   await signedIn(owner)

@@ -1,9 +1,12 @@
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {fileAliases, fileIssue, inspectInput, type AccessRequest, type InputBinding} from '../../../src/workflows/fileInput';
 import {blankPlan, port, resource} from '../../../src/features/workflows/outline';
 import {preview, sampleValues} from '../../../src/features/workflows/preview';
 import {fileInputStore} from '../../../src/data/workflows/fileInputs';
 import {publishAuth} from '../../../src/data/authBoundary';
+import * as sessions from '../../../src/data/money/session';
+import * as flags from '../../../src/flags';
+import * as mode from '../../../src/data/mode';
 
 const binding: InputBinding = {
   task:'lesson-task', id:'binding-a', alias:'lesson', port:'notes', version:'opaque-1', state:'Ready',
@@ -76,5 +79,86 @@ describe('workflow input checks', () => {
     publishAuth({id:'fixture-b'});
     try { await expect(store.revoke(binding)).rejects.toThrow('Task unavailable'); }
     finally { publishAuth(null); }
+  });
+});
+
+describe('bound workflow files',()=>{
+  const rpc=vi.fn(), assertCurrent=vi.fn();
+  const run={run_id:'f2a78cd5-179a-4610-ab9d-d008dc35dd47',generation:8,epoch:2,version:3,plan_id:'Study',revision:1};
+  const args={p_task:binding.task,p_run:run.run_id,p_generation:8,p_epoch:2,p_version:3,p_plan:'Study',p_revision:1};
+  const row={...binding,id:'20000000-0000-4000-8000-000000000001',expires:new Date(Date.now()+300000).toISOString()};
+  let disabled='';
+  beforeEach(()=>{
+    publishAuth({id:'owner'});
+    disabled='';
+    vi.spyOn(mode,'getMode').mockReturnValue('live');
+    vi.spyOn(flags,'isFlagOn').mockImplementation(name=>name!==disabled);
+    vi.spyOn(sessions,'getMoneyOwnerSession').mockResolvedValue({
+      owner:'owner',sessionId:'session',assertCurrent,client:{rpc}
+    } as unknown as Awaited<ReturnType<typeof sessions.getMoneyOwnerSession>>);
+  });
+  afterEach(()=>{
+    rpc.mockReset();
+    assertCurrent.mockReset();
+    vi.restoreAllMocks();
+    publishAuth(null);
+  });
+
+  it('only requests metadata and requires a separate bound Resume under the original version',async()=>{
+    const input=fileInputStore(binding.task);
+    const entered={...run,owner:'foreign',reader:'other',checkpoint:{state:'running'},rows:[]};
+    rpc.mockResolvedValueOnce({data:{rows:[row],ready:true}}).mockResolvedValueOnce({data:true});
+    expect(await input.bound(entered)).toEqual({rows:[row],ready:true});
+    expect(rpc.mock.calls).toEqual([['workflow_input_bound',args]]);
+    await input.resumeBound(entered);
+    expect(rpc.mock.calls).toEqual([['workflow_input_bound',args],['workflow_input_resume',args]]);
+    expect(assertCurrent).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps empty, revoked, expired and incomplete results blocked',async()=>{
+    const input=fileInputStore(binding.task);
+    for(const data of [
+      {rows:[],ready:true},{rows:[row],ready:false},
+      {rows:[{...row,state:'Waiting for manager'}],ready:true},
+      {rows:[{...row,state:'Replaced — review again'}],ready:true},
+      {rows:[{...row,expires:new Date(0).toISOString()}],ready:true},
+    ]) {
+      rpc.mockResolvedValueOnce({data});
+      expect((await input.bound(run)).ready).toBe(false);
+    }
+    for(const data of [null,{rows:[row,row],ready:true},{rows:[{...row,task:'foreign'}],ready:true},
+      {rows:[{...row,path:'staging'}],ready:true},{rows:[row],ready:1},{rows:[row],ready:true,token:'other'}]) {
+      rpc.mockResolvedValueOnce({data});
+      await expect(input.bound(run)).rejects.toThrow();
+    }
+    expect(rpc.mock.calls.every(([name])=>name==='workflow_input_bound')).toBe(true);
+  });
+
+  it('fails closed on stale ownership, generation, flags and incomplete run identifiers',async()=>{
+    const input=fileInputStore(binding.task);
+    for(const patch of [{run_id:'wrong'},{epoch:-1},{version:0.5},{generation:2**32},{revision:0},{plan_id:'bad/plan'}])
+      await expect(input.resumeBound({...run,...patch})).rejects.toThrow();
+    for(disabled of ['fileIntake','workflows','driveTasks']) await expect(input.bound(run)).rejects.toThrow();
+    disabled='';
+    expect(rpc).not.toHaveBeenCalled();
+    rpc.mockImplementationOnce(async()=>{disabled='fileIntake';return {data:true};});
+    await expect(input.resumeBound(run)).rejects.toThrow();
+    disabled='';
+    rpc.mockImplementationOnce(async()=>{publishAuth({id:'other'});return {data:{rows:[row],ready:true}};});
+    await expect(input.bound(run)).rejects.toThrow();
+    publishAuth({id:'owner'});
+    await expect(input.resumeBound(run)).rejects.toThrow();
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it('never falls back to a bare owner control, even with an uncertain response',async()=>{
+    const input=fileInputStore(binding.task);
+    rpc.mockResolvedValueOnce({data:false}).mockResolvedValueOnce({data:'true'})
+      .mockRejectedValueOnce(new Error('Lost response'));
+    for(let i=0;i<3;i++) {
+      await expect(input.resumeBound(run)).rejects.toThrow();
+      expect(rpc).toHaveBeenCalledTimes(i+1);
+    }
+    expect(rpc.mock.calls.every(([name])=>name==='workflow_input_resume')).toBe(true);
   });
 });
