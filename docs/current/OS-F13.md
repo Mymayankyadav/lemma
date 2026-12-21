@@ -34,3 +34,15 @@ file intake, the workspace, bank terms and Money explanations. The terms
 SQL runner passed again on disposable PGlite with the inherited measures
 migration. The earlier 129-test result describes the original feature
 tree. Browser CI and physical checks remain outstanding.
+
+### Inherited workflow history
+
+The 21 December update merges published F12 `c6e009e7` into published
+F13 `a1cc05d4`. F12 brings the workflow history changes from integration
+`3b148d15`. The merge had no conflicts. All 15 incoming paths match F12.
+Only this evidence note changes among the 27 F13 paths.
+
+Checks for this revision cover TypeScript, the three Money unit suites,
+the terms SQL runner and the inherited workflow history, routines and
+host tests. The packet records results against the merge commit. Browser
+and device verification remain pending.
