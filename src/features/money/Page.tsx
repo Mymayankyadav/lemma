@@ -34,6 +34,8 @@ import { MoneyShareChoice } from './ShareChoice';
 import { Entries, EntryDetail, LogSpend, MoneyReview } from './Spend';
 import { ShoppingList, stockToUseFirst, Supplies, SupplyAdd, SupplyDetail } from './Supplies';
 import { moneyViewDate } from './format';
+import { evidenceOn } from '../../data/money/evidence';
+import { ImageReview } from './evidence/Review';
 import { Workspace } from './workspace/Workspace';
 import { inventoryLabel } from './workspace/widgets';
 import { AnswerOverview } from './AnswerOverview';
@@ -226,6 +228,13 @@ function MoneyRoute({ snapshot, path, entryState }: { snapshot: MoneySnapshot; p
 
   if (path === '/money/ask') return <MoneyFrame title="Ask Lemma" view="ask" back={backTo} snapshot={snapshot}><AskMoney snapshot={snapshot}/></MoneyFrame>;
   if (workspace && path === '/money') return <Workspace snapshot={snapshot} reviewLabel={reviewLabel()} invest={invest} supplies={supplies}/>;
+  // OS-L97 uses the existing locked Money frame and review destination.
+  if (evidenceOn() && (path === '/money/evidence/payment' || path === '/money/evidence/balance')) {
+    const purpose = path.endsWith('/payment') ? 'payment' : 'balance';
+    return <MoneyFrame title={purpose === 'payment' ? 'Review payment' : 'Check balance'} view="evidence" back="/money/receipt" snapshot={snapshot}>
+      <ImageReview key={purpose} snapshot={snapshot} purpose={purpose}/>
+    </MoneyFrame>;
+  }
   if (path === '/money') return <MoneyFrame title="Money" view="overview" back="/" snapshot={snapshot}>{hub('/money')}
     <MoneyAsOf value={snapshot.asOf} saved={snapshot.mode === 'live' && !navigator.onLine}/>
     <DeviceIntakeCoverage live={snapshot.mode === 'live'}/>

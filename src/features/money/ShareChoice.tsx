@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { subscribeDeviceSession } from '../../data/deviceSession';
+import { evidenceOn } from '../../data/money/evidence';
+import { ScreenshotChoices } from './evidence/Review';
+import { masked } from './evidence/model';
 import { setMoneyCaptureText } from '../../data/money/capture';
 import { isFlagOn } from '../../flags';
 import { MONEY_SHARE_RECEIVED, bindShareSession, holdMoneyShare, holdSharedSources, isSharedMoneyFile, isSharedStudyFile, takeMoneyShare } from '../../platform/share';
@@ -70,11 +73,14 @@ export function MoneyShareChoice() {
     <h2 className="v7-card-title">Where should this file go?</h2>
     <ShowAmounts>Show file names</ShowAmounts>
     {files.length > 1 ? <SelectField label="Shared file" value={selected} onChange={event => setSelected(Number(event.target.value))}>
-      {files.map((item, index) => <option key={index} value={index}>{hidden ? `File ${index + 1}` : item.name}</option>)}
-    </SelectField> : <p className="money-meta">{hidden ? 'Shared file' : file.name}</p>}
+      {files.map((item, index) => <option key={index} value={index}>{hidden ? `File ${index + 1}` : evidenceOn() ? masked(item.name) : item.name}</option>)}
+    </SelectField> : <p className="money-meta">{hidden ? 'Shared file' : evidenceOn() ? masked(file.name) : file.name}</p>}
     {workbook && <p role="status">Export this spreadsheet as CSV, or share the bank’s selectable PDF. Money can review those formats directly.</p>}
     {money && !picture && !workbook && <><Button variant={suggestion === 'bank' ? 'primary' : 'secondary'} onClick={() => choose('/money/import')}>Bank or card statement{suggestion === 'bank' ? ' · suggested' : ''}</Button>
       {isFlagOn('moneyInvest') && <Button variant={suggestion === 'investment' ? 'primary' : 'secondary'} onClick={() => choose('/money/invest/import')}>Investment statement or tradebook{suggestion === 'investment' ? ' · suggested' : ''}</Button>}</>}
+    {picture && evidenceOn() && <ScreenshotChoices file={file} origin="/money/share"
+      before={() => { const remaining = files.filter((_, index) => index !== selected); if (remaining.length) holdMoneyShare(remaining); }}
+      restore={() => holdMoneyShare([file])}/>}
     {picture && <><Button variant="primary" onClick={() => choose('/money/receipt')}>Review receipt</Button>
       <Button onClick={() => choose('/money/ask')}>Should I buy this?</Button></>}
     {study && <Button variant={suggestion === 'study' ? 'primary' : 'secondary'} onClick={() => choose('/projects/new')}>Use as a study source{suggestion === 'study' ? ' · suggested' : ''}</Button>}
