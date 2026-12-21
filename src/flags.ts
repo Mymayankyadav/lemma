@@ -39,6 +39,8 @@ export const FLAG_DEFAULTS = {
   popOut: false,
   /** N261: Money is Build work. Each capability needs its own release qualification. */
   money: false,
+  // OS-L98 · layout preferences are read only inside Money.
+  moneyWorkspace: false,
   moneySupplies: false,
   moneyInvest: false,
   moneyChat: false,
@@ -136,6 +138,7 @@ const betaDefaults = {...FLAG_DEFAULTS, aiInbox:true, v8Look:true, v12Look:true,
 Object.assign(betaDefaults, {workflows:true, workflowHosts:true});
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 Object.assign(betaDefaults, {universalSearch:true});
+Object.assign(betaDefaults, {moneyWorkspace: true});
 
 export type FlagEnv = {
   /** Whether overrides may apply at all (false in production builds). */
