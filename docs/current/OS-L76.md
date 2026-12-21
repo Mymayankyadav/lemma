@@ -184,3 +184,22 @@ Local checks used synthetic fixtures on the working tree above `78b84430`.
 
 The account UI and linked workflow callers are tracked separately in OS-F15.
 No deployed database, hosted checks or device behavior are inferred here.
+
+## Capability inventory
+
+At `d5e91533`, [hosted unit job 156545753308](https://github.com/Mymayankyadav/lemma/actions/runs/50731299915/job/156545753308)
+reported one failure in 8,476 tests. N40 found 260 public tables and only 258
+inventories. The missing entries were `habit_goal_revisions` and
+`habit_goal_controls`. The goal inventory now lists all six revision columns
+and all five control columns. The existing validator checks them against
+the migrations and still rejects missing, duplicate and stale entries.
+
+Both tables are first-party only. Neither is registered for portable owner
+export. Removing a goal deletes its revisions. Account deletion also deletes
+the owner's revisions. The reference constraints cascade deletion to controls.
+
+On the exact source tree committed as `bc50395c`,
+`node_modules/.bin/vitest run tests/unit/contract/capability-registry.test.ts`
+passed all nine tests locally. The correction changes only test inputs and
+their registration. Product code, database behavior and export policy are
+unchanged. A new hosted gate and three current focused results remain required.
