@@ -1,3 +1,4 @@
+import { routineRef, validRoutineRef } from '../../../../src/workflows/routines/handles.ts'
 import schema from '../../../../contracts/v3/workflow-advance.schema.json' with { type: 'json' }
 import type { WorkflowAdvance, WorkflowCheckpoint } from '../../../../src/contracts/index.ts'
 import type { LifeDatabase } from '../life-gateway.ts'
@@ -21,7 +22,7 @@ function delivery(row: unknown) {
     !matchesInput(schema.$defs.Request.properties.node_id as InputSchema, row.node_id) ||
     !matchesInput(schema.$defs.Request.properties.loop_path as InputSchema, row.loop_path) ||
     !matchesInput(schema.$defs.Request.properties.operation as InputSchema, row.operation) ||
-    !isDriveRef(row.input_ref) || typeof row.expires_at !== 'string' || !(Date.parse(row.expires_at) > Date.now())) {
+    routineRef(row.input_ref) || !isDriveRef(row.input_ref) || typeof row.expires_at !== 'string' || !(Date.parse(row.expires_at) > Date.now())) {
     throw new Error('Invalid workflow delivery')
   }
   return {
@@ -59,6 +60,11 @@ export function workflowWorker(db: LifeDatabase, caller: OAuthCaller | SignedRel
         !matchesInput(checkpointShape, row.checkpoint) || !Array.isArray(row.pending)) {
         throw new Error('Invalid workflow lease')
       }
+      const checkpoint = row.checkpoint as WorkflowCheckpoint
+      if (routineRef(checkpoint.value_ref) && (!validRoutineRef(checkpoint.value_ref) ||
+          checkpoint.steps !== 0 || checkpoint.loop_path.length || row.pending.length)) {
+        throw new Error('Invalid routine entry')
+      }
       if ('relay' in caller && (!isObject(row.inputs) || Object.values(row.inputs).some(value =>
         !(typeof value === 'string' && value.length <= 512 || typeof value === 'boolean' || Number.isFinite(value))))) {
         throw new Error('Invalid input snapshot')
@@ -67,12 +73,16 @@ export function workflowWorker(db: LifeDatabase, caller: OAuthCaller | SignedRel
         ...('relay' in caller ? {inputs:row.inputs} : {}),
         run_id: run, plan_id: row.plan_id, binding_id: binding, revision: row.revision, version: row.version, epoch,
         lease_id: identifier(row.lease_id), lease_until: row.lease_until, deadline: row.deadline,
-        checkpoint: row.checkpoint as WorkflowCheckpoint, pending: row.pending.map(delivery),
+        checkpoint, pending: row.pending.map(delivery),
       }
     },
     async advance(value: unknown) {
       if (!matchesInput(advanceShape, value)) throw new Error('Invalid workflow transition')
       const batch = structuredClone(value) as WorkflowAdvance
+      if (routineRef(batch.checkpoint.value_ref) || batch.requests.some(r => routineRef(r.input_ref)) ||
+          batch.receipts.some(r => routineRef(r.result_ref))) {
+        throw new Error('Owner inputs cannot be delegated')
+      }
       if (batch.binding_id !== binding) throw new Error('Workflow binding mismatch')
       const row = await invoke('workflow_advance', { p_batch: batch })
       if (!isObject(row) || row.run_id !== batch.run_id || row.epoch !== batch.epoch ||

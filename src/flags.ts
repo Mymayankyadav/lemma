@@ -37,6 +37,8 @@ export const FLAG_DEFAULTS = {
   phoneDataEntry: false,
   /** OS-L49: desktop Open beside, iPad link hint and floating study views. */
   popOut: false,
+  /** OS-L75: approved habit measures. Source consent is always separate. */
+  habitGoals: false,
   /** N261: Money is Build work. Each capability needs its own release qualification. */
   money: false,
   moneySupplies: false,
@@ -61,6 +63,10 @@ export const FLAG_DEFAULTS = {
   ciSelfTest: false,
   /** N198: first study and scoped review use the shared server release control. */
   uiRepairV1: true,
+  /** OS-L78: bounded custom calculations. Each source still needs its own grant. */
+  customViews: false,
+  /** OS-L82: Checkpoint Tutor embeds also need customViews and a live placement grant. */
+  tutorWidgets: false,
   /** Manual copy/paste tutoring is a default-off, demo-only preview. */
   tutorManualDemo: false,
   /** Owner-requested tutor page. Live writes also require the server release capability. */
@@ -135,7 +141,10 @@ const betaDefaults = {...FLAG_DEFAULTS, aiInbox:true, v8Look:true, v12Look:true,
 
 Object.assign(betaDefaults, {workflows:true, workflowHosts:true});
 export type FlagName = keyof typeof FLAG_DEFAULTS;
+Object.assign(betaDefaults, {habitGoals:true});
 Object.assign(betaDefaults, {universalSearch:true});
+Object.assign(betaDefaults, {customViews:true});
+Object.assign(betaDefaults, {tutorWidgets:true});
 
 export type FlagEnv = {
   /** Whether overrides may apply at all (false in production builds). */

@@ -126,6 +126,7 @@ export default function ProgressV6({controls=true,variant='full',defaultRange='d
   </Slab>;
 
   return <section aria-label="Saved study effort" className="mb-6 flex flex-col gap-3">
+    {variant === 'full' && <GoalsEntry/>}
     {variant === 'full' && <h2 className="text-title-s font-semibold text-ink">Study effort</h2>}
     {controls&&<Segmented label="Time range" value={range} onChange={chooseRange} options={rangeOptions} />}
     {status === 'loading' && <p role="status" className="text-label text-ink-2">Loading study effort…</p>}
@@ -157,3 +158,4 @@ export default function ProgressV6({controls=true,variant='full',defaultRange='d
       onPrevious={previousGoals} canPrevious={goalBack.length>0}/>}
   </section>;
 }
+import {GoalsEntry} from '../habits/entry';
