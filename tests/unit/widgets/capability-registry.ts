@@ -46,6 +46,21 @@ export const widgetCapabilities = [
     },
   },
   {
+    table: 'widget_placement_grants',
+    version: 1,
+    columns: {
+      user_id: {...decision, classification: 'derived', appPath: 'widget_placement_decide resolves the first-party owner.'},
+      widget_id: {...decision, classification: 'command-managed', appPath: 'The owner approves a specific widget for a search result or Money slot through widget_placement_decide.'},
+      digest: {...decision, classification: 'command-managed', appPath: 'widget_placement_decide binds the approval to the selected package digest.'},
+      placement: {...decision, classification: 'command-managed', appPath: 'The owner selects the search result or Money widget placement.'},
+      slot: {...decision, classification: 'command-managed', appPath: 'The owner approves a specific slot within the placement.'},
+      session_id: {...decision, classification: 'derived', appPath: 'widget_placement_decide records the authenticated session from claims. widget_placement_current verifies it without exposing it.'},
+      expires_ms: {...decision, classification: 'command-managed', appPath: 'The review supplies a bounded expiry. widget_placement_current returns it only for a live grant.'},
+      signature: {...decision, classification: 'credential', appPath: 'The server signs the grant. The app receives neither the signature nor its key.'},
+      revoked_at: {...decision, classification: 'derived', appPath: 'Revoking calls widget_placement_decide. The server timestamps the revocation and widget_placement_status exposes its status.'},
+    },
+  },
+  {
     table: 'widget_changes',
     version: 1,
     columns: {
