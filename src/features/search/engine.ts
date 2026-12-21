@@ -56,6 +56,16 @@ function localRows(intent: SearchIntent, moneyRows: readonly SearchRow[], option
     });
   }
   rows.push(...moneyRows);
+  if (intent.kind === 'text' && !intent.privateMoney && options.onDevicePaths &&
+      (general || scope === 'study')) {
+    const needle = query.trim().normalize('NFC').toLocaleLowerCase();
+    for (const path of options.onDevicePaths) {
+      if (path.system || path.deletion || path.status === 'archived' || !path.slug || ['.','..'].includes(path.slug) ||
+          /[/\\]/.test(path.slug) || !path.title.normalize('NFC').toLocaleLowerCase().includes(needle)) continue;
+      rows.push({id:'lemma:project:'+path.id,group:'Lemma',score:1,title:path.title,subtitle:path.subject.name,
+        action:{type:'navigate',to:'/p/'+encodeURIComponent(path.slug)}});
+    }
+  }
   if (!intent.privateMoney && !options.deferExternal) {
     if (scope === 'all' || scope === 'web') rows.push({ id: 'search-web', group: 'Web', title: `Search the web for “${query}”`, score: .1,
       action: { type: 'web', query }, trailing: 'Search', remember: false });

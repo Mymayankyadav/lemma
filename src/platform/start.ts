@@ -230,7 +230,8 @@ async function handoffShares(binding: ShareFileSession, session: string, isCurre
   // N126: this runs on every return to the app; with nothing shared (or the list unreadable) it stays silent.
   // Only a share that was actually received and could not be opened is reported.
   if (!isCurrent()) return;
-  const received = await sharedItems(native, isCurrent, {session});
+  const fileIntake = isFlagOn('fileIntake') && !!binding && binding.ownerId===authOwner();
+  const received = await sharedItems(native, isCurrent, fileIntake ? {session,fileIntake:true} : {session});
   if (!isCurrent()) return;
   // Older bridges drain descriptors. Keep their metadata before fetching the bytes.
   const retries = pendingFileShares.filter(share => share.isCurrent()).map(share => share.item);
@@ -277,7 +278,24 @@ async function handoffShares(binding: ShareFileSession, session: string, isCurre
     }
     let stagedPaths: string[] | undefined;
     try {
-      const target = routeShare(item, {money: isFlagOn('money')});
+      const target = routeShare(item, {money: isFlagOn('money'), fileIntake});
+      if (target.kind === 'intake') {
+        const [{stageNative}, {incomingIntake,shareWaiting,intakeMounted}] = await Promise.all([
+          import('../data/attachments/android'), import('../data/attachments/intake'),
+        ]);
+        if (!isCurrent()) return;
+        const intake = incomingIntake();
+        if (stageNative(intake, item, native, session, isCurrent)) {
+          let tries = 0;
+          const open = () => {
+            if (!isCurrent() || !isFlagOn('fileIntake') || !shareWaiting() || intakeMounted(intake)) return;
+            window.dispatchEvent(new Event('v7:search'));
+            if (++tries < 8) window.setTimeout(open, 250 * tries);
+          };
+          open();
+        }
+        continue;
+      }
       if (target.kind === 'capture') {
         holdCaptureText(target.text);
         go('/');

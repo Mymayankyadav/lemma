@@ -31,35 +31,16 @@ export const timerCommand: SearchCommand = {
     return {
       title: `Start a ${minutes}-minute timer`, detail: intent,
       async execute(context) {
-        const [{ getStudyApi }, { getPresetApi }, { announceFocusChange }] = await Promise.all([
-          import('../../../data/study'), import('../../../data/presets'), import('../../../app/v7/focus'),
-        ]);
+        const {startTimer}=await import('./startTimer');
+        const result=await startTimer({invocationId:crypto.randomUUID(),minutes,intent,assertCurrent:context.assertCurrent});
         context.assertCurrent();
-        const study = getStudyApi(), presets = getPresetApi();
-        const active = await study.activeStudyEntry();
-        context.assertCurrent();
-        if (active) throw Error('Finish or discard your current timer first.');
-        const { record: preset } = await presets.createPreset({ label: `${minutes}-minute focus`, mode: 'pomodoro', focusMinutes: minutes,
-          breakMinutes: 5, longBreakMinutes: 15, cycles: 1 });
-        context.assertCurrent();
-        const { record } = await study.startStudyEntry({ intent, source: 'timer', presetId: preset.id }).catch(async error => {
-          context.assertCurrent();
-          await presets.deletePreset(preset.id, preset.version).catch(() => undefined);
-          throw error;
-        });
-        context.assertCurrent();
-        // The timer captured the configuration. Archive this one-use preset so it stays out of Activities.
-        const archived = await presets.archivePreset(preset.id, preset.version).then(() => true, () => false);
-        context.assertCurrent();
-        const previous = context.getLocation();
-        announceFocusChange();
+        if(result.kind==='existing')throw Error('Finish or discard your current timer first.');
+        if(result.kind==='uncertain')throw Error('Check your timer before trying again.');
+        const previous=context.getLocation();
         context.navigate('/focus');
         return { message: 'Focus timer started', async undo() {
-          await study.discardStudyEntry(record.id, record.version);
+          await result.undo();
           context.assertCurrent();
-          if (!archived) await presets.archivePreset(preset.id, preset.version);
-          context.assertCurrent();
-          announceFocusChange();
           if (context.getLocation() === '/focus') context.navigate(previous, { replace: true });
         } };
       },

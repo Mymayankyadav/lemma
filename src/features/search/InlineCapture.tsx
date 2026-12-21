@@ -1,0 +1,121 @@
+import {lazy,Suspense,useEffect,useRef,useState} from 'react';
+import {useQueryClient} from '@tanstack/react-query';
+import {Button} from '../../ui/v7/Controls';
+import {getMode} from '../../data/mode';
+import {recentSession} from '../../ui/v7/recentScope';
+import {propose,type Intake} from '../../data/attachments/intake';
+import {QUICK_CAPTURE_TEXT_LIMIT} from '../../data/quick-captures/model';
+import LazyOverlay from '../../app/v7/LazyOverlay';
+import {ActionFrame} from './ActionCard';
+import type {ActionRequest,Result} from './actionRegistry';
+import {clearDraft,freshDraft,restoreDraft,retainDraft,sameRefs,saveDraft,undoDraft,type Draft,type Saved} from './captureDraft';
+
+const TaskEditor=lazy(()=>import('../tasks/v7/TaskSheetV7'));
+const noteSource={read:()=>import('../../app/v7/QuickCaptureSheet')};
+
+export function InlineCapture({result,request,intake,session,query,busyChanged,finish,reviewCapture}:{
+  result:Extract<Result,{kind:'CaptureDraft'}>; request:ActionRequest; intake?:Intake; session:string;
+  query:string; busyChanged:(busy:boolean)=>void; finish:()=>void; reviewCapture:()=>void;
+}) {
+  const refs=result.attachmentRefs??[];
+  const [draft,setDraft]=useState(()=>restoreDraft(session,query,result.captureKind,result.editableText,refs));
+  const [error,setError]=useState('');
+  const [status,setStatus]=useState('');
+  const [editor,setEditor]=useState(false);
+  const [receipt,setReceipt]=useState<Saved|undefined>(draft.saved);
+  const lock=useRef(false),live=useRef(true);
+  const client=useQueryClient();
+  const {text,kind}=draft;
+  const isTask=kind==='task',busy=!!status,expired=request.expiredCapture();
+  const excluded=intake&&propose(intake.get().items,'capture').rejected[0]?.reason;
+  const needsEditor=isTask&&(refs.length>0||text.length>200||/\n|\bdue\s+(?:on\s+)?\S|\bby\s+\d{4}-\d\d-\d\d/i.test(text));
+  const valid=(!!text.trim()||(!isTask&&!!refs.length))&&text.length<=QUICK_CAPTURE_TEXT_LIMIT;
+  const current=()=>live.current&&session===recentSession();
+  useEffect(()=>{live.current=true;return ()=>{live.current=false;busyChanged(false);};},[busyChanged]);
+  function replace(value:Draft){
+    retainDraft(value);setDraft(value);setReceipt(undefined);setError('');
+  }
+  function edit(value:string,next=kind){
+    if(lock.current)return;
+    replace(freshDraft(session,query,next,value,refs));
+  }
+  function invalidate(){
+    for(const key of ['tasks','home','quick-captures','proposals','calendar'])void client.invalidateQueries({queryKey:[key]});
+  }
+  async function save(){
+    if(lock.current||!valid||needsEditor||excluded||!current())return;
+    if(!request.current()){setError('Review the draft before saving.');return;}
+    if(getMode()==='live'&&!navigator.onLine){setError('Not saved — try again');return;}
+    lock.current=true;busyChanged(true);setError('');setStatus('Saving…');
+    const attempt=sameRefs(draft,refs)?draft:freshDraft(session,query,kind,text,refs);
+    setDraft(attempt);
+    try{
+      const result=await saveDraft(attempt,intake,request.current,()=>{if(current())setStatus('Checking whether it saved…');});
+      if(current()){setReceipt(result);invalidate();}
+    }catch{if(current())setError('Not saved — try again');}
+    finally{lock.current=false;if(current()){setStatus('');busyChanged(false);}}
+  }
+  async function undo(){
+    if(!receipt||lock.current||!current())return;
+    lock.current=true;busyChanged(true);setStatus('Undoing…');setError('');
+    try{
+      const removed=await undoDraft(draft,receipt);
+      if(!current())return;
+      if(removed==='changed'){setError('This '+receipt.kind+' changed. Open it to review.');return;}
+      invalidate();replace(freshDraft(session,query,kind,text,refs));
+      if(removed==='cleanup')setError('Note removed. File cleanup is pending.');
+    }catch{if(current())setError('Could not undo. Open it to review.');}
+    finally{lock.current=false;if(current()){setStatus('');busyChanged(false);}}
+  }
+  function done(){
+    if(!current())return;
+    // A task takes no files. A note owns only the selection used for this receipt.
+    if(receipt?.kind==='note'&&intake?.current()){
+      for(const item of intake.get().items)if(draft.refs.includes(item.ref))intake.remove(item.ref);
+    }
+    clearDraft(draft);finish();
+  }
+  function savedElsewhere(value:Saved){
+    if(!current())return;
+    const savedText=value.kind==='task'?value.item.title:value.item.body;
+    const savedRefs=value.kind==='note'?value.item.attachments.map(file=>file.id):refs;
+    const saved=freshDraft(session,query,value.kind,savedText,savedRefs);
+    saved.saved=value;retainDraft(saved);setDraft(saved);setReceipt(value);setEditor(false);invalidate();
+  }
+  if(receipt)return <ActionFrame kind="Quick capture" title={receipt.kind==='task'?'Saved in Tasks':'Saved in Quick capture'} subtitle="Just now">
+    <p className="bar-verbatim">{receipt.kind==='task'?receipt.item.title:receipt.item.body}</p>
+    <p role="status">{status||error}</p>
+    <div className="bar-action-buttons">
+      <Button disabled={busy||!!error} onClick={()=>void undo()}>Undo</Button>
+      <Button disabled={busy} onClick={done}>Done</Button>
+    </div>
+  </ActionFrame>;
+  return <ActionFrame kind="Quick capture" title={isTask?'Task':'Note'} subtitle={isTask?'Tasks':'Quick capture'}>
+    <div role="group" aria-label="Save as" className="bar-action-buttons">
+      <Button disabled={busy} aria-pressed={!isTask} onClick={()=>edit(text,'note')}>Note</Button>
+      <Button disabled={busy} aria-pressed={isTask} onClick={()=>edit(text,'task')}>Task</Button>
+    </div>
+    <label className="v7-field-group">{isTask?'Task title':'Note text'}
+      <textarea className="v7-capture-field" rows={isTask?2:4} value={text} readOnly={busy}
+        onChange={event=>edit(event.target.value)}/>
+    </label>
+    {isTask&&refs.length>0&&<p>Tasks cannot hold files. Your selection stays here.</p>}
+    {excluded&&<p>{excluded}</p>}
+    {text.length>QUICK_CAPTURE_TEXT_LIMIT&&<p>Shorten the text before saving.</p>}
+    {expired&&!busy?<p role="status">Review the draft before saving.</p>:
+      (error||status)&&<p role="status">{status||error}</p>}
+    <div className="bar-action-buttons">
+      {expired?<Button disabled={busy} onClick={()=>{
+        if(current()&&request.expiredCapture()){setError('');reviewCapture();}
+      }}>Review draft</Button>:needsEditor||excluded?<Button disabled={busy} onClick={()=>{
+        if(!current())return;
+        if(request.current())setEditor(true);else setError('Review the draft before saving.');
+      }}>Open in editor</Button>:
+        <Button variant="primary" disabled={!valid||busy} onClick={()=>void save()}>{isTask?'Save task':'Save note'}</Button>}
+    </div>
+    {editor&&(isTask?<Suspense fallback={<p role="status">Opening task…</p>}>
+      <TaskEditor initialTitle={text} onDismiss={()=>setEditor(false)} onSaved={item=>savedElsewhere({kind:'task',item})}/>
+    </Suspense>:<LazyOverlay title="Quick capture" source={noteSource} onClose={()=>setEditor(false)}
+      bodyProps={{initialBody:text,draftId:intake?.draftId,onClose:()=>setEditor(false),onSaved:item=>savedElsewhere({kind:'note',item})}}/>)}
+  </ActionFrame>;
+}
