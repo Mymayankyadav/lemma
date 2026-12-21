@@ -41,6 +41,10 @@ export const FLAG_DEFAULTS = {
   habitGoals: false,
   /** N261: Money is Build work. Each capability needs its own release qualification. */
   money: false,
+  // OS-L98 · layout preferences are read only inside Money.
+  moneyWorkspace: false,
+  // OS-L101 · dated terms are independent of the workspace.
+  moneyTerms: false,
   moneySupplies: false,
   moneyInvest: false,
   moneyChat: false,
@@ -153,6 +157,8 @@ Object.assign(betaDefaults, {tutorWidgets:true});
 Object.assign(betaDefaults, {actionBar:true});
 // OS-L94
 Object.assign(betaDefaults, {fileIntake:true});
+Object.assign(betaDefaults, {moneyWorkspace: true});
+Object.assign(betaDefaults, {moneyTerms: true});
 
 export type FlagEnv = {
   /** Whether overrides may apply at all (false in production builds). */

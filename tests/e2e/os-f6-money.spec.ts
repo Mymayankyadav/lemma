@@ -5,7 +5,7 @@ import {demoMoneyStorage, entryPath, moneyScreenFixture, moneyScreenGroups, prop
 import {setBetaTesting} from './helpers/beta';
 
 type Mode = 'day' | 'night';
-const moneyFlags = 'v7Shell,v6Shell,money,moneySupplies,moneyInvest,moneyChat,moneyAdvanced,captureMenu';
+const moneyFlags = 'v7Shell,v6Shell,money,moneySupplies,moneyInvest,moneyChat,moneyAdvanced,captureMenu,-moneyWorkspace';
 const moneyPage = (page: Page) => page.locator('main.money-page:not([data-view="loading"])');
 type MoneyLook = boolean | 'inline-forecast';
 const moneyUrl = (path: string, enabled: MoneyLook = true) => {

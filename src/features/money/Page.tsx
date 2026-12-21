@@ -34,6 +34,8 @@ import { MoneyShareChoice } from './ShareChoice';
 import { Entries, EntryDetail, LogSpend, MoneyReview } from './Spend';
 import { ShoppingList, stockToUseFirst, Supplies, SupplyAdd, SupplyDetail } from './Supplies';
 import { moneyViewDate } from './format';
+import { Workspace } from './workspace/Workspace';
+import { inventoryLabel } from './workspace/widgets';
 import { AnswerOverview } from './AnswerOverview';
 import { MoneyReviewQueue, useMoneyReviewQueue } from './ReviewQueue';
 import { MoneySnackbarProvider } from './actions';
@@ -176,7 +178,9 @@ function V12MoneyFrame({ title, back, view, snapshot, search, menu, children }: 
   const { hidden, reveal, conceal } = useMoneyPrivacy();
   const home = view === 'overview';
   const canonical = home ? '/money' : view === 'decisions' ? '/money/decisions' : view === 'supplies' ? '/money/supplies' : pathname.replace(/\/$/, '');
-  const heading = v12MoneyHeading(canonical, view, snapshot);
+  const original = v12MoneyHeading(canonical, view, snapshot);
+  const heading = view === 'supplies' && original && isFlagOn('moneyWorkspace')
+    ? { ...original, title: inventoryLabel } : original;
   const items = Children.toArray(children).filter(item => !(isValidElement(item) && item.type === MoneyTabs));
   const hide = !home && (snapshot || view === 'share') ? <button type="button" className="v12-hide-amounts" aria-pressed={hidden}
     aria-label={hidden ? 'Show amounts' : 'Hide amounts'} onClick={hidden ? reveal : conceal}>
@@ -206,19 +210,23 @@ function MoneyRoute({ snapshot, path, entryState }: { snapshot: MoneySnapshot; p
   const [entrySearch, setEntrySearch] = useState(false);
   const invest = isFlagOn('moneyInvest'), supplies = isFlagOn('moneySupplies'), chat = isFlagOn('moneyChat');
   const execute = isFlagOn('moneyExecute') && isNative() && snapshot.mode === 'live';
+  // The workspace is drawn in the V12 frame only; with that look off, the original overview and names stay.
+  const workspace = isFlagOn('moneyWorkspace') && v12On();
+  const stockLabel = workspace ? inventoryLabel : 'Stock';
   const tabs = [{ to: '/money', label: 'Overview' }, { to: '/money/spend', label: 'Spend' },
     ...(invest ? [{ to: '/money/invest', label: 'Invest' }] : []),
     { to: '/money/decisions', label: 'Decisions' },
     // V12: Stock is a Money section of its own (spec section 7, Money's three kinds of screen).
-    ...(supplies && v12On() ? [{ to: '/money/supplies', label: 'Stock' }] : [])];
+    ...(supplies && v12On() ? [{ to: '/money/supplies', label: stockLabel }] : [])];
   const hub = (current: string) => <MoneyTabs label="Money" links={tabs} current={current}/>;
 
-  if (v8 && path === '/money/to-review') return <MoneyFrame title={reviewLabel()} view="review" back={v12On() ? "/money/spend" : "/money"} snapshot={snapshot}>{hub('/money/spend')}
+  if ((v8 || workspace) && path === '/money/to-review') return <MoneyFrame title={reviewLabel()} view="review" back={v12On() ? "/money/spend" : "/money"} snapshot={snapshot}>{hub('/money/spend')}
     <MoneyTabs label="Spend" links={v8SpendTabs()} current={path}/>
     <MoneyReviewQueue snapshot={snapshot} initialId={typeof state?.reviewId === 'string' ? state.reviewId : undefined}/>
   </MoneyFrame>;
 
   if (path === '/money/ask') return <MoneyFrame title="Ask Lemma" view="ask" back={backTo} snapshot={snapshot}><AskMoney snapshot={snapshot}/></MoneyFrame>;
+  if (workspace && path === '/money') return <Workspace snapshot={snapshot} reviewLabel={reviewLabel()} invest={invest} supplies={supplies}/>;
   if (path === '/money') return <MoneyFrame title="Money" view="overview" back="/" snapshot={snapshot}>{hub('/money')}
     <MoneyAsOf value={snapshot.asOf} saved={snapshot.mode === 'live' && !navigator.onLine}/>
     <DeviceIntakeCoverage live={snapshot.mode === 'live'}/>
@@ -266,8 +274,8 @@ function MoneyRoute({ snapshot, path, entryState }: { snapshot: MoneySnapshot; p
   if (supplies && (path === useFirstStock || supplyTabs.some(tab => tab.to === path))) {
     const manyUrgent = stockToUseFirst(snapshot.supplies, moneyViewDate(snapshot)).length > 1;
     const links = manyUrgent || v12On() ? [...supplyTabs, { to: useFirstStock, label: 'Use first' }] : supplyTabs;
-    return <MoneyFrame title="Stock" view="supplies" back={v12On() ? '/money' : '/money/decisions'} snapshot={snapshot}>{hub(v12On() ? '/money/supplies' : '/money/decisions')}
-      <MoneyTabs label="Stock" links={links} current={path}/>{v8 && v12On() ? <div className="money-stack"><MoneySection title="Use first"><Supplies snapshot={snapshot} useFirst combined/></MoneySection><MoneySection title="Shopping list"><ShoppingList snapshot={snapshot}/></MoneySection><MoneySection title="By area"><Supplies snapshot={snapshot} combined/></MoneySection></div> : path === '/money/supplies/list' ? <ShoppingList snapshot={snapshot}/> : <Supplies key={path} snapshot={snapshot} useFirst={path === useFirstStock}/>}
+    return <MoneyFrame title={stockLabel} view="supplies" back={v12On() ? '/money' : '/money/decisions'} snapshot={snapshot}>{hub(v12On() ? '/money/supplies' : '/money/decisions')}
+      <MoneyTabs label={stockLabel} links={links} current={path}/>{v8 && v12On() ? <div className="money-stack"><MoneySection title="Use first"><Supplies snapshot={snapshot} useFirst combined/></MoneySection><MoneySection title="Shopping list"><ShoppingList snapshot={snapshot}/></MoneySection><MoneySection title="By area"><Supplies snapshot={snapshot} combined/></MoneySection></div> : path === '/money/supplies/list' ? <ShoppingList snapshot={snapshot}/> : <Supplies key={path} snapshot={snapshot} useFirst={path === useFirstStock}/>}
     </MoneyFrame>;
   }
   if (supplies && path.startsWith('/money/supplies/')) return <MoneyFrame title="Supply" view="supply" back="/money/supplies" snapshot={snapshot}>

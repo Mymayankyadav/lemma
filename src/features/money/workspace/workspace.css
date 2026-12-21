@@ -1,0 +1,115 @@
+/* Keep both text scales and compact device settings above the touch minimum. */
+.mw-home {
+  --mw-hit: max(var(--v7-field), calc(2 * var(--v7-space-6)));
+  min-inline-size: 0;
+}
+.mw-home :is(a, button, .v12-slot) {
+  min-block-size: var(--mw-hit);
+  min-inline-size: var(--mw-hit);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mw-home .mw-link, .mw-home .mw-actions > *, .mw-home .mw-ask > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--v7-space-2);
+}
+.mw-home .mw-link { color: var(--v7-role-link-fg); justify-self: start; }
+.mw-home :is(.mw-ask, .mw-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v7-space-2);
+}
+.mw-home .mw-ask button {
+  flex: 1;
+  justify-content: start;
+  text-align: start;
+}
+.mw-home .mw-actions > * {
+  flex: 1 1 max-content;
+  padding: var(--v7-space-2) var(--v7-space-3);
+  border-radius: var(--v7-radius-2);
+  text-align: center;
+}
+.mw-home .mw-actions > :not(.v12-primary) {
+  background: var(--v7-role-surface-raised);
+  border: var(--v7-hairline) solid var(--v7-role-border-default);
+  color: var(--v7-role-text-primary);
+}
+.mw-home .mw-dock {
+  position: sticky;
+  inset-block-end: var(--v7-space-2);
+  padding-block: var(--v7-space-2);
+  background: var(--v7-role-surface-page);
+}
+.mw-home :is(.mw-grid, .mw-edits, .mw-preview) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--v7-space-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mw-home :is(.mw-widget, .mw-edits > li) {
+  display: grid;
+  align-content: start;
+  gap: var(--v7-space-2);
+  padding: var(--v7-space-4);
+  color: var(--v7-role-text-primary);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.mw-home :is(.mw-grid, .mw-edits, .mw-preview) h2 {
+  margin: 0;
+  font: 600 var(--v7-type-subhead)/normal var(--font-display);
+}
+.mw-home .mw-widget strong {
+  font: 600 var(--v7-type-headline)/normal var(--font-num);
+}
+.mw-home .mw-grid > :first-child {
+  padding: var(--v7-space-6);
+  grid-column: 1 / -1;
+}
+.mw-home .mw-grid > :first-child strong { font-size: var(--v7-type-title); }
+.mw-home .mw-widget > span:not(.mw-link) { color: var(--v7-role-text-secondary); }
+.mw-home .mw-edits button:disabled { color: var(--v7-role-text-secondary); border-style: dashed; }
+@media (min-width: 840px) {
+  .mw-home .mw-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.mw-explanation, .mw-allocation {
+  display: grid;
+  gap: var(--v7-space-3);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.mw-explanation .mw-total {
+  font: 600 var(--v7-type-title)/normal var(--font-num);
+}
+.mw-home .mw-line, .mw-home .mw-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v7-space-2);
+  justify-content: space-between;
+  color: var(--v7-role-text-primary);
+  border-block-end: var(--v7-hairline) solid var(--v7-role-border-subtle);
+}
+.mw-line strong, .mw-source, .mw-legend { font-family: var(--font-num); }
+.mw-line em { color: var(--v7-role-link-fg); }
+.mw-fact { color: var(--grade-good); }
+.mw-track {
+  display: flex;
+  block-size: var(--v7-space-3);
+  overflow: hidden;
+  border-radius: var(--v7-radius-2);
+}
+.mw-track > span { flex-basis: 0; background: var(--v7-role-action-bg); }
+.mw-track > :nth-child(3n+2) { background: var(--warn); }
+.mw-track > :nth-child(3n+3) { background: var(--grade-good); }
+.mw-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v7-space-2) var(--v7-space-4);
+  font-size: var(--v7-type-supporting);
+}
