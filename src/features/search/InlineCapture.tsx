@@ -13,9 +13,9 @@ import {clearDraft,freshDraft,restoreDraft,retainDraft,sameRefs,saveDraft,undoDr
 const TaskEditor=lazy(()=>import('../tasks/v7/TaskSheetV7'));
 const noteSource={read:()=>import('../../app/v7/QuickCaptureSheet')};
 
-export function InlineCapture({result,request,intake,session,query,busyChanged,finish}:{
+export function InlineCapture({result,request,intake,session,query,busyChanged,finish,reviewCapture}:{
   result:Extract<Result,{kind:'CaptureDraft'}>; request:ActionRequest; intake?:Intake; session:string;
-  query:string; busyChanged:(busy:boolean)=>void; finish:()=>void;
+  query:string; busyChanged:(busy:boolean)=>void; finish:()=>void; reviewCapture:()=>void;
 }) {
   const refs=result.attachmentRefs??[];
   const [draft,setDraft]=useState(()=>restoreDraft(session,query,result.captureKind,result.editableText,refs));
@@ -26,7 +26,7 @@ export function InlineCapture({result,request,intake,session,query,busyChanged,f
   const lock=useRef(false),live=useRef(true);
   const client=useQueryClient();
   const {text,kind}=draft;
-  const isTask=kind==='task',busy=!!status;
+  const isTask=kind==='task',busy=!!status,expired=request.expiredCapture();
   const excluded=intake&&propose(intake.get().items,'capture').rejected[0]?.reason;
   const needsEditor=isTask&&(refs.length>0||text.length>200||/\n|\bdue\s+(?:on\s+)?\S|\bby\s+\d{4}-\d\d-\d\d/i.test(text));
   const valid=(!!text.trim()||(!isTask&&!!refs.length))&&text.length<=QUICK_CAPTURE_TEXT_LIMIT;
@@ -43,7 +43,8 @@ export function InlineCapture({result,request,intake,session,query,busyChanged,f
     for(const key of ['tasks','home','quick-captures','proposals','calendar'])void client.invalidateQueries({queryKey:[key]});
   }
   async function save(){
-    if(lock.current||!valid||needsEditor||excluded||!request.current()||!current())return;
+    if(lock.current||!valid||needsEditor||excluded||!current())return;
+    if(!request.current()){setError('Review the draft before saving.');return;}
     if(getMode()==='live'&&!navigator.onLine){setError('Not saved — try again');return;}
     lock.current=true;busyChanged(true);setError('');setStatus('Saving…');
     const attempt=sameRefs(draft,refs)?draft:freshDraft(session,query,kind,text,refs);
@@ -101,9 +102,15 @@ export function InlineCapture({result,request,intake,session,query,busyChanged,f
     {isTask&&refs.length>0&&<p>Tasks cannot hold files. Your selection stays here.</p>}
     {excluded&&<p>{excluded}</p>}
     {text.length>QUICK_CAPTURE_TEXT_LIMIT&&<p>Shorten the text before saving.</p>}
-    {(error||status)&&<p role="status">{status||error}</p>}
+    {expired&&!busy?<p role="status">Review the draft before saving.</p>:
+      (error||status)&&<p role="status">{status||error}</p>}
     <div className="bar-action-buttons">
-      {needsEditor||excluded?<Button disabled={busy} onClick={()=>setEditor(true)}>Open in editor</Button>:
+      {expired?<Button disabled={busy} onClick={()=>{
+        if(current()&&request.expiredCapture()){setError('');reviewCapture();}
+      }}>Review draft</Button>:needsEditor||excluded?<Button disabled={busy} onClick={()=>{
+        if(!current())return;
+        if(request.current())setEditor(true);else setError('Review the draft before saving.');
+      }}>Open in editor</Button>:
         <Button variant="primary" disabled={!valid||busy} onClick={()=>void save()}>{isTask?'Save task':'Save note'}</Button>}
     </div>
     {editor&&(isTask?<Suspense fallback={<p role="status">Opening task…</p>}>

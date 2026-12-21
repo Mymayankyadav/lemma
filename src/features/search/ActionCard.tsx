@@ -19,6 +19,7 @@ type Read = {
 };
 export function useLocalAction({intent,session,paths,scope,attachmentRefs}:Read) {
   const revision = useRef(0);
+  const [review,setReview] = useState(0);
   const [proposal,setProposal] = useState<(Proposal & {intent: LocalIntent})|null>(null);
   useEffect(()=>{
     const number = ++revision.current;
@@ -39,8 +40,12 @@ export function useLocalAction({intent,session,paths,scope,attachmentRefs}:Read)
     }
     void read();
     return ()=>{live=false;};
-  },[intent,session,paths,scope,attachmentRefs]);
-  return proposal?.intent === intent && proposal.request.current() ? proposal : null;
+  },[intent,session,paths,scope,attachmentRefs,review]);
+  if (!proposal || proposal.intent !== intent) return null;
+  const reviewCapture = () => {
+    if (proposal.request.expiredCapture()) setReview(value=>value+1);
+  };
+  return proposal.request.current() || proposal.request.expiredCapture() ? {...proposal,reviewCapture} : null;
 }
 
 export function ActionFrame({kind,title,subtitle,host,children}:{

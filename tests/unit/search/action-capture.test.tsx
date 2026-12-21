@@ -25,7 +25,7 @@ async function show(text:string,kind:'note'|'task'='note',intake?:Intake) {
   if(result?.kind!=='CaptureDraft')throw Error('No capture');
   await act(async()=>root.render(<QueryClientProvider client={client}>
     <InlineCapture result={result} request={request} session={session} query={kind+' '+text}
-      intake={intake} busyChanged={busyChanged} finish={finish}/>
+      intake={intake} busyChanged={busyChanged} finish={finish} reviewCapture={vi.fn()}/>
   </QueryClientProvider>));
 }
 async function edit(value:string) {

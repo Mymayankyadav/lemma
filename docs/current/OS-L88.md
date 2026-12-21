@@ -20,3 +20,7 @@ A lost note response checks open captures before retrying. A task carries an ope
 Removing an oversized PDF or pasting a file could remount the nested editor and lose the new text. A task receipt could discard a file it never saved, and a note receipt could discard files selected later. Chromium reproduced all four failures on 281ac674. The editor now stays open across selection changes. A nested save returns the actual saved text and references. Undo restores that draft. Done removes only the files saved with the note and leaves excluded files in Search.
 
 After the correction 148 tests passed across 13 Vitest files, including the two OS-L94 selection regressions. TypeScript passed. The production preview built in 13.10 seconds. One Chromium worker passed all 17 affected cases in 2.2 minutes with no retries, including the four new cases in `tests/e2e/action-bar/editor.spec.ts` and the previous bar, capture and intake tests. The 413-test combined run above predates the OS-L74 and OS-L73 carries.
+
+### Expired actions
+
+An unfinished note or task stays editable when the five-minute action expires. A stale Save explains why it cannot write. Review draft resolves a fresh request for the same owner, scope and query with the current attachments. Saving still requires an explicit second action. The old action never regains authority. The two clock tests reproduced the silent refusal and lost editor, then passed with separate review and Save and with an account change before review.

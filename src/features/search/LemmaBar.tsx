@@ -334,7 +334,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
    {typed&&idle&&<Now navigate={navigateLocal}/>}
    {proposal&&(proposal.result.kind==='CaptureDraft'?<InlineCapture key={JSON.stringify([session,scope,query,fileDraft.draftId])}
     session={session} query={query} request={proposal.request} result={proposal.result} intake={intakeEnabled?fileDraft:undefined}
-    busyChanged={setBusy} finish={()=>{
+    busyChanged={setBusy} reviewCapture={proposal.reviewCapture} finish={()=>{
      updateQuery(captureOrigin.current);captureOrigin.current='';input.current?.focus();
     }}/>:<ActionCard key={proposal.request.invocationId} proposal={proposal} navigate={navigateLocal}/>)}
    {intakeEnabled&&<AttachmentRow draft={fileDraft} disabled={busy} locked={locked}

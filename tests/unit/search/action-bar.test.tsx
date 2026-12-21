@@ -125,3 +125,47 @@ it('shows only an active owner workflow in Now and uses the existing workflow ro
   await act(async()=>{run.click();});
   expect(f.pick.mock.calls[0][0].to).toBe('/life?section=workflows&task=demoTask000&run=current');
 });
+
+it('keeps an edited capture past expiry and requires review then a separate Save',async()=>{
+  const {createDemoQuickCaptureApi}=await import('../../../src/data/quick-captures/demo');
+  const {setQuickCaptureApiForTests}=await import('../../../src/data/quick-captures');
+  const api=createDemoQuickCaptureApi(),save=vi.spyOn(api,'save');
+  setQuickCaptureApiForTests(api);
+  const time=Date.now(),clock=vi.spyOn(Date,'now').mockReturnValue(time);
+  const button=(label:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===label)!;
+  try{
+    history.replaceState({},'','/?demo=1');
+    await render('note first');
+    const text=host.querySelector('textarea')!;
+    await act(async()=>{
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(text,'kept after five minutes');
+      text.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    clock.mockReturnValue(time+300001);
+    await act(async()=>button('Save note').click());
+    expect(save).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('Review the draft before saving.');
+    await render('note first');
+    expect(host.querySelector('textarea')?.value).toBe('kept after five minutes');
+    await act(async()=>button('Review draft').click());
+    expect(save).not.toHaveBeenCalled();
+    expect(host.querySelector('textarea')?.value).toBe('kept after five minutes');
+    await act(async()=>button('Save note').click());
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({body:'kept after five minutes'}));
+  }finally{clock.mockRestore();setQuickCaptureApiForTests(null);}
+});
+
+it('cannot review a stale capture after the owner changes',async()=>{
+  const time=Date.now(),clock=vi.spyOn(Date,'now').mockReturnValue(time);
+  try{
+    await render('note private draft');
+    clock.mockReturnValue(time+300001);
+    await render('note private draft');
+    const review=[...host.querySelectorAll('button')].find(b=>b.textContent==='Review draft')!;
+    expect(review).toBeTruthy();
+    await act(async()=>{publishAuth({id:'another-owner'});review.click();});
+    expect(host.textContent).not.toContain('Review draft');
+    expect(host.querySelector('textarea')).toBeNull();
+    expect(field().value).toBe('');
+  }finally{clock.mockRestore();}
+});
