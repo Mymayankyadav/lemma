@@ -1,4 +1,5 @@
 import type {PlanResource, PlanRevision, PlanTrigger} from '../../contracts'
+import {GoalChoice} from './GoalChoice'
 import {Count, Name, Ports, Select} from './Fields'
 import {resource, title, type Change} from './outline'
 
@@ -41,6 +42,7 @@ function Trigger({plan, change}: Props) {
     {(t.kind === 'goal' || t.kind === 'approved_event') &&
       <Select label="Trigger resource" options={plan.resources.filter(r => r.kind === t.kind).map(r => r.alias)}
         value={t.alias} set={alias => set({...t, alias})}/>}
+    {t.kind === 'goal' && <GoalChoice plan={plan} change={change}/>}
     {t.kind === 'goal' && <Select label="Transition" value={t.transition} options={['met','missed'] as const}
       set={transition => set({...t, transition})}/>}
     {t.kind !== 'manual' && <>

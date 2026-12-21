@@ -2,6 +2,7 @@ import {useEffect, useState, useSyncExternalStore, type ReactNode} from 'react'
 import {useSurfaceBeta} from '../../app/surfaceBeta'
 import type {PlanRevision} from '../../contracts'
 import {authGeneration, authOwner, onAccountChange} from '../../data/authBoundary'
+import {checkPlanSave} from '../../data/habits/workflowLinks'
 import {workflowStore, type SavedWorkflow} from '../../data/workflows'
 import {draftStore, type Draft} from '../../data/workflows/drafts'
 import {isFlagOn} from '../../flags'
@@ -99,6 +100,9 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
         say('Revision already exists. Edit the published version to fork a new draft.')
         return
       }
+      try { await checkPlanSave(selected,plan) }
+      catch (error) { say((error as Error).message); return }
+      if (!local.current()) return
       const revision = await store(selected).publish(plan)
       if (!local.current() || revision !== plan.revision) return
       list([{plan, enabled: false}, ...saved])
@@ -114,6 +118,8 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
     if (!chosen || !allowed(chosen) || !local.current() || busy) return
     pending(true)
     try {
+      if (!item.enabled) await checkPlanSave(selected,item.plan)
+      if (!local.current()) return
       const enabled = await store(selected).setEnabled(item.plan.plan_id, item.plan.revision, !item.enabled)
       if (!local.current()) return
       list(saved.map(row => row.plan.plan_id === item.plan.plan_id ?

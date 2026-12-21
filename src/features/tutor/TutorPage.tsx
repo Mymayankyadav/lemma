@@ -84,7 +84,7 @@ function SelectedTutor({slug, code, project, checkpoint}: {
   useSyncExternalStore(onAccountChange, authGeneration);
   const [params]=useSearchParams();
   const settings = useSettings();
-  const {query:exam}=useExamSnapshot(project.project.id,slug,isFlagOn('examMode'));
+  const {query:exam,owner:examOwner}=useExamSnapshot(project.project.id,slug,isFlagOn('examMode'));
   const detail = checkpoint.data;
   if (!detail || detail.view.code !== code) return <RouteMessage slug={slug}
     message={checkpoint.isError ? 'Could not load this checkpoint.' : 'Opening your checkpoint…'}
@@ -93,7 +93,9 @@ function SelectedTutor({slug, code, project, checkpoint}: {
   if (live && (!detail.authScope || detail.authScope.ownerId !== authOwner() ||
       detail.authScope.checkpointId !== detail.view.id || tutorOwnerDeleted(detail.authScope.ownerId)))
     return <RouteMessage slug={slug} message="Reopen this checkpoint with its signed-in account." retry={() => void checkpoint.refetch()}/>;
-  const page: TutorPageContext = {project, detail, activeExam:exam.data?.sittings.find(item=>item.status==='active'), client: settings.data?.preferredChat ?? 'claude'};
+  const page: TutorPageContext = {project, detail, activeExam:exam.data?.sittings.find(item=>item.status==='active'),
+    examStatusUnavailable:live && (!exam.isSuccess || exam.isFetching || examOwner!==authOwner()),
+    client: settings.data?.preferredChat ?? 'claude'};
   if (live && !isFlagOn('tutorThreads')) return <HandoffOnly page={page}/>;
   return <CheckpointTutor initialQuestion={params.get('question')?.trim().slice(0,2000)} page={page} connectorUrl={live ? settings.data?.connectorUrl : undefined}
     connectorLoading={live && settings.isPending} scope={{pathId: slug, checkpointId: detail.view.id, title: detail.view.title,

@@ -65,6 +65,8 @@ export const FLAG_DEFAULTS = {
   uiRepairV1: true,
   /** OS-L78: bounded custom calculations. Each source still needs its own grant. */
   customViews: false,
+  /** OS-L82: Checkpoint Tutor embeds also need customViews and a live placement grant. */
+  tutorWidgets: false,
   /** Manual copy/paste tutoring is a default-off, demo-only preview. */
   tutorManualDemo: false,
   /** Owner-requested tutor page. Live writes also require the server release capability. */
@@ -142,6 +144,7 @@ export type FlagName = keyof typeof FLAG_DEFAULTS;
 Object.assign(betaDefaults, {habitGoals:true});
 Object.assign(betaDefaults, {universalSearch:true});
 Object.assign(betaDefaults, {customViews:true});
+Object.assign(betaDefaults, {tutorWidgets:true});
 
 export type FlagEnv = {
   /** Whether overrides may apply at all (false in production builds). */

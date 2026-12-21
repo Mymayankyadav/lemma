@@ -1,0 +1,275 @@
+import {webcrypto} from 'node:crypto'
+import {readFileSync} from 'node:fs'
+import {act, type ReactNode} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {createMemoryRouter, RouterProvider} from 'react-router'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {v12HubSections} from '../../../src/app/v12/Navigation'
+import type {MeasureAccess, MeasureScope} from '../../../src/data/habits'
+import {GoalsPage, GoalsRoute} from '../../../src/features/habits/Goals'
+import {bindRule, currentDay, formatGoalValue, movePeriod, newGoalRule, parseTarget, resultWords} from '../../../src/features/habits/model'
+import {GoalProjection, type GoalServices} from '../../../src/features/habits/projection'
+import {GoalBook, type GoalBackend, type GoalMeta} from '../../../src/features/habits/store'
+import {nextRevision, period, type Revision, type Rule} from '../../../src/habits/rules'
+
+const now = Date.parse('2026-12-19T12:00:00Z')
+const details: GoalMeta = {name: 'Daily practice', today: false, archived: false}
+const original = window.location.href
+let host: HTMLDivElement, root: Root
+let dialogBefore: {showModal?: PropertyDescriptor; close?: PropertyDescriptor}
+function memory() {
+  const saved = new Map<string,string>()
+  return {saved, getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => { saved.set(key,value) }}
+}
+async function fixture(id = 'daily', zone = 'UTC', patch: Partial<Rule> = {}) {
+  return nextRevision(await bindRule({...newGoalRule(id,zone), ...patch}, now), [], now)
+}
+function account(initial: Revision[] = [], owner = 'fixture-owner', storage = memory()) {
+  let rows = initial, valid = true
+  const backend: GoalBackend = {owner, current: () => valid,
+    list: vi.fn(async () => [...rows]), append: vi.fn(async (rule, previous, edit) => {
+      const next = nextRevision(rule, previous, now, edit); rows = [...rows,next]; return next
+    })}
+  return {backend, book: new GoalBook(backend, storage), storage, invalidate: () => {valid = false}, setRows: (value: Revision[]) => {rows = value}}
+}
+function sources(initial = 1) {
+  let value = initial, version = 1, denied = false
+  const removes: ReturnType<typeof vi.fn>[] = [], scopes: MeasureScope[] = []
+  const services: GoalServices = {approve: vi.fn<GoalServices['approve']>(async (scope, expiresAt) => {
+    scopes.push(scope)
+    const remove = vi.fn(async () => {denied = true; return true}); removes.push(remove)
+    const access: MeasureAccess = {scope, expiresAt, remove, read: async () => denied || Date.now() >= expiresAt ? {coverage: 'denied'} :
+      {coverage: 'complete', unit: scope.unit, value, as_of: Date.now(), version: 'v'+version}}
+    denied = false; return {approved: true, access}
+  }), checkin: vi.fn(async (_alias, _day, present) => { value = present ? 1 : 0; version++; return true })}
+  return {services, removes, scopes}
+}
+async function show(element: ReactNode, entry = '/insights?section=goals') {
+  const router = createMemoryRouter([{path:'*',element}], {initialEntries:[entry]})
+  await act(async () => root.render(<RouterProvider router={router}/>))
+  return router
+}
+async function click(text: string, scope: ParentNode = host) {
+  const button = [...scope.querySelectorAll('button')].find(value => value.textContent?.trim() === text)
+  expect(button, `button ${text}`).toBeDefined()
+  await act(async () => button!.click())
+}
+beforeEach(() => {
+  dialogBefore = {showModal: Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype,'showModal'), close: Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype,'close')}
+  vi.spyOn(Date, 'now').mockReturnValue(now)
+  vi.stubGlobal('crypto', webcrypto)
+  Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true})
+  history.replaceState({}, '', '/?flags=habitGoals,customViews')
+  localStorage.clear()
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host)
+})
+afterEach(() => {
+  act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals()
+  for (const name of ['showModal','close'] as const) {
+    const before = dialogBefore[name]
+    if (before) Object.defineProperty(HTMLDialogElement.prototype,name,before)
+    else Reflect.deleteProperty(HTMLDialogElement.prototype,name)
+  }
+  history.replaceState({}, '', original)
+})
+
+describe('OS-L77 owner definitions and explicit drafts', () => {
+  it('creates two independent goals with different civil calendars and never persists observations', async () => {
+    const a = account()
+    const daily = await bindRule(newGoalRule('daily','Asia/Kolkata'),now)
+    const weekly = await bindRule({...newGoalRule('weekly','America/New_York'), cycle:{kind:'week',startsOn:1}},now)
+    await a.book.save(daily, details, 0)
+    await a.book.save(weekly, {...details,name:'Weekly practice',today:true}, 0)
+    const list = await a.book.list()
+    expect(list.items).toHaveLength(2)
+    expect(list.items[0].revisions[0].effectiveOn).toBe('2026-12-19')
+    expect(list.items[1].revisions[0].effectiveOn).toBe('2026-12-14')
+    expect(daily.bindings[0].alias).not.toBe(weekly.bindings[0].alias)
+    for (const saved of a.storage.saved.values()) for (const forbidden of ['"as_of"','"trace"','"grant"','"result"']) expect(saved).not.toContain(forbidden)
+  })
+
+  it('keeps an offline edit as a draft without changing the account rule or claiming success', async () => {
+    const first = await fixture(), a = account([first]); await a.book.list()
+    vi.mocked(a.backend.list).mockRejectedValue(new Error('Account unavailable'))
+    await expect(a.book.save({...first,rolloverHour:4}, {...details,name:'Offline edit'}, 1)).rejects.toThrow('Account unavailable')
+    const cached = await a.book.list()
+    expect(cached.cached).toBe(true); expect(cached.items[0].revisions).toEqual([first])
+    expect(cached.items[0].draft?.rule.rolloverHour).toBe(4)
+    expect(a.backend.append).not.toHaveBeenCalled()
+  })
+
+  it('refuses an edit against a newer revision and retains the draft for comparison', async () => {
+    const first = await fixture(), second = nextRevision({...first,rolloverHour:4}, [first], now)
+    const a = account([first,second]); await a.book.list()
+    await expect(a.book.save(first, details, 1)).rejects.toThrow('changed elsewhere')
+    expect(a.backend.append).not.toHaveBeenCalled()
+    expect((await a.book.list()).items[0].draft?.baseVersion).toBe(1)
+  })
+
+  it('isolates local metadata and rejects late replies after an owner change', async () => {
+    const first = await fixture(), shared = memory(), a = account([first],'alice',shared)
+    await a.book.list(); a.book.preferences(first.id, {...details,name:'Alice only'})
+    const b = account([], 'bob', shared)
+    expect((await b.book.list()).items).toEqual([])
+    let finish!: (rows: Revision[]) => void
+    vi.mocked(a.backend.list).mockImplementation(() => new Promise(resolve => {finish = resolve}))
+    const pending = a.book.list(); a.invalidate(); finish([first])
+    await expect(pending).rejects.toThrow('account changed')
+    expect(() => a.book.draft(first,details,1)).toThrow('account changed')
+  })
+
+  it('does not overwrite a draft created while the account list is loading', async () => {
+    const first = await fixture(), a = account([first]); await a.book.list()
+    let finish!: (rows: Revision[]) => void
+    vi.mocked(a.backend.list).mockImplementation(() => new Promise(resolve => {finish = resolve}))
+    const pending = a.book.list(); a.book.draft(first,{...details,name:'Concurrent draft'},1); finish([first])
+    expect((await pending).items[0].draft?.meta.name).toBe('Concurrent draft')
+  })
+
+  it('removes unused sources from an edited rule and binds the full remaining definition', async () => {
+    const first = newGoalRule('daily','UTC'), extra = {...first.bindings[0],alias:'unused',measure:'money.expense' as const}
+    const bound = await bindRule({...first,bindings:[...first.bindings,extra]},now)
+    expect(bound.bindings).toHaveLength(1)
+    expect((await bindRule({...bound,rolloverHour:4},now)).bindings[0].digest).not.toBe(bound.bindings[0].digest)
+  })
+
+  it('archives only after confirmed pause and keeps restoration paused with Today explicitly selected', async () => {
+    const first = await fixture(), a = account([first]); await a.book.list(); a.book.preferences(first.id,{...details,today:true})
+    vi.mocked(a.backend.append).mockRejectedValueOnce(new Error('No connection'))
+    await expect(a.book.save(first,{...details,archived:true},1,{kind:'pause'})).rejects.toThrow('No connection')
+    expect((await a.book.list()).items[0].meta.archived).toBe(false)
+    await a.book.save(first,{...details,archived:true,today:false},1,{kind:'pause'})
+    const paused = (await a.book.list()).items[0]
+    expect(paused.revisions.at(-1)?.paused).toBe(true); expect(paused.meta.today).toBe(false)
+    a.book.preferences(first.id,{...details,archived:false,today:false})
+    expect((await a.book.list()).items[0].revisions.at(-1)?.paused).toBe(true)
+  })
+})
+
+describe('OS-L77 evidence and source boundaries', () => {
+  it('formats exact units and navigates weeks in the goal calendar', async () => {
+    expect(parseTarget('199.99','minor_inr')).toBe(19999)
+    expect(formatGoalValue(19999,'minor_inr')).toBe('₹199.99')
+    expect(parseTarget('1.5','seconds')).toBe(90)
+    expect(formatGoalValue(90,'seconds')).toBe('1 min 30 sec')
+    expect(() => parseTarget('1.5','count')).toThrow('whole number')
+    const weekly = await fixture('week','America/New_York',{cycle:{kind:'week',startsOn:1}})
+    expect(movePeriod(weekly,'2026-12-19',-1)).toBe('2026-12-07')
+    expect(movePeriod(weekly,'2026-12-19',1)).toBe('2026-12-21')
+    expect(currentDay(weekly,now)).toBe('2026-12-19')
+  })
+
+  it('opens Unknown without a read, approves an exact period, and keeps an open limit provisional', async () => {
+    const first = await fixture(), alias = first.bindings[0].alias
+    const bounded = {...first,condition:{op:'count' as const,alias,unit:'count' as const,compare:'lte' as const,target:2}}
+    const fake = sources(1), projection = new GoalProjection([bounded],{},fake.services)
+    expect((await projection.refresh('2026-12-19',now)).status).toBe('unknown')
+    expect(fake.services.approve).not.toHaveBeenCalled()
+    await projection.allow(alias,'2026-12-19')
+    expect(fake.scopes[0]).toMatchObject({alias,binding:first.bindings[0].digest,start_on:'2026-12-19',end_on:'2026-12-20',purpose:'goal',placement:'goal',zone:'UTC'})
+    const open = await projection.refresh('2026-12-19',now)
+    expect(resultWords(open).label).toBe('Within so far')
+    expect(projection.evidence(open)[alias].value).toBe(1)
+    expect((await projection.refresh('2026-12-19',period(first,'2026-12-19').end)).status).toBe('met')
+    expect((await projection.refresh('2026-12-20',now)).status).toBe('unknown')
+    projection.close(); expect(fake.removes[0]).toHaveBeenCalledOnce()
+  })
+
+  it('hides withdrawn source evidence and does not replace missing data with zero', async () => {
+    const first = await fixture(), fake = sources(), p = new GoalProjection([first],{},fake.services), alias = first.bindings[0].alias
+    await p.allow(alias,'2026-12-19'); const before = await p.refresh('2026-12-19',now)
+    expect(Object.keys(p.evidence(before))).toEqual([alias])
+    await p.remove(alias)
+    const removed = await p.refresh('2026-12-19',now)
+    expect(removed.status).toBe('hidden'); expect(removed.trace).toBeUndefined(); expect(p.evidence(before)).toEqual({})
+    p.close()
+  })
+
+  it('recomputes a manual correction from a new approved source version', async () => {
+    const first = await fixture(), fake = sources(), p = new GoalProjection([first],{},fake.services), alias = first.bindings[0].alias
+    await p.allow(alias,'2026-12-19')
+    const end = period(first,'2026-12-19').end
+    expect((await p.refresh('2026-12-19',end)).status).toBe('met')
+    await p.checkin(alias,'2026-12-19',false)
+    const corrected = await p.refresh('2026-12-19',end)
+    expect(corrected.status).toBe('missed'); expect(corrected.versions[alias]).toBe('v2')
+    expect(fake.services.checkin).toHaveBeenCalledWith(alias,'2026-12-19',false); p.close()
+  })
+
+  it('revokes a late approval after close and excludes an expired grant from evidence', async () => {
+    const first = await fixture(), fake = sources(), alias = first.bindings[0].alias
+    let release!: (value: Awaited<ReturnType<GoalServices['approve']>>) => void
+    const approve = vi.fn(() => new Promise<Awaited<ReturnType<GoalServices['approve']>>>(resolve => {release = resolve}))
+    const p = new GoalProjection([first],{}, {...fake.services,approve})
+    const pending = p.allow(alias,'2026-12-19'); p.close()
+    const access = await fake.services.approve({measure_id:'manual.checkins',unit:'count',alias,start_on:'2026-12-19',end_on:'2026-12-20',zone:'UTC',window:'day',purpose:'goal',placement:'goal',binding:first.bindings[0].digest},now+1000,{})
+    release(access); await pending; expect(fake.removes[0]).toHaveBeenCalledOnce()
+    const current = new GoalProjection([first],{},sources().services)
+    await current.allow(alias,'2026-12-19'); const result = await current.refresh('2026-12-19',now)
+    vi.mocked(Date.now).mockReturnValue(now+15*60_000)
+    expect(current.evidence(result)).toEqual({}); expect((await current.refresh('2026-12-19')).status).toBe('hidden'); current.close()
+  })
+})
+
+describe('OS-L77 Progress UI', () => {
+  it('exposes a usable destination only with the flag, retaining the five existing hubs', async () => {
+    expect(v12HubSections('Progress').find(item => item.label==='Goals and habits')?.to).toBe('/insights?section=goals')
+    const showModal = vi.fn(function(this: HTMLDialogElement) { this.open = true })
+    Object.defineProperty(HTMLDialogElement.prototype,'showModal',{configurable:true,value:showModal})
+    Object.defineProperty(HTMLDialogElement.prototype,'close',{configurable:true,value:function(this: HTMLDialogElement) { this.open = false }})
+    await show(<GoalsRoute/>)
+    expect(document.body.textContent).toContain('Goals and habits')
+    expect(document.body.textContent).toContain('Sign in to create and manage your goals')
+    expect(showModal).toHaveBeenCalled()
+    history.replaceState({}, '', '/?flags=-habitGoals')
+    expect(v12HubSections('Progress').some(item => item.label==='Goals and habits')).toBe(false)
+  })
+
+  it('shows two calendars, source explanations, manual correction and a real accessible builder', async () => {
+    const daily = await fixture(), weekly = await fixture('weekly','Asia/Kolkata',{cycle:{kind:'week',startsOn:1}}), a=account([daily,weekly])
+    await a.book.list(); a.book.preferences('daily',details); a.book.preferences('weekly',{...details,name:'Weekly practice'})
+    const fake = sources()
+    await show(<GoalsPage book={a.book} services={fake.services}/>)
+    expect(host.textContent).toContain('Weekly'); expect(host.textContent).toContain('Asia/Kolkata')
+    await click('Daily practiceUnknown — open to review source accessDaily · UTC')
+    expect(host.textContent).toContain('Unknown'); expect(host.querySelector('[aria-label="Goal period"]')).not.toBeNull()
+    await click('Allow Manual check-in for this period')
+    expect(host.textContent).toContain('True — condition met'); expect(host.textContent).toContain('1 entry · source version v1')
+    expect(host.querySelector('a[href="#habit-checkins"]')).not.toBeNull()
+    await click('Remove Manual check-in access'); expect(host.textContent).toContain('Hidden')
+    expect(host.textContent).not.toContain('1 entry · source version v1')
+    await click('Back to goals'); await click('New goal')
+    expect(host.querySelector('form')).not.toBeNull()
+    expect([...host.querySelectorAll('label')].map(label=>label.textContent).join(' ')).toContain('Goal name')
+    await click('Add group'); expect(host.querySelectorAll('fieldset.habit-group').length).toBe(2)
+    expect(host.querySelector('button[type="submit"]')?.textContent).toBe('Save goal')
+  })
+
+  it('uses scalable theme tokens, visible focus and native labelled controls', () => {
+    const css = readFileSync('src/features/habits/goals.css','utf8')
+    expect(css).toContain('var(--ink)'); expect(css).toContain('var(--surface)')
+    expect(css).toContain('focus-visible'); expect(css).toContain('min-height:44px')
+    expect(css).toContain('flex-wrap:wrap'); expect(css).toContain('overflow-wrap:anywhere')
+    expect(css).not.toMatch(/(?:^|[;{])\s*(?:height|max-height)\s*:\s*\d+(?:\.\d+)?px/i)
+  })
+
+  it('purges displayed Money evidence when masking changes and revokes on feature rollback', async () => {
+    const seed = newGoalRule('spending','UTC'), alias=seed.bindings[0].alias
+    const first = await fixture('spending','UTC',{bindings:[{...seed.bindings[0],measure:'money.expense'}],condition:{op:'sum',alias,unit:'minor_inr',compare:'lt',target:20000}})
+    const a=account([first]); await a.book.list(); a.book.preferences(first.id,{...details,name:'Spending limit'})
+    let visible = true
+    const fake=sources(19999), grantHost={moneyVisible:()=>visible}
+    await show(<GoalsPage book={a.book} services={fake.services} host={grantHost}/>)
+    await click('Spending limitUnknown — open to review source accessDaily · UTC')
+    await click('Allow Spending for this period')
+    expect(host.textContent).toContain('Within so far'); expect(host.textContent).toContain('₹199.99')
+    visible=false
+    await show(<GoalsPage book={a.book} services={fake.services} host={grantHost}/>)
+    expect(host.textContent).toContain('Hidden'); expect(host.textContent).not.toContain('₹199.99')
+    history.replaceState({}, '', '/?flags=-habitGoals')
+    await show(<GoalsPage book={a.book} services={fake.services} host={grantHost}/>)
+    expect(host.textContent).toContain('Goals are turned off')
+    expect(fake.removes[0]).toHaveBeenCalledOnce()
+    expect(fake.services.approve).toHaveBeenCalledTimes(1)
+  })
+})
