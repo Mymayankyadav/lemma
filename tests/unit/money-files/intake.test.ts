@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {clearIntakes,getIntake,Intake,mountIntake,propose,rememberIntake,webInputs,byteLimit} from '../../../src/data/attachments/intake';
+import {clearIntakes,getIntake,Intake,intakeMounted,mountIntake,propose,rememberIntake,webInputs,byteLimit} from '../../../src/data/attachments/intake';
 import {attachDraft,draftFor} from '../../../src/features/search/attachmentSlot';
 
 const pdf = new File(['data'],'Text.pdf',{type:'application/pdf'});
@@ -120,13 +120,16 @@ it('keeps a shared selection until both the editor and its parent have unmounted
   const release=vi.fn();
   draft.add([{...webInputs([pdf])[0],release}]);
   rememberIntake(draft);
+  expect(intakeMounted(draft)).toBe(false);
   const parent=mountIntake(draft),editor=mountIntake(draft);
   editor();
+  expect(intakeMounted(draft)).toBe(true);
   await Promise.resolve();
   expect(getIntake(draft.draftId)).toBe(draft);
   expect(draft.current()).toBe(true);
   expect(release).not.toHaveBeenCalled();
   parent();
+  expect(intakeMounted(draft)).toBe(false);
   await Promise.resolve();
   expect(release).toHaveBeenCalledOnce();
   expect(draft.current()).toBe(false);

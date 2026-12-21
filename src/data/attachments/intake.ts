@@ -164,6 +164,9 @@ const retained = new WeakSet<Intake>();
 export function retainForBack(draft:Intake) {
   if(draft.current()) retained.add(draft);
 }
+export function intakeMounted(draft:Intake) {
+  return [...mounted].some(entry=>entry.draft===draft);
+}
 export function mountIntake(draft: Intake) {
   retained.delete(draft);
   const registration = {draft};
@@ -172,7 +175,7 @@ export function mountIntake(draft: Intake) {
     mounted.delete(registration);
     // A sheet can remount in the same render, including a development StrictMode replay.
     queueMicrotask(()=>{
-      if (![...mounted].some(entry=>entry.draft===draft) && !retained.has(draft) && waiting!==draft) forgetIntake(draft);
+      if (!intakeMounted(draft) && !retained.has(draft) && waiting!==draft) forgetIntake(draft);
     });
   };
 }

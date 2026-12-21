@@ -71,3 +71,7 @@ After the A49 binding clarification, 11 intake and Share tests passed, including
 ### Shared editor selection
 
 The Search sheet and its note editor can mount the same selection. Each now holds its own registration. Closing one leaves the other mounted, and the last close releases the files once. Only the receiving dialog handles a paste, even when the editor is busy. Two isolated tests first reproduced the premature release and the duplicate pasted file on 281ac674. Both passed after the correction.
+
+### Android share routing
+
+A share can arrive while its selection is already mounted. The native handoff stops requesting another Search overlay as soon as that selection has a mount. Each attempt checks the original owner session, file intake flag and waiting selection. The registration tests verify the parent still counts after an editor closes. OS-L86 handles waiting shares when the current Search cannot offer a destination. The legacy off routes and the native session contract are unchanged.
