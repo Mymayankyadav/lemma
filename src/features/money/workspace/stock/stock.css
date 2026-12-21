@@ -1,0 +1,23 @@
+.stock-forecast, .stock-summary { overflow-wrap: anywhere; }
+.stock-forecast .v7-card-title { font-family: var(--font-display); }
+.stock-summary .money-row-trailing, .stock-forecast .v7-meta { font-family: var(--font-num); }
+.stock-level .v7-meter { position: relative; }
+.stock-level .v7-meter::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: clamp(0%,var(--refill),calc(100% - var(--v7-hairline)));
+  border-inline-start: var(--v7-hairline) solid var(--v7-role-text-primary);
+}
+.stock-summary .money-actions { flex-wrap: wrap; }
+.stock-summary .v7-button-label { white-space: normal; }
+.stock-summary .money-row { flex-wrap: wrap; }
+.stock-summary .money-row-copy {
+  flex-basis: max-content;
+  overflow-wrap: break-word;
+}
+.stock-summary .money-row-trailing {
+  flex-basis: max-content;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}

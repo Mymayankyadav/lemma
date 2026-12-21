@@ -121,6 +121,12 @@ export function createLiveMoneyApi(): MoneyApi {
   return { mode: 'live',
     async snapshot() { return normalizeMoneySnapshot(await rpc('money_snapshot')); },
     async command(command: MoneyCommand) { return await rpc('money_command', { p: command }) as Awaited<ReturnType<MoneyApi['command']>>; },
+    async stockActivity(itemId, goals) {
+      return await rpc('money_stock_activity', { p_item: itemId, p_goals: goals }) as import('./stockActivity').StockActivity | null;
+    },
+    async recordStock(itemId, expected, operationId, command) {
+      return await rpc('money_stock_record', { p_item: itemId, p_expected: expected, p_operation: operationId, p_request: command }) === true;
+    },
     async supplyHistory(itemId) {
       return await rpc('money_supply_history', { p_item_id: itemId }) as SupplyObservation[];
     },
