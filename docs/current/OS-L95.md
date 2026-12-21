@@ -38,3 +38,20 @@ Playwright cases cover the two widths and themes, 200% text, Enter,
 offline state and the original upload sheet with the flag off. Browser
 execution belongs to CI. TalkBack is deferred to Mayank's beta testing.
 No financial figures or sample-only copy are added.
+
+### New path preview on 21 December
+
+All five browser cases timed out waiting for the file input inside
+the New path dialog in core-preview run 50721205304, job 156513805477,
+on `de4938f0`. The failure included the manual upload case with file
+intake off. The preview build disables both navigation shells and
+allows URL overrides. The fixture set only the file intake flag.
+That opened the legacy New project sheet, so the New path locator
+could never match.
+
+Both fixture URLs now select `v7Shell`. The enabled cases still pass
+the picked files into the Study review. The disabled case still
+uses the original sheet and its Sources to add list. All assertions,
+time limits, widths and themes are unchanged. Static route inspection
+and TypeScript diagnostics for this test passed. The corrected five
+browser cases await hosted verification.

@@ -65,3 +65,34 @@ The link and result-view tests attach a read-only view to a goal and a run, then
 All 385 Vitest cases passed across habits, workflows, widgets, Tutor, Progress, navigation, settings and flags. Live automatic dispatch and physical devices were outside the local fixture run.
 
 TypeScript, generated contracts, repository lint and whitespace checks passed.
+
+### Goal controls and workflow links
+
+The goal picker and workflow save check use the current effective rule from
+the v2 catalog. A queued target saved while paused can become selectable after
+an explicit resume. A plan still pins the exact goal digest and revision.
+The closing transition checks the final instant inside the period, its ordinary
+revision and any separate control version against the fresh catalog. A mismatch
+before reservation starts nothing. A stale reply after reservation retains that
+occurrence's replay protection.
+
+The initial combined local run passed 30 of 31 cases. One new fixture expected
+a deliberately stale reservation to start again. The corrected fixture uses
+two goal identities. Fresh evidence starts one occurrence and a repeat replays.
+A changed catalog rejects the stale result, a later attempt replays and no
+workflow starts. The first mismatched control still stops before catalog access.
+The one-worker workflow selector then passed all 13 cases. The correction
+changed the new fixture only. Original assertions and dispatch guards remain.
+
+### Saving a paused goal
+
+An explicit Pause can still disable a linked goal without loading the workflow
+catalog. A paused edit or confirmed backfill can change its bindings, so both
+must pass the same dependency check as a running goal. Resume also rechecks
+the current catalog. Previously saved revisions remain immutable.
+
+On the pre-fix source all three new cases reached an unexpected save through
+the real goal code and a simulated owner service. With the narrower exemption,
+all 16 cases in the one-worker link selector passed. Both cyclic changes stop
+before either write, an unrelated trigger can still start, and missing workflow
+access blocks editing and resuming while allowing an explicit Pause.

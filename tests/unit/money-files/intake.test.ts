@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {clearIntakes,getIntake,Intake,propose,rememberIntake,webInputs,byteLimit} from '../../../src/data/attachments/intake';
+import {clearIntakes,getIntake,Intake,intakeMounted,mountIntake,propose,rememberIntake,webInputs,byteLimit} from '../../../src/data/attachments/intake';
 import {attachDraft,draftFor} from '../../../src/features/search/attachmentSlot';
 
 const pdf = new File(['data'],'Text.pdf',{type:'application/pdf'});
@@ -112,5 +112,103 @@ it('mounts the existing picker and chooser, keeps two image choices equal, and r
     expect(navigate).not.toHaveBeenCalled();
   } finally {
     await act(async()=>root.unmount());host.remove();history.replaceState({},'','/');
+  }
+});
+
+it('keeps a shared selection until both the editor and its parent have unmounted',async()=>{
+  const draft=getIntake();
+  const release=vi.fn();
+  draft.add([{...webInputs([pdf])[0],release}]);
+  rememberIntake(draft);
+  expect(intakeMounted(draft)).toBe(false);
+  const parent=mountIntake(draft),editor=mountIntake(draft);
+  editor();
+  expect(intakeMounted(draft)).toBe(true);
+  await Promise.resolve();
+  expect(getIntake(draft.draftId)).toBe(draft);
+  expect(draft.current()).toBe(true);
+  expect(release).not.toHaveBeenCalled();
+  parent();
+  expect(intakeMounted(draft)).toBe(false);
+  await Promise.resolve();
+  expect(release).toHaveBeenCalledOnce();
+  expect(draft.current()).toBe(false);
+});
+
+it('routes one file paste only to the nested editor and honors its busy state',async()=>{
+  const {act,createElement}=await import('react');
+  const {createRoot}=await import('react-dom/client');
+  const {AttachmentRow}=await import('../../../src/features/attachments/AttachmentRow');
+  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+  const host=document.createElement('div');
+  document.body.append(host);
+  const root=createRoot(host),draft=getIntake();
+  function mount(disabled:boolean){
+    root.render(createElement('dialog',{open:true},createElement(AttachmentRow,{draft}),
+      createElement('dialog',{open:true},createElement('textarea'),createElement(AttachmentRow,{draft,disabled}))));
+  }
+  function paste(){
+    const event=new Event('paste',{bubbles:true,cancelable:true});
+    Object.defineProperty(event,'clipboardData',{value:{files:[pdf]}});
+    host.querySelector('textarea')!.dispatchEvent(event);
+  }
+  try{
+    await act(async()=>mount(false));
+    await act(async()=>paste());
+    expect(draft.get().items.map(item=>item.displayName)).toEqual(['Text.pdf']);
+    await act(async()=>mount(true));
+    await act(async()=>paste());
+    expect(draft.get().items.map(item=>item.displayName)).toEqual(['Text.pdf']);
+  }finally{
+    await act(async()=>root.unmount());
+    host.remove();
+  }
+});
+
+it('keeps Quick Capture photo previews local and releases them with the selected file',async()=>{
+  const {act,createElement}=await import('react');
+  const {createRoot}=await import('react-dom/client');
+  const {AttachmentRow}=await import('../../../src/features/attachments/AttachmentRow');
+  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+  const host=document.createElement('div');
+  document.body.append(host);
+  const root=createRoot(host),draft=getIntake();
+  rememberIntake(draft);
+  const nativeRead=vi.fn(async()=>img), release=vi.fn();
+  const create=vi.fn(()=> 'blob:board-photo'),revoke=vi.fn();
+  vi.stubGlobal('URL',class extends URL {
+    static createObjectURL=create;
+    static revokeObjectURL=revoke;
+  });
+  const board=new File(['photo'],'board.png',{type:'image/png'});
+  try {
+    draft.add([...webInputs([board]),{source:'picker',displayName:'native.png',declaredType:'image/png',
+      size:img.size,read:nativeRead,release}]);
+    await act(async()=>root.render(createElement(AttachmentRow,{draft})));
+    expect(host.querySelector('ul[aria-label="Attached files"]')).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
+    await act(async()=>root.render(createElement(AttachmentRow,{draft,quickCapture:true})));
+    const list=host.querySelector('ul[aria-label="Attached"]')!;
+    expect(list.textContent).toContain('board.png');
+    expect(list.querySelectorAll('img')).toHaveLength(1);
+    expect(create).toHaveBeenCalledExactlyOnceWith(board);
+    expect(draft.get().items[0]).not.toHaveProperty('localPhoto');
+    expect(JSON.stringify(draft.get())).not.toContain('blob:');
+    const ref=draft.get().items[0].ref;
+    await act(async()=>draft.add(webInputs([pdf]),ref));
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:board-photo');
+    expect(draft.createPhotoPreview(ref)).toBeUndefined();
+    expect(list.querySelector('img')).toBeNull();
+    await act(async()=>draft.add(webInputs([board])));
+    expect(create).toHaveBeenCalledTimes(2);
+    await act(async()=>{window.dispatchEvent(new Event('lemma:locked'));});
+    expect(revoke).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('img')).toBeNull();
+    expect(nativeRead).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledExactlyOnceWith(false);
+  } finally {
+    await act(async()=>root.unmount());
+    vi.unstubAllGlobals();
+    host.remove();
   }
 });

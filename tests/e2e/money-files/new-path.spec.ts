@@ -4,7 +4,7 @@ for (const [width,height] of [[390,844],[1180,820]]) {
   for (const theme of ['graph','graph-night']) {
     test('Study keeps ordered sources and one path · '+theme+' · '+width, async ({page,context}) => {
       await page.setViewportSize({width,height});
-      await page.goto('./?demo=1&theme='+theme+'&flags=fileIntake#/projects/new');
+      await page.goto('./?demo=1&theme='+theme+'&flags=v7Shell,fileIntake#/projects/new');
       const sheet = page.getByRole('dialog',{name:'New path'});
       await sheet.locator('input[type=file]').setInputFiles([
         {name:'Study_algebra.md',mimeType:'text/markdown',buffer:Buffer.from('# Groups')},
@@ -44,7 +44,7 @@ for (const [width,height] of [[390,844],[1180,820]]) {
 }
 
 test('Study keeps the existing manual upload path with file intake off', async ({page}) => {
-  await page.goto('./?demo=1&flags=-fileIntake#/projects/new');
+  await page.goto('./?demo=1&flags=v7Shell,-fileIntake#/projects/new');
   const sheet = page.getByRole('dialog',{name:'New path'});
   await sheet.locator('input[type=file]').setInputFiles({name:'Study.md',mimeType:'text/markdown',buffer:Buffer.from('Proof')});
   await expect(sheet.getByRole('textbox',{name:'Name',exact:true})).toBeVisible();

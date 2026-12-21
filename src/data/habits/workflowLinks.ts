@@ -34,10 +34,10 @@ export async function ownerCatalog(): Promise<OwnerCatalog> {
   const {owner,current} = linkAccess()
   const session = await getMoneyOwnerSession()
   if (!current() || session.owner !== owner || !session.sessionId) throw Error('Sign in to check linked goals.')
-  const {data,error} = await session.client.from('habit_goal_revisions').select('definition').order('version',{ascending:true})
+  const {data,error} = await session.client.rpc('habit_read_goals_v2',{p_id:null})
   session.assertCurrent()
   if (error || !current() || !Array.isArray(data)) throw Error('Refresh the goal list.')
-  const goals = data.map(row => revision(row.definition))
+  const goals = data.map((row: {definition: Revision}) => revision(row.definition))
   const result = await workflowOptions()
   session.assertCurrent()
   if (!current()) throw Error('Account changed.')
@@ -45,7 +45,8 @@ export async function ownerCatalog(): Promise<OwnerCatalog> {
 }
 
 export async function checkGoalSave(next: Revision) {
-  if (next.paused || !next.bindings.some(b => b.measure === 'run.summary')) return
+  // Pause reuses the active bindings. A paused edit or backfill can introduce a new dependency.
+  if (next.control?.kind === 'pause' || !next.bindings.some(b => b.measure === 'run.summary')) return
   assertAcyclic(await ownerCatalog(),next)
 }
 export async function checkPlanSave(task: string, plan: PlanRevision) {

@@ -2,12 +2,13 @@ import {webcrypto} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {act, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {createMemoryRouter, RouterProvider} from 'react-router'
+import {createHashRouter, createMemoryRouter, RouterProvider} from 'react-router'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {v12HubSections} from '../../../src/app/v12/Navigation'
 import type {MeasureAccess, MeasureScope} from '../../../src/data/habits'
-import {GoalsPage, GoalsRoute} from '../../../src/features/habits/Goals'
-import {bindRule, currentDay, formatGoalValue, movePeriod, newGoalRule, parseTarget, resultWords} from '../../../src/features/habits/model'
+import {GoalsPage, GoalsRoute, HabitToday} from '../../../src/features/habits/Goals'
+import * as model from '../../../src/features/habits/model'
+import {activeRevision, bindRule, currentDay, editableRule, formatGoalValue, movePeriod, newGoalRule, parseTarget, resultWords} from '../../../src/features/habits/model'
 import {GoalProjection, type GoalServices} from '../../../src/features/habits/projection'
 import {GoalBook, type GoalBackend, type GoalMeta} from '../../../src/features/habits/store'
 import {nextRevision, period, type Revision, type Rule} from '../../../src/habits/rules'
@@ -104,6 +105,24 @@ describe('OS-L77 owner definitions and explicit drafts', () => {
     await expect(a.book.save(first, details, 1)).rejects.toThrow('changed elsewhere')
     expect(a.backend.append).not.toHaveBeenCalled()
     expect((await a.book.list()).items[0].draft?.baseVersion).toBe(1)
+  })
+
+  it('round trips controls beside legacy definitions without dropping a draft or overriding a queued rule', async () => {
+    const first = await fixture(), queued = nextRevision({...first,rolloverHour:4},[first],now)
+    const a = account([first,queued])
+    await a.book.list()
+    a.book.draft(queued,{...details,name:'Unsaved draft'},2)
+    await a.book.save(first,details,2,{kind:'pause'})
+    const raw = JSON.parse(a.storage.getItem('lemma.habit-goals.v1.fixture-owner')!)
+    expect(raw.definitions.map((d: Revision) => Object.keys(d).length)).toEqual([12,12,12])
+    expect(raw.controls).toEqual({'daily:3':{kind:'pause',sourceVersion:1}})
+    vi.mocked(a.backend.list).mockRejectedValueOnce(Error('Offline'))
+    const local = await a.book.list(), item = local.items[0]
+    expect(local.cached).toBe(true)
+    expect(item.meta).toEqual(details)
+    expect(item.draft).toMatchObject({baseVersion:2,meta:{name:'Unsaved draft'}})
+    expect(activeRevision(item.revisions,'2026-12-20')).toMatchObject({version:2,rolloverHour:4,paused:true})
+    expect(editableRule(item.revisions)).toMatchObject({rolloverHour:4,paused:true})
   })
 
   it('isolates local metadata and rejects late replies after an owner change', async () => {
@@ -211,6 +230,97 @@ describe('OS-L77 evidence and source boundaries', () => {
   })
 })
 
+describe('OS-L77 builder and correction regressions', () => {
+  it('saves the displayed weekly target in both draft and account after a same-unit activity change', async () => {
+    const a = account(), drafted = vi.spyOn(a.book, 'draft')
+    await show(<GoalsPage book={a.book}/>)
+    await click('New goal')
+    const form = host.querySelector('form')!
+    const input = (field: HTMLInputElement, value: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value)
+      field.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    const choose = (value: string) => act(() => {
+      const field = form.querySelector<HTMLOptionElement>(`option[value="${value}"]`)!.closest('select')!
+      field.value = value
+      field.dispatchEvent(new Event('change', {bubbles: true}))
+    })
+    await input(form.querySelector<HTMLInputElement>('input[maxlength="80"]')!, 'Weekly study')
+    await choose('week')
+    await input(form.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!, '5')
+    await choose('study.completed')
+    expect(form.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.value).toBe('5')
+    await click('Save draft on device')
+    await act(async () => { await vi.waitFor(() => expect(drafted).toHaveBeenCalledOnce()) })
+    const draft = (await a.book.list()).items[0].draft!.rule
+    await click('Save goal')
+    await act(async () => { await vi.waitFor(() => expect(a.backend.append).toHaveBeenCalledOnce()) })
+    const saved = (await a.book.list()).items[0].revisions[0]
+    for (const rule of [draft, saved]) {
+      expect(rule.cycle.kind).toBe('week')
+      expect(rule.bindings[0].measure).toBe('study.completed')
+      expect(rule.condition).toMatchObject({children: [{target: 5}]})
+    }
+  })
+
+  it.each(['2.5', ''])('keeps a prior draft when the displayed count is invalid (%j)', async value => {
+    const a = account(), drafted = vi.spyOn(a.book, 'draft')
+    await show(<GoalsPage book={a.book}/>)
+    await click('New goal')
+    const form = host.querySelector('form')!
+    const target = form.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!
+    const input = (field: HTMLInputElement, text: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text)
+      field.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    await input(form.querySelector<HTMLInputElement>('input[maxlength="80"]')!, 'Daily practice')
+    await input(target, '3')
+    await click('Save draft on device')
+    await act(async () => { await vi.waitFor(() => expect(drafted).toHaveBeenCalledOnce()) })
+    const before = (await a.book.list()).items[0].draft
+    expect(before?.rule.condition).toMatchObject({children: [{target: 3}]})
+    expect(host.textContent).toContain('Draft saved on this device.')
+    await input(target, '5')
+    await input(target, value)
+    expect(target.validity.valid).toBe(false)
+    // If an invalid click started a real asynchronous binding, let it settle before checking storage.
+    const bound = vi.spyOn(model, 'bindRule')
+    await click('Save draft on device')
+    await act(async () => { await Promise.all(bound.mock.results.map(result => result.value)) })
+    expect.soft((await a.book.list()).items[0].draft).toEqual(before)
+    expect.soft(drafted).toHaveBeenCalledOnce()
+    expect.soft(host.textContent).not.toContain('Draft saved on this device.')
+    expect(target.value).toBe(value)
+    expect(a.backend.append).not.toHaveBeenCalled()
+  })
+
+  it('focuses the manual entry date without replacing the hash route or closing the selected goal', async () => {
+    const first = await fixture(), a = account([first])
+    await a.book.list()
+    a.book.preferences(first.id, details)
+    const route = '#/insights?section=goals'
+    history.replaceState({}, '', '/?flags=habitGoals' + route)
+    const router = createHashRouter([
+      {path: '/insights', element: <GoalsPage book={a.book} services={sources().services}/>},
+      {path: '*', element: <p>Unknown route</p>},
+    ])
+    try {
+      await act(async () => root.render(<RouterProvider router={router}/>))
+      await click('Daily practiceUnknown — open to review source accessDaily · UTC')
+      const link = host.querySelector<HTMLAnchorElement>('a[href="#habit-checkins"]')!
+      const date = host.querySelector<HTMLInputElement>('#habit-checkins input[type="date"]')!
+      link.focus()
+      await act(async () => {
+        link.click()
+        await new Promise(resolve => setTimeout(resolve, 0))
+      })
+      expect(location.hash).toBe(route)
+      expect(document.activeElement).toBe(date)
+      expect(host.querySelector('section[aria-label="Daily practice"]')).not.toBeNull()
+    } finally { router.dispose() }
+  })
+})
+
 describe('OS-L77 Progress UI', () => {
   it('exposes a usable destination only with the flag, retaining the five existing hubs', async () => {
     expect(v12HubSections('Progress').find(item => item.label==='Goals and habits')?.to).toBe('/insights?section=goals')
@@ -223,6 +333,62 @@ describe('OS-L77 Progress UI', () => {
     expect(showModal).toHaveBeenCalled()
     history.replaceState({}, '', '/?flags=-habitGoals')
     expect(v12HubSections('Progress').some(item => item.label==='Goals and habits')).toBe(false)
+  })
+
+  it('shows the goals selected for Today from this device without an account read', async () => {
+    const first = await fixture(), second = await fixture('weekly'), third = await fixture('evening'), a = account([first,second,third])
+    expect(a.book.saved().items).toEqual([])
+    await a.book.list()
+    a.book.preferences(first.id,{...details,today:true})
+    a.book.preferences(second.id,{...details,name:'Weekly practice',today:true,archived:true})
+    a.book.preferences(third.id,{...details,name:'Evening walk',today:true})
+    vi.mocked(a.backend.list).mockClear()
+    await show(<HabitToday book={a.book}/>, '/')
+    const row = () => host.querySelector('[aria-label="Selected goals"]')
+    expect(row()?.textContent).toContain('Daily practice'); expect(row()?.textContent).toContain('Evening walk')
+    expect(row()?.textContent).not.toContain('Weekly practice')
+    await click('Hide Daily practice from Today')
+    expect(row()?.textContent).toContain('Evening walk'); expect(row()?.textContent).not.toContain('Daily practice')
+    expect(a.book.saved().items.find(item => item.id === first.id)?.meta.today).toBe(false)
+    // A changed account clears the row that is still on screen instead of showing the previous owner's selection.
+    a.invalidate()
+    await act(async () => { window.dispatchEvent(new Event('lemma:habit-goals-changed')) })
+    expect(row()).toBeNull()
+    expect(a.backend.list).not.toHaveBeenCalled()
+  })
+
+  it('opens and approves the actual current calendar before a westbound edit takes effect', async () => {
+    const first = await fixture('daily','Asia/Kolkata')
+    const queued = nextRevision({...first,zone:'America/Los_Angeles'},[first],now)
+    vi.mocked(Date.now).mockReturnValue(Date.parse('2026-12-20T06:00:00Z'))
+    const a = account([first,queued]), fake = sources()
+    await a.book.list(); a.book.preferences(first.id,details)
+    await show(<GoalsPage book={a.book} services={fake.services}/>)
+    await click('Daily practiceUnknown — open to review source accessDaily · Asia/Kolkata')
+    expect(host.textContent).toContain('rule version 1')
+    await click('Allow Manual check-in for this period')
+    expect(fake.scopes[0]).toMatchObject({zone:'Asia/Kolkata',start_on:'2026-12-20'})
+    await click('Next period')
+    expect(host.textContent).toContain('America/Los_Angeles')
+    expect(host.textContent).toContain('rule version 2')
+  })
+
+  it('shows a queued target and its separate resume version, then edits that target', async () => {
+    const first = await fixture(), paused = nextRevision(first,[first],now,{kind:'pause'})
+    const queued = nextRevision({...paused,condition:{op:'count',alias:first.bindings[0].alias,
+      unit:'count',compare:'gte',target:2}},[first,paused],now)
+    const resumed = nextRevision(paused,[first,paused,queued],now,{kind:'resume'})
+    const a = account([first,paused,queued,resumed])
+    vi.mocked(Date.now).mockReturnValue(now+86_400_000)
+    await a.book.list(); a.book.preferences(first.id,details)
+    await show(<GoalsPage book={a.book} services={sources().services}/>)
+    await click('Daily practiceUnknown — open to review source accessDaily · UTC')
+    expect(host.textContent).toContain('rule version 3 · resumed by version 4')
+    await click('Edit goal')
+    expect(host.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.value).toBe('2')
+    await click('Save draft on device')
+    await vi.waitFor(() => expect(host.textContent).toContain('Draft saved on this device.'))
+    expect((await a.book.list()).items[0].draft).toMatchObject({baseVersion:4,rule:{paused:false,condition:{target:2}}})
   })
 
   it('shows two calendars, source explanations, manual correction and a real accessible builder', async () => {

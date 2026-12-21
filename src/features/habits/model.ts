@@ -1,7 +1,7 @@
 import type {HabitMeasureUnit} from '../../contracts'
 import {measures, type GoalMeasureId, type MeasureScope} from '../../data/habits/registry'
 import type {GoalResult, Trace} from '../../habits/evaluate'
-import {nextRevision, period, type Binding, type Condition, type Revision, type Rule} from '../../habits/rules'
+import {nextRevision, period, resolveGoal, type Binding, type Condition, type Revision, type Rule} from '../../habits/rules'
 import {addDays, studyDay} from '../../lib/calendar'
 
 export const sourceNames: Record<GoalMeasureId, string> = {
@@ -61,8 +61,14 @@ export async function bindRule(rule: Rule, now = Date.now()): Promise<Rule> {
   nextRevision(bound, [], now) // Validate the same closed contract the account stores.
   return bound
 }
-export function activeRevision(revisions: readonly Revision[], anchor: string): Revision | undefined {
-  return [...revisions].reverse().find(rule => rule.effectiveOn <= anchor)
+export function activeRevision(revisions: readonly Revision[], anchor: string | number = Date.now()): Revision | undefined {
+  return resolveGoal(revisions, anchor)?.rule
+}
+/** Edit the latest saved target, even when the newest snapshot only paused an older target. */
+export function editableRule(revisions: readonly Revision[]): Rule | undefined {
+  const latest = [...revisions].reverse().find(rule => !rule.control)
+  if (!latest) return undefined
+  return {...ruleOnly(latest), paused: activeRevision(revisions)?.paused ?? latest.paused}
 }
 export function currentDay(rule: Rule, now = Date.now()): string { return studyDay(now, rule.zone, rule.rolloverHour) }
 export function movePeriod(rule: Rule, anchor: string, direction: -1 | 1): string {

@@ -67,3 +67,32 @@ Use the named export registerFileDestination from src/features/attachments/Attac
 The draft type is Intake from src/data/attachments/intake.ts. The destination owns openSourceReview in this example, and the remaining destinations resolve with their own IDs. Registration confers no read or write permission. The host validates the current grants separately and starts work only after the named action.
 
 After the A49 binding clarification, 11 intake and Share tests passed, including the unbound demo picker case.
+
+### Shared editor selection
+
+The Search sheet and its note editor can mount the same selection. Each now holds its own registration. Closing one leaves the other mounted, and the last close releases the files once. Only the receiving dialog handles a paste, even when the editor is busy. Two isolated tests first reproduced the premature release and the duplicate pasted file on 281ac674. Both passed after the correction.
+
+### Android share routing
+
+A share can arrive while its selection is already mounted. The native handoff stops requesting another Search overlay as soon as that selection has a mount. Each attempt checks the original owner session, file intake flag and waiting selection. The registration tests verify the parent still counts after an editor closes. OS-L86 handles waiting shares when the current Search cannot offer a destination. The legacy off routes and the native session contract are unchanged.
+
+### Quick Capture photo preview
+
+In [Chromium job 156554292812](https://github.com/Mymayankyadav/lemma/actions/runs/50732027801/job/156554292812)
+at `70cd5439`, the original Quick Capture test could not find `board.png`
+in the list named “Attached”. With beta file intake enabled, choosing a
+photo populated the shared selection and bypassed the old list and its
+thumbnail.
+
+Quick Capture now shows the existing “Attached” list name and a thumbnail
+for a supported local image in that same selection. The destination chooser
+keeps “Attached files”. The preview uses an already selected web file and
+never asks the native picker to read a reference. Files and object URLs
+stay out of selection snapshots. Replacing a photo or closing the row
+releases its preview. Locking or switching owners clears the selection.
+
+The original browser test and its timeout are unchanged. On the corrected
+source, `node_modules/.bin/vitest run --maxWorkers=1 tests/unit/money-files/intake.test.ts tests/unit/platform/file-intake.test.ts`
+passed all 14 cases locally. This includes the visible name, one local
+thumbnail alongside an unread native reference, replacement and lock
+cleanup. A separate combined browser check is still required.

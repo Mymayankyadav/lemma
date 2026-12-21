@@ -192,10 +192,20 @@ export function createDemoTaskApi(): TaskApi {
     async getTask(id) {
       return clone(current().tasks.find(task => task.id === id) ?? null);
     },
+    async createdTask(operationId) {
+      return clone(current().tasks.find(row=>row.id===operationId)??null);
+    },
     async createTask(input: NewTask) {
+      if(input.operationId){
+        const first=current().tasks.find(row=>row.id===input.operationId);
+        if(first) {
+          if(first.title!==input.title.trim())return fail('conflict','A different task already exists.');
+          return receipt(first);
+        }
+      }
       const now = new Date().toISOString();
       const task: TaskRecord = {
-        id: newId(), title: validTitle(input.title), body: input.body ?? '',
+        id: input.operationId??newId(), title: validTitle(input.title), body: input.body ?? '',
         priority: input.priority ?? 'normal', due: due(input.due ?? {kind:'none'}),
         estimateMinutes: validEstimate(input.estimateMinutes ?? null),
         position: validPosition(input.position ?? 0), status:'backlog', completedAt:null,

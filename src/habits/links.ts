@@ -1,6 +1,6 @@
 import type {PlanResource, PlanRevision} from '../contracts'
 import type {RunSource} from '../data/habits/registry'
-import type {Revision} from './rules'
+import {resolveGoal, type Revision} from './rules'
 
 export type LinkedPlan = {task: string; plan: PlanRevision; enabled: boolean}
 export type Catalog = {goals: readonly Revision[]; plans: readonly LinkedPlan[]}
@@ -51,7 +51,10 @@ export function assertAcyclic({goals, plans}: Catalog, candidate?: Revision | Li
       continue
     }
     const targets = allGoals.filter(g => identifies(input,g))
-    if (entry === candidate && (targets.length !== 1 || targets[0].paused)) throw Error('Choose an available goal revision.')
+    if (entry === candidate) {
+      const current = targets.length === 1 && resolveGoal(allGoals.filter(g => g.id === targets[0].id), Date.now())?.rule
+      if (!current || current.paused || !identifies(input,current)) throw Error('Choose an available goal revision.')
+    }
     for (const goal of targets) edge(workflow(entry.task,entry.plan.plan_id),'goal:' + goal.id)
   }
   const complete = new Set<string>(), visiting = new Set<string>()

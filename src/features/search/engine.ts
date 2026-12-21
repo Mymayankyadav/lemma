@@ -107,7 +107,7 @@ export function startSearch(raw: string, options: SearchOptions, onRows: (rows: 
     webFirst: options.webFirst && intent.scope === 'all' && intent.kind === 'text' });
   const local = localRows(intent, moneyRows, options);
   const canLoadProviders = !intent.privateMoney && intent.kind !== 'math' && intent.kind !== 'command';
-  const providers = canLoadProviders ? [...(!options.onDevicePaths && !options.deferExternal && (['all','lemma','study','life'].includes(intent.scope)) && intent.query.length >= 2 ? [lemmaProvider] : []),
+  const providers = canLoadProviders ? [...(!options.deferExternal && (['all','lemma','study','life'].includes(intent.scope)) && intent.query.length >= 2 ? [lemmaProvider] : []),
     ...(intent.scope==='study'||intent.scope==='life'?[]:options.providers ?? []).filter(provider => !options.deferExternal || provider.localOnly)] : [];
   // The explicit web action is ready immediately. Give the first results a short
   // window to rank together before painting the fallback for ordinary text.

@@ -280,7 +280,7 @@ async function handoffShares(binding: ShareFileSession, session: string, isCurre
     try {
       const target = routeShare(item, {money: isFlagOn('money'), fileIntake});
       if (target.kind === 'intake') {
-        const [{stageNative}, {incomingIntake,shareWaiting}] = await Promise.all([
+        const [{stageNative}, {incomingIntake,shareWaiting,intakeMounted}] = await Promise.all([
           import('../data/attachments/android'), import('../data/attachments/intake'),
         ]);
         if (!isCurrent()) return;
@@ -288,7 +288,7 @@ async function handoffShares(binding: ShareFileSession, session: string, isCurre
         if (stageNative(intake, item, native, session, isCurrent)) {
           let tries = 0;
           const open = () => {
-            if (!isCurrent() || !shareWaiting()) return;
+            if (!isCurrent() || !isFlagOn('fileIntake') || !shareWaiting() || intakeMounted(intake)) return;
             window.dispatchEvent(new Event('v7:search'));
             if (++tries < 8) window.setTimeout(open, 250 * tries);
           };

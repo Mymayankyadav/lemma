@@ -3,7 +3,7 @@ import {isFlagOn} from '../../flags'
 import {WorkflowChoice} from './WorkflowChoice'
 import {goalMeasures as measures, type GoalMeasureId, type RunSource} from '../../data/habits/registry'
 import type {Binding, Condition, Rule} from '../../habits/rules'
-import {bindRule, comparisons, inputTarget, newGoalRule, parseTarget, sourceNames} from './model'
+import {bindRule, comparisons, editableRule, inputTarget, newGoalRule, parseTarget, sourceNames} from './model'
 import type {GoalItem, GoalMeta} from './store'
 
 const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
@@ -43,7 +43,11 @@ function ConditionFields({node, bindings, change, replaceBinding, addBinding, de
   </fieldset>
   const binding = bindings.find(value => value.alias === node.alias)!
   return <div className="habit-fields">
-    <label>Activity<select value={binding.measure} onChange={event => change(leaf(replaceBinding(binding.alias, event.target.value as GoalMeasureId)))}>
+    <label>Activity<select value={binding.measure} onChange={event => {
+      const next = replaceBinding(binding.alias, event.target.value as GoalMeasureId)
+      // The same-unit input keeps its edited value. Keep its target and comparison with it.
+      if (measures[next.measure].unit !== node.unit) change(leaf(next))
+    }}>
       {Object.entries(measures).filter(([id, value]) => value.unit !== 'boolean' &&
         (id !== 'run.summary' || binding.measure === id || isFlagOn('workflows'))).map(([id]) =>
         <option value={id} key={id}>{sourceNames[id as GoalMeasureId]}</option>)}
@@ -67,7 +71,7 @@ export function RuleBuilder({item, onSave, onDraft, onCancel}: {
   item?: GoalItem; onSave(rule: Rule, meta: GoalMeta, version: number): Promise<void>;
   onDraft(rule: Rule, meta: GoalMeta, version: number): void; onCancel(): void;
 }) {
-  const [rule, setRule] = useState<Rule>(() => item?.draft?.rule ?? item?.revisions.at(-1) ??
+  const [rule, setRule] = useState<Rule>(() => item?.draft?.rule ?? editableRule(item?.revisions ?? []) ??
     newGoalRule(crypto.randomUUID(), Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'))
   const [details, setDetails] = useState<GoalMeta>(item?.draft?.meta ?? item?.meta ?? {name: '', today: false, archived: false})
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false)
@@ -113,7 +117,10 @@ export function RuleBuilder({item, onSave, onDraft, onCancel}: {
     <p>Names, Today preferences and drafts stay on this device. Saved rules belong to your account. Changes to an existing rule take effect in its next eligible period; past results keep their rule version.</p>
     {message && <p role="alert">{message}</p>}
     <div className="habit-actions"><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save goal'}</button>
-      <button type="button" disabled={busy} onClick={async () => {
+      <button type="button" disabled={busy} onClick={async event => {
+        // The rule retains the last valid target while the owner edits the input.
+        setMessage('')
+        if (!event.currentTarget.form?.reportValidity()) return
         try { onDraft(await bindRule(rule), details, version); setMessage('Draft saved on this device. It has not changed your account goal.') }
         catch (error) { setMessage((error as Error).message) }
       }}>Save draft on device</button>

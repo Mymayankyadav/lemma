@@ -10,9 +10,9 @@ const f=vi.hoisted(()=>({
   workflows:false, enabled:true, paths:[] as unknown[], project:vi.fn(), index:vi.fn(), browser:vi.fn(), external:vi.fn(),
   pick:vi.fn(), close:vi.fn(), execute:vi.fn(),
 }));
-vi.mock('../../../src/workflows/hosts',()=>({listWorkflowTasks:async()=>[
+vi.mock('../../../src/workflows/hosts',()=>({listWorkflowTasks:vi.fn(async()=>[
   {task_ref:'demoTask000',title:'Reading',retention_until:new Date(Date.now()+60000).toISOString()},
-]}));
+])}));
 vi.mock('../../../src/data/workflows',()=>({workflowStore:()=>({runs:async()=>[
   {run_id:'former',state:'done'}, {run_id:'current',state:'running'},
 ]})}));
@@ -76,6 +76,63 @@ it('names one best match as a sentence, keeps Ask last and restores cursor and s
   expect(host.querySelector('.lemma-bar-results')!.scrollTop).toBe(53);
   await key('Escape');expect(f.close).toHaveBeenCalledOnce();
 });
+// A cached path whose title only contains the query: it is an on-device row, never an exact-match proposal.
+const drills={...path,id:'drills',slug:'drills',title:'Sheet seven drills'};
+const handoutRow=()=>options().find(el=>el.textContent?.includes('Implication practice handout'));
+const drillsRow=()=>options().find(el=>el.textContent?.includes('Sheet seven drills'));
+async function openAccountSource(){
+  f.paths=[drills];
+  f.index.mockResolvedValue([{kind:'source',ref_id:'handout',title:'Implication practice handout',
+    snippet:'sheet seven',url:'/p/logic?tab=sources&source=handout',host:null,score:.8}]);
+  await render('sheet seven');
+  // Typing asks only the owner's own index, beside the on-device paths.
+  expect(f.index).toHaveBeenCalledExactlyOnceWith('sheet seven',expect.anything());
+  expect(handoutRow()).toBeTruthy();expect(drillsRow()).toBeTruthy();
+  await key('Enter');
+  // Enter submits the same text to the owner's index only.
+  expect(f.index).toHaveBeenCalledTimes(2);expect(f.index).toHaveBeenLastCalledWith('sheet seven',expect.anything());
+  expect(drillsRow()).toBeUndefined();
+  const row=handoutRow()!;
+  await act(async()=>row.click());
+  expect(f.pick.mock.calls[0][0].to).toBe('/p/logic?tab=sources&source=handout');
+  await act(async()=>root.unmount());
+  f.index.mockClear();root=createRoot(host);
+  return f.pick.mock.calls[0][1] as SearchSnapshot;
+}
+it('restores a submitted account result on Back and keeps later edits away from external providers',async()=>{
+  const saved=await openAccountSource();
+  await render('',saved);
+  expect(f.index).toHaveBeenCalledExactlyOnceWith('sheet seven',expect.anything());
+  expect(handoutRow()?.getAttribute('aria-selected')).toBe('true');
+  expect(drillsRow()).toBeUndefined();
+  await key('Enter');
+  expect(f.pick).toHaveBeenCalledTimes(2);
+  const back=f.pick.mock.calls[1][1] as SearchSnapshot;
+  await act(async()=>root.unmount());root=createRoot(host);await render('',back);
+  f.index.mockClear();
+  for(const query of ['sheet sev','sheet seven']){
+    await act(async()=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field(),query);
+      field().dispatchEvent(new Event('input',{bubbles:true}));
+    });
+  }
+  expect(f.index.mock.calls.map(call=>call[0])).toEqual(['sheet sev','sheet seven']);
+  expect(drillsRow()).toBeTruthy();
+  expect(f.external).not.toHaveBeenCalled();
+});
+it.each(['copy','query','scope','selection','private','owner'])('does not restore submitted search for a changed %s',async change=>{
+  const saved=await openAccountSource();
+  if(change==='query')saved.query='seven drills';
+  if(change==='selection')saved.activeId='lemma:source:another';
+  if(change==='scope')saved.universal={...saved.universal!,scope:'study'};
+  if(change==='private')saved.universal={...saved.universal!,privateMoney:true};
+  if(change==='owner')publishAuth({id:'another-owner'});
+  await render('',change==='copy'?{...saved}:saved);
+  // A restored submission hides on-device paths (see the Back test); an unrestored one keeps them.
+  if(change==='private'){expect(f.index).not.toHaveBeenCalled();expect(drillsRow()).toBeUndefined();}
+  else{expect(f.index).toHaveBeenCalledExactlyOnceWith(saved.query,expect.anything());expect(drillsRow()).toBeTruthy();}
+  expect(f.external).not.toHaveBeenCalled();
+});
 it('prevents Enter during composition and defers selection changes until composition ends',async()=>{
   await render('Open Topology');
   await act(async()=>{
@@ -95,7 +152,7 @@ it('clarifies tied paths and ignores Enter',async()=>{
   expect(chooser.querySelectorAll('button')).toHaveLength(2);expect(chooser.textContent).toContain('Analysis');
   expect(options().at(-1)?.dataset.group).toBe('Ask');
 });
-it('appends a late local result after the selected row without sending partial text to providers',async()=>{
+it('appends a late local result after the selected row without sending partial text to external providers',async()=>{
   let finish!:(rows:unknown[])=>void;
   f.browser.mockReturnValue(new Promise(resolve=>{finish=resolve;}));
   await render('Top');await key('ArrowUp');
@@ -105,8 +162,48 @@ it('appends a late local result after the selected row without sending partial t
   expect(field().getAttribute('aria-activedescendant')).toBe(selected);
   expect(options().at(-1)?.dataset.group).toBe('Ask');
   expect(options()[0].textContent).toContain('Topology');expect(host.textContent).toContain('Other');
-  expect(f.index).not.toHaveBeenCalled();expect(f.external).not.toHaveBeenCalled();
+  expect(f.index).toHaveBeenCalledExactlyOnceWith('Top',expect.anything());expect(f.external).not.toHaveBeenCalled();
   await key('Enter');expect(f.pick.mock.calls[0][0].to).toBe('/p/topology');
+});
+it('OS-L86 shows account results from the owner index while typing, without Enter',async()=>{
+  f.paths=[];
+  f.index.mockResolvedValue([{kind:'source',ref_id:'handout',title:'Implication practice handout',
+    snippet:'sheet seven',url:'/p/logic?tab=sources&source=handout',host:null,score:.8}]);
+  await render('sheet seven');
+  expect(f.index).toHaveBeenCalledExactlyOnceWith('sheet seven',expect.anything());
+  const group=host.querySelector('[role=group][aria-label="Lemma, 1 result"]');
+  expect(group?.textContent).toContain('Implication practice handout');
+  expect(options().at(-1)?.dataset.group).toBe('Ask');
+  expect(f.pick).not.toHaveBeenCalled();expect(f.execute).not.toHaveBeenCalled();
+});
+it('OS-L86 sends no partial typing to an attached agent or any other outbound path',async()=>{
+  const {listWorkflowTasks}=await import('../../../src/workflows/hosts');
+  const opened=vi.spyOn(window,'open').mockReturnValue(null);
+  const fetched=vi.fn(async()=>new Response('[]'));vi.stubGlobal('fetch',fetched);
+  const beacon=vi.fn(()=>true);Object.defineProperty(navigator,'sendBeacon',{value:beacon,configurable:true});
+  try{
+    f.workflows=true;await render('');
+    await act(async()=>{await vi.waitFor(()=>expect(host.textContent).toContain('Workflow · Reading'));});
+    const before=vi.mocked(listWorkflowTasks).mock.calls.length;
+    const typed:string[]=[];
+    for(const text of ['s','sh','sheet','sheet seven','Ask Claude about sheet seven','open topo','task bu']){
+      typed.push(text);
+      await act(async()=>{
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field(),text);
+        field().dispatchEvent(new Event('input',{bubbles:true}));
+      });
+      expect(options().at(-1)?.dataset.group??'Ask').toBe('Ask');
+    }
+    // The only request is the owner-scoped index, with exactly the typed text; captures stay local.
+    for(const [query] of f.index.mock.calls)expect(typed).toContain(query);
+    expect(f.index.mock.calls.map(call=>call[0])).not.toContain('task bu');
+    expect(f.external).not.toHaveBeenCalled();
+    expect(vi.mocked(listWorkflowTasks).mock.calls.length).toBe(before);
+    expect(opened).not.toHaveBeenCalled();expect(fetched).not.toHaveBeenCalled();expect(beacon).not.toHaveBeenCalled();
+    expect(f.execute).not.toHaveBeenCalled();expect(f.pick).not.toHaveBeenCalled();
+  }finally{
+    vi.unstubAllGlobals();Reflect.deleteProperty(navigator,'sendBeacon');
+  }
 });
 it.each(['/timer 25','task physics','Focus for 25 minutes on topology','just text'])(
  'does not write on Enter for %s',async query=>{
@@ -124,4 +221,48 @@ it('shows only an active owner workflow in Now and uses the existing workflow ro
   const run=host.querySelector<HTMLButtonElement>('[aria-label=Now] button')!;
   await act(async()=>{run.click();});
   expect(f.pick.mock.calls[0][0].to).toBe('/life?section=workflows&task=demoTask000&run=current');
+});
+
+it('keeps an edited capture past expiry and requires review then a separate Save',async()=>{
+  const {createDemoQuickCaptureApi}=await import('../../../src/data/quick-captures/demo');
+  const {setQuickCaptureApiForTests}=await import('../../../src/data/quick-captures');
+  const api=createDemoQuickCaptureApi(),save=vi.spyOn(api,'save');
+  setQuickCaptureApiForTests(api);
+  const time=Date.now(),clock=vi.spyOn(Date,'now').mockReturnValue(time);
+  const button=(label:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===label)!;
+  try{
+    history.replaceState({},'','/?demo=1');
+    await render('note first');
+    const text=host.querySelector('textarea')!;
+    await act(async()=>{
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(text,'kept after five minutes');
+      text.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    clock.mockReturnValue(time+300001);
+    await act(async()=>button('Save note').click());
+    expect(save).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('Review the draft before saving.');
+    await render('note first');
+    expect(host.querySelector('textarea')?.value).toBe('kept after five minutes');
+    await act(async()=>button('Review draft').click());
+    expect(save).not.toHaveBeenCalled();
+    expect(host.querySelector('textarea')?.value).toBe('kept after five minutes');
+    await act(async()=>button('Save note').click());
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({body:'kept after five minutes'}));
+  }finally{clock.mockRestore();setQuickCaptureApiForTests(null);}
+});
+
+it('cannot review a stale capture after the owner changes',async()=>{
+  const time=Date.now(),clock=vi.spyOn(Date,'now').mockReturnValue(time);
+  try{
+    await render('note private draft');
+    clock.mockReturnValue(time+300001);
+    await render('note private draft');
+    const review=[...host.querySelectorAll('button')].find(b=>b.textContent==='Review draft')!;
+    expect(review).toBeTruthy();
+    await act(async()=>{publishAuth({id:'another-owner'});review.click();});
+    expect(host.textContent).not.toContain('Review draft');
+    expect(host.querySelector('textarea')).toBeNull();
+    expect(field().value).toBe('');
+  }finally{clock.mockRestore();}
 });

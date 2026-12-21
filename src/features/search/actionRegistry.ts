@@ -111,11 +111,14 @@ const validMinutes = (n: number) => Number.isInteger(n) && n >= 1 && n <= 480;
 export function createActionRequest(intent: LocalIntent, binding: Binding, resources: Resources) {
   const invocationId = crypto.randomUUID();
   const expires = Date.now() + 5 * 60_000;
-  const current = () => {
+  const bound = () => {
     const value = binding.current();
     return actionBarEnabled() && !!binding.session && value.session === binding.session &&
-      value.revision === binding.revision && value.scope === binding.scope && binding.scope === 'all' && Date.now() < expires;
+      value.revision === binding.revision && value.scope === binding.scope && binding.scope === 'all';
   };
+  const current = () => bound() && Date.now() < expires;
+  // A local draft can remain visible for review. This never authorizes activation.
+  const expiredCapture = () => intent.kind === 'capture' && bound() && Date.now() >= expires;
   const choices = new Map<string, {path: Path; checkpoint?: {id: string; title: string; position: number}}>();
   const issued = new Map<string, StudyTarget>();
   if (current() && intent.kind !== 'capture') {
@@ -184,6 +187,6 @@ export function createActionRequest(intent: LocalIntent, binding: Binding, resou
     if (!fresh || (id !== 'openPath' && !fresh.checkpoint)) return null;
     return {target:fresh, invocationId, to:id === 'openPath' ? fresh.path : fresh.checkpoint!.to};
   }
-  return {invocationId, current, resolve, target, activate};
+  return {invocationId, current, expiredCapture, resolve, target, activate};
 }
 export type ActionRequest = ReturnType<typeof createActionRequest>;

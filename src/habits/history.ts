@@ -1,8 +1,8 @@
-import {addDays} from '../lib/calendar'
+import {addDays, studyDay} from '../lib/calendar'
 import {evaluatePeriod, type GoalResult, type ReadProjection} from './evaluate'
-import {period, revision, type Revision} from './rules'
+import {period, resolveGoal, revision, type Revision} from './rules'
 
-type Slot = {result: GoalResult; abort: AbortController}
+type Slot = {anchor: string | number; rule: Revision; result: GoalResult; abort: AbortController}
 
 function redact(result: GoalResult): GoalResult {
   const {id, version, period, closed} = result
@@ -28,14 +28,19 @@ export class GoalHistory {
     const next = revision(item)
     if (this.disposed || next.version !== this.revisions.length + 1 ||
       (this.revisions.length && next.id !== this.revisions[0].id)) throw new RangeError('Revision conflict')
+    if (next.control && this.revisions[next.control.sourceVersion - 1].control) {
+      throw new RangeError('Goal control requires an ordinary source')
+    }
     this.revisions.push(next)
   }
 
-  private rule(day: string): Revision {
-    const active = [...this.revisions].reverse().find(r => r.effectiveOn <= day)
+  private selection(day: string | number) {
+    const active = resolveGoal(this.revisions, day)
     if (!active) throw new RangeError('No applicable revision')
     return active
   }
+
+  private rule(day: string) { return this.selection(day).rule }
 
   results(): GoalResult[] {
     const ordered = [...this.slots.values()].map(slot => slot.result)
@@ -43,12 +48,13 @@ export class GoalHistory {
     return structuredClone(ordered)
   }
 
-  async refresh(anchor: string, now: number): Promise<GoalResult> {
-    const rule = this.rule(anchor)
-    const window = period(rule, anchor)
+  async refresh(anchor: string | number, now: number): Promise<GoalResult> {
+    const {rule, controlVersion} = this.selection(anchor)
+    const window = period(rule, typeof anchor === 'number' ? studyDay(anchor, rule.zone, rule.rolloverHour) : anchor)
     const day = window.day
     this.slots.get(day)?.abort.abort()
     const slot: Slot = {
+      anchor, rule,
       result: {id: rule.id, version: rule.version, closed: now >= window.end, period: window, status: 'unknown', versions: {}},
       abort: new AbortController(),
     }
@@ -58,41 +64,44 @@ export class GoalHistory {
     } else {
       const result = await evaluatePeriod(rule, window, now, this.read, slot.abort.signal)
       if (slot.abort.signal.aborted || this.slots.get(day) !== slot) return redact(result)
-      slot.result = result
+      slot.result = controlVersion && result.status !== 'hidden' ? {...result, controlVersion} : result
     }
     return structuredClone(slot.result)
   }
 
   /** Invalidate every dependent result before the first asynchronous re-read. */
-  private async replay(matches: (result: GoalResult) => boolean, now: number) {
-    const days = new Set<string>()
+  private async replay(matches: (slot: Slot) => boolean, now: number) {
+    const anchors = new Set<string | number>()
     for (const [day, slot] of this.slots) {
-      if (!matches(slot.result)) continue
+      if (!matches(slot)) continue
       slot.abort.abort()
       this.slots.delete(day)
-      days.add(period(this.rule(day), day).day)
+      anchors.add(slot.anchor)
     }
-    for (const day of days) {
+    for (const anchor of anchors) {
       if (this.disposed) return
-      await this.refresh(day, now)
+      await this.refresh(anchor, now)
     }
   }
 
   async apply(next: Revision, now: number) {
     this.append(next)
-    await this.replay(result => result.period.day >= next.effectiveOn, now)
+    await this.replay(({anchor}) => {
+      const selected = this.selection(anchor)
+      return selected.rule.version === next.version || selected.controlVersion === next.version
+    }, now)
   }
 
   /** Includes every later trailing period that contains the corrected day. */
   correct(alias: string, changedDay: string, now: number) {
-    return this.replay(result => result.period.startOn <= changedDay && changedDay < result.period.endOn &&
-      this.rule(result.period.day).bindings.some(b => b.alias === alias), now)
+    return this.replay(({result, rule}) => result.period.startOn <= changedDay && changedDay < result.period.endOn &&
+      rule.bindings.some(b => b.alias === alias), now)
   }
 
   revoke(alias: string) {
     this.revoked.add(alias)
     for (const slot of this.slots.values()) {
-      if (!this.rule(slot.result.period.day).bindings.some(b => b.alias === alias)) continue
+      if (!slot.rule.bindings.some(b => b.alias === alias)) continue
       slot.abort.abort()
       slot.result = redact(slot.result)
     }
@@ -100,13 +109,13 @@ export class GoalHistory {
 
   async reauthorize(alias: string, now: number) {
     this.revoked.delete(alias)
-    await this.replay(result => this.rule(result.period.day).bindings.some(b => b.alias === alias), now)
+    await this.replay(({rule}) => rule.bindings.some(b => b.alias === alias), now)
   }
 
   streak(): {confirmed: number; suspended: boolean} | null {
     const results = this.results()
     const latest = results.at(-1)
-    if (!latest || this.rule(latest.period.day).streak === 'off' || results.some(r => r.status === 'hidden')) return null
+    if (!latest || this.slots.get(latest.period.day)?.rule.streak === 'off' || results.some(r => r.status === 'hidden')) return null
     let confirmed = 0, suspended = false
     let expected = this.revisions[0].effectiveOn
     for (const result of results) {

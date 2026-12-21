@@ -3,7 +3,7 @@ import {authGeneration, authOwner} from '../../data/authBoundary'
 import {getMode} from '../../data/mode'
 import {getMoneyOwnerSession} from '../../data/money/session'
 import {saveGoal} from '../../data/habits/goals'
-import {nextRevision, revision, type Edit, type Revision, type Rule} from '../../habits/rules'
+import {nextRevision, revision, type Edit, type GoalControl, type Revision, type Rule} from '../../habits/rules'
 import {ruleOnly} from './model'
 
 export type GoalMeta = {name: string; today: boolean; archived: boolean}
@@ -11,6 +11,8 @@ export type GoalDraft = {rule: Rule; meta: GoalMeta; baseVersion: number}
 export type GoalItem = {id: string; revisions: Revision[]; meta: GoalMeta; draft?: GoalDraft}
 export type GoalList = {items: GoalItem[]; cached: boolean}
 type Saved = {definitions: Revision[]; meta: Record<string, GoalMeta>; drafts: Record<string, GoalDraft>}
+type Cache = Saved & {controls?: Record<string, GoalControl>}
+const controlKey = (item: Revision) => item.id + ':' + item.version
 export interface GoalBackend {
   owner: string
   current(): boolean
@@ -33,7 +35,8 @@ function histories(definitions: readonly Revision[]): Map<string, Revision[]> {
   }
   for (const group of grouped.values()) {
     group.sort((a,b) => a.version - b.version)
-    if (group.some((item, index) => item.version !== index + 1)) throw Error('Incomplete goal history. Refresh before editing.')
+    if (group.some((item, index) => item.version !== index + 1 ||
+      (item.control && group[item.control.sourceVersion - 1]?.control))) throw Error('Incomplete goal history. Refresh before editing.')
   }
   return grouped
 }
@@ -49,9 +52,14 @@ export class GoalBook {
     try {
       const raw = this.storage.getItem(this.key)
       if (!raw || raw.length > 2_000_000) return empty()
-      const saved = JSON.parse(raw) as Saved
-      histories(saved.definitions)
-      const result = empty(); result.definitions = saved.definitions
+      const saved = JSON.parse(raw) as Cache
+      const result = empty()
+      const definitions = saved.definitions.map(item => {
+        const key = controlKey(item)
+        return saved.controls && Object.hasOwn(saved.controls, key) ? {...item, control: saved.controls[key]} : item
+      })
+      histories(definitions)
+      result.definitions = definitions
       for (const [id, value] of Object.entries(saved.meta ?? {})) {
         if (/^[A-Za-z0-9_-]{1,64}$/.test(id)) result.meta[id] = meta(value)
       }
@@ -65,7 +73,15 @@ export class GoalBook {
   }
   private write(saved: Saved, notify = true) {
     this.assert()
-    const value = JSON.stringify(saved)
+    // Earlier clients strictly validate each twelve-field definition. Keep
+    // markers beside the definitions and never infer them from equal targets.
+    const controls: Record<string, GoalControl> = {}
+    const definitions = saved.definitions.map(item => {
+      const {control, ...plain} = item
+      if (control) controls[controlKey(item)] = control
+      return plain
+    })
+    const value = JSON.stringify({...saved, definitions, ...(Object.keys(controls).length && {controls})})
     if (value.length > 2_000_000) throw Error('Goal drafts exceed this device’s storage limit.')
     this.storage.setItem(this.key, value)
     if (notify && typeof window !== 'undefined') window.dispatchEvent(new Event('lemma:habit-goals-changed'))
@@ -77,10 +93,15 @@ export class GoalBook {
       const definitions = await this.backend.list()
       this.assert(); histories(definitions); saved = this.read(); saved.definitions = definitions; this.write(saved, false)
     } catch (error) { this.assert(); cached = true }
+    return {cached, items: this.items(saved)}
+  }
+  /** What this device already holds: the last definitions read in Goals, with its names, preferences and drafts. It never asks the account. */
+  saved(): GoalList { return {cached: true, items: this.items(this.read())} }
+  private items(saved: Saved): GoalItem[] {
     const groups = histories(saved.definitions)
     const ids = new Set([...groups.keys(), ...Object.keys(saved.drafts)])
-    return {cached, items: [...ids].map(id => ({id, revisions: groups.get(id) ?? [],
-      meta: saved.meta[id] ?? saved.drafts[id]?.meta ?? fallback(), draft: saved.drafts[id]}))}
+    return [...ids].map(id => ({id, revisions: groups.get(id) ?? [],
+      meta: saved.meta[id] ?? saved.drafts[id]?.meta ?? fallback(), draft: saved.drafts[id]}))
   }
   draft(rule: Rule, details: GoalMeta, baseVersion: number) {
     nextRevision(rule, [], Date.now())
@@ -105,7 +126,8 @@ export class GoalBook {
     if (next.id !== rule.id || next.version !== baseVersion + 1) throw Error('The saved revision did not match. Refresh this goal.')
     const saved = this.read()
     saved.definitions = [...definitions, revision(next)]; saved.meta[rule.id] = meta(details)
-    delete saved.drafts[rule.id]; this.write(saved)
+    if (!next.control) delete saved.drafts[rule.id]
+    this.write(saved)
     return next
   }
 }
@@ -117,9 +139,9 @@ export function ownerGoalBook(): GoalBook | null {
     if (!current() || !isFlagOn('habitGoals')) throw Error('Goals unavailable.')
     const session = await getMoneyOwnerSession()
     if (session.owner !== owner || !session.sessionId) throw Error('Sign in to manage goals.')
-    const {data, error} = await session.client.from('habit_goal_revisions').select('definition').order('version', {ascending: true})
+    const {data, error} = await session.client.rpc('habit_read_goals_v2', {p_id: null})
     session.assertCurrent()
     if (!current() || error || !Array.isArray(data)) throw Error('Could not refresh goals from your account.')
-    return data.map(row => revision(row.definition))
+    return data.map((row: {definition: Revision}) => revision(row.definition))
   }, append: saveGoal}, localStorage)
 }

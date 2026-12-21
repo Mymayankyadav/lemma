@@ -16,6 +16,7 @@ export type Trace = {op: Condition['op']; result: boolean | null; aliases: reado
 export type Outcome = 'met' | 'missed' | 'within' | 'at-or-above' | 'open' | 'unknown' | 'paused' | 'ineligible' | 'hidden'
 export type GoalResult = {
   id: string; version: number; period: Period; status: Outcome; closed: boolean
+  controlVersion?: number
   versions: Readonly<Record<string, string>>
   trace?: Trace
 }

@@ -7,6 +7,8 @@ export interface QuickCapture{
 }
 /** A file chosen in the drawer, before it is uploaded. */
 export interface QuickCaptureDraftFile{id:string;file:Blob;name:string}
+export type CreateReceipt = Pick<QuickCapture,'id'|'version'|'createdAt'>;
+export type CaptureUndo = 'removed'|'changed'|'cleanup';
 export interface QuickCaptureApi{
  readonly mode:'demo'|'live';
  /** Upload the files, then save the capture. Retrying with the same id and files is safe. */
@@ -15,6 +17,8 @@ export interface QuickCaptureApi{
  listOpen(limit?:number):Promise<{items:QuickCapture[];total:number}>;
  /** Remove a capture and its files. Rejects if a file could not be removed yet; it stays pending for retryCleanup. */
  discard(id:string):Promise<void>;
+ /** Conditional Undo is separate from the explicit discard action. Missing support fails closed. */
+ undoCreate?(receipt:CreateReceipt):Promise<CaptureUndo>;
  /** Remove files left by an earlier discard whose Storage removal failed or whose reply was lost. Resolves to how many
   *  are still pending. */
  retryCleanup():Promise<number>;
