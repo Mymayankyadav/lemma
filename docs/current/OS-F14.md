@@ -21,5 +21,7 @@ will record the checks run and any outstanding evidence.
 ### Progress
 
 OS-L95 has a local queue, picker and share destination. Its focused host
-checks pass. Final OS-L94 wiring and browser checks remain. Next is
-OS-L96, followed by OS-L97, OS-L89 and OS-L92.
+checks pass. Final OS-L94 wiring and browser checks remain. OS-L96 adds
+one-run task mappings with separate admission and reader access. Its
+52 focused tests and 29 database checks pass. OS-L97 follows, then
+OS-L89 and OS-L92.

@@ -146,6 +146,8 @@ function OwnerLibrary({discover, store = workflowStore}: Props) {
     </div>
     {busy && <p role="status">Saving to the selected task. Wait for its response before making changes.</p>}
     {active ? <Editor key={active.id} value={active.plan} busy={busy} unavailable={reason}
+      files={chosen && (!active.task || active.task === selected) ? {task:selected, title:chosen.title, draft:active.id,
+        plan:active.plan.plan_id, revision:active.plan.revision} : undefined}
       change={plan => save({...active, plan})} close={() => open(undefined)} publish={publish}/> : <>
       {reason && <p>{reason}</p>}
       <label>Search workflows<input type="search" value={search} onChange={e => find(e.target.value)}/></label>
