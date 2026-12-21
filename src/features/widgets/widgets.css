@@ -40,3 +40,9 @@
 .shared-widget .widget-track > span { display: block; block-size: .5em; background: var(--accent); }
 .shared-widget .widget-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
 .shared-widget .widget-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap); }
+.shared-widget .widget-version-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--gap);
+}
+.shared-widget .widget-version-compare section { min-inline-size: 0; }

@@ -109,7 +109,11 @@ export function GrantReview(props: ReviewProps) {
   const layout = approved(fixture, review) && readLayout(view.layout, fixture)
   const passed = Number.isSafeInteger(tests.total) && tests.total > 0 && tests.passed === tests.total
   const choose = (decision: 'allow' | 'deny') => {
-    if (access(props, review, view) !== 'live' || (decision === 'allow' && (!layout || !passed))) return
+    if (access(props, review, view) !== 'live') {
+      setResolved(identity)
+      return
+    }
+    if (decision === 'allow' && (!layout || !passed)) return
     setResolved(identity)
     decide(decision, view.digest)
   }

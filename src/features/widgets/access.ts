@@ -24,6 +24,8 @@ export type ViewGrant = ViewSlot & Readonly<{
   period: string
   fields: readonly {field: string; unit: Unit}[]
   expiresAt: number
+  /** A verified package can require a newer renderer than this host. */
+  tableOnly?: boolean
   revoked: AbortSignal
   /** Trusted broker checks the whole package, scope, current mask and runtime.
    * Notify on concealment. Abort and purge the backing projection on revoke. */
@@ -49,7 +51,7 @@ export function access(slot: ViewSlot, grant: ViewGrant, view: ViewPackage): 'hi
         !/^[a-f0-9]{64}$/.test(view.digest) || grant.digest !== view.digest ||
         typeof document === 'undefined' || document.visibilityState !== 'visible' ||
         grant.authorized(view) !== true) return 'hidden'
-    return isFlagOn('customViews') && inspectable(view) ? 'live' : 'table'
+    return !grant.tableOnly && isFlagOn('customViews') && inspectable(view) ? 'live' : 'table'
   } catch {
     return 'hidden'
   }
