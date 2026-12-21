@@ -1,4 +1,4 @@
-import {useEffect, useState, useSyncExternalStore} from 'react'
+import {useEffect, useState, useSyncExternalStore, type ReactNode} from 'react'
 import {useSurfaceBeta} from '../../app/surfaceBeta'
 import type {PlanRevision} from '../../contracts'
 import {authGeneration, authOwner, onAccountChange} from '../../data/authBoundary'
@@ -16,6 +16,7 @@ import './editor.css'
 type Backend = Pick<ReturnType<typeof workflowStore>, 'list' | 'publish' | 'setEnabled'>
 type Props = {
   discover: () => Promise<Context[]>
+  runs?: (task: string) => ReactNode
   store?: (task: string) => Backend
 }
 
@@ -24,7 +25,7 @@ function load(store: ReturnType<typeof draftStore>) {
   catch { return {items: [], message: 'Local drafts could not be read. Check this device’s storage.'} }
 }
 
-function OwnerLibrary({discover, store = workflowStore}: Props) {
+function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
   const [local] = useState(draftStore)
   const [restored] = useState(() => load(local))
   const [drafts, setDrafts] = useState<Draft[]>(restored.items)
@@ -170,6 +171,7 @@ function OwnerLibrary({discover, store = workflowStore}: Props) {
         <p>Select a task to create a routine from history.</p>}
       <label>Search workflows<input type="search" value={search} onChange={e => find(e.target.value)}/></label>
       <button type="button" aria-keyshortcuts="Alt+N" disabled={busy} onClick={() => create()}>New workflow</button>
+      {chosen && runs?.(chosen.task_ref)}
       <h2>Drafts</h2>
       {!drafts.some(d => matches(d.plan)) && <p>No matching drafts on this device.</p>}
       <ul>{drafts.filter(d => matches(d.plan)).map(d => <li key={d.id}>
