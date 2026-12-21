@@ -1,24 +1,21 @@
-import type {PlanRevision} from '../../contracts'
+import {validatePlan,type PlanRevision} from '../../workflows/plan'
 import {fileAliases,type InputBinding} from '../../workflows/fileInput'
 import {authGeneration,authOwner} from '../authBoundary'
-import type {WorkflowRunView, WorkflowControlReceipt} from './controls'
-import {fileInputStore,taskFilesOn} from './fileInputs'
-import {filePort,sameFiles} from './reviewInputs'
+import type {WorkflowControlReceipt} from './controls'
+import {fileInputStore,taskFilesOn,type RunKey,type BoundInputs} from './fileInputs'
+import {filePorts,sameFiles} from './reviewInputs'
 import {resolveRun,sameRun,stale,unresolved,type RunProjection,type RunStore} from './runModel'
 
-type Key=Pick<WorkflowRunView,'run_id'|'generation'|'epoch'|'version'|'plan_id'|'revision'>
-type BoundInputs={rows:readonly InputBinding[];ready:boolean}
-type InputService={bound:(run:Key)=>Promise<BoundInputs>;resumeBound:(run:Key)=>Promise<void>}
 type ResumeStore=RunStore & {controlReceipt?:(id:string,prior:number)=>Promise<WorkflowControlReceipt|null>}
-export type ReviewedInputs={key:Key;rows:readonly InputBinding[]}
+export type ReviewedInputs={key:RunKey;rows:BoundInputs['rows']}
 
 // Keep the old installation on the run page until both OS-L96 methods exist.
 function service(task:string) {
-  const inputs:Partial<InputService> & ReturnType<typeof fileInputStore>=fileInputStore(task)
+  const inputs=fileInputStore(task)
   return typeof inputs.bound==='function' && typeof inputs.resumeBound==='function' ?
     {bound:inputs.bound.bind(inputs),resumeBound:inputs.resumeBound.bind(inputs)}:undefined
 }
-function key({run_id,generation,epoch,version,plan_id,revision}:RunProjection):Key {
+function key({run_id,generation,epoch,version,plan_id,revision}:RunProjection):RunKey {
   return {run_id,generation,epoch,version,plan_id,revision}
 }
 function samePosition(old:RunProjection,next:{node_id:string;loop_path:readonly number[]}) {
@@ -31,7 +28,7 @@ function allowed(active:()=>boolean) {
     active() && taskFilesOn() && !document.hidden && navigator.onLine
 }
 function complete(task:string,plan:PlanRevision,rows:readonly InputBinding[]) {
-  const ports=plan.input_schema.filter(filePort)
+  const ports=filePorts(plan)
   if (!ports.length || !Array.isArray(rows) || rows.length!==ports.length ||
       new Set(rows.map(row=>row.id)).size!==ports.length) return false
   return ports.every((port,index)=>{
@@ -47,9 +44,9 @@ function complete(task:string,plan:PlanRevision,rows:readonly InputBinding[]) {
 export async function inspectBound(task:string,run:RunProjection,plan:PlanRevision,active:()=>boolean) {
   const valid=allowed(active)
   if (!valid() || !run.owner_paused || !run.can_resume || run.state!=='paused' || stale(run) ||
-      unresolved(run) || plan.plan_id!==run.plan_id || plan.revision!==run.revision ||
-      !plan.input_schema.some(filePort)) return
+      unresolved(run) || plan.plan_id!==run.plan_id || plan.revision!==run.revision) return
   try {
+    if (!filePorts(validatePlan(plan).plan).length) return
     const inputs=service(task)
     if (!inputs) return
     const result=await inputs.bound(key(run))

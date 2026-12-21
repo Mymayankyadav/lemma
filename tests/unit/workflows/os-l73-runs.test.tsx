@@ -4,6 +4,9 @@ import {MemoryRouter} from 'react-router'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {PlanRevision} from '../../../src/contracts'
 import type {ApprovalInboxRow} from '../../../src/data/approval-inbox'
+import * as mode from '../../../src/data/mode'
+import * as sessions from '../../../src/data/money/session'
+import {propose} from '../../../src/features/workflows/proposal'
 import * as inputApi from '../../../src/data/workflows/fileInputs'
 import {receiptKey} from '../../../src/data/workflows/driveRun'
 import {platformPort} from '../../../src/platform/port'
@@ -432,6 +435,68 @@ describe('OS-L91 · required file checks before Resume',()=>{
     expect(store.setPaused).not.toHaveBeenCalled()
     await click('Stop')
     expect(store.stop).toHaveBeenCalledExactlyOnceWith(runId)
+  })
+  it('keeps the original owner control for a validated OS-L74 write without a file input',async()=>{
+    const write=propose([{kind:'write',step:1,value_type:'document',unit:'none',
+      delay:0,version:1,uncertain:false}],[true],undefined,plan.plan_id)
+    live={...paused,node_id:'action1_stage'}
+    vi.mocked(store.read).mockResolvedValue({plan:write.plan,enabled:false})
+    await mount()
+    await click('Resume')
+    expect(store.setPaused).toHaveBeenCalledExactlyOnceWith(runId,2,7,false)
+  })
+  it.each(['unknown type','unsupported unit','undeclared multiplicity'])('blocks %s without ordinary Resume',async cause=>{
+    live=paused
+    const field=port('source','document')
+    const extra=cause==='unknown type'?{value_type:'future'}:cause==='unsupported unit'?{unit:'count'}:{list:true}
+    const invalid={...plan,input_schema:[{...field,...extra}]} as PlanRevision
+    vi.mocked(store.read).mockResolvedValue({plan:invalid,enabled:false})
+    await mount()
+    expect(button('Resume')?.disabled).toBe(true)
+    expect(button('Stop')).toBeDefined()
+    expect(store.setPaused).not.toHaveBeenCalled()
+  })
+  it.each(['ready','replaced','lost'])('uses the OS-L96 store for a %s response',async cause=>{
+    history.replaceState(null,'','/?flags=workflows,driveTasks,actionBar,universalSearch,fileIntake')
+    live=paused
+    vi.mocked(store.read).mockResolvedValue({plan:withFile('document'),enabled:false})
+    const row={id:crypto.randomUUID(),task,alias:'article',port:'source',reader:'test-main',
+      version:'opaque-version-1',number:1,expires:future,state:'Ready',name:'Private fixture'}
+    const rpc=vi.fn(async(name:string,fields:unknown)=>{
+      expect(fields).toEqual({p_task:task,p_run:runId,p_plan:plan.plan_id,p_revision:1,
+        p_generation:4,p_epoch:2,p_version:7})
+      if(name==='workflow_input_bound') return {data:{ready:true,rows:[{...row}]}}
+      if(name!=='workflow_input_resume') throw Error('Unexpected operation')
+      live={...paused,state:'waiting',owner_paused:false,can_resume:false,version:8}
+      if(cause==='lost') throw Error('No response')
+      return {data:true}
+    })
+    const controlReceipt=vi.fn(async()=>({run_id:runId,generation:4,epoch:2,from_version:7,version:8,
+      checkpoint:{state:'waiting',node_id:paused.node_id,loop_path:[],steps:2,value_ref:'private-value'},
+      controls:[{kind:'owner_resume',epoch:2,version:8}]}))
+    Object.assign(store,{controlReceipt})
+    vi.spyOn(mode,'getMode').mockReturnValue('live')
+    vi.spyOn(sessions,'getMoneyOwnerSession').mockResolvedValue({
+      owner:'fixture-owner',sessionId:'session',assertCurrent:vi.fn(),client:{rpc}
+    } as unknown as Awaited<ReturnType<typeof sessions.getMoneyOwnerSession>>)
+    await mount()
+    expect(button('Resume')?.disabled).toBe(false)
+    if(cause==='replaced') row.state='Replaced — review again'
+    await click('Resume')
+    const calls=rpc.mock.calls.map(([name])=>name)
+    expect(calls.slice(0,2)).toEqual(['workflow_input_bound','workflow_input_bound'])
+    expect(calls.filter(name=>name==='workflow_input_resume')).toHaveLength(cause==='replaced'?0:1)
+    expect(controlReceipt).toHaveBeenCalledTimes(cause==='lost'?1:0)
+    expect(store.setPaused).not.toHaveBeenCalled()
+    expect(container.innerHTML).not.toMatch(/Private fixture|opaque-version/)
+    if(cause==='replaced') {
+      expect(button('Resume')?.disabled).toBe(true)
+      expect(container.textContent).toContain('review and approve the new file version in a new run')
+      expect(button('Stop')).toBeDefined()
+    } else {
+      expect(live.version).toBe(8)
+      expect(container.textContent).not.toContain('Checking what happened')
+    }
   })
   it('refuses a now unavailable pinned plan, even with the action bar disabled',async()=>{
     live=paused

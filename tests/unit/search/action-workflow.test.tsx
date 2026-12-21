@@ -10,6 +10,7 @@ import {checkedFiles,chooseFile} from '../../../src/data/workflows/reviewInputs'
 import {runPath} from '../../../src/data/workflows/runModel'
 import {routineQuery} from '../../../src/features/search/routineQuery'
 import {ActionWorkflow} from '../../../src/features/search/ActionWorkflow'
+import {propose} from '../../../src/features/workflows/proposal'
 import {blankPlan,port,resource} from '../../../src/features/workflows/outline'
 import type {AccessState,InputBinding,ReviewPhase} from '../../../src/workflows/fileInput'
 
@@ -169,6 +170,21 @@ describe('saved routine review',()=>{
 })
 describe('one-run file approvals',()=>{
   beforeEach(()=>history.replaceState(null,'','/?flags='+flags+',fileIntake'))
+  it('keeps a saved OS-L74 write destination separate from a required attachment',async()=>{
+    history.replaceState(null,'','/?flags='+flags+',-fileIntake')
+    const {plan}=propose([{kind:'write',step:1,value_type:'document',unit:'none',
+      delay:0,version:1,uncertain:false}],[true],undefined,base.plan_id)
+    const f=fixture(plan)
+    expect(plan.resources[0].ports[0].value_type).toBe('text')
+    await expect(checkedFiles(f.invocation.context,plan,f.files)).resolves.toEqual([])
+    await mount(f.access)
+    await act(async()=>button(useSaved).click())
+    expect(container.textContent).toContain('input1 · document')
+    expect(container.textContent).not.toContain(chooseFile)
+    expect(button('Start one run').disabled).toBe(true)
+    expect(f.files.draft).not.toHaveBeenCalled()
+    expect(f.backend.start).not.toHaveBeenCalled()
+  })
   it('requires existing mapping and a fresh reviewed version before publication and launch',async()=>{
     const f=fixture(documentPlan)
     await expect(checkedFiles(f.invocation.context,documentPlan,f.files)).rejects.toThrow(chooseFile)

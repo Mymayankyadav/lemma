@@ -239,7 +239,7 @@ function OwnerRun({target, store, phone = enrolledPhone}: Props) {
         (run.state !== 'paused' ? <button type="button" onClick={() => pause(true)}>Pause</button> :
           inputHold || recheck ? <>
             <button type="button" disabled>Resume</button>
-            {inputHold && <p role="status">{snapshot?.plan?'The required file could not be verified.':'The saved plan is unavailable.'} This run stays paused. Stop is still available.</p>}
+            {inputHold && <p role="status">{snapshot?.plan?'The required file could not be verified.':'The saved plan is unavailable.'} This run stays paused. Stop is still available. {snapshot?.plan && 'For a replacement, review and approve the new file version in a new run.'}</p>}
           </> :
           run.owner_paused && run.can_resume && !unresolved(run) ?
             <button type="button" onClick={() => pause(false)}>Resume</button> :

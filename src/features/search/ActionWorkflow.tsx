@@ -4,7 +4,7 @@ import {subscribeDeviceSession} from '../../data/deviceSession'
 import {taskFilesOn} from '../../data/workflows/fileInputs'
 import {manualRun, noTask, changed, waiting, tabChanged, uncertain, priorRun,
   savedRoutines, routines, type RoutineAccess, type SavedRoutine, type Check} from '../../data/workflows/manualRun'
-import {filePort, chooseFile} from '../../data/workflows/reviewInputs'
+import {filePorts, chooseFile} from '../../data/workflows/reviewInputs'
 import type {Values} from '../../workflows/interpreter'
 import {Button} from '../../ui/v7/Controls'
 import {title} from '../workflows/outline'
@@ -72,8 +72,8 @@ function Checklist({selected,access,navigate,cancel}:ReviewProps) {
   const [busy,pending]=useState(false)
   const [result,receipt]=useState<Awaited<ReturnType<typeof invocation.start>>>()
   const [spent,used]=useState(false)
-  const files=plan.input_schema.filter(filePort)
-  const scalar=plan.input_schema.filter(p=>!filePort(p))
+  const files=filePorts(plan)
+  const scalar=plan.input_schema.filter(p=>!files.includes(p))
   const missing=scalar.filter(p=>values[p.name]==null || String(values[p.name]).trim()==='' ||
     p.value_type==='number' && !Number.isFinite(values[p.name]))
   function reset() {
