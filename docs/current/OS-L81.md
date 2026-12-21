@@ -65,3 +65,21 @@ The link and result-view tests attach a read-only view to a goal and a run, then
 All 385 Vitest cases passed across habits, workflows, widgets, Tutor, Progress, navigation, settings and flags. Live automatic dispatch and physical devices were outside the local fixture run.
 
 TypeScript, generated contracts, repository lint and whitespace checks passed.
+
+### Goal controls and workflow links
+
+The goal picker and workflow save check use the current effective rule from
+the v2 catalog. A queued target saved while paused can become selectable after
+an explicit resume. A plan still pins the exact goal digest and revision.
+The closing transition checks the final instant inside the period, its ordinary
+revision and any separate control version against the fresh catalog. A mismatch
+before reservation starts nothing. A stale reply after reservation retains that
+occurrence's replay protection.
+
+The initial combined local run passed 30 of 31 cases. One new fixture expected
+a deliberately stale reservation to start again. The corrected fixture uses
+two goal identities. Fresh evidence starts one occurrence and a repeat replays.
+A changed catalog rejects the stale result, a later attempt replays and no
+workflow starts. The first mismatched control still stops before catalog access.
+The one-worker workflow selector then passed all 13 cases. The correction
+changed the new fixture only. Original assertions and dispatch guards remain.

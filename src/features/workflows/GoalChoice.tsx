@@ -3,7 +3,7 @@ import type {PlanRevision} from '../../contracts'
 import {isFlagOn} from '../../flags'
 import {goalResource, goalTrigger, identifies} from '../../habits/links'
 import type {Revision} from '../../habits/rules'
-import {activeRevision, currentDay} from '../habits/model'
+import {activeRevision} from '../habits/model'
 import {ownerGoalBook} from '../habits/store'
 import type {Change} from './outline'
 
@@ -17,8 +17,7 @@ export function GoalChoice({plan,change}: {plan: PlanRevision; change: Change}) 
     book.list().then(({items,cached}) => {
       if (!live) return
       const choices = cached ? [] : items.flatMap(item => {
-        const newest = item.revisions.at(-1)
-        const rule = newest && activeRevision(item.revisions,currentDay(newest))
+        const rule = activeRevision(item.revisions)
         return rule && !rule.paused && !item.meta.archived ? [{name:item.meta.name,rule}] : []
       })
       setOptions(choices)

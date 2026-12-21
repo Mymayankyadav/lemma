@@ -11,14 +11,13 @@ import {GoalProjection} from '../../../src/features/habits/projection'
 import {blankPlan} from '../../../src/features/workflows/outline'
 import type {GoalResult} from '../../../src/habits/evaluate'
 import {assertAcyclic,goalResource,type LinkedPlan} from '../../../src/habits/links'
-import {period,revision,type Binding,type Revision} from '../../../src/habits/rules'
+import {nextRevision,period,resolveGoal,revision,type Binding,type Revision} from '../../../src/habits/rules'
 import type {HostStatus} from '../../../src/workflows/hosts'
 
 const rpc = vi.hoisted(() => vi.fn())
-const records = vi.hoisted(() => vi.fn())
 vi.mock('../../../src/data/mode',()=>({getMode:()=> 'live'}))
 vi.mock('../../../src/data/money/session',()=>({getMoneyOwnerSession:async()=>({
-  sessionId:'fixture-session',owner:'fixture-owner',client:{rpc,from:()=>({select:()=>({order:records})})},assertCurrent:vi.fn(),
+  sessionId:'fixture-session',owner:'fixture-owner',client:{rpc},assertCurrent:vi.fn(),
 })}))
 const day = '2026-12-19', future = '2099-01-01T00:00:00Z'
 const task = 'fixture-task'
@@ -65,7 +64,7 @@ beforeEach(() => {
   publishAuth({id:'fixture-owner'})
   history.replaceState(null,'',flags)
   localStorage.clear()
-  rpc.mockReset(); records.mockReset()
+  rpc.mockReset()
 })
 afterEach(() => {
   vi.restoreAllMocks(); vi.unstubAllGlobals()
@@ -117,10 +116,11 @@ it('rejects a feedback path both when saving a goal and when saving a workflow',
   expect(()=>assertAcyclic({goals:[first,second],plans:[a]})).not.toThrow()
   expect(()=>assertAcyclic({goals:[first,second],plans:[a]},b)).toThrow(/cannot depend/)
   expect(()=>assertAcyclic({goals:[second],plans:[a,b]},first)).toThrow(/cannot depend/)
-  records.mockResolvedValue({data:[{definition:first},{definition:second}]})
-  rpc.mockImplementation(async (name:string) => ({data:name === 'workflow_task_contexts' ? [context] : [a,b]}))
+  rpc.mockImplementation(async (name:string) => ({data:name === 'habit_read_goals_v2' ?
+    [{definition:first},{definition:second}] : name === 'workflow_task_contexts' ? [context] : [a,b]}))
   await expect(checkPlanSave(task,b.plan)).rejects.toThrow(/cannot depend/)
   await expect(checkGoalSave(first)).rejects.toThrow(/cannot depend/)
+  expect(rpc).toHaveBeenCalledWith('habit_read_goals_v2',{p_id:null})
   await expect(checkPlanSave(task,{...b.plan,input_schema:blankPlan('B').input_schema})).rejects.toThrow(/manual inputs/)
 })
 it('does not bind a goal to an unrelated task with the same plan name', async () => {
@@ -145,6 +145,41 @@ it.each(['met','missed'] as const)('registers one scheduled occurrence for a liv
   localStorage.clear()
   await f.send()
   expect(f.start.mock.calls[1][1].slot).toBe(occurrence.slot)
+})
+it.each(['changed','current'])('pins a resumed queued target with %s control evidence', async state => {
+  const f = await linkedFixture()
+  const savedAt = Date.parse('2026-12-18T10:00Z')
+  const first = revision({...await goal('goal_'+state),effectiveOn:'2026-12-18'})
+  const paused = nextRevision(first,[first],savedAt,{kind:'pause'})
+  const edit = await bindRule({...paused,condition:{op:'count',alias:first.bindings[0].alias,
+    unit:'count',compare:'gte',target:2}},savedAt)
+  const queued = nextRevision(edit,[first,paused],savedAt)
+  const held = [first,paused,queued]
+  const resume = nextRevision(paused,held,savedAt,{kind:'resume'})
+  const goals = [...held,resume], rule = resolveGoal(goals,day)!.rule
+  expect(rule).toMatchObject({version:3,paused:false,condition:{target:2}})
+  const plan = linked('Destination',rule)
+  expect(() => assertAcyclic({goals:held,plans:[]},plan)).toThrow('available goal')
+  expect(() => assertAcyclic({goals,plans:[]},plan)).not.toThrow()
+  const previous = {...f.previous,id:rule.id,version:3,controlVersion:4}
+  const result = {...f.next,id:rule.id,version:3,controlVersion:4}
+  const send = (before:GoalResult,after:GoalResult) => deliverTransition(rule,before,after,'clock',()=>true,f.target)
+  expect(await send({...previous,controlVersion:2},result)).toBe('stale')
+  expect(f.target.catalog).not.toHaveBeenCalled()
+  if (state === 'changed') {
+    const pauseAgain = nextRevision(rule,goals,savedAt,{kind:'pause'})
+    const updated = [...goals,pauseAgain,nextRevision(rule,[...goals,pauseAgain],savedAt,{kind:'resume'})]
+    f.target.catalog.mockResolvedValue({goals:updated,plans:[plan],tasks:[context]})
+    expect(await send(previous,result)).toBe('stale')
+    // A stale answer after reservation must never release the occurrence for a second attempt.
+    expect(await send({...previous,controlVersion:6},{...result,controlVersion:6})).toBe('replay')
+    expect(f.start).not.toHaveBeenCalled()
+  } else {
+    f.target.catalog.mockResolvedValue({goals,plans:[plan],tasks:[context]})
+    expect(await send(previous,result)).toBe('started')
+    expect(await send(previous,result)).toBe('replay')
+    expect(f.start).toHaveBeenCalledOnce()
+  }
 })
 it('suppresses a correction, restored snapshot, backfill and late close without loading hosts',async () => {
   const f = await linkedFixture()

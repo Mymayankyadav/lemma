@@ -1,7 +1,7 @@
 import {isFlagOn} from '../../flags'
 import type {GoalResult} from '../../habits/evaluate'
 import {assertAcyclic, goalRef, goalTrigger, identifies} from '../../habits/links'
-import {period, type Revision} from '../../habits/rules'
+import {period, resolveGoal, type Revision} from '../../habits/rules'
 import {validatePlan} from '../../workflows/plan'
 import {listWorkflowHosts, type HostStatus} from '../../workflows/hosts'
 import {authGeneration,authOwner} from '../authBoundary'
@@ -75,6 +75,7 @@ export async function deliverTransition(rule: Revision, previous: GoalResult | u
     Date.now() - window.end < 60_000 && window.start === result.period.start && window.end === result.period.end
   if (!enabled()) return record('disabled')
   if (!fresh() || !previous || previous.closed || previous.id !== rule.id || previous.version !== rule.version ||
+      previous.controlVersion !== result.controlVersion ||
       previous.period.start !== window.start || previous.period.end !== window.end ||
       !['open','within','at-or-above'].includes(previous.status)) return record('stale')
   if (log.read().some(e => e.key === key && ['pending','started','uncertain'].includes(e.reason))) return record('replay')
@@ -84,10 +85,11 @@ export async function deliverTransition(rule: Revision, previous: GoalResult | u
   try {
     const catalog = await target.catalog()
     try { assertAcyclic(catalog) } catch { return record('cycle') }
-    const activeRule = catalog.goals.filter(g => g.id === rule.id && g.effectiveOn <= window.day)
-      .sort((a,b) => b.version-a.version)[0]
-    if (!activeRule || activeRule.version !== rule.version || goalRef(activeRule) !== goalRef(rule) ||
-        activeRule.paused || !fresh()) return record('stale')
+    // The final instant inside the closing period may still use the prior
+    // calendar. A control change since the open result requires fresh evidence.
+    const selected = resolveGoal(catalog.goals.filter(g => g.id === rule.id), window.end - 1)
+    if (!selected || selected.rule.version !== rule.version || goalRef(selected.rule) !== goalRef(rule) ||
+        selected.controlVersion !== result.controlVersion || selected.rule.paused || !fresh()) return record('stale')
     const matching = catalog.plans.filter(({plan,enabled}) => {
       const input = goalTrigger(plan)
       return enabled && !!input && identifies(input,rule) && plan.trigger.kind === 'goal' &&
