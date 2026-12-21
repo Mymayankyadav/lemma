@@ -74,6 +74,9 @@ jobs:
       TESTED_HEAD: ${{ github.event.pull_request.head.sha }}
       FOCUS_PATHS: ${{ needs.focus-plan.outputs.paths }}
       CI_JUNIT_NAME: core-focused-${{ matrix.slot }}
+      # MCP tests import npm: packages that are not in the app's node_modules.
+      # Resolve them from Deno's own cache instead of the root package.json.
+      DENO_NO_PACKAGE_JSON: '1'
     steps:
       - uses: actions/checkout@v4
         with:
