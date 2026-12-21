@@ -171,9 +171,11 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
     return supplyObservations[item.id] ?? [{ id: item.id, on: item.observedOn, source: 'reported',
       kind: item.levelState ? 'level' : 'count', quantity: item.quantity || '0', levelState: item.levelState }];
   }
-  function recordObservation(item: SupplyItem, observation: Omit<SupplyObservation, 'id'>): void {
-    supplyObservations[item.id] = [{ ...observation, id: crypto.randomUUID() }, ...observationHistory(item)]
+  function recordObservation(item: SupplyItem, observation: Omit<SupplyObservation, 'id'>): string {
+    const id = crypto.randomUUID();
+    supplyObservations[item.id] = [{ ...observation, id }, ...observationHistory(item)]
       .sort((first, second) => second.on.localeCompare(first.on));
+    return id;
   }
   function adjustStock(item: SupplyItem, delta: bigint): void {
     delete item.levelEstimate;
@@ -626,10 +628,9 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       if (!item || item.version !== expected || !uuid.test(operationId)) return false;
       const today = localWallParts(state.asOf, state.settings.timeZone).day;
       const journal = usage[itemId] ?? { annotations: {} };
-      if (!applyLocalStock(item, journal, today, command, (kind, quantity) => {
-        recordObservation(item, { on: today, kind, quantity: String(quantity), source: 'reported' });
-        return supplyObservations[item.id][0].id;
-      }, quantity => adjustStock(item, BigInt(Math.round(quantity * 1e10))))) return false;
+      if (!applyLocalStock(item, journal, today, command, observationHistory(item),
+        (kind, quantity) => recordObservation(item, { on: today, kind, quantity: String(quantity), source: 'reported' }),
+        quantity => adjustStock(item, BigInt(Math.round(quantity * 1e10))))) return false;
       usage[itemId] = journal;
       state.watermark = `demo:${++sequence}`;
       save();

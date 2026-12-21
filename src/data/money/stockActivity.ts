@@ -57,6 +57,7 @@ export function localActivity(item: SupplyItem, observations: SupplyObservation[
 }
 
 export function applyLocalStock(item: SupplyItem, journal: LocalActivity, today: string, command: StockCommand,
+  newestFirst: readonly SupplyObservation[],
   record: (kind:'use'|'waste', quantity:number)=>string, adjust: (quantity:number)=>void) {
   if (journal.scheduled && journal.scheduled.effectiveOn<=today && journal.goal) {
     journal.goal = {...journal.goal,rule:journal.scheduled}
@@ -82,8 +83,13 @@ export function applyLocalStock(item: SupplyItem, journal: LocalActivity, today:
         journal.affected=[...new Set([...(journal.affected??[]),command.on])]
         original.on=command.on
       } else {
+        // A later count or level already accounts for the serving, even on the
+        // same day. Compare physical order, independent of any goal date edit.
+        const serving = newestFirst.findIndex(row => row.id === command.servingId && row.kind === 'use')
+        if (serving < 0) return false
+        const baseline = newestFirst.findIndex(row => row.on <= today && (row.kind === 'count' || row.kind === 'level'))
         original.voided=true
-        adjust(original.quantity)
+        if (baseline < 0 || baseline > serving) adjust(original.quantity)
       }
       original.revision=item.version+1
       break

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { revision } from '../../../src/habits/rules'
 import type { SupplyItem } from '../../../src/data/money/contract'
-import { applyLocalStock, localActivity, type LocalActivity } from '../../../src/data/money/stockActivity'
+import { createDemoMoneyApi } from '../../../src/data/money/demo'
+import { moneyId, MONEY_PERSONA_AS_OF } from '../../../src/data/money/persona'
+import { applyLocalStock, localActivity, type LocalActivity, type StockCommand } from '../../../src/data/money/stockActivity'
 import { correctedWeeks, servingGoal, refillDue, servings, stockForecast, stockSummary, usagePeriod,
   type UsageFact, type UsageHistory } from '../../../src/data/money/stockUsage'
 
@@ -78,13 +80,39 @@ describe('OS-L100 stock and goal observations', () => {
     const journal:LocalActivity={annotations:{},goal}
     const recorded=[{id:'used',on:day,kind:'use',quantity:'1',source:'reported'}] as const
     const delta=(n:number)=>{item.estimatedQuantity=String(Number(item.estimatedQuantity)+n)}
-    expect(applyLocalStock(item,journal,day,{kind:'personal',goalId:rule.id},()=>'used',delta)).toBe(true)
-    expect(applyLocalStock(item,journal,day,{kind:'correct',servingId:'used',on:'2026-12-06'},()=>'unused',delta)).toBe(true)
+    expect(applyLocalStock(item,journal,day,{kind:'personal',goalId:rule.id},[],()=>'used',delta)).toBe(true)
+    expect(applyLocalStock(item,journal,day,{kind:'correct',servingId:'used',on:'2026-12-06'},recorded,()=>'unused',delta)).toBe(true)
     expect(localActivity(item,[...recorded],day,journal,false)).toMatchObject({goal:null,affected:[],rows:[{kind:'household',on:day}]})
     expect(localActivity(item,[...recorded],day,journal,true)).toMatchObject({affected:['2026-12-06'],rows:[{kind:'personal',on:'2026-12-06'}]})
-    expect(applyLocalStock(item,journal,day,{kind:'undo',servingId:'used'},()=>'unused',delta)).toBe(true)
-    expect(applyLocalStock(item,journal,day,{kind:'undo',servingId:'used'},()=>'unused',delta)).toBe(false)
+    expect(applyLocalStock(item,journal,day,{kind:'undo',servingId:'used'},recorded,()=>'unused',delta)).toBe(true)
+    expect(applyLocalStock(item,journal,day,{kind:'undo',servingId:'used'},recorded,()=>'unused',delta)).toBe(false)
     expect(item.estimatedQuantity).toBe('5')
+  })
+  it.each([
+    {patch: {kind:'count',quantity:'0.5'}, quantity:'0.5', remaining:0.5, grade:'reported'},
+    {patch: {kind:'level',levelState:'low'}, quantity:'', remaining:null, grade:'reported'},
+    {patch: {kind:'waste',quantity:'0.1'}, quantity:'0.9', remaining:0.9, grade:'estimated'},
+  ])('undo respects the later $patch.kind in both the demo shelf and the goal', async ({patch,quantity,remaining,grade}) => {
+    const api = createDemoMoneyApi(), id = moneyId(402), observedOn = MONEY_PERSONA_AS_OF.slice(0,10)
+    const activity = async () => (await api.stockActivity!(id,true))!
+    const write = async (command: StockCommand) =>
+      expect(await api.recordStock!(id,(await activity()).version,crypto.randomUUID(),command)).toBe(true)
+    const size = {packQuantity:1,servingsPerPack:5}
+    const linked = await servingGoal(id,'Asia/Kolkata',observedOn,size,'lte',2)
+    const entries = (await api.snapshot()).entries
+    await write({kind:'link',...size,rule:linked})
+    await write({kind:'personal',goalId:linked.id})
+    const logged = await activity()
+    const servingId = logged.rows.find(row => row.kind === 'personal')!.id
+    expect(stockSummary(logged.rows,observedOn,size)).toMatchObject({remaining:0.8,personalServings:1})
+    const receipt = await api.command({schemaVersion:1,resource:'supply_items',operation:'observe',
+      operationId:crypto.randomUUID(),target:{id},expectedVersion:logged.version,patch:{...patch,observedOn}})
+    expect(receipt.status).toBe('applied')
+    await write({kind:'undo',servingId})
+    const snapshot = await api.snapshot()
+    expect(snapshot.supplies.find(row => row.id === id)).toMatchObject({estimatedQuantity:quantity,grade})
+    expect(stockSummary((await activity()).rows,observedOn,size)).toMatchObject({remaining,personalServings:0})
+    expect(snapshot.entries).toEqual(entries)
   })
   it('moves a corrected serving between civil weeks without editing the purchase', async () => {
     const first = await usagePeriod(goal,day,today,signal,()=>history(rows))
