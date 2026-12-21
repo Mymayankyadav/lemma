@@ -7,7 +7,7 @@ import {moneyScreenFixture} from '../fixtures/os-f6-money';
 import {setBetaTesting} from './helpers/beta';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
 
-const live = '/lemma/?demo=0&flags=v6Shell,v7Shell,v8Look,money,moneyChat';
+const live = '/lemma/?demo=0&flags=v6Shell,v7Shell,v8Look,money,moneyChat,-moneyWorkspace';
 const device = '77777777-7777-4777-8777-777777777777';
 test.use({serviceWorkers: 'block'});
 
