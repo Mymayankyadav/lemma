@@ -19,3 +19,18 @@ device checks remain with Mayank's beta testing.
 See [OS-L98](OS-L98.md) for layout, [OS-L101](OS-L101.md) for the dated
 estimate and export, and [OS-L99](OS-L99.md) for the calculation, trusted
 totals and checks after landing.
+
+### Public action bar merge
+
+On 21 December the existing F13 head `0ef44d4c` merged the published
+F12 head `7107c301`. Only the flag registry and its unit test conflicted.
+Both Money switches remain default off, enabled for beta, and individually
+overridable. The inherited habit goals, action bar, and file intake
+switches retain their own defaults and assertions.
+
+The merged sources passed `npm run typecheck` and 77 focused Vitest
+checks across six suites. These exercise flags, action registration,
+file intake, the workspace, bank terms and Money explanations. The terms
+SQL runner passed again on disposable PGlite with the inherited measures
+migration. The earlier 129-test result describes the original feature
+tree. Browser CI and physical checks remain outstanding.

@@ -7,10 +7,13 @@ existing New path sheet with a list of sources. A destination selection
 provides ordered metadata, a revocable resolver, an owner generation
 check, Back and an Open path callback. It never serializes the selection.
 The OS-L94 picker owns draft restoration and the lifetime of a shared
-selection. The OS-F12-4 reference shape maps through `selectedStudySources`.
-Its resolver reads once across retries, refuses denied references and
-releases successful items. The web intake mount still needs checking
-on the merged base.
+selection. The shared bar registers `newPath` once. Only the selected
+handler resolves the ordered accepted references. Back restores Search
+without writing file details to route state. A changed revision
+invalidates the old selection. The mounted mixed-file test checks
+the second confirmation, ordered handoff and zero writes.
+The native resolver uses the published `SharedReference` type and
+reuses a successful read across retries.
 
 ### Checks
 

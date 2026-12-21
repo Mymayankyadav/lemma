@@ -40,11 +40,13 @@ export function UniversalBarSlot({placeholder = 'Search or ask Lemma…', comman
   </button>;
 }
 
-export function NoResults({query}: {query: string}) {
+export function NoResults({query,onCapture}: {query: string; onCapture?: () => void}) {
   const open = useContext(UniversalBarContext);
   return <div className="v8-no-results">
     <p className="v8-no-results-title" role="status">No results</p>
-    <div className="v8-no-results-actions">
+    {onCapture?<button type="button" className="v8-control v8-action-button" onClick={onCapture}>
+      Capture this as a note
+    </button>:<div className="v8-no-results-actions">
       <button type="button" className="v8-control v8-action-button" disabled={!open}
         onClick={event => open?.({kind: 'web', query}, event.currentTarget)}>
         <span className="v8-icon" aria-hidden="true"><Globe /></span>
@@ -55,6 +57,6 @@ export function NoResults({query}: {query: string}) {
         <span className="v8-icon" aria-hidden="true"><Sparkles /></span>
         Ask Claude
       </button>
-    </div>
+    </div>}
   </div>;
 }

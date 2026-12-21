@@ -1,4 +1,4 @@
-import {isFlagOn, type FlagName} from '../../flags';
+import {isFlagOn} from '../../flags';
 import {bindShareSession} from '../../platform/share';
 import {onAccountChange} from '../authBoundary';
 import {subscribeDeviceSession} from '../deviceSession';
@@ -26,16 +26,18 @@ export type Receipt = Comparison & {
   entryId:string | null; reviewId:string | null; kept:boolean; undone:boolean;
 };
 export type Screenshot = {
-  file:File; purpose:Purpose; current:() => boolean; origin:string; restore:() => void; id:string;
+  fromBar?:boolean; file:File; purpose:Purpose; current:() => boolean; origin:string; restore:() => void; id:string;
 };
 
-export const evidenceOn = () => isFlagOn('money') && isFlagOn('fileIntake' as FlagName) && isFlagOn('moneyEvidence');
+export const evidenceOn = () => isFlagOn('money') && isFlagOn('fileIntake') && isFlagOn('moneyEvidence');
 export const imageAllowed = (file: File) => /^image\/(jpeg|png|webp)$/.test(file.type) && file.size > 0 && file.size<=12*1024*1024;
 
 let selection: Screenshot | undefined;
-export function stageScreenshot(file: File, purpose: Purpose, origin: string, restore: () => void) {
+export function stageScreenshot(file: File, purpose: Purpose, origin: string, restore: () => void, available?: () => boolean) {
   if (!evidenceOn() || !imageAllowed(file)) throw new Error('Image unavailable');
-  selection={file,purpose,origin,restore,current:bindShareSession(),id:crypto.randomUUID()};
+  const session=bindShareSession();
+  selection={file,purpose,origin,restore,current:()=>session() && (available?.()??true),id:crypto.randomUUID(),
+    fromBar:!!available};
   return '/money/evidence/'+purpose;
 }
 export function takeScreenshot(purpose: Purpose) {

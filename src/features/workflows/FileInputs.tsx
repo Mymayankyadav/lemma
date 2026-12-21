@@ -1,4 +1,5 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import {clearReview,subscribeReview,workflowReview,type FileReview} from '../../data/attachments/fileReview';
 import type {PlanPort, PlanRevision} from '../../contracts';
 import {fileInputStore, type FileOptions, type InputContext} from '../../data/workflows/fileInputs';
 import {fileAliases, fileIssue, type FileChoice, type InputBinding} from '../../workflows/fileInput';
@@ -22,6 +23,8 @@ export function FileInputs({context, plan, preview, invalidate}: Props) {
   const [message, say] = useState('');
   const [busy, pending] = useState(false);
   const [refresh, reload] = useState(0);
+  const shared=useSyncExternalStore(subscribeReview,workflowReview);
+  const chosen=useRef<FileReview | undefined>(undefined);
   const writing = useRef(false);
   const request = useRef('');
   const file = useRef<HTMLInputElement>(null);
@@ -61,20 +64,28 @@ export function FileInputs({context, plan, preview, invalidate}: Props) {
     request.current = '';
   }
   function begin(input: PlanPort, attach: boolean) {
-    selectFile(undefined);
+    if (source) {
+      if (attach && input.name === portName) file.current?.click();
+      else say('This input takes one file. Change file to replace it.');
+      return;
+    }
+    chosen.current=undefined;
     changePort(input);
     say('');
     choose(!attach);
     if (attach) file.current?.click();
   }
-  function pick(item: Choice) {
-    if (source) { say('This input takes one file. Change file to replace it.'); return; }
+  function pick(item: Choice, review?: FileReview, replace=false) {
+    if (source && !replace) { say('This input takes one file. Change file to replace it.'); return; }
+    say('');
+    chosen.current=review;
     selectFile(item);
     choose(false);
     allow(false);
     request.current = '';
   }
   function reset() {
+    chosen.current=undefined;
     selectFile(undefined);
     selectPort('');
     selectAlias('');
@@ -93,11 +104,12 @@ export function FileInputs({context, plan, preview, invalidate}: Props) {
         setRows(current => current.filter(item => item.id !== revoke.id));
         say('Access removed');
       } else {
-        if (!source || !port || issue(port,source) || !aliases.some(r => r.alias === alias) ||
+        if (!source || !port || conflict || !aliases.some(r => r.alias === alias) ||
           (port.value_type !== 'capture' && port.value_type !== 'document')) return;
         request.current ||= crypto.randomUUID();
         const row = await store.bind(context, {id:request.current, port:port.name,
-          kind:port.value_type, alias, read, selection:source});
+          kind:port.value_type, alias, read, selection:source, current:chosen.current?.current});
+        clearReview(chosen.current);
         setRows(current => [...current.filter(item => item.port !== row.port), row]);
         say(active || preview ? 'Preview cleared: the input changed' : row.state);
       }
@@ -110,7 +122,7 @@ export function FileInputs({context, plan, preview, invalidate}: Props) {
       pending(false);
     }
   }
-  const conflict = source && port && issue(port,source);
+  const conflict = chosen.current && !chosen.current.current()?'Pick again':source && port && issue(port,source);
   return <fieldset disabled={busy} aria-label="Task files">
     <legend>Files for this run</legend>
     <p>Preview and simulation read no file bytes.</p>
@@ -118,7 +130,7 @@ export function FileInputs({context, plan, preview, invalidate}: Props) {
       const files = Array.from(event.currentTarget.files ?? []);
       event.currentTarget.value = '';
       if (files.length > 1) { say('Choose one file for this input.'); return; }
-      if (files[0]) pick(files[0]);
+      if (files[0]) pick(files[0],undefined,!!source);
     }}/>
     {plan.input_schema.map((input,index) => {
       const row = rows.find(r => r.port === input.name);
@@ -130,8 +142,11 @@ export function FileInputs({context, plan, preview, invalidate}: Props) {
           <p>Add a file resource with a matching port.</p> : <div className="workflow-fields">
           {row && <span>{row.name} · v{row.number} · {row.alias} · {row.state}</span>}
           <Button size="large" onClick={() => begin(input,true)} disabled={!options.manager}>
-            {row ? 'Change file' : 'Attach'}</Button>
+            {row || source && portName===input.name ? 'Change file' : 'Attach'}</Button>
           <Button size="large" onClick={() => begin(input,false)}>Choose task file</Button>
+          {shared?.files.map((file,i)=><Button size="large" key={i} disabled={!!issue(input,file)||!options.manager}
+            onClick={()=>{if(!source) changePort(input);pick(file,shared);}}>
+            Use {file.name} {issue(input,file)}</Button>)}
           {row && <Button size="large" onClick={() => void save(row)}>Revoke</Button>}
         </div>}
         {row && <p>{row.reader} · until {when(row.expires)}</p>}

@@ -36,6 +36,8 @@ five files. Simulation covers a required document with an example handle
 and the missing input refusal, without network access. The PGlite runner
 passed 29 checks, including another owner, non-manager refusal, staging,
 grant loss, changed versions, repeated runs, expiry and account deletion.
-TypeScript passed. Browser execution remains with CI. Integration of the
-shared picker awaits the matching OS-L94 base. The access check API is
-ready for OS-L91 to call at its runtime boundaries.
+TypeScript passed. Browser execution remains with CI. The selected
+`workflowInput` destination now stages only approved files in memory.
+The mounted test picks the first document and rejects a second one.
+Removing the original disables the manager request before binding or
+upload. OS-L91 can call the access check API at its runtime boundaries.

@@ -9,6 +9,7 @@ import {authGeneration,onAccountChange} from '../../../data/authBoundary';
 import {FromFiles} from '../../new-project/FromFiles';
 import {pickedStudySources,studyIntakeOn} from '../../attachments/studyDestination';
 import type {PathTransfer} from '../../new-project/pathTransfer';
+import {clearReview,fileReview} from '../../../data/attachments/fileReview';
 import {takeSharedSources} from '../../../platform/share';
 
 const statusWord:Record<string,string>={queued:'Waiting',reading:'Reading',uploading:'Uploading',saving:'Saving',ready:'Added',failed:'Failed'};
@@ -33,6 +34,15 @@ export default function NewPathSheet(){
  useEffect(()=>{if(transfer&&!transfer.selection.current())setTransfer(null);},[generation,transfer]);
  // N123: files shared to the Android app arrive here as sources; the first one's name suggests the path's name.
  useEffect(()=>{
+  const selected=intake&&fileReview('newPath');
+  if(selected&&!transfer){
+   clearReview(selected);
+   setTransfer(pickedStudySources(selected.files,{
+    back:()=>navigate(-1),
+    open:project=>navigate('/p/'+encodeURIComponent(project.slug)+'?new=1')
+   },name,selected.current));
+   return;
+  }
   const consume=()=>{if(uploading.current||transfer)return;const shared=takeSharedSources();if(!shared.length)return;select(shared);if(!intake)setName(previous=>previous||shared[0].name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').slice(0,100));};
   window.addEventListener('lemma:shared-sources',consume);consume();
   return()=>window.removeEventListener('lemma:shared-sources',consume);

@@ -1,0 +1,12 @@
+.attachment-row { display:grid; gap:var(--v7-space-2); min-width:0; overflow-wrap:anywhere; }
+.attachment-row :is(button,.v7-button-label) { min-block-size:var(--v7-space-12); white-space:normal; height:auto; }
+.attachment-row button { min-inline-size:var(--v7-space-12); max-inline-size:100%; }
+.attachment-row .v7-button-label { display:flex; align-items:center; gap:var(--v7-space-1); }
+.attachment-actions,.attachment-chips li,.attachment-chips li>div,.attachment-fact {display:flex;align-items:center;flex-wrap:wrap;gap:var(--v7-space-1);}
+.attachment-chips {list-style:none; padding:0; margin:0; display:grid;gap:var(--v7-space-2);}
+.attachment-chips li {background:var(--v7-role-surface-track);border-radius:var(--v7-radius-2);padding-inline:var(--v7-space-2);}
+.attachment-chips li>span {display:grid;flex:1;min-inline-size:var(--v7-space-12);padding-block:var(--v7-space-2);}
+.attachment-chips small {color:var(--v7-role-text-secondary);font-family:var(--font-num);}
+.attachment-fact {color:var(--v7-role-status-success);}
+.lemma-bar-results>.attachment-row {margin-block-end:var(--v7-space-3);}
+html[data-selection-hidden] .attachment-row {visibility:hidden;}

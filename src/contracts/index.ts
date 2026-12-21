@@ -57,6 +57,27 @@ export interface ActDeviceCommand {
   readonly args: ActDeviceArgs
 }
 
+export type ActionPickup = ActionPickupManual | ActionPickupScheduled | ActionPickupActive
+
+export interface ActionPickupActive {
+  readonly protocol_version: 3
+  readonly mode: "active"
+  readonly request_id: string
+}
+
+export interface ActionPickupManual {
+  readonly protocol_version: 3
+  readonly mode: "manual"
+  readonly request_id: string
+}
+
+export interface ActionPickupScheduled {
+  readonly protocol_version: 3
+  readonly mode: "scheduled"
+  readonly request_id: string
+  readonly next_at: string
+}
+
 export interface ActionProposal {
   readonly protocol_version: 3
   readonly request_id: string

@@ -33,10 +33,16 @@ export async function callWorkflow(db: LifeDatabase, caller: OAuthCaller, key: s
     },signal)
     return isObject(value) && !routineRef(value.input_ref) ? {value} : {code:'denied'}
   }
-  const value = await driveRpc(db,'workflow_host_call',{
+  const pickup = tool === 'workflow.claim' && isObject(args.pickup) ? args.pickup : null
+  const value = pickup ? await driveRpc(db,'action_bar_pickup_claim',{
+    ...lifeCallerArgs(caller), p_request_key: key, p_args: args,
+  },signal) : await driveRpc(db,'workflow_host_call',{
     ...lifeCallerArgs(caller), p_request_key: key, p_tool: tool, p_args: args,
   },signal)
   if (!isObject(value) || routineRef(value.input_ref)) return { code: 'denied' }
+  if (pickup && (!isObject(value) || (value.status !== 'idle' && value.status !== 'backoff' &&
+    (value.status !== 'claimed' || value.kind !== 'consult' || value.request_id !== pickup.request_id ||
+      value.input_ref !== pickup.request_id || typeof value.epoch !== 'number')))) return {code:'denied'}
   if (tool === 'workflow.claim' && isObject(value) && value.kind === 'consult' && value.status === 'claimed' &&
     typeof value.request_id === 'string' && value.request_id === value.input_ref && typeof value.epoch === 'number') {
     const row = await driveRpc(db,'action_bar_payload',{

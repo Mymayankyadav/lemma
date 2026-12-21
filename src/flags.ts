@@ -67,6 +67,10 @@ export const FLAG_DEFAULTS = {
   lifeBriefing: false,
   /** OS-L44: the Lemma bar unifies search; Build defaults off outside Beta testing devices. */
   universalSearch: false,
+  /** OS-L85: local action previews require universalSearch and confer no grants. */
+  actionBar: false,
+  /** OS-L94: allow an owner-local draft to select files before choosing a destination. */
+  fileIntake: false,
   /** Placeholder used by tests to prove the mechanism; remove when the first real flag lands. */
   ciSelfTest: false,
   /** N198: first study and scoped review use the shared server release control. */
@@ -153,6 +157,10 @@ Object.assign(betaDefaults, {habitGoals:true});
 Object.assign(betaDefaults, {universalSearch:true});
 Object.assign(betaDefaults, {customViews:true});
 Object.assign(betaDefaults, {tutorWidgets:true});
+// OS-L85
+Object.assign(betaDefaults, {actionBar:true});
+// OS-L94
+Object.assign(betaDefaults, {fileIntake:true});
 Object.assign(betaDefaults, {moneyWorkspace: true});
 Object.assign(betaDefaults, {moneyTerms: true});
 Object.assign(betaDefaults, {moneyEvidence: true});

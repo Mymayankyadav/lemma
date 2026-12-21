@@ -1,4 +1,6 @@
-import {useEffect,useRef,useState} from 'react'
+import {pickupLine,refreshPickup,usePickup} from '../../workflows/hosts/pickupStatus'
+import {useEffect,useRef,useState,type ReactNode} from 'react'
+import {reviewable,type ReviewRequest} from './reviewAction'
 import {agentGate,consultationStore,moneyPrompts,sendFields,testText,
   type BarReceipt,type Workspace,type MoneyViewIntent} from '../../data/workflows/consultation'
 import {draftStore,type Draft} from '../../data/workflows/drafts'
@@ -15,9 +17,10 @@ export type {MoneyViewIntent,MoneyViewReply}
 export interface ViewProps {
   intent:MoneyViewIntent; revision:number; onReview:(reply:MoneyViewReply)=>void; onClose:()=>void
 }
-type Props={view?:ViewProps; probe?:string; setup?:()=>void; revision:number}
+type BarProps={revision:number; request?:ReviewRequest; frame?:(button:ReactNode)=>ReactNode}
+type Props=BarProps & {view?:ViewProps; probe?:string; setup?:()=>void}
 const hostName=(value:Workspace['provider'])=>value==='codex'?'Codex':'Claude Code'
-const time=(instant:string)=>new Date(instant).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})
+const time=(instant:string)=>new Date(instant).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 const waiting=(row:BarReceipt|null)=>row?.status==='Queued' || row?.status==='Picked up'
 const receiptLabel=(row:BarReceipt)=>'Reply from '+hostName(row.provider)+(row.late?' · arrived late':'')
 function safeText(text:string) {
@@ -25,7 +28,7 @@ function safeText(text:string) {
 }
 
 /** No search string, selected file or Money object is accepted at this boundary. */
-function Request({view,probe,setup,revision}:Props) {
+function Request({view,probe,setup,revision,request,frame}:Props) {
   const [store]=useState(consultationStore)
   const [open,show]=useState(!!view)
   const [hosts,list]=useState<Workspace[]>([])
@@ -41,14 +44,20 @@ function Request({view,probe,setup,revision}:Props) {
   const command=useRef('')
   const sequence=useRef(0)
   const selected=hosts.find(h=>h.binding===(row?.binding??binding))
-  const current=(n:number)=>n===sequence.current && store.current()
+  const pickup=usePickup(open ? selected : undefined)
+  const valid=()=>store.current() && (!request || request.current())
+  const current=(n:number)=>n===sequence.current && valid()
   const loaded=(next:BarReceipt|null) => {
     if (!next || probe && next.binding!==probe || next.purpose!==purpose) return
     if (view && (next.revision!==revision || next.text!==moneyPrompts[view.intent])) return
+    if (request && next.reply && !reviewable(next,request,revision)) {
+      setRow({...next,reply:null,text:null,late:true})
+      return
+    }
     setRow(next)
   }
   useEffect(()=>{
-    if (!store.current()) return
+    if (!valid()) return
     const n=++sequence.current
     Promise.all([store.hosts(),store.receipt()]).then(([all,prior])=>{
       if (!current(n)) return
@@ -76,10 +85,10 @@ function Request({view,probe,setup,revision}:Props) {
     const timer=setTimeout(()=>setRow({...row,status:'Expired',text:null,reply:null}),Math.max(0,Date.parse(row.expires)-Date.now()))
     return ()=>clearTimeout(timer)
   },[row])
-  if (!store.current()) return null
+  if (!valid()) return null
   function close() {show(false);view?.onClose()}
   async function execute(action:()=>Promise<BarReceipt|null>,after?:(r:BarReceipt)=>void) {
-    if (busy || !store.current()) return
+    if (busy || !valid()) return
     const n=++sequence.current
     working(true)
     say('')
@@ -101,6 +110,7 @@ function Request({view,probe,setup,revision}:Props) {
     return store.send(sendFields(binding,command.current,revision,purpose,text))
   })
   const discard=()=>row && execute(()=>store.cancel(row.id),()=>{
+    refreshPickup()
     setRow(null)
     command.current=''
     close()
@@ -108,6 +118,9 @@ function Request({view,probe,setup,revision}:Props) {
   const review=()=>row && execute(()=>store.receipt(row.id),fresh=>{
     if (!fresh.reply || fresh.late || !row.reply || fresh.id!==row.id || fresh.epoch!==row.epoch ||
       fresh.reply.envelope.result_ref!==row.reply.envelope.result_ref) return
+    if (request && (!reviewable(fresh,request,revision) || fresh.candidate!==row.candidate ||
+      fresh.binding!==row.binding || fresh.task!==row.task || fresh.provider!==row.provider ||
+      fresh.text!==row.text || JSON.stringify(fresh.reply)!==JSON.stringify(row.reply))) return
     const {plan,result}=fresh.reply
     if (view && result.kind==='View') {view.onReview(result);return}
     if (plan && result.kind==='Workflow') {
@@ -121,8 +134,13 @@ function Request({view,probe,setup,revision}:Props) {
   const heading=draft?'Workflows':row?.reply?'Review plan':row?'Agent request':'Review request'
   const label=row?.late?receiptLabel(row):probe?'Test pickup':row?.reply?receiptLabel(row):row?'Agent request':
     hosts.length?'Ask a workspace':'Connect a workspace'
+  const launch=<Button size="large" onClick={()=>{
+    if (!valid()) return
+    if (!row && !hosts.length && setup) setup()
+    else show(true)
+  }}>{label}</Button>
   return <>
-    {!view && <Button size="large" onClick={()=>{if(!row && !hosts.length && setup) setup();else show(true)}}>{label}</Button>}
+    {!view && (frame?frame(launch):launch)}
     {open && <Sheet open title={heading} onClose={close} page="Workspace">
       <div className="bar-agent">
         {message && <p role="status">{message}</p>}
@@ -136,9 +154,15 @@ function Request({view,probe,setup,revision}:Props) {
           {row.late ? <p>{receiptLabel(row)}. The result was discarded.</p> :
             waiting(row) ? <>
               <h3>Waiting for {hostName(row.provider)}</h3>
-              <ol><li>Request queued</li><li>{row.status==='Picked up'?'Picked up':'Manual pickup'}</li>
+              <ol><li>Request queued</li><li>{row.status==='Picked up'?'Picked up':pickupLine(pickup)}</li>
                 <li>Review the reply before {time(row.expires)}</li></ol>
-              {!connected && <p>Not connected. Your request is still here.</p>}
+              {(!connected || pickup?.disconnected || !pickup?.mode) && <p>Not connected. Your request is still here.</p>}
+              {pickup?.lastPickup && <p>Last pickup {time(pickup.lastPickup)}</p>}
+              <details><summary>Pick up this request</summary>
+                <p>In the attached task, use the verified connection. Include this request ID in workflow.claim under pickup.request_id.</p>
+                <code>{row.id}</code>
+                {probe && <p>Report the test reply in the task, then cancel this test here to verify the connection.</p>}
+              </details>
               <Button size="large" onClick={close}>Continue searching</Button>
               {delayed && <><Button size="large" onClick={close}>Continue locally</Button>
                 <Button size="large" onClick={close}>Check later</Button></>}
@@ -181,13 +205,15 @@ function Request({view,probe,setup,revision}:Props) {
           <label>Text to share<textarea rows={4} maxLength={800} readOnly={!!view || !!probe} disabled={busy}
             value={text} onChange={e=>{write(e.target.value);command.current=''}}/></label>
           {invalid && <p>Money details stay on this device. Remove private financial information.</p>}
-          <p>Pickup · Manual</p>
-          {selected?.lastPickup && <p>Last pickup {time(selected.lastPickup)}</p>}
+          <p>Pickup · {pickupLine(pickup)}</p>
+          {pickup?.disconnected && pickup.mode && <p>Not connected. You can still use the tested fallback.</p>}
+          {pickup?.lastPickup && <p>Last pickup {time(pickup.lastPickup)}</p>}
+          {!probe && !pickup?.mode && <p>Test pickup in Settings first.</p>}
           <p>Access · This request only</p>
           <p className="bar-agent-note">Only the reviewed text goes to this workspace. It cannot read your files, Money entries,
             browsing tabs or search history. The request expires in at most 10 minutes.</p>
           <Button size="large" disabled={busy} onClick={close}>Cancel</Button>
-          <Button size="large" variant="primary" disabled={!selected || busy || !text.trim() || invalid}
+          <Button size="large" variant="primary" disabled={!selected || busy || !text.trim() || invalid || (!probe && !pickup?.mode)}
             onClick={()=>void send()}>Send request</Button>
         </>}
       </div>
@@ -195,8 +221,8 @@ function Request({view,probe,setup,revision}:Props) {
   </>
 }
 
-export function PlanRequest({revision,setup}:{revision:number;setup:()=>void}) {
-  return agentGate()?<Request revision={revision} setup={setup}/>:null
+export function PlanRequest(props:BarProps & {setup:()=>void}) {
+  return agentGate()?<Request {...props}/>:null
 }
 export function TestConsultation({binding}:{binding:string}) {
   return agentGate()?<Request revision={1} probe={binding}/>:null

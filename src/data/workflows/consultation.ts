@@ -1,4 +1,4 @@
-import {isFlagOn,type FlagName} from '../../flags'
+import {isFlagOn} from '../../flags'
 import {authOwner,authGeneration} from '../authBoundary'
 import {getMode} from '../mode'
 import {getMoneyOwnerSession} from '../money/session'
@@ -20,7 +20,7 @@ export const moneyPrompts={
 } as const
 export type MoneyViewIntent=keyof typeof moneyPrompts
 export const testText='Test this connection only.'
-export const agentGate=()=>isFlagOn('universalSearch') && isFlagOn('actionBar' as FlagName) &&
+export const agentGate=()=>isFlagOn('universalSearch') && isFlagOn('actionBar') &&
   isFlagOn('workflows') && isFlagOn('workflowHosts') && isFlagOn('actionBarAgents')
 export function sendFields(binding:string,id:string,revision:number,purpose:Purpose,text:string) {
   if (!validId(id) || !validId(binding) || !Number.isSafeInteger(revision) || revision<=0 || revision>2147483647 ||
