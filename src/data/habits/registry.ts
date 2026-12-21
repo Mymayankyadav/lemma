@@ -64,3 +64,18 @@ export function validScope(scope: MeasureScope): boolean {
   return spec.unit === scope.unit && spec.windows.includes(scope.window) &&
     (scope.window === 'rolling' ? days >= 1 && days <= 31 : days === (scope.window === 'week' ? 7 : 1))
 }
+
+/** Run summaries are owner projections, never routed through the closed
+ * measure RPC. A source must pin a task, plan and immutable revision. */
+export type RunSource = Readonly<{task: string; plan: string; revision: number}>
+export const goalMeasures = Object.freeze({...measures, 'run.summary': Object.freeze({
+  measure_id: 'run.summary', aggregation: 'total', unit: 'count', windows: periods,
+  sensitivity: 'private', required_grant: 'owner', coverage: 'denied',
+} as const)})
+export type GoalMeasureId = keyof typeof goalMeasures
+export function validRunSource(source: RunSource) {
+  return !!source && Object.keys(source).length === 3 && typeof source.task === 'string' &&
+    /^[a-zA-Z0-9_-]{8,96}$/.test(source.task) && typeof source.plan === 'string' &&
+    /^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/.test(source.plan) &&
+    Number.isSafeInteger(source.revision) && source.revision > 0 && source.revision <= 2147483647
+}

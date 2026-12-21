@@ -4,6 +4,7 @@ import {tutorGrantHash, tutorHandoffIds} from '../_shared/tutor-connector.ts'
 import {handoffExam} from './exam.ts'
 import {EXAM_HANDOFF_NOTE} from './rules.ts'
 import type {Context} from './db.ts'
+import {tutorCommandRpc,tutorWidgetHelp} from '../_shared/tutor-widget.ts'
 import {tutorInputSchemas} from './tutor-profile.ts'
 import {QUESTIONNAIRE_PURPOSES,questionnaireIssues} from '../_shared/tutor-questionnaire.ts'
 import {answerAidIssues} from '../_shared/tutor-answer-aids.ts'
@@ -62,6 +63,7 @@ const studyInstructions = [
   'A claim lasts up to five minutes. To extend it use operation:"renew" and patch:{claimId,generation}. Retry an uncertain write with the same operationId and fields.',
   'After a completed receipt, immediately call get(what=tutor_next, id=<same handoff ID>) to wait up to 25 seconds for the learner to answer in Lemma.',
   'If it returns a new id, read that handoff with get(what=tutor_turn, id=<new id>) and repeat the teach-and-reply flow. If id is null, call tutor_next again using the same id. Keep listening for about 10 minutes in total, or until the learner says stop. Then tell them where to find the question.',
+  tutorWidgetHelp,
   QUESTIONNAIRE_NOTE,
   ANSWER_AID_NOTE,
   FOLLOWUP_NOTE,
@@ -71,10 +73,11 @@ export type TutorConnector = ReturnType<typeof tutorConnector>
 
 export function tutorConnector(c: Context, connectorSecret: string, requestSignal?: AbortSignal) {
   async function request(grantOperationId: string | null, command: Record<string, unknown> | null, signal?: AbortSignal) {
-    const call = c.db.rpc('tutor_connector_command', {
+    const rpc = tutorCommandRpc({
       p_owner: c.userId, p_connector_hash: await tutorGrantHash(connectorSecret),
-      p_grant_operation_id: grantOperationId, p_command: command,
-    })
+      p_grant_operation_id: grantOperationId,
+    }, command)
+    const call = c.db.rpc(rpc.name, rpc.args)
     const {data, error} = await (signal && call.abortSignal ? call.abortSignal(signal) : call)
     if (error) throw new Error(error.code === 'P2281' ? error.message : unavailable)
     return data

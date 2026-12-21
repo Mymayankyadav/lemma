@@ -74,7 +74,7 @@ const EMPTY_IMAGE_IDS: readonly string[] = Object.freeze([]);
 const IMAGE_REFERENCE_LENGTH = imageReference('00000000-0000-0000-0000-000000000000').length;
 
 export function keepsKeyboardOpenFor(target: Element) {
-  return target.closest('dialog,[role="dialog"],[data-tutor-session-actions]') !== null;
+  return target.closest('dialog,[role="dialog"],[data-tutor-session-actions],[data-tutor-widget],[data-tutor-review]') !== null;
 }
 
 interface Props {
@@ -1606,7 +1606,7 @@ export function TutorComposer(props: Props) {
   }
   const moreButton = screens && <IconButton label="More composer tools" aria-haspopup="dialog" aria-expanded={moreTools}
     data-tutor-more="" onPointerDown={keepSelection} onClick={()=>{remember();setMoreScope(sheetScope);}}><Ellipsis aria-hidden="true"/></IconButton>;
-  return <div ref={composerRoot} className="keyboard-composer" hidden={props.suspended} data-scratch={screens && scratch || undefined}
+  return <div ref={composerRoot} className="keyboard-composer" data-tutor-editing={composing || !!equationEdit || assist.drawing || scratch || undefined} hidden={props.suspended} data-scratch={screens && scratch || undefined}
     data-keyboard={keyboardVisible ? 'math' : 'hidden'} data-symbols={symbolKeysVisible || undefined}>
     {!props.suspended && <TutorBrowserContext key={sheetScope} draft={value} limit={MAX_ANSWER_LENGTH}
       disabled={editingDisabled} onAdd={addBrowserContext}/>}
