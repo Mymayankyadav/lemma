@@ -90,20 +90,20 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
  const look={field,action,primary:action+' bg-amber text-amber-ink',danger:action+' lemma-destructive',label:'text-label',error:'text-label text-again',note:'text-label text-ink-2',
   seg:'ui-segmented flex min-h-12 gap-1 rounded-ctl bg-well p-1',segOn:'min-h-11 flex-1 rounded-ctl px-3 text-label font-semibold bg-raised-2 text-ink',segOff:'min-h-11 flex-1 rounded-ctl px-3 text-label font-semibold text-ink-3',confirm:'rounded-ctl border border-edge p-3'};
  const busy=useRef(false),formId=useId();
- const [initialTimes]=useState(()=>{
-  if(draft||block)return (draft??block)!;
+ const [original,setOriginal]=useState<Pick<CalendarBlockDraft,'startsAt'|'endsAt'>>(()=>{
+  const saved=draft??block;
+  if(saved)return {startsAt:saved.startsAt,endsAt:saved.endsAt};
   const startsAt=blockStartInstant(date,zone,initialStart);
   const minutes=initialMinutes&&initialMinutes>=5&&initialMinutes<=600?initialMinutes:60;
   return {startsAt,endsAt:new Date(Date.parse(startsAt)+minutes*60_000).toISOString()};
  });
- const [original,setOriginal]=useState(()=>({startsAt:initialTimes.startsAt,endsAt:initialTimes.endsAt}));
  const notify=useToast(), undo=useUndo();
  const [current,setCurrent]=useState(block);
  const [title,setTitle]=useState(draft?.title??block?.title??initialTitle??'');
  const titleEdited=useRef(false);
  const [kind,setKind]=useState<CalendarBlockKind>(draft?.kind??block?.kind??'study');
- const [start,setStart]=useState(()=>zonedInput(initialTimes.startsAt,zone));
- const [end,setEnd]=useState(()=>zonedInput(initialTimes.endsAt,zone));
+ const [start,setStart]=useState(()=>zonedInput(original.startsAt,zone));
+ const [end,setEnd]=useState(()=>zonedInput(original.endsAt,zone));
  const [status,setStatus]=useState<CalendarBlockStatus>(draft?.status??block?.status??'planned');
  const [projects,setProjects]=useState<ProjectSummary[]>([]);
  const [tasks,setTasks]=useState<TaskRecord[]>([]);
@@ -247,30 +247,29 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
    if((e as {code?:string})?.code==='conflict')await reloadConflict(api,prior);
   }finally{busy.current=false;setSaving(false);}
  }
-const day=start.slice(0,10);
- const eyebrow='CALENDAR · '+(/^\d{4}-\d\d-\d\d$/.test(day)?new Intl.DateTimeFormat('en',{timeZone:'UTC',month:'short',day:'numeric'})
+ const [day,startClock]=start.split('T'),[endDay,endClock]=end.split('T');
+ const civilDayOffset=useRef(0);
+ const eyebrow='CALENDAR · '+(validDayKey(day)?new Intl.DateTimeFormat('en',{timeZone:'UTC',month:'short',day:'numeric'})
   .format(new Date(day+'T12:00:00Z')).toUpperCase():'');
- function endAfterMinutes(wall:string,minutes:number){
+ function endAfterDuration(wall:string,durationMs:number){
   const first=resolveBlockTime(wall,zone,original.startsAt);
   if(!first){setError('Choose a valid start time first.');return;}
-  const exact=new Date(Date.parse(first)+minutes*60_000).toISOString();
+  const exact=new Date(Date.parse(first)+durationMs).toISOString();
   setOriginal(previous=>({...previous,endsAt:exact}));setEnd(zonedInput(exact,zone));setError('');
  }
- const civilDayOffset=useRef(0);
  const setPart=(part:'day'|'start'|'end',value:string)=>{
   if(part==='day'){
-   setStart(value+'T'+start.slice(11,16));
-   // Remember the civil-day span even while a native date input is temporarily empty.
-   const lastDay=end.slice(0,10);
-   if(validDayKey(day)&&validDayKey(lastDay))civilDayOffset.current=(Date.parse(lastDay)-Date.parse(day))/86_400_000;
-   const movedEnd=validDayKey(value)?shiftDay(value,civilDayOffset.current):value;
-   setEnd(movedEnd+'T'+end.slice(11,16));
+   // These dates already belong to the owner. Keep their span through an empty native date input.
+   if(validDayKey(day)&&validDayKey(endDay))civilDayOffset.current=(Date.parse(endDay)-Date.parse(day))/86_400_000;
+   const movedEndDay=validDayKey(value)?shiftDay(value,civilDayOffset.current):value;
+   setStart(value+'T'+startClock);
+   setEnd(movedEndDay+'T'+endClock);
   }else if(part==='start')setStart(day+'T'+value);
   else{
    // A block that already runs past midnight keeps its next-day end; otherwise a
    // reversed range stays on the same day and is rejected on save.
-   const overnight=end.slice(0,10)!==day&&value<=start.slice(11,16);
-   setEnd((overnight?end.slice(0,10):day)+'T'+value);
+   const overnight=endDay!==day&&value<=startClock;
+   setEnd((overnight?endDay:day)+'T'+value);
   }
  };
  const otherZone=current?.timeZone&&current.timeZone!==zone&&new Intl.DateTimeFormat('en',{timeZone:current.timeZone,timeZoneName:'short'})
@@ -288,7 +287,8 @@ const day=start.slice(0,10);
    '',...(value&&!rows.some(row=>row.id===value)?[value]:[]),...rows.map(row=>row.id),
   ];
   const statuses:Record<string,CalendarBlockStatus>={Planned:'planned',Done:'done',Cancelled:'cancelled'};
-  const blockLength=Math.round((Date.parse(resolveBlockTime(end,zone,original.endsAt)??'')-Date.parse(resolveBlockTime(start,zone,original.startsAt)??''))/60000)||0;
+  const blockDuration=Date.parse(resolveBlockTime(end,zone,original.endsAt)??'')-Date.parse(resolveBlockTime(start,zone,original.startsAt)??'');
+  const blockLength=Math.round(blockDuration/60000)||0;
   // N125 (kit rule R1 · F17/F39): the footer holds Cancel and the primary action on one row; Delete is the body's last item.
   // V12 (frame cal10-14): block details are a page: the date and path line and the actions sit under the bar, the form
   // is a card with the dossier on top and a summary card beside it on wide screens. Names and controls are the sheet's.
@@ -337,16 +337,16 @@ const day=start.slice(0,10);
      :<Segmented label="Calendar block type" options={['Study','Busy']} value={kind==='study'?'Study':'Busy'} onChange={value=>setKind(value==='Study'?'study':'busy')}/>}
     {/^\d{4}-\d\d-\d\d$/.test(day)&&<DatePicker label="Date" value={day} onChange={value=>setPart('day',value)}/>}
     <div className="v7-time-range-row">
-     <TimeField label="Start" value={start.slice(11,16)} disabled={saving} onChange={value=>{
-      const kept=blockLength;setPart('start',value);
-      if(kept>0)endAfterMinutes(day+'T'+value,kept);
-      setError('');
+     <TimeField label="Start" value={startClock} disabled={saving} onChange={value=>{
+      setError('');if(value===startClock)return;
+      setPart('start',value);
+      if(blockDuration>0)endAfterDuration(day+'T'+value,blockDuration);
      }}/>
-     <TimeField label="End" value={end.slice(11,16)} disabled={saving} onChange={value=>{setPart('end',value);setError('');}}/>
+     <TimeField label="End" value={endClock} disabled={saving} onChange={value=>{setPart('end',value);setError('');}}/>
     </div>
     <div className="v7-length-chips" role="group" aria-label="Length">
      {BLOCK_LENGTHS.map(minutes=><Chip key={minutes} selected={blockLength===minutes} onClick={()=>{
-      endAfterMinutes(start,minutes);
+      endAfterDuration(start,minutes*60_000);
      }}>{formatDuration(minutes)}</Chip>)}
      {blockLength>0&&!BLOCK_LENGTHS.includes(blockLength)&&<span className="v7-meta" aria-live="polite">{formatDuration(blockLength)}</span>}
     </div>
@@ -399,18 +399,18 @@ const day=start.slice(0,10);
      </label>
      <label className={look.label}>Start
       <input aria-label="Calendar block start" type="time" className={look.field}
-        value={start.slice(11,16)} onChange={event=>setPart('start',event.target.value)}/>
+        value={startClock} onChange={event=>setPart('start',event.target.value)}/>
      </label>
      <label className={look.label}>End
       <input aria-label="Calendar block end" type="time" className={look.field}
-        value={end.slice(11,16)} onChange={event=>setPart('end',event.target.value)}/>
+        value={endClock} onChange={event=>setPart('end',event.target.value)}/>
      </label>
     </div>
     <div role="group" aria-label="Block duration" className="flex flex-wrap items-center gap-2 text-label">
      <span className="mr-1 text-ink-2">Length</span>
      {[25,50,90].map(minutes=><button key={minutes} type="button" className={look.action}
       disabled={saving} onClick={()=>{
-       endAfterMinutes(start,minutes);
+       endAfterDuration(start,minutes*60_000);
       }}>{minutes} min</button>)}
     </div>
     <label className={look.label}>Path (optional)

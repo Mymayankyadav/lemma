@@ -1,4 +1,3 @@
-import {moveDueToDate} from '../../time-log/local-time';
 import {Dock} from '../../../ui/v7/Dock';
 import {authGeneration} from '../../../data/authBoundary';
 import {useStudyUi} from '../../../data/StudyUiRelease';
@@ -23,6 +22,7 @@ import {DEFAULT_PLANNING} from '../../planner/model';
 import {formatClock,formatDuration,formatShortDate,ownerZone} from '../../../lib/format';
 import {useToast} from '../../../ui/Toast';
 import {calendarRange} from '../../calendar/model';
+import {moveDueToDate} from '../../calendar/deadlines/moveDueToDate';
 import {loadAllPracticeTopics} from '../../practice/Page';
 import {ownerCivilDate,savedDayFocus,savedFocusTouchesOwnerDay} from '../model';
 import {civilDay} from '../../tasks/v7/tasksModel';
@@ -135,10 +135,11 @@ function CloseDayForDate({date,zone,invalid,settings}:{
   else await getThoughtApi().dismissThought(end.thought.id,end.thought.version);
  });
  const moveAll=()=>act(async()=>{
-  for(const end of ends){
-   if(end.kind==='block')await study.updateCalendarBlock(end.block.id,end.block.version,blockTomorrow(end.block,tz));
-   else if(end.kind==='task')await getTaskApi().updateTask(end.task.id,end.task.version,{due:moveDueToDate(end.task.due,tomorrowDate,tz)});
-  }
+  // Validate the destination wall times before a spring-forward gap can interrupt a batch of writes.
+  const blocks=ends.filter(end=>end.kind==='block').map(({block})=>({block,patch:blockTomorrow(block,tz)}));
+  const tasks=ends.filter(end=>end.kind==='task').map(({task})=>({task,due:moveDueToDate(task.due,tomorrowDate,tz)}));
+  for(const {block,patch} of blocks)await study.updateCalendarBlock(block.id,block.version,patch);
+  for(const {task,due} of tasks)await getTaskApi().updateTask(task.id,task.version,{due});
  });
  async function finish(){
   if(!data||busy)return;

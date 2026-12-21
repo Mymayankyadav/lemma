@@ -11,6 +11,20 @@ export interface LocalIntervalRow {
   originalEnd?:string;
 }
 
+/** Wall fields alone identify the first occurrence of a repeated clock time. */
+function needsOriginal(instant:string,wall:{day:string;clock:string},zone:string){
+  const resolved=localClockInstant(wall.day,wall.clock,zone);
+  return resolved===null||Date.parse(resolved)!==Date.parse(instant);
+}
+
+function resolveEndpoint(day:string,time:string,zone:string,original?:string):string|null{
+  if(original){
+    const wall=localWallParts(original,zone);
+    if(wall.day===day&&wall.clock===time)return original;
+  }
+  return localClockInstant(day,time,zone,original);
+}
+
 /** Convert persisted instants into editable owner-local wall-clock rows. */
 export function intervalRows(
   intervals:ClosedStudyIntervalInput[],zone:string,
@@ -19,19 +33,10 @@ export function intervalRows(
     const start=localWallParts(interval.start,zone);
     const end=localWallParts(interval.end,zone);
     const row:LocalIntervalRow={kind:interval.kind,startDay:start.day,startTime:start.clock,endDay:end.day,endTime:end.clock};
-    // Keep the later occurrence only where the wall-clock fields alone cannot identify it.
-    if(Date.parse(localClockInstant(start.day,start.clock,zone)!)!==Date.parse(interval.start))row.originalStart=interval.start;
-    if(Date.parse(localClockInstant(end.day,end.clock,zone)!)!==Date.parse(interval.end))row.originalEnd=interval.end;
+    if(needsOriginal(interval.start,start,zone))row.originalStart=interval.start;
+    if(needsOriginal(interval.end,end,zone))row.originalEnd=interval.end;
     return row;
   });
-}
-
-function resolveEndpoint(day:string,time:string,zone:string,original?:string):string|null{
-  if(original){
-    const wall=localWallParts(original,zone);
-    if(wall.day===day&&wall.clock===time)return original;
-  }
-  return localClockInstant(day,time,zone);
 }
 
 /** Validate rows independently so the UI can attach an error to its row. */

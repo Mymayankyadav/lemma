@@ -1,4 +1,4 @@
-import {dayBounds,loggedMinutes} from '../../../lib/effort';
+import {entriesForDay} from '../day-summary';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {useSearchParams} from 'react-router';
 import {useEffect,useMemo,useState,useSyncExternalStore} from 'react';
@@ -47,25 +47,6 @@ export function warmTimeLog(zone:string){
  entries.warm(visibleLogRange(weekStartDay(civilDay(new Date(),zone)),zone));
 }
 
-function entriesForDay(entries:StudyEntryRecord[],day:string,zone:string){
- const range=dayBounds(day,zone),from=Date.parse(range.start),to=Date.parse(range.end);
- const rows=entries.flatMap(entry=>{
-  const intervals=entry.intervals.flatMap(interval=>{
-   if(!interval.end)return [];
-   const start=Math.max(from,Date.parse(interval.start)),end=Math.min(to,Date.parse(interval.end));
-   return end>start?[{kind:interval.kind,start:new Date(start).toISOString(),end:new Date(end).toISOString()}]:[];
-  }).sort((a,b)=>a.start.localeCompare(b.start));
-  if(!intervals.length)return [];
-  const effort={...entry,intervals};
-  // Voided rows retain their historical duration so the owner can review and restore them.
-  const minutes=loggedMinutes([{...effort,status:'saved'}],range,zone,range.end).minutes;
-  const end=intervals.reduce((latest,span)=>span.end>latest?span.end:latest,intervals[0].end);
-  return [{entry,effort,minutes,start:intervals[0].start,end}];
- });
- const counted=rows.filter(row=>!row.entry.voidedAt).map(row=>row.effort);
- return {rows,minutes:loggedMinutes(counted,range,zone,range.end).minutes};
-}
-
 /** PLAN §6.13 Log: the week strip as navigator, entries grouped by day with a subject bar, the time range, duration and rating
  *  dots; Edit, Split and Void per entry; Add time; Export CSV. */
 export default function TimeLogV7(){
@@ -80,8 +61,8 @@ export default function TimeLogV7(){
  const [intent,setIntent]=useState(''),[day,setDay]=useState(today),[start,setStart]=useState('09:00'),[end,setEnd]=useState('09:50'),[problem,setProblem]=useState('');
  const revision=useSyncExternalStore(subscribeToEntries,currentEntryRevision,currentEntryRevision);
  const range=useMemo(()=>visibleLogRange(week,zone),[week,zone]);
- // Rows belong to the range they were read for; a pending or failed read of another week never exports them.
  const currentRows=loaded?.range.start===range.start&&loaded.range.end===range.end?loaded.rows:null;
+ // Rows belong to the range they were read for; a pending or failed read of another week never exports them.
  const rows=useMemo(()=>currentRows??[],[currentRows]);
  const exportReady=status==='ready'&&currentRows!==null;
  useEffect(()=>{
@@ -155,7 +136,7 @@ export default function TimeLogV7(){
    placeholder="Search this week’s time log" value={query} onChange={event=>setQuery(event.currentTarget.value)}/>}
   {status==='loading'&&<Skeleton/>}
   {status==='error'&&<div role="alert" className="v7-progress-error"><p>Erratum: the time log didn’t load. Try again.</p><Button onClick={()=>setReload(value=>value+1)}>Retry</Button></div>}
-  {status==='ready'&&(shownDays.length?shownDays.reverse().map(item=><section key={item} id={'log-'+item} className="v7-log-group" data-selected={item===selected||undefined} aria-label={formatLongDate(item,{zone})}>
+  {exportReady&&(shownDays.length?shownDays.reverse().map(item=><section key={item} id={'log-'+item} className="v7-log-group" data-selected={item===selected||undefined} aria-label={formatLongDate(item,{zone})}>
    <h2 className="v7-eyebrow">{formatLongDate(item,{zone})}</h2>
    <ul>{byDay.get(item)!.rows.filter(row=>matches(row.entry)).map(({entry,start,end,minutes})=>{const {klass,path}=look(entry);return <li key={entry.id} className={'v7-log-row '+klass} data-voided={entry.voidedAt?'true':undefined}>
     <span className="v7-log-bar" aria-hidden="true"/>

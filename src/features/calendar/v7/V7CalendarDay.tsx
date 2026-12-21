@@ -32,6 +32,7 @@ import {kitSubject} from '../../atlas/v7/model';
 import BlockSheetActions from '../block-sheet/BlockSheetActions';
 import {dueForDay,emptyCalendarDues,type CalendarDues} from '../deadlines/DueDayItems';
 import {loadCalendarDues} from '../deadlines/load';
+import {isOverdueHidden} from '../deadlines/overdueDismissal';
 import {calendarRange,dayKey,savedSlices,shiftDay,validDayKey,weekStartDay} from '../model';
 import {calendarTimeFormatter,civilRangeLabel} from '../views/labels';
 import DayGrid,{type BlockLook,type SuggestedBlock} from './DayGrid';
@@ -120,6 +121,7 @@ export default function V7CalendarDay(){
  const [moneyDates,setMoneyDates]=useState(false);
  const [addedSlots,setAddedSlots]=useState<ReadonlyMap<string,CalendarBlockRecord>>(new Map()),changingSlot=useRef(false);
  const opener=useRef<HTMLElement|null>(null),[overdueOpen,setOverdueOpen]=useState<boolean|null>(null);
+ const [hiddenOverdue,setHiddenOverdue]=useState<{identity:string;day:string}|null>(null);
  // The initial action row and grid commit together. Cached or paused reads can
  // still display the saved calendar before network access resumes.
  const waitingOnActions=dueQuery.isPending&&dueQuery.isFetching||overdueTasks.isPending&&overdueTasks.isFetching;
@@ -199,14 +201,9 @@ export default function V7CalendarDay(){
  const dayBlocksOf=(day:string)=>{const shownRange=calendarRange(day,zone);
   return blocks.filter(block=>block.status!=='cancelled'&&Date.parse(block.endsAt)>Date.parse(shownRange.start)&&Date.parse(block.startsAt)<Date.parse(shownRange.end));};
  // B3: one shared overdue count — tasks, deadlines and practice topics together, the same number Today and Tasks show.
- // Hide until tomorrow is kept per owner civil day (the v6 banner's key); the sheet also tells this page at once.
- const [dismissedOverdue,setDismissedOverdue]=useState<string|null>(null);
- const overdueDayKey='lemma.v6.overdue-hidden.'+today;
- const overdueHidden=useMemo(()=>{
-  if(dismissedOverdue===identity+':'+today)return true;
-  try{return localStorage.getItem(overdueDayKey)==='1';}catch{return false;}
- },[dismissedOverdue,identity,today,overdueDayKey]);
  const overdueCount=useMemo(()=>overdueSummary({tasks:overdueTasks.data??[],dues},zone,new Date(now)).total,[overdueTasks.data,dues,zone,now]);
+ const hiddenToday=useMemo(()=>isOverdueHidden(today)||hiddenOverdue?.identity===identity&&hiddenOverdue.day===today,[hiddenOverdue,identity,today]);
+ const showOverdue=overdueCount>0&&!hiddenToday;
  const dueToday=useMemo(()=>dueForDay(date,date,zone,dues),[date,zone,dues]);
  const currentPage=useRef({date,view,params});currentPage.current={date,view,params};
  const dueRows=useMemo(()=>dueToday.map(item=><DueRow key={item.key} item={item} zone={zone} projects={projects}/>),[dueToday,zone,projects]);
@@ -457,7 +454,7 @@ export default function V7CalendarDay(){
    </div>
    <h3 className="v7-subhead">{formatShortDate(date,{zone})}</h3>
    {dueQuery.isPending?null:dueToday.length?<ul className="v7-mini-dues">{dueRows}</ul>:<p className="v7-meta">Nothing due on this day.</p>}
-   {overdueCount>0&&!overdueHidden&&<StatusBadge tone="warning" onClick={()=>setOverdueOpen(true)} label={overdueCount+' overdue. Triage'}>{overdueCount} overdue · Triage</StatusBadge>}
+   {showOverdue&&<StatusBadge tone="warning" onClick={()=>setOverdueOpen(true)} label={overdueCount+' overdue. Triage'}>{overdueCount} overdue · Triage</StatusBadge>}
   </aside>}
   {!v12&&view==='day'&&(compactHeader||!collapsed)&&<nav className="v7-cal-strip" aria-label="Week">
    {cells.map(cell=>{const dots=stripDots(cell.day),due=compactHeader&&dueForDay(cell.day,date,zone,dues).length>0;
@@ -470,8 +467,8 @@ export default function V7CalendarDay(){
      </>:dots.map(klass=><SubjectGlyph key={klass} klass={klass}/>)}</i>
     </button>;})}
   </nav>}
-  {(view==='day'||view==='week'||view==='agenda'&&!desktop&&overdueCount>0&&!overdueHidden||planOpen)&&<div className="v7-cal-grid-actions" data-view={view} data-v12-planner-only={v12||undefined}>
-   {!v12&&ready&&overdueCount>0&&!overdueHidden&&<StatusBadge tone="warning" onClick={()=>setOverdueOpen(true)} label={overdueCount+' overdue. Triage'}>{overdueCount} overdue</StatusBadge>}
+  {(view==='day'||view==='week'||view==='agenda'&&!desktop&&showOverdue||planOpen)&&<div className="v7-cal-grid-actions" data-view={view} data-v12-planner-only={v12||undefined}>
+   {!v12&&ready&&showOverdue&&<StatusBadge tone="warning" onClick={()=>setOverdueOpen(true)} label={overdueCount+' overdue. Triage'}>{overdueCount} overdue</StatusBadge>}
    {!v12&&ready&&view==='day'&&!desktop&&dueToday.length>0&&<DayDueDisclosure key={date} count={dueToday.length}>{dueRows}</DayDueDisclosure>}
    {((view==='day'||view==='week')&&date>=today||planOpen)&&<SuggestionsBanner inline hideBanner={v12} date={date} zone={zone} openPlanner={planOpen}
     suggestedTimes={rankedSlots.length>0&&<Disclosure label="Suggested study times"><ul className="v7-cal-ranked-slots" aria-label="Ranked study times">
@@ -503,10 +500,10 @@ export default function V7CalendarDay(){
    </Suspense>:paneKey!==null&&<div key={paneKey} className="v7-cal-pane">{pane}</div>}
   </div>
   {v12&&ready&&view==='day'&&!desktop&&dueToday.length>0&&<DayDueDisclosure key={date} count={dueToday.length}>{dueRows}</DayDueDisclosure>}
-  {overdueOpen!==null&&<Suspense fallback={null}><OverdueSheetV7 open={overdueOpen} dues={dues} zone={zone} onHide={()=>setDismissedOverdue(identity+':'+today)} onClose={()=>setOverdueOpen(false)} onRefresh={refresh}/></Suspense>}
+  {overdueOpen!==null&&<Suspense fallback={null}><OverdueSheetV7 open={overdueOpen} dues={dues} zone={zone} onHide={day=>setHiddenOverdue({identity,day})} onClose={()=>setOverdueOpen(false)} onRefresh={refresh}/></Suspense>}
   {loggedEntry&&<Suspense fallback={null}><LoggedSessionSheet key={loggedEntry.id+'-'+loggedEntry.version} entry={loggedEntry} look={lookOf({projectId:loggedEntry.projectId} as CalendarBlockRecord)} zone={zone} clock={clock}
    onClose={closeEntry} onChanged={refresh} onEdit={entry=>{const next=new URLSearchParams(params);next.delete('logged');setParams(next,{replace:true});setEditingEntry(entry);}}/></Suspense>}
-  {editingEntry&&<Suspense fallback={null}><EntrySheetV7 key={editingEntry.id+'-'+editingEntry.version} entry={editingEntry} busy={false} zone={zone} onClose={()=>{setEditingEntry(null);restoreFocus();}}
+  {editingEntry&&<Suspense fallback={null}><EntrySheetV7 key={editingEntry.id+'-'+editingEntry.version} entry={editingEntry} zone={zone} busy={false} onClose={()=>{setEditingEntry(null);restoreFocus();}}
    onChange={async()=>{setEditingEntry(null);refresh();notify('Session updated',{tone:'success'});}}/></Suspense>}
   <BlockSheetActions v7 deleteWithUndo={isFlagOn('v8Look')&&view!=='day'} showLaunchers={false} blocks={blocks} date={date} zone={zone} ready={ready&&(!handoff||reduced||handoffReady===location.key)} startingMinutes={blockMinutes} onRefresh={refresh} onClosed={restoreFocus}/>
  </main>;
