@@ -1,6 +1,6 @@
 import type {HabitMeasureUnit} from '../contracts'
 import type {MeasureReading} from '../data/habits'
-import {measures} from '../data/habits/registry'
+import {goalMeasures as measures} from '../data/habits/registry'
 import {runCalculation, type Bindings} from '../widgets/calculation'
 import type {Binding, Condition, Period, Revision} from './rules'
 

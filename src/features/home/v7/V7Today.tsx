@@ -524,5 +524,7 @@ export default function V7Today(){
     }))}/>
    {!!actionError&&<p role="alert" className="v7-alert">{actionError}</p>}
   </Sheet>
+   <HabitToday/>
  </main>;
 }
+import {HabitToday} from '../../habits/entry';
