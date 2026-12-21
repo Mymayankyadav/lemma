@@ -24,6 +24,9 @@ export const workflowTools = {
     inputSchema: { type: 'object', oneOf: [
       required({ ...report, outcome: { const: 'ok' }, result_ref: ref }),
       required({ ...report, outcome: { const: 'quota' } }),
+      // OS-L89 is an opt-in extension of a leased consultation only.
+      required({ ...report, outcome: { const: 'ok' }, result_ref: ref,
+        proposal: { type: 'object', minProperties: 2, maxProperties: 3 } }),
     ] },
   },
 } as const

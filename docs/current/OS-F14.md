@@ -20,4 +20,19 @@ will record the checks run and any outstanding evidence.
 
 ### Progress
 
-Claim recorded. The member checks above are pending.
+OS-L95 has a local queue, picker and share destination. Its focused host
+checks pass. Final OS-L94 wiring and browser checks remain. OS-L96 adds
+one-run task mappings with separate admission and reader access. Its
+52 focused tests and 29 database checks pass. OS-L97 follows, then
+OS-L89 and OS-L92.
+
+OS-L97 uses Money's existing expense command and review queue. In the
+database fixture a ₹186 payment changed today's spending once, from
+₹160 to ₹346. The separate ₹64 balance difference left the ledger
+unchanged. Both proof paths, retries and revocation checks are recorded
+in the member notes. Agent proposal and active pickup follow.
+
+OS-L89 now reviews an explicit request for one installation. A
+consultation-only plan, fake response and owner cancellation passed
+locally. A valid reply can be edited privately in the existing outline.
+No live pickup has been observed. OS-L92 follows.

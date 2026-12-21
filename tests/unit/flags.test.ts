@@ -12,13 +12,17 @@ describe('feature flags',()=>{
   expect(resolveFlags({allowOverrides:true,envFlags:'v8Look',search:'?flags=-v8Look'}).v8Look).toBe(false)
  })
  it('enables Build features for Beta devices and preserves explicit test overrides',()=>{
-  const beta={workflows:true,workflowHosts:true,habitGoals:true,customViews:true,tutorWidgets:true,money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true,universalSearch:true}
+  const beta={workflows:true,workflowHosts:true,habitGoals:true,customViews:true,tutorWidgets:true,money:true,moneyWorkspace:true,moneyTerms:true,moneyEvidence:true,actionBarAgents:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true,universalSearch:true}
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-moneyExecute'}))
    .toEqual({...FLAG_DEFAULTS,...beta,driveTasks:true,aiInbox:true,v8Look:true,v12Look:true,captureMenu:true,oauthConsent:true,reader:true,researchRuns:true,browserLinks:true,miniBrowser:true,phoneDataEntry:true,popOut:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
   for(const name of Object.keys(beta))expect(FLAG_DEFAULTS[name as keyof typeof beta],name).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyExecute'}).moneyExecute).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-customViews'}).customViews).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-tutorWidgets'}).tutorWidgets).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyWorkspace'}).moneyWorkspace).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyTerms'}).moneyTerms).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyEvidence'}).moneyEvidence).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-actionBarAgents'}).actionBarAgents).toBe(false)
   expect(FLAG_DEFAULTS.captureMenu).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-habitGoals'}).habitGoals).toBe(false)
   expect(FLAG_DEFAULTS.driveTasks).toBe(false)

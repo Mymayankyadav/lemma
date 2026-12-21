@@ -107,6 +107,8 @@ function describeReview(item: ReviewQueueItem, snapshot: MoneySnapshot) {
     case 'entry': return { title: item.row.merchantText || (item.row.status === 'draft' ? 'Draft entry' : 'Uncategorised entry'), source: item.row.importBatchId ? 'Statement' :
       item.row.grade === 'alert' ? 'Bank alert' : item.row.grade === 'reported' ? 'Entered by you' : 'Ledger', date: item.row.valueOn, icon: ReceiptText, amount: item.row.amountMinor };
     case 'suggestion': {
+      if (item.row.meta.imageReview === true) return { title: 'Check screenshot balance', source: 'Screenshot',
+        icon: FileCheck2, date: reviewText(item.row.meta.at), amount: reviewMinor(item.row.meta.differenceMinor) };
       const source = snapshot.evidence.find(row => row.id === item.row.refId);
       const entry = snapshot.entries.find(row => row.id === item.row.refId);
       const label = source ? { statement: 'Statement', sms: 'Bank message', notification: 'Bank alert', manual: 'Entered by you',
@@ -157,6 +159,13 @@ export function ReviewDetails({ item, snapshot }: { item: ReviewQueueItem; snaps
     case 'wishlist': return <p>Keep this item on your list or remove it.</p>;
     case 'suggestion': {
       const { row } = item;
+      if (row.meta.imageReview === true) return <>
+        <p>Recorded balance <Amount minor={reviewMinor(row.meta.recordedMinor)} detail/></p>
+        <p>In screenshot <Amount minor={reviewMinor(row.meta.observedMinor)} detail/></p>
+        <p>Difference <Amount minor={reviewMinor(row.meta.differenceMinor)} signed detail/></p>
+        <p>A payment may still be pending. Dismissing this check leaves the ledger unchanged.</p>
+        <MoneyLink to="/money/spend">Check entries</MoneyLink>
+      </>;
       const target = row.kind === 'category_uncertain' ? row.refId : reviewText(row.meta.entryId) || reviewText(row.meta.targetEntryId) || row.refId;
       const targets = row.kind === 'duplicate_suspect' && Array.isArray(row.meta.entryIds)
         ? [...new Set(row.meta.entryIds.filter((id): id is string => typeof id === 'string' && entryIdPattern.test(id)))].slice(0, 5) :
@@ -403,7 +412,12 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
         onOpen={() => { setEditing(null); setSelected(reviewKey(item)); }}/></li>;
     })}</ul> : !queue.pending && !queue.error && <MoneyEmpty title="You’re caught up">New items that need your review will appear here.</MoneyEmpty>}
     {snapshot.notices.some(notice => notice.href.includes('import') && !queue.items.some(item => item.row.id === notice.id)) && <MoneyLink to="/money/import">Review statement rows</MoneyLink>}
-    {active && details && (editing === reviewVersionKey(active) ? (
+    {active?.type === 'suggestion' && active.row.meta.imageReview === true ?
+      <Sheet open title="Check screenshot balance" onClose={close} cancelLabel="Close" initialDetent="half"
+        primary={{label:'Dismiss check', disabled:disabled || hidden, onClick:()=>decide(active,'reject')}}>
+        <div className="money-review-sheet"><ReviewDetails item={active} snapshot={snapshot}/>{hidden && <ShowAmounts/>}</div>
+      </Sheet> :
+      active && details && (editing === reviewVersionKey(active) ? (
       active.type === 'proposal' && active.row.kind === 'categorise' && snapshot.mode === 'live' ?
         <CategorisationProposalEditor key={reviewVersionKey(active)} proposal={active.row} snapshot={snapshot} busy={disabled}
           stale={!canApprove(active, snapshot)} close={() => setEditing(null)}

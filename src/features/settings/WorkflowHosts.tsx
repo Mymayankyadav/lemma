@@ -1,3 +1,4 @@
+import { TestConsultation } from '../search/AgentReview'
 import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { authGeneration, onAccountChange } from '../../data/authBoundary'
 import { getMode } from '../../data/mode'
@@ -98,6 +99,7 @@ function OwnerHosts({ enabled }: { enabled: boolean }) {
           </label>
           <button className="v8-control" type="submit" disabled={busy}>Confirm pickup</button>
         </form>}
+        {enabled && host.state==='verified' && <TestConsultation binding={binding_id}/>}
         {host.state!=='revoked' && <button className="v8-control" disabled={busy}
           onClick={()=>void refresh(()=>revokeHost(binding_id))}>Revoke {host_task_ref}</button>}
       </article>

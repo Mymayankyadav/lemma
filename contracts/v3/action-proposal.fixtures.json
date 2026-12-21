@@ -1,0 +1,43 @@
+{
+  "valid": [
+    {
+      "protocol_version": 3,
+      "request_id": "f0000000-0000-4000-8000-000000000001",
+      "revision": 7,
+      "epoch": 0,
+      "candidate_ref": "f0000000-0000-4000-8000-000000000002",
+      "kind": "Workflow",
+      "result_ref": "draft-ref-1"
+    }
+  ],
+  "invalid": [
+    {
+      "protocol_version": 3,
+      "request_id": "f0000000-0000-4000-8000-000000000001",
+      "revision": 7,
+      "epoch": 0,
+      "candidate_ref": "f0000000-0000-4000-8000-000000000002",
+      "kind": "Execute",
+      "result_ref": "draft-ref-1"
+    },
+    {
+      "protocol_version": 3,
+      "request_id": "f0000000-0000-4000-8000-000000000001",
+      "revision": 0,
+      "epoch": 0,
+      "candidate_ref": "f0000000-0000-4000-8000-000000000002",
+      "kind": "Workflow",
+      "result_ref": "draft-ref-1"
+    },
+    {
+      "protocol_version": 3,
+      "request_id": "f0000000-0000-4000-8000-000000000001",
+      "revision": 7,
+      "epoch": 0,
+      "candidate_ref": "f0000000-0000-4000-8000-000000000002",
+      "kind": "Workflow",
+      "result_ref": "draft-ref-1",
+      "url": "offscope"
+    }
+  ]
+}

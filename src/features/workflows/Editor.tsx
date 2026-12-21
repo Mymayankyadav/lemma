@@ -2,6 +2,8 @@ import {useState} from 'react'
 import type {PlanRevision} from '../../contracts'
 import type {Values} from '../../workflows/interpreter'
 import {Name, Select} from './Fields'
+import {taskFilesOn, type InputContext} from '../../data/workflows/fileInputs'
+import {FileInputs} from './FileInputs'
 import {PlanFields} from './PlanFields'
 import {Outline} from './StepList'
 import {problem, title} from './outline'
@@ -46,6 +48,7 @@ function Simulation({plan}: {plan: PlanRevision}) {
 }
 
 type Props = {
+  files?: InputContext
   value: PlanRevision
   change: (plan: PlanRevision) => void
   publish: () => void
@@ -54,7 +57,7 @@ type Props = {
   close: () => void
 }
 
-export function Editor({value, change, publish, unavailable, busy, close}: Props) {
+export function Editor({files, value, change, publish, unavailable, busy, close}: Props) {
   const [undo, history] = useState<PlanRevision[]>([])
   const [simulate, show] = useState(false)
   const issue = problem(value)
@@ -84,7 +87,9 @@ export function Editor({value, change, publish, unavailable, busy, close}: Props
       {value.revision > 1 ? <strong>{title(value.plan_id)}</strong> :
         <Name label="Workflow name" value={value.plan_id} set={plan_id => edit({...value, plan_id})}/>}
       <p>Use letters, numbers, underscores, dots and hyphens. Start with a letter.</p>
-      <PlanFields plan={value} change={edit}/>
+      <PlanFields plan={value} change={edit} inputs={files && taskFilesOn() &&
+        <FileInputs key={files.task + ':' + files.draft} context={files} plan={value}
+          preview={simulate} invalidate={() => show(false)}/>}/>
       <h3>Outline</h3>
       <p>Open a row to edit it. Use Alt and an arrow key on a step heading to move it with its children.</p>
       {undo.length ? <button type="button" onClick={restore} aria-keyshortcuts="Control+Z Meta+Z">Undo</button> : <p>No edits to undo yet.</p>}

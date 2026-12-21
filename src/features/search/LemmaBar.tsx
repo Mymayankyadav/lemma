@@ -22,6 +22,7 @@ import {canRememberSearchRow,readSearchHistory,rememberSearchRow,togglePinnedSea
 import {runSearchCommand} from './commands';
 import {browserSearchProviders,hasBrowserSearch,hasBrowserSuggestions,hasBrowserSearchSettings,openBrowserSearchSettings} from './browserProviders';
 import type {SearchAction,SearchGroupName,SearchOptions,SearchRow,SearchScope} from './types';
+import {PlanRequest} from './AgentReview';
 import './lemma-bar.css';
 
 const scopeNames:Record<SearchScope,string>={all:'All',study:'Study',life:'Life',web:'Web',lemma:'Lemma',money:'Money',browser:'Browser',tabs:'Tabs',ask:'Ask'};
@@ -40,6 +41,7 @@ function titleParts(title:string,query:string){
 /** OS-L44/45. All query state is in memory; the only persisted rows are owner-scoped device history. */
 export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose,onNavigate,getLocation}:SearchProps&{session:string}){
  const [query,setQuery]=useState(initial?.query??'');
+ const queryRevision=useRef(1);
  const [scope,setScope]=useState<SearchScope>(initial?.universal?.scope??(moneyOnly?'money':'all'));
  const [expanded,setExpanded]=useState<ReadonlySet<SearchGroupName>>(()=>new Set(initial?.universal?.expanded));
  const [activeId,setActiveId]=useState<string|null>(initial?.activeId??null);
@@ -113,6 +115,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  }
  function updateQuery(value:string){
   cancelPress();setResultMenu(null);
+  queryRevision.current++;
   setQuery(value);setActiveId(null);setExpanded(new Set());setError('');
   if(results.current)results.current.scrollTop=0;
  }
@@ -255,6 +258,8 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
      {intent.scope===chip&&<Check aria-hidden="true"/>}{scopeNames[chip]}</button>)}
    </div>
   </div>
+  {!moneyOnly&&!intent.privateMoney&&!waitingForMoney&&intent.scope==='ask'&&onNavigate&&
+    <PlanRequest revision={queryRevision.current} setup={()=>onNavigate('/settings?section=integrations')}/>}
   {error&&<p role="alert" className="lemma-bar-error">{error}</p>}
   <div ref={results} className="lemma-bar-results" aria-busy={loading||busy||Boolean(waitingForMoney&&intent.query)}>
    {loading&&<div className="lemma-bar-loading" aria-hidden="true">{Array.from({length:4},(_,index)=><div key={index}><span/><span/></div>)}</div>}

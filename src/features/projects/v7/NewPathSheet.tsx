@@ -1,10 +1,14 @@
-import {useEffect,useRef} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {useNavigate} from 'react-router';
 import {Check,FileText,Plus,Trash2} from 'lucide-react';
 import {Button,Field,IconButton} from '../../../ui/v7/Controls';
 import {OverlayFrame} from '../../../app/v7/LazyOverlay';
 import {useToast} from '../../../ui/Toast';
 import {bytes,useNewPath} from '../../new-project/useNewPath';
+import {authGeneration,onAccountChange} from '../../../data/authBoundary';
+import {FromFiles} from '../../new-project/FromFiles';
+import {pickedStudySources,studyIntakeOn} from '../../attachments/studyDestination';
+import type {PathTransfer} from '../../new-project/pathTransfer';
 import {takeSharedSources} from '../../../platform/share';
 
 const statusWord:Record<string,string>={queued:'Waiting',reading:'Reading',uploading:'Uploading',saving:'Saving',ready:'Added',failed:'Failed'};
@@ -15,12 +19,25 @@ export default function NewPathSheet(){
  // N265: a sheet opened for typing focuses its field rather than its title.
  const navigate=useNavigate(),notify=useToast(),input=useRef<HTMLInputElement>(null),uploading=useRef(false);
  const {name,setName,items,error,saving,created,remaining,enqueue,remove,submit}=useNewPath();
+ const [transfer,setTransfer]=useState<PathTransfer|null>(null);
+ const generation=useSyncExternalStore(onAccountChange,authGeneration);
+ const intake=studyIntakeOn();
+ function select(files:File[]){
+  if(!files.length)return;
+  if(!intake){enqueue(files);return;}
+  setTransfer(pickedStudySources(files,{
+   back:()=>setTransfer(null),
+   open:project=>navigate('/p/'+encodeURIComponent(project.slug)+'?new=1')
+  },name));
+ }
+ useEffect(()=>{if(transfer&&!transfer.selection.current())setTransfer(null);},[generation,transfer]);
  // N123: files shared to the Android app arrive here as sources; the first one's name suggests the path's name.
  useEffect(()=>{
-  const consume=()=>{if(uploading.current)return;const shared=takeSharedSources();if(!shared.length)return;enqueue(shared);setName(previous=>previous||shared[0].name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').slice(0,100));};
+  const consume=()=>{if(uploading.current||transfer)return;const shared=takeSharedSources();if(!shared.length)return;select(shared);if(!intake)setName(previous=>previous||shared[0].name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').slice(0,100));};
   window.addEventListener('lemma:shared-sources',consume);consume();
   return()=>window.removeEventListener('lemma:shared-sources',consume);
- },[]);
+ },[transfer]);
+ if(intake&&transfer?.selection.current())return <FromFiles transfer={transfer}/>;
  async function create(){
   uploading.current=true;
   const result=await submit().finally(()=>{uploading.current=false;});
@@ -35,9 +52,9 @@ export default function NewPathSheet(){
    <Field label="Name" placeholder="e.g. Abstract Algebra" required maxLength={100} autoFocus autoComplete="off"
     value={name} onChange={event=>setName(event.target.value)} disabled={saving||!!created}/>
    <section aria-label="Sources" className="v7-newpath" onDragOver={event=>event.preventDefault()}
-    onDrop={event=>{event.preventDefault();if(!saving)enqueue(event.dataTransfer.files);}}>
+    onDrop={event=>{event.preventDefault();if(!saving)select(Array.from(event.dataTransfer.files));}}>
     <input ref={input} hidden type="file" multiple accept=".pdf,application/pdf,.tex,.latex,.ltx,application/x-tex,text/x-tex,.md,.markdown,text/markdown"
-     onChange={event=>{if(event.currentTarget.files)enqueue(event.currentTarget.files);event.currentTarget.value='';}}/>
+     onChange={event=>{if(event.currentTarget.files)select(Array.from(event.currentTarget.files));event.currentTarget.value='';}}/>
     <button type="button" className="v7-newpath-drop" disabled={saving} onClick={()=>input.current?.click()}>
      <Plus aria-hidden="true"/><span>Add a PDF, .tex or .md · 50 MB each</span></button>
     {items.length>0&&<ul className="v7-newpath-files" aria-label="Sources to add">{items.map(item=><li key={item.id}>

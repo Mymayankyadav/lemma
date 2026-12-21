@@ -1,3 +1,5 @@
+import { CheckTerms } from './terms/CheckTerms';
+import { isFlagOn } from '../../flags';
 import { CircleDollarSign } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -92,6 +94,9 @@ export function Interest({ account, snapshot }: { account: Account; snapshot: Mo
   const covered = accrued?.kind === 'savings' && ledgerCovered(accrued);
   const sourced = useMemo(() => evidence.data && accrued ? sourceProjection(evidence.data, accrued) : null, [evidence.data, accrued]);
   const entries = snapshot.entries.filter(entry => entry.accountId === account.id && entry.kind === 'income' && entry.status === 'posted' && /\binterest\b/i.test(entry.merchantText));
+  if (isFlagOn('money') && isFlagOn('moneyTerms') && ['bank', 'fd', 'rd'].includes(account.kind)) {
+    return <CheckTerms account={account} snapshot={snapshot} data={evidence.data}/>;
+  }
   if (!projectedKind && !entries.length) return null;
   const displayed = result ?? sourced;
   async function calculate(event: FormEvent<HTMLFormElement>) {

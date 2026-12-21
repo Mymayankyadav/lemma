@@ -12,6 +12,8 @@ import { formText, MoneyDateChoices, SelectField } from './forms';
 import { moneyViewDate, moneyClock, moneyDate, parseRupees } from './format';
 import { useMoneyAction } from './actions';
 import { Interest } from './Interest';
+import { ProductDraft } from './terms/CheckTerms';
+import { isFlagOn } from '../../flags';
 import { accountAmount, accountProvenance, accountsSummary, configuredCardDate, liabilityKind as isLiability } from './accountView';
 import './assets.css';
 
@@ -76,6 +78,7 @@ export function Accounts({ snapshot }: { snapshot: MoneySnapshot }) {
   return <div className="money-stack money-accounts">
     <div className="money-actions money-account-actions"><MoneyLink to="/money/accounts/new"><Plus aria-hidden="true"/>Add account</MoneyLink>
       <MoneyLink to="/money/import"><FileUp aria-hidden="true"/>Import</MoneyLink></div>
+    {isFlagOn('money') && isFlagOn('moneyTerms') && <ProductDraft snapshot={snapshot}/>}
     {!accounts.length ? <MoneyEmpty title="No accounts yet">Add a cash, bank or card account to start your ledger.</MoneyEmpty> : <>
       {sections.filter(section => section.items.length).map(section => <section className="money-section" key={section.label}>
         <h2 className="v7-subhead v7-editorial-subhead money-section-title">{section.label}</h2>

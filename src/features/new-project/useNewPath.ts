@@ -1,17 +1,14 @@
 import {useRef,useState} from 'react';
 import {useAddSource,useCreateProjectDraft} from '../../data/hooks';
 import type {IngestProgress,Project} from '../../data/types';
-import {isSourceFile} from '../../pdf/validate';
+import {isSourceFile,MAX_SOURCE_FILE_BYTES} from '../../pdf/validate';
+import {fingerprint} from './pathTransfer';
 
 export type UploadState='queued'|'reading'|'uploading'|'saving'|'ready'|'failed';
 export type QueueItem={id:number;file:File|null;name:string;size:number;status:UploadState;progress:IngestProgress|null;error:string|null;sha256:string|null};
-export const MAX_PDF_BYTES=50*1024*1024;
+export const MAX_PDF_BYTES=MAX_SOURCE_FILE_BYTES;
 export const validPdf=(file:File)=>isSourceFile(file)&&file.size>0&&file.size<=MAX_PDF_BYTES;
 export const bytes=(size:number)=>size>=1048576?(size/1048576).toFixed(1)+' MB':Math.ceil(size/1024)+' KB';
-async function fingerprint(file:File):Promise<string>{
- const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
- return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
-}
 export type SubmitResult={kind:'created';project:Project}|{kind:'partial';project:Project}|{kind:'failed';message:string}|{kind:'idle'};
 
 /** Create a path by name, then upload its sources one by one with de-duplication by content hash. A retry reuses the
@@ -74,5 +71,5 @@ export function useNewPath(){
   }finally{setSaving(false)}
  }
  const remaining=items.filter(item=>item.status!=='ready').length;
- return {name,setName,items,error,saving,created,remaining,enqueue,remove,submit};
+ return {name,setName,items,error,saving,created,remaining,enqueue,remove,submit,createDraft:create.mutateAsync,addFile:addSource.mutateAsync};
 }
