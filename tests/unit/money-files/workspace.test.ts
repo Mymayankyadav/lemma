@@ -165,3 +165,48 @@ it('renders the privacy boundary and lets keyboard-accessible controls cancel, s
     else sessionStorage.setItem('lemma.demo', last);
   }
 });
+
+it('keeps the original overview and Stock without the V12 look, and one Show amounts on Accounts', async () => {
+  const { act, createElement: el } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { MemoryRouter } = await import('react-router');
+  const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+  const { default: MoneyPage } = await import('../../../src/features/money/Page');
+  const previous = window.location.href, last = sessionStorage.getItem('lemma.demo');
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  async function visit(path: string, look: string, check: (host: HTMLElement) => void) {
+    window.history.replaceState(null, '', '/?demo=1&flags=v7Shell,money,moneyWorkspace,moneyTerms,moneyInvest,moneySupplies,' + look);
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host), client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['money', 'demo:default', 'snapshot'], buildMoneyPersona());
+    try {
+      await act(async () => root.render(el(QueryClientProvider, { client }, el(MemoryRouter, { initialEntries: [path] }, el(MoneyPage)))));
+      check(host);
+    } finally {
+      await act(async () => root.unmount());
+      client.clear();
+      host.remove();
+    }
+  }
+  const view = (host: HTMLElement) => host.querySelector('main.money-page')?.getAttribute('data-view');
+  const shows = (host: HTMLElement) => Array.from(host.querySelectorAll('button')).filter(node =>
+    (node.getAttribute('aria-label') ?? node.textContent) === 'Show amounts');
+  try {
+    await visit('/money', 'v8Look,v12Look', host => expect(view(host)).toBe('workspace'));
+    for (const look of ['v8Look,-v12Look', '-v8Look,v12Look']) {
+      await visit('/money', look, host => expect(view(host)).toBe('overview'));
+      await visit('/money/supplies', look, host => expect(host.querySelector('main')?.textContent).not.toContain('Inventory'));
+    }
+    for (const look of ['v8Look,v12Look', 'v8Look,-v12Look']) {
+      await visit('/money/accounts', look, host => {
+        expect(host.textContent).toContain('Show account terms');
+        expect(shows(host)).toHaveLength(1);
+      });
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, '', previous);
+    if (last === null) sessionStorage.removeItem('lemma.demo');
+    else sessionStorage.setItem('lemma.demo', last);
+  }
+});

@@ -48,7 +48,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
       const launches = await page.evaluate(() => (window as unknown as {__moneyNativeCalls: {plugin: string; method: string}[]})
         .__moneyNativeCalls.filter(call => call.method === 'moneyOpenUpi' || call.plugin === 'Browser' && call.method === 'open'));
       expect(launches).toEqual([]);
-      await page.goto('/lemma/?demo=0&flags=v6Shell,v7Shell,v8Look,money,moneyInvest,moneyExecute#/money');
+      await page.goto('/lemma/?demo=0&flags=v6Shell,v7Shell,v8Look,money,moneyInvest,moneyExecute,-moneyWorkspace#/money');
       await page.getByRole('button', {name: 'Money options', exact: true}).click();
       await page.getByRole('menuitem', {name: 'Saved payees', exact: true}).click();
       await expect(page).toHaveURL(url => url.hash === '#/money/payees');
