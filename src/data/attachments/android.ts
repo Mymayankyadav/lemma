@@ -1,11 +1,11 @@
 import {isNative} from '../../platform/native';
-import {onAccountChange} from '../authBoundary';
+import {authOwner,onAccountChange} from '../authBoundary';
 import type {LemmaNativePlugin, SharedItem, SharedReference} from '../../platform/bridge';
 import {byteLimit, type Input, type Intake} from './intake';
 import {quickCaptureName} from '../quick-captures/model';
 import {bindShareSession} from '../../platform/share';
 import {readDeviceSession} from '../deviceSession';
-import {getMode, getDemoProfile} from '../mode';
+import {getMode} from '../mode';
 
 const seen = new Set<string>();
 onAccountChange(()=>seen.clear());
@@ -65,12 +65,13 @@ export function stageNative(intake: Intake, item: SharedItem, native: Pick<Lemma
   return true;
 }
 export async function pickNative(intake: Intake, replace?: string) {
+  const saved = readDeviceSession();
+  if (getMode()!=='live' || !saved || saved.ownerId!==authOwner()) throw Error('Sign in to choose files.');
   const current = bindShareSession();
   const {platformPort} = await import('../../platform/port');
-  const native = await platformPort.native(), saved = readDeviceSession();
-  const session = getMode() === 'demo' ? 'demo:'+getDemoProfile() :
-    saved ? JSON.stringify([saved.ownerId,saved.sessionId]) : null;
-  if (!session || !current() || !intake.current()) return;
+  const native = await platformPort.native();
+  const session = JSON.stringify([saved.ownerId,saved.sessionId]);
+  if (!current() || !intake.current()) return;
   const {items} = await native.shareTake({session,fileIntake:true,picker:true});
   for (const item of items) if (current()) stageNative(intake,item,native,session,current,true,replace);
 }

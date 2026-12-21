@@ -4,6 +4,7 @@ import {Button,IconButton} from '../../ui/v7/Controls';
 import {Sheet} from '../../ui/v7/Sheet';
 import {useOnline} from '../../ui/v7/savedCopy';
 import {isFlagOn} from '../../flags';
+import {getMode} from '../../data/mode';
 import {isNative} from '../../platform/native';
 import {holdMoneyShare,holdSharedSources} from '../../platform/share';
 import {getIntake,mountIntake,rememberIntake,shareWaiting,webInputs,image,propose,type Destination,type Intake,type Item} from '../../data/attachments/intake';
@@ -74,7 +75,7 @@ export function AttachmentRow({draft,disabled=false,onNavigate,onCapture,locked=
   useEffect(()=>{if (!items.length) setOpen(false);else if (shareWaiting() && !state.incoming) setOpen(true);setMessage('');setSelected(undefined);},[revision,items.length]);
   function pick(ref?:string) {
     replacing.current=ref;
-    if (!isNative()) {input.current?.click();return;}
+    if (!isNative() || getMode()==='demo') {input.current?.click();return;}
     void import('../../data/attachments/android').then(({pickNative})=>pickNative(draft,ref)).catch(()=>setMessage('Pick again'));
   }
   const choices:Destination[] = [];

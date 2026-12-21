@@ -1,7 +1,7 @@
 import {expect,it,vi} from 'vitest';
 import {routeShare} from '../../../src/platform/share';
 import {Intake} from '../../../src/data/attachments/intake';
-import {stageNative} from '../../../src/data/attachments/android';
+import {pickNative,stageNative} from '../../../src/data/attachments/android';
 import type {SharedItem} from '../../../src/platform/bridge';
 
 const item: SharedItem = {kind:'file',id:'delivery-1',references:[{transientRef:'attachment-1',
@@ -38,4 +38,10 @@ it('reports the native five-file boundary and renders only registered rejection 
   expect(intake.get().notice).toBe('Only the first five files were kept.');
   expect(intake.get().items.map(row=>row.reason)).toEqual(['Too large (over 50 MB)','Lemma cannot open this type','Could not read the file — pick again']);
   expect(native.shareAck).toHaveBeenCalledTimes(3);
+});
+
+it('never presents a demo profile as a signed-in native owner',async()=>{
+  history.replaceState({},'','/?demo=1');
+  try {await expect(pickNative(new Intake())).rejects.toThrow('Sign in to choose files.');}
+  finally {history.replaceState({},'','/');}
 });

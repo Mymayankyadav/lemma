@@ -2,6 +2,8 @@
 
 ### Android fixture
 
+New native selection requires a verified signed-in owner matching the saved device session. Demo keeps the browser file input and the prior native delivery protocol.
+
 The web caller uses the existing `shareTake` and `shareAck` methods. The following example describes an unlocked, current session. All identifiers below are synthetic. The session is the existing share-session binding.
 
 ```ts
@@ -63,3 +65,5 @@ Use the named export registerFileDestination from src/features/attachments/Attac
     const unregister = registerFileDestination('newPath', review);
 
 The draft type is Intake from src/data/attachments/intake.ts. The destination owns openSourceReview in this example, and the remaining destinations resolve with their own IDs. Registration confers no read or write permission. The host validates the current grants separately and starts work only after the named action.
+
+After the A49 binding clarification, 11 intake and Share tests passed, including the unbound demo picker case.

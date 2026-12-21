@@ -230,7 +230,7 @@ async function handoffShares(binding: ShareFileSession, session: string, isCurre
   // N126: this runs on every return to the app; with nothing shared (or the list unreadable) it stays silent.
   // Only a share that was actually received and could not be opened is reported.
   if (!isCurrent()) return;
-  const fileIntake = isFlagOn('fileIntake');
+  const fileIntake = isFlagOn('fileIntake') && !!binding && binding.ownerId===authOwner();
   const received = await sharedItems(native, isCurrent, fileIntake ? {session,fileIntake:true} : {session});
   if (!isCurrent()) return;
   // Older bridges drain descriptors. Keep their metadata before fetching the bytes.
