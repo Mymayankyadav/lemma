@@ -25,6 +25,7 @@
   overflow-wrap: anywhere;
   min-inline-size: 0;
 }
+html[data-contrast="high"] :is(.workflow-library, .wf-files) { --wf-soft-ink: var(--text-primary); }
 .workflow-library { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 :is(.workflow-library, .wf-files) :is(h2, h3, h4, p, ul, ol, dl, dd, pre) { margin: 0; }
 :where(.workflow-library, .wf-files) :where(ul, ol, dl, dd) { padding: 0; list-style: none; }
@@ -173,10 +174,9 @@ p.wf-note { display: block; }
 .wf-choice:focus-within { outline: 2px solid var(--wf-focus); outline-offset: 2px; }
 /* While a draft is open the task is one quiet line, so the steps start near the top. */
 .workflow-library .wf-task[data-quiet] { margin-block: -12px -14px; }
-.workflow-library .wf-task[data-quiet] > .wf-choice { grid-template-columns: auto minmax(0, 1fr) auto; min-block-size: 44px; padding: 4px 0; border-color: transparent; background: transparent; }
-.wf-task[data-quiet] > .wf-choice > span { grid-area: 1 / 1; }
-.wf-task[data-quiet] > .wf-choice > strong { grid-area: 1 / 2; font-size: 15px; line-height: 20px; }
-.wf-task[data-quiet] > .wf-choice > svg { grid-area: 1 / 3; }
+.workflow-library .wf-task[data-quiet] > .wf-choice { display: flex; flex-wrap: wrap; gap: 0 10px; min-block-size: 44px; padding: 4px 28px 4px 0; border-color: transparent; background: transparent; }
+.wf-task[data-quiet] > .wf-choice > strong { flex: 1 1 7em; font-size: 15px; line-height: 20px; }
+.wf-task[data-quiet] > .wf-choice > svg { position: absolute; inset-block-start: calc(50% - 10px); inset-inline-end: 0; }
 .workflow-library:has(> .wf-task[data-quiet]) { gap: 12px; }
 
 .wf-tabs { display: flex; gap: 24px; border-block-end: 1px solid var(--wf-line); }
