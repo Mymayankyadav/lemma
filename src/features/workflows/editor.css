@@ -1,5 +1,5 @@
 /* Workflows: the library, the editor and one run. Colours come from the v12 table, with the older roles as a fallback
-   when that look is off. The green and amber pairs are this design's own; each has a day and a night value. */
+   when that look is off. In another colour theme or in high contrast green and amber are the app's own status colours. */
 :is(.workflow-library, .wf-files) {
   --wf-card: var(--v12-surface, var(--bg-card));
   --wf-page: var(--v12-page, var(--bg-page));
@@ -12,10 +12,10 @@
   --wf-on-accent: var(--v12-on-accent, var(--on-accent));
   --wf-soft: var(--v12-accent-soft, var(--accent-subtle));
   --wf-soft-ink: var(--v12-accent-ink, var(--accent-hover));
-  --wf-good: light-dark(#20604F, #A6DACC);
-  --wf-good-soft: light-dark(#E2EEE7, #2B4640);
-  --wf-warn: light-dark(#865111, #EBBD6E);
-  --wf-warn-soft: light-dark(#F8ECD4, #46391F);
+  --wf-good: var(--v12-good, var(--v7-role-status-success));
+  --wf-good-soft: var(--v12-good-soft, var(--v7-role-status-success-subtle));
+  --wf-warn: var(--v12-warn, var(--v7-role-status-warning));
+  --wf-warn-soft: var(--v12-warn-soft, var(--v7-role-status-warning-subtle));
   --wf-focus: var(--v12-focus, var(--accent));
   --wf-serif: var(--v12-font-display, var(--font-display));
   --wf-mono: var(--v12-font-mono, var(--font-num));
@@ -146,19 +146,19 @@ p.wf-note { display: block; }
 /* One margin of 20 on a phone: the panel around this page adds its own to the shell's. */
 @media (max-width: 599px) { .life-data-panel > .workflow-library { margin: -12px -12px 0; } }
 
-/* The last action row stays in reach above the navigation, over a fade so text never runs into it. */
+/* The last action row stays in reach above the navigation, over a fade so text never runs into it. In a sheet it is simply the last row. */
 @media (min-height: 560px) {
-  .workflow-library .wf-actions[data-dock] {
-    position: sticky; z-index: 2; inset-block-end: var(--wf-dock, calc(var(--dock-safe-area, 96px) - 8px)); padding-block: 12px 4px;
+  .life-data-panel > .workflow-library .wf-actions[data-dock] {
+    position: sticky; z-index: calc(var(--v7-z-base) + 1); inset-block-end: var(--wf-dock, calc(var(--dock-safe-area, 96px) - 8px)); padding-block: 12px 4px;
     background: linear-gradient(to top, var(--wf-page) 78%, transparent);
   }
   /* Nothing shows through between the action row and the navigation. */
-  .workflow-library .wf-actions[data-dock]::after {
+  .life-data-panel > .workflow-library .wf-actions[data-dock]::after {
     content: ""; position: absolute; inset: 100% 0 auto; block-size: calc(var(--wf-under, var(--dock-safe-area, 96px)) - 8px); background: var(--wf-page); pointer-events: none;
   }
 }
 @media (min-width: 900px) { .workflow-library { --wf-dock: 0px; --wf-under: 8px; } }
-.workflow-library :is(a, button, input, select, summary) { scroll-margin-block: 72px calc(var(--dock-safe-area, 96px) + 84px); }
+.life-data-panel > .workflow-library :is(a, button, input, select, summary) { scroll-margin-block: 72px calc(var(--dock-safe-area, 96px) + 84px); }
 
 /* The task the page works for: its whole name, with the real select over it. */
 .wf-task { display: flex; align-items: center; gap: 4px; }
@@ -270,7 +270,7 @@ html[data-motion="reduced"] .wf-arrow { transition: none; }
    while the name breaks the rule. Screen readers get it with the field at any time. */
 .wf-name { position: relative; display: grid; gap: 6px; }
 .wf-name:not([data-wrong]) > .wf-support {
-  position: absolute; z-index: 3; inset: calc(100% + 4px) 0 auto; padding: 8px 14px; border: 1px solid var(--wf-line); border-radius: 14px;
+  position: absolute; z-index: calc(var(--v7-z-base) + 1); inset: calc(100% + 4px) 0 auto; padding: 8px 14px; border: 1px solid var(--wf-line); border-radius: 14px;
   background: var(--wf-card); pointer-events: none;
 }
 .wf-name:not([data-wrong], :focus-within) > .wf-support { inline-size: 1px; block-size: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -287,7 +287,7 @@ html[data-motion="reduced"] .wf-arrow { transition: none; }
 
 .workflow-run > section:not([class]) { gap: 8px; box-sizing: border-box; padding: 16px; border: 1px solid var(--wf-line); border-radius: 20px; background: var(--wf-card); }
 .workflow-run > button:not([class]), .workflow-run > section:not([class]) > button:not([class]) {
-  justify-self: start; padding: 0; border: 0; background: transparent; color: var(--wf-soft-ink); font: inherit; font-weight: 650; cursor: pointer;
+  justify-self: start; min-block-size: 44px; padding: 0; border: 0; background: transparent; color: var(--wf-soft-ink); font: inherit; font-weight: 650; cursor: pointer;
 }
 .workflow-run table { table-layout: fixed; inline-size: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
 .workflow-run caption { color: var(--wf-muted); text-align: start; }

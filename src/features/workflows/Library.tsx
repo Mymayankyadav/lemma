@@ -207,8 +207,8 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
         plan:active.plan.plan_id, revision:active.plan.revision} : undefined}
       change={plan => save({...active, plan})} close={() => open(undefined)} publish={publish}/> : <>
       <nav className="wf-tabs" data-v12-tabs="" aria-label="Workflow views">
-        {(['active', 'routines', 'history'] as const).map(name => <button type="button" key={name}
-          aria-current={view === name ? 'true' : undefined} onClick={() => choose(name)}>{title(name[0].toUpperCase() + name.slice(1))}</button>)}
+        {([['active', 'Active'], ['routines', 'Routines'], ['history', 'History']] as const).map(([name, label]) =>
+          <button type="button" key={name} aria-current={view === name ? 'true' : undefined} onClick={() => choose(name)}>{label}</button>)}
       </nav>
       {!chosen && <div className="wf-note" data-tone="soft" hidden={view === 'routines'}>
         <p>Draft privately on this device. Choose a task when you are ready to publish.</p></div>}
