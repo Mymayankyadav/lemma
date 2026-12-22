@@ -50,3 +50,27 @@ test('Study keeps the existing manual upload path with file intake off', async (
   await expect(sheet.getByRole('textbox',{name:'Name',exact:true})).toBeVisible();
   await expect(sheet.getByRole('list',{name:'Sources to add'})).toContainText('Study.md');
 });
+
+for (const exit of ['Back','browser Back','Close'] as const) {
+  test(exit+' from New path returns to the Search request with its files', async ({page}) => {
+    await page.goto('./?demo=1&flags=v7Shell,v6Shell,universalSearch,actionBar,fileIntake#/');
+    await expect(page.getByRole('main',{name:'Today',exact:true})).toBeVisible();
+    await page.keyboard.press('Control+k');
+    const field = page.getByRole('combobox',{name:'Search'});
+    await field.fill('review these files');
+    await page.locator('input[aria-label="Choose attachments"]').setInputFiles([
+      {name:'Chapter.md',mimeType:'text/markdown',buffer:Buffer.from('# Rings')},
+      {name:'proof.tex',mimeType:'text/x-tex',buffer:Buffer.from('Proof')},
+    ]);
+    await page.getByRole('button',{name:'Use files in…'}).click();
+    await page.getByRole('dialog',{name:'Use files in…'}).getByRole('button',{name:/New path/}).click();
+    const sheet = page.getByRole('dialog',{name:'New path'});
+    await expect(sheet.getByRole('list',{name:'Sources'}).getByRole('listitem')).toHaveCount(2);
+    if (exit === 'browser Back') await page.goBack();
+    else await sheet.getByRole('button',{name:exit,exact:true}).click();
+    await expect(sheet).toBeHidden();
+    await expect(field).toHaveValue('review these files');
+    for (const name of ['Chapter.md','proof.tex']) await expect(page.getByRole('button',{name:'Remove '+name})).toBeVisible();
+    await expect(page).toHaveURL(/#\/$/);
+  });
+}

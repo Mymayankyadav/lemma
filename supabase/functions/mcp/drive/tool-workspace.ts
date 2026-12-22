@@ -3,7 +3,7 @@ import type {LifeCallResult,OAuthCaller} from '../life-profile.ts';
 import {isObject,type JsonObject} from '../life-schema.ts';
 import {driveContext,denied,updatePhone} from './tool-context.ts';
 import {driveRpc,DrivePhoneUnavailable,type DrivePurpose} from './records.ts';
-import {driveWorkspace as workspaceService,type DriveStorage} from './workspace.ts';
+import {driveWorkspace as workspaceService,ReadHeld,readHeldReason,type DriveStorage} from './workspace.ts';
 import {driveDecisions} from './decisions.ts';
 import {driveRef} from './refs.ts';
 
@@ -44,6 +44,7 @@ export async function driveWorkspace(db:LifeDatabase,caller:OAuthCaller,_key:str
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof DrivePhoneUnavailable && args.op==='propose_use') return updatePhone;
+    if (error instanceof ReadHeld) return {code:'refused',details:{reason:readHeldReason}};
     return denied;
   }
 }

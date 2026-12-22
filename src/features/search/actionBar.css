@@ -1,6 +1,7 @@
 .lemma-bar-actions .bar-action-card,.lemma-bar-actions .bar-idle {
  display:grid; gap:var(--v7-space-2); min-width:0; margin-block:var(--v7-space-2); overflow-wrap:anywhere;
 }
+.lemma-bar-actions .bar-action-card[hidden] {display:none;}
 .lemma-bar-actions .bar-action-card h2 {
  font-family:var(--font-display); margin:0; line-height:normal;
 }
@@ -10,6 +11,8 @@
 }
 .lemma-bar-actions .bar-action-buttons {justify-content:flex-end;}
 .lemma-bar-actions .bar-action-buttons button {flex:1 1 max-content;}
+.lemma-bar-actions .bar-unsaved {flex-wrap:nowrap;}
+.lemma-bar-actions .bar-unsaved .v7-icon-button {flex:0 0 auto;}
 .lemma-bar-actions .bar-origin {
  color:var(--v7-role-text-secondary); background:var(--v7-role-surface-track);
  padding:var(--v7-space-1) var(--v7-space-2); border-radius:var(--v7-radius-3);

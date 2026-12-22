@@ -39,6 +39,12 @@ export function createLiveQuickCaptureApi():QuickCaptureApi{
    if(error)throw failed('Could not load quick captures.');
    return {items:(data??[]).map(row=>quickCaptureFromRow(row as Record<string,unknown>)),total:count??(data?.length??0)};
   },
+  async read(id){
+   const user=owner(),db=await client();
+   const {data,error}=await db.from('quick_captures').select('*').eq('user_id',user).eq('id',id).maybeSingle();
+   if(error||owner()!==user)throw failed('Could not check the quick capture.');
+   return data?quickCaptureFromRow(data as Record<string,unknown>):null;
+  },
   async undoCreate(receipt){
    const user=owner(),db=await client();
    if(owner()!==user)throw failed('The signed-in account changed.');

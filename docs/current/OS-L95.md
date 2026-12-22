@@ -55,3 +55,19 @@ uses the original sheet and its Sources to add list. All assertions,
 time limits, widths and themes are unchanged. Static route inspection
 and TypeScript diagnostics for this test passed. The corrected five
 browser cases await hosted verification.
+
+### Back, Close and an expired source
+
+New path opened from Search returns there with Back, with the browser's Back
+and with Close. The request and its files are still in place. Opened from
+Study it closes to Study, as before.
+
+The sheet holds its own files, so closing Search or a Money lock no longer
+empties it. When a file can no longer be read, its row says Pick again and
+the sheet stays usable.
+
+`tests/unit/money-files/new-path-sheet.test.tsx`,
+`tests/unit/money-files/new-path.test.ts` and three cases in
+`tests/e2e/money-files/new-path.spec.ts` cover this. The unit cases and the
+three browser cases fail without the change. The spec passed locally in
+Chromium with one worker, all eight cases.

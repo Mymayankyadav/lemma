@@ -27,6 +27,7 @@ export function createDemoQuickCaptureApi():QuickCaptureApi{
    const open=read().filter(item=>item.status==='open');
    return {items:open.slice(0,limit).map(item=>structuredClone(item)),total:open.length};
   },
+  async read(id){return read().find(item=>item.id===id)??null;},
   async undoCreate(receipt){
    const rows=read();
    const index=rows.findIndex(item=>item.id===receipt.id&&item.status==='open'&&

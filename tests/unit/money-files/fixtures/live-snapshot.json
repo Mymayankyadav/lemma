@@ -1,0 +1,249 @@
+{
+ "asOf": "2026-12-22T05:45:57.653+00:00",
+ "mode": "live",
+ "goals": [],
+ "payees": [],
+ "series": [],
+ "entries": [
+  {
+   "id": "00000000-0000-4000-8000-000000000001",
+   "kind": "expense",
+   "grade": "reported",
+   "splits": [
+    {
+     "categoryId": "00000000-0000-4000-8000-000000000002",
+     "amountMinor": 18600
+    }
+   ],
+   "status": "posted",
+   "entryNo": 72,
+   "valueOn": "2026-12-22",
+   "version": 1,
+   "currency": "INR",
+   "noteText": "",
+   "postings": [
+    {
+     "id": "00000000-0000-4000-8000-000000000003",
+     "bucket": null,
+     "entryId": "00000000-0000-4000-8000-000000000001",
+     "currency": "INR",
+     "accountId": "00000000-0000-4000-8000-000000000004",
+     "amountMinor": -18600
+    }
+   ],
+   "accountId": "00000000-0000-4000-8000-000000000004",
+   "createdAt": "2026-12-22T05:45:57.607+00:00",
+   "categoryId": "00000000-0000-4000-8000-000000000002",
+   "amountMinor": -18600,
+   "merchantText": "Market",
+   "importBatchId": "00000000-0000-4000-8000-000000000005",
+   "reversesEntryId": null,
+   "classificationId": "00000000-0000-4000-8000-000000000006",
+   "classificationVersion": 1
+  }
+ ],
+ "imports": [
+  {
+   "id": "00000000-0000-4000-8000-000000000005",
+   "rows": [
+    {
+     "id": "00000000-0000-4000-8000-000000000007",
+     "valueOn": "2026-12-22",
+     "reference": "SYNTHETIC001",
+     "amountMinor": -18600,
+     "disposition": "create",
+     "balanceMinor": 411400,
+     "linkedEntryId": "00000000-0000-4000-8000-000000000001",
+     "narrationText": "Market"
+    }
+   ],
+   "toOn": "2026-12-22",
+   "fromOn": "2026-12-22",
+   "proofs": [
+    {
+     "key": "p1",
+     "label": "Running balances",
+     "detail": "All supplied running balances agree.",
+     "passed": true
+    },
+    {
+     "key": "p2",
+     "label": "Closing balance",
+     "detail": "Opening plus signed rows equals 411400 paise.",
+     "passed": true
+    },
+    {
+     "key": "p3",
+     "label": "Statement dates",
+     "detail": "Rows are in period and date order.",
+     "passed": true
+    },
+    {
+     "key": "p4",
+     "label": "File deduplication",
+     "detail": "The file checksum is unique for this account owner.",
+     "passed": true
+    }
+   ],
+   "status": "committed",
+   "summary": {
+    "newCount": 1,
+    "rowCount": 1,
+    "debitMinor": 18600,
+    "creditMinor": 0,
+    "linkedCount": 0,
+    "reviewCount": 0,
+    "ignoredCount": 0
+   },
+   "version": 2,
+   "fileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "fileName": "Statement.csv",
+   "template": "cash-csv",
+   "accountId": "00000000-0000-4000-8000-000000000004",
+   "createdAt": "2026-12-22T05:45:57.594+00:00",
+   "nextCursor": null,
+   "closingMinor": 411400,
+   "openingMinor": 430000
+  }
+ ],
+ "notices": [
+  {
+   "id": "00000000-0000-4000-8000-000000000008",
+   "href": "/money/imports",
+   "label": "Review statement difference",
+   "detail": "An opening balance, closing balance or unmatched row differs from the recorded ledger.",
+   "severity": "warning"
+  }
+ ],
+ "accounts": [
+  {
+   "id": "00000000-0000-4000-8000-000000000004",
+   "asOf": "2026-12-22T05:45:57.589+00:00",
+   "kind": "bank",
+   "mask": null,
+   "grade": "reported",
+   "label": "Lake",
+   "dueDay": null,
+   "version": 1,
+   "archived": false,
+   "coverage": "manual",
+   "currency": "INR",
+   "liquidity": "instant",
+   "balanceMinor": 411400,
+   "statementDay": null,
+   "balanceSource": "manual",
+   "availableMinor": 411400,
+   "statementThrough": null,
+   "includeInAvailable": true,
+   "balanceIncludesManual": false,
+   "balanceIncludesEntries": false
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000009",
+   "asOf": "2026-12-22T05:45:57.646+00:00",
+   "kind": "fd",
+   "mask": null,
+   "grade": "reported",
+   "label": "Lake deposit",
+   "dueDay": null,
+   "version": 1,
+   "archived": false,
+   "coverage": "manual",
+   "currency": "INR",
+   "liquidity": "locked",
+   "balanceMinor": 2500000,
+   "statementDay": null,
+   "balanceSource": "ledger",
+   "availableMinor": 2500000,
+   "statementThrough": null,
+   "includeInAvailable": false,
+   "balanceIncludesManual": true,
+   "balanceIncludesEntries": true
+  }
+ ],
+ "evidence": [
+  {
+   "id": "00000000-0000-4000-8000-000000000010",
+   "asOf": "2026-12-22T05:45:57.594+00:00",
+   "hash": "183973f2d28b389373b026a4915f785726b0bc63d3361745c3f32ccee1605610",
+   "kind": "statement",
+   "grade": "reported",
+   "label": "Market",
+   "accountId": "00000000-0000-4000-8000-000000000004"
+  }
+ ],
+ "forecast": null,
+ "holdings": [],
+ "policies": [],
+ "settings": {
+  "engine": "simple",
+  "version": 1,
+  "currency": "INR",
+  "timeZone": "Asia/Kolkata",
+  "certainty": 95,
+  "reviewDay": null,
+  "blurAmounts": true,
+  "hideOnToday": false,
+  "horizonDays": 7,
+  "reserveMinor": 0,
+  "intakeEnabled": false,
+  "retentionYears": 8,
+  "remindersEnabled": false,
+  "upiDailyCapMinor": 2500000,
+  "upiHandoffCapMinor": 1000000,
+  "countExpectedIncome": true
+ },
+ "spending": {
+  "on": "2026-12-22",
+  "monthMinor": 18600,
+  "todayMinor": 18600,
+  "sevenDayMinor": 18600
+ },
+ "supplies": [],
+ "wishlist": [],
+ "decisions": [],
+ "envelopes": [],
+ "proposals": [],
+ "watermark": "wm:8e7eed7afd69055c2dd8afcfb335a1adf002cee09f56dc3a8878f93d5eb07ee3",
+ "categories": [
+  {
+   "id": "00000000-0000-4000-8000-000000000011",
+   "key": "transport.cab",
+   "label": "Auto & cab",
+   "essential": false
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000012",
+   "key": "fees.bank_fees",
+   "label": "Bank fees",
+   "essential": false
+  }
+ ],
+ "connections": [],
+ "experiments": [],
+ "investPlans": [],
+ "obligations": [],
+ "safeToSpend": null,
+ "availableNow": {
+  "asOf": "2026-12-22T05:45:57.589+00:00",
+  "unit": "INR_minor",
+  "basis": [
+   "account:00000000-0000-4000-8000-000000000004"
+  ],
+  "grade": "reported",
+  "value": 411400
+ },
+ "reservations": [],
+ "shoppingList": [],
+ "categoryRules": [],
+ "investTargets": null,
+ "investmentValue": {
+  "asOf": "2026-12-22T05:45:57.653+00:00",
+  "unit": "INR_minor",
+  "basis": [
+   "portfolio-holdings"
+  ],
+  "grade": "missing",
+  "value": null
+ }
+}

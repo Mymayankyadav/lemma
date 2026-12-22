@@ -62,9 +62,28 @@ simulation sample cannot waive that requirement.
 A rejected request also stops the run. Preview and simulation never
 resolve a file. With an explicit offer, the owner can stage a new object
 once in the private task workspace. Manager admission, OS-L63 file grants
-and any website upload decision remain separate. A one-tap revoke ends
-this binding. Mapping export is available with `workflow_input_export()`.
+and any website upload decision remain separate. Mapping export is
+available with `workflow_input_export()`.
 Deleting an account removes its task mappings through the task foreign key.
+
+### Read access and Revoke
+
+Read access follows the input's approval. The agent's reply gives the reason
+for a refused read: `The owner has not allowed reading this file yet. They
+can allow it in the workflow’s inputs.`
+
+Revoke ends read access before the next read. A later read needs a new
+binding and a new Drive grant. The app shows `Access removed` only after the
+server confirms.
+
+The task's workflow library lists the inputs that still count under `Open
+file inputs`, and a run's page under `Files for this run`, each with Revoke.
+With the features off the run page loads that list only when the owner taps
+`Check access`.
+
+`workflow_input_access` and `drive_file_read` were replaced with the same
+signatures and grants in `20261224014000_os_l105_input_access.sql`.
+`tests/mcp/sql/os-l105-input-access.mjs` passed 61 checks.
 
 ### Checks
 

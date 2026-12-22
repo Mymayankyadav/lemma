@@ -12,11 +12,13 @@ import {changeStudyProject} from '../relations';
 
 const CLOCK=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const PRECISE_CLOCK=/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?$/;
-const nextDay=(day:string)=>{const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10);};
+const addDays=(day:string,days:number)=>{const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);};
+const nextDay=(day:string)=>addDays(day,1);
+const clockMs=(clock:string)=>Date.parse('2000-01-01T'+clock+'Z');
 /** One edited interval row as day + start + end; an end before the start ends on the next day. */
 export function rowFromParts(kind:LocalIntervalRow['kind'],day:string,start:string,end:string):LocalIntervalRow{
  const overnight=PRECISE_CLOCK.test(start)&&PRECISE_CLOCK.test(end)&&
-  Date.parse('2000-01-01T'+end+'Z')<=Date.parse('2000-01-01T'+start+'Z');
+  clockMs(end)<=clockMs(start);
  return {kind,startDay:day,startTime:start,endDay:overnight?nextDay(day):day,endTime:end};
 }
 /** Typing help for 24-hour times: "930" → "09:30", "1745" → "17:45". */
@@ -67,15 +69,24 @@ export function EntrySheetV7({entry,onChange,onClose,busy,zone:displayZone}:{ent
   const day=next.day??row.startDay,start=next.start??row.startTime,end=next.end??row.endTime;
   if(day===row.startDay&&start===row.startTime&&end===row.endTime)return {...row,kind:next.kind??row.kind};
   const edited=rowFromParts(next.kind??row.kind,day,start,end);
-  // Move the existing civil-day span with the date, and leave an untouched saved end alone.
+  // Move the existing civil-day span with the date.
   if(day!==row.startDay){
    const moved=Date.parse(day+'T00:00:00Z')+Date.parse(row.endDay+'T00:00:00Z')-Date.parse(row.startDay+'T00:00:00Z');
    if(Number.isFinite(moved))edited.endDay=new Date(moved).toISOString().slice(0,10);
-  }else if(end===row.endTime&&row.originalEnd)edited.endDay=row.endDay;
-  else if(row.originalStart&&row.originalEnd){
-   const from=localClockInstant(day,start,zone,row.originalStart),until=localClockInstant(day,end,zone,row.originalEnd);
+  }else if(row.originalStart&&row.originalEnd){
+   const savedStart=localWallParts(row.originalStart,zone),savedEnd=localWallParts(row.originalEnd,zone);
+   const from=localClockInstant(day,start,zone,row.originalStart);
+   const follows=(endDay:string)=>{
+    const until=localClockInstant(endDay,end,zone,row.originalEnd);
+    return !!from&&!!until&&Date.parse(until)>Date.parse(from);
+   };
+   // The saved end keeps its day distance, unless the entry would end before it starts or first reach a whole day.
+   const span=Math.round((Date.parse(savedEnd.day+'T00:00:00Z')-Date.parse(savedStart.day+'T00:00:00Z'))/86400000);
+   const wholeDay=(from:string,until:string)=>span>1||span===1&&clockMs(until)>=clockMs(from);
+   const kept=addDays(day,span);
+   if(end===savedEnd.clock&&(!from||follows(kept)&&(wholeDay(savedStart.clock,savedEnd.clock)||!wholeDay(start,end))))edited.endDay=kept;
    // A later fold occurrence can be on this day even when its clock precedes the start.
-   if(from&&until&&Date.parse(until)>Date.parse(from))edited.endDay=day;
+   else if(follows(day))edited.endDay=day;
   }
   return {...row,...edited};
  }));

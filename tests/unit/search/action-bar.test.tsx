@@ -5,23 +5,26 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import SearchSheet from '../../../src/app/v7/SearchSheet';
 import type {SearchSnapshot} from '../../../src/app/v7/searchModel';
 import {publishAuth} from '../../../src/data/authBoundary';
+import {LemmaError} from '../../../src/data/api';
 
 const f=vi.hoisted(()=>({
-  workflows:false, enabled:true, paths:[] as unknown[], project:vi.fn(), index:vi.fn(), browser:vi.fn(), external:vi.fn(),
-  pick:vi.fn(), close:vi.fn(), execute:vi.fn(),
+  intake:false, on:[] as string[], locked:true, workflows:false, enabled:true, paths:[] as unknown[], project:vi.fn(), index:vi.fn(), browser:vi.fn(), external:vi.fn(),
+  pick:vi.fn(), close:vi.fn(), execute:vi.fn(), money:undefined as unknown,
 }));
 vi.mock('../../../src/workflows/hosts',()=>({listWorkflowTasks:vi.fn(async()=>[
   {task_ref:'demoTask000',title:'Reading',retention_until:new Date(Date.now()+60000).toISOString()},
-])}));
-vi.mock('../../../src/data/workflows',()=>({workflowStore:()=>({runs:async()=>[
+]),listWorkflowHosts:vi.fn(async()=>[])}));
+vi.mock('../../../src/data/workflows',()=>({workflowStore:()=>({list:async()=>[],runs:async()=>[
   {run_id:'former',state:'done'}, {run_id:'current',state:'running'},
 ]})}));
-vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:{projects:f.paths}})}));
-vi.mock('../../../src/data',()=>({getApi:()=>({getProject:f.project})}));
+vi.mock('../../../src/data/hooks',()=>({
+  useHome:()=>({data:{projects:f.paths}}),useProjects:()=>({data:f.paths}),useSubjects:()=>({data:[]}),useSettings:()=>({data:undefined}),
+}));
+vi.mock('../../../src/data',()=>({getApi:()=>({getProject:f.project,getSettings:async()=>({})})}));
 vi.mock('../../../src/data/search/searchEverything',()=>({searchEverything:f.index}));
-vi.mock('../../../src/flags',()=>({isFlagOn:(name:string)=>name==='universalSearch'||(f.workflows&&name==='workflows')||(name==='actionBar'&&f.enabled)}));
-vi.mock('../../../src/data/money/queries',()=>({useMoneySnapshot:()=>({})}));
-vi.mock('../../../src/features/money/appLock',()=>({useMoneyLocked:()=>true}));
+vi.mock('../../../src/flags',()=>({isFlagOn:(name:string)=>name==='universalSearch'||(f.workflows&&name==='workflows')||(f.intake&&name==='fileIntake')||f.on.includes(name)||(name==='actionBar'&&f.enabled)}));
+vi.mock('../../../src/data/money/queries',()=>({useMoneySnapshot:()=>({data:f.money})}));
+vi.mock('../../../src/features/money/appLock',()=>({useMoneyLocked:()=>f.locked}));
 vi.mock('../../../src/features/money/amountReveal',()=>({useAmountsRevealed:()=>false}));
 vi.mock('../../../src/app/v7/focus',()=>({useActiveFocus:()=>({entry:null}),useNow:()=>Date.now()}));
 vi.mock('../../../src/features/search/browserProviders',()=>({
@@ -45,7 +48,7 @@ const render=(query:string,initial?:SearchSnapshot)=>act(async()=>{
 beforeEach(()=>{
   Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
   localStorage.clear();sessionStorage.clear();history.replaceState({},'','/?demo=0');
-  publishAuth({id:'owner'});f.enabled=true;f.workflows=false;f.paths=[path];
+  publishAuth({id:'owner'});f.enabled=true;f.workflows=false;f.intake=false;f.on=[];f.locked=true;f.paths=[path];f.money=undefined;
   f.browser.mockResolvedValue([]);f.external.mockResolvedValue([]);f.project.mockResolvedValue(detail);f.index.mockResolvedValue([]);
   host=document.createElement('div');document.body.append(host);root=createRoot(host);client=new QueryClient();
 });
@@ -265,4 +268,193 @@ it('cannot review a stale capture after the owner changes',async()=>{
     expect(host.querySelector('textarea')).toBeNull();
     expect(field().value).toBe('');
   }finally{clock.mockRestore();}
+});
+
+it('keeps an open editor and its unsaved text when the Money snapshot and the path list refresh',async()=>{
+  const {createDemoTaskApi}=await import('../../../src/data/tasks/demo');
+  const {setTaskApiForTests}=await import('../../../src/data/tasks');
+  await import('../../../src/features/tasks/v7/TaskSheetV7');
+  setTaskApiForTests(createDemoTaskApi());
+  const title=()=>[...document.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>('dialog input,dialog textarea')]
+    .find(field=>field.value.startsWith('Read'));
+  const refresh=async(asOf:string)=>{
+    // Live data: the snapshot always carries a new time and the home list can change with it.
+    f.money={asOf,settings:{blurAmounts:true}};f.paths=[{...path,lastActivityAt:asOf}];
+    await render('task Read due tomorrow');
+  };
+  try{
+    await refresh('2026-12-21T09:00:00Z');
+    await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Open in editor')!.click());
+    await act(async()=>{await vi.waitFor(()=>expect(title()).toBeTruthy());});
+    await act(async()=>{
+      const field=title()!;
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value')!.set!.call(field,'Read the chapter I typed here');
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    const before=title();
+    await refresh('2026-12-21T09:00:20Z');
+    expect(title()).toBe(before);
+    expect(title()?.value).toBe('Read the chapter I typed here');
+  }finally{setTaskApiForTests(null);}
+});
+
+it('offers text typed in the Note box again after Search closes, with its files, for the same owner only',async()=>{
+  f.intake=true;
+  const box=()=>host.querySelector<HTMLTextAreaElement>('textarea')!;
+  const write=async(text:string)=>act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(box(),text);
+    box().dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  const button=(label:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===label||b.getAttribute('aria-label')===label);
+  const reopen=async()=>{await act(async()=>root.unmount());root=createRoot(host);await render('');};
+  const text='Ask about sheet seven\nsecond line\nthird line';
+  await render('');
+  await act(async()=>button('Capture')!.click());
+  await write(text);
+  const picker=host.querySelector<HTMLInputElement>('input[aria-label="Choose attachments"]')!;
+  Object.defineProperty(picker,'files',{value:[new File(['x'],'sheet.pdf',{type:'application/pdf'})]});
+  await act(async()=>{picker.dispatchEvent(new Event('change',{bubbles:true}));});
+  expect(box().value).toBe(text);
+  await key('Escape');expect(f.close).toHaveBeenCalledOnce();
+  await reopen();
+  expect(field().value).toBe('');expect(box()).toBeNull();
+  // A second draft does not replace the first one.
+  await act(async()=>button('Note · Ask about sheet seven')!.click());
+  expect(box().value).toBe(text);expect(host.textContent).toContain('sheet.pdf');
+  await reopen();await render('task Read');
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field(),'task Read');
+    field().dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await write('Read chapter two');
+  await reopen();
+  expect(button('Task · Read chapter two')).toBeTruthy();expect(button('Note · Ask about sheet seven')).toBeTruthy();
+  await act(async()=>button('Discard Task · Read chapter two')!.click());
+  expect(button('Task · Read chapter two')).toBeUndefined();
+  await reopen();
+  expect(button('Task · Read chapter two')).toBeUndefined();expect(button('Note · Ask about sheet seven')).toBeTruthy();
+  expect(JSON.stringify([localStorage,sessionStorage,history.state])).not.toContain('sheet seven');
+  await act(async()=>publishAuth({id:'another-owner'}));
+  expect(host.textContent).not.toContain('sheet seven');expect(host.textContent).not.toContain('sheet.pdf');
+});
+
+const titles=()=>options().map(el=>el.querySelector('.lemma-bar-title')?.textContent);
+const groups=()=>options().map(el=>el.dataset.group);
+it('opens an address and copies an answer on Enter, also after an arrow key selects the row',async()=>{
+  const opened=vi.spyOn(window,'open').mockReturnValue(null);
+  const writeText=vi.fn(async()=>undefined);
+  Object.defineProperty(navigator,'clipboard',{value:{writeText},configurable:true});
+  try{
+    await render('https://example.org/notes');await key('Enter');
+    expect(opened).toHaveBeenCalledExactlyOnceWith('https://example.org/notes','_blank','noopener,noreferrer');
+    await key('ArrowUp');await key('Enter');expect(opened).toHaveBeenCalledTimes(2);
+    await act(async()=>root.unmount());root=createRoot(host);
+    await render('12*7');await key('Enter');
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('84');
+  }finally{opened.mockRestore();Reflect.deleteProperty(navigator,'clipboard');}
+});
+it('opens the first Money result and New research on Enter',async()=>{
+  const {buildMoneyPersona}=await import('../../../src/data/money/persona');
+  f.on=['money','moneyInvest','researchRuns'];f.locked=false;f.money=buildMoneyPersona();
+  await render('balance');
+  expect(options()[0].dataset.group).toBe('Money');
+  await key('Enter');expect(f.pick.mock.calls[0][0].to).toMatch(/^\/money/);
+  await act(async()=>root.unmount());root=createRoot(host);
+  await render('/research');
+  expect(options()[0].textContent).toContain('New research with Claude');
+  f.execute.mockResolvedValue({message:'Research setup opened',undo:vi.fn()});
+  await key('Enter');expect(f.execute).toHaveBeenCalledOnce();expect(f.execute.mock.calls[0][0].id).toBe('research');
+});
+it('sends nothing on Enter for a selected Web or Ask row',async()=>{
+  f.paths=[];const opened=vi.spyOn(window,'open').mockReturnValue(null);
+  await render('just text');
+  await act(async()=>{await vi.waitFor(()=>expect(groups()).toEqual(['Web','Ask']));});
+  await key('ArrowDown');await key('Enter');await key('ArrowUp');await key('Enter');
+  expect(opened).not.toHaveBeenCalled();opened.mockRestore();
+});
+
+const card=(title:string)=>({kind:'card',ref_id:title,title,snippet:'',url:'/p/logic/card/1',host:null,score:.8});
+it.each([
+  ['order topology',false],['order',false],['run length encoding',false],['view goal',false],['stock view',false],
+  ['buy graph paper','cart'],['daily limit','Money views'],
+])('keeps the ordinary results for "%s"',async(query,shown)=>{
+  f.paths=[];f.on=['workflows','money','moneyWorkspace','customViews','moneyWidgetProposals'];f.locked=false;
+  f.index.mockResolvedValue(['Alpha','Beta','Gamma','Delta'].map(name=>card(query+' '+name)));
+  await render(query);
+  await act(async()=>{await vi.waitFor(()=>expect(titles()).toContain(query+' Alpha'));});
+  await act(async()=>{await vi.dynamicImportSettled();});
+  expect(f.index).toHaveBeenCalledExactlyOnceWith(query,expect.anything());
+  expect(groups().at(-1)).toBe('Ask');
+  expect(options()).toHaveLength(shown?4:6);
+  const cart=host.textContent!.includes('Lemma can prepare a cart'),views=!!host.querySelector('[aria-label="Money views"]');
+  expect({cart,views}).toEqual({cart:shown==='cart',views:shown==='Money views'});
+  expect(host.querySelector('.bar-action-card:not([hidden])')).toBe(shown==='cart'?host.querySelector('.bar-action-card'):null);
+  // The words stay ordinary: they are not kept as private Money text for the next visit.
+  await act(async()=>options()[0].click());
+  expect(f.pick.mock.calls[0][1].universal.privateMoney).toBeUndefined();
+});
+it('finds a saved task under the cart card and keeps an explicit widget request on this device',async()=>{
+  f.paths=[];f.on=['workflows','money','moneyWorkspace','customViews','moneyWidgetProposals'];f.locked=false;
+  f.index.mockResolvedValue([{kind:'task',ref_id:'t',title:'Buy milk',snippet:'',url:'/tasks?task=t',host:null,score:.9}]);
+  await render('buy milk');
+  await act(async()=>{await vi.waitFor(()=>expect(titles()).toContain('Buy milk'));});
+  await act(async()=>root.unmount());root=createRoot(host);f.index.mockClear();
+  await render('daily limit widget');
+  expect(host.querySelector('[aria-label="Money views"]')).toBeTruthy();
+  expect(f.index).not.toHaveBeenCalled();expect(groups()).not.toContain('Ask');expect(groups()).not.toContain('Web');
+});
+
+// The rows a live account returns for a path that New path created: 'unassigned' in the list, an empty subject in the detail.
+async function noSubject(){
+  const [{summaryMetadata},{projectRow}]=await Promise.all([
+    import('../../../src/data/live/project-summary'),import('../../../src/data/live/helpers')]);
+  const row={id:'p',slug:'topology',title:'Topology',goal:null,style:null,status:'planning',subject_id:null,created_at:'2026-12-20T00:00:00Z'};
+  f.paths=[{...projectRow(row),...summaryMetadata(row,new Map()),current:{id:'c',title:'Open sets'}}];
+  f.project.mockResolvedValue({project:projectRow(row),checkpoints:detail.checkpoints});
+}
+it('opens a path without a subject by name',async()=>{
+  await noSubject();
+  for(const query of ['Topology','Open Topology']){
+    await render(query);
+    expect(host.querySelector('[aria-label="Best match. Topology. Open sets"]')).toBeTruthy();
+    expect(host.textContent).not.toContain('renamed or removed');
+    await act(async()=>host.querySelector<HTMLButtonElement>('[data-action-open]')!.click());
+    expect(f.pick.mock.calls.at(-1)![0].to).toBe('/p/topology/cp/open');
+    await act(async()=>root.unmount());root=createRoot(host);
+  }
+  await render('Focus for 25 minutes on Topology');
+  expect(host.textContent).toContain('Start a 25-minute timer');
+});
+it('keeps the path row and never says renamed when one read fails or the words name no path',async()=>{
+  f.project.mockRejectedValue(new LemmaError('server','busy'));
+  await render('Topology');
+  expect(titles()).toContain('Topology');expect(host.querySelector('.bar-action-card')).toBeNull();
+  await key('ArrowUp');await key('Enter');expect(f.pick.mock.calls[0][0].to).toBe('/p/topology');
+  await act(async()=>root.unmount());root=createRoot(host);
+  await render('Open Topology');
+  expect(host.textContent).toContain('This needs a connection.');expect(titles()).toContain('Topology');
+  await act(async()=>root.unmount());root=createRoot(host);
+  for(const query of ['open sets in the plane','Focus on breathing']){
+    await render(query);expect(host.querySelector('.bar-action-card')).toBeNull();
+    expect(host.textContent).not.toContain('renamed or removed');
+    await act(async()=>root.unmount());root=createRoot(host);
+  }
+  // A card that opens nothing after a tap gives the row back.
+  f.project.mockResolvedValue(detail);
+  await render('Topology');expect(titles()).not.toContain('Topology');
+  f.project.mockRejectedValue(new LemmaError('server','busy'));
+  await act(async()=>host.querySelector<HTMLButtonElement>('[data-action-open]')!.click());
+  expect(host.textContent).toContain('This needs a connection.');expect(titles()).toContain('Topology');
+  await act(async()=>root.unmount());root=createRoot(host);
+  // A path that is really gone still says so, with fresh results below.
+  f.project.mockRejectedValue(new LemmaError('not_found','gone'));
+  await render('Open Topology');
+  expect(host.textContent).toContain('That path was renamed or removed');expect(titles()).toContain('Topology');
+});
+it('keeps every other matching path beside the one on the card',async()=>{
+  f.paths=[{...path,title:'Analysis'},{...path,id:'real',slug:'real-analysis',title:'Real Analysis'}];
+  f.project.mockResolvedValue({...detail,project:{...detail.project,title:'Analysis'}});
+  await render('Analysis');
+  expect(host.querySelector('.bar-action-card h2')?.textContent).toBe('Analysis');
+  expect(titles()).toContain('Real Analysis');expect(titles()).not.toContain('Analysis');
 });

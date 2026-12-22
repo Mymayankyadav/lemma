@@ -37,7 +37,7 @@ This fixture is for A49 implementation and contract tests. Native integration an
 
 `fileIntake` is off by default and on for beta devices. The Search mount also requires `actionBar` and `universalSearch`. With the flags off, the old Search and shared file routing are unchanged. The regular Quick Capture picker keeps its existing contract.
 
-The selection keeps ordered opaque IDs in an owner-bound, in-memory draft. Move, change and remove update its revision. An expired reference offers Pick again. A change of owner, lock or expired background session clears the draft. An ordinary Back uses the existing Search snapshot as an in-memory lookup key. Names, references and bytes are absent from router state and browser storage.
+The selection keeps ordered opaque IDs in an owner-bound, in-memory draft. Move, change and remove update its revision. An expired reference offers Pick again. A change of owner clears the draft. When Money locks, the row says that its files were cleared and offers Pick again. Time spent away does not clear anything by itself. An ordinary Back uses the existing Search snapshot as an in-memory lookup key. Names, references and bytes are absent from router state and browser storage.
 
 The local chooser filters by type and size, keeps skipped files and shows why they were skipped. One-use reads start only inside the selected destination. A photograph offers Review a payment and Check a balance equally. Existing Study and Money review screens receive only the accepted files. Quick Capture applies its existing 25 MB admission limit after the 50 MB intake limit. OS-L95 through OS-L97 can call `registerFileDestination` with their typed destination and receive the intake, exact reference list and revision for their own review screens.
 
@@ -96,3 +96,21 @@ source, `node_modules/.bin/vitest run --maxWorkers=1 tests/unit/money-files/inta
 passed all 14 cases locally. This includes the visible name, one local
 thumbnail alongside an unread native reference, replacement and lock
 cleanup. A separate combined browser check is still required.
+
+### Time away, the Money lock and Quick capture
+
+The selection used to end after two minutes in the background, at any
+device session change and whenever the page was hidden for good, even with
+no Money lock set. It now ends in three cases only. The owner changes. A
+Money lock that the owner set engages. Or the page itself ends, which a page
+kept for Back does not. After a lock the row says “Files were cleared when
+Money locked. Pick again.” The files of an open New path belong to that
+sheet, so a lock leaves them alone.
+
+Quick capture keeps the rules it had before this member. It takes any file
+type, up to 25 MB each and ten files. The five-file limit and the type list
+apply to a selection that can still go to other destinations. A file that
+cannot be kept never blocks Save. The message says how many were left out.
+
+`tests/unit/money-files/intake.test.ts` holds the new cases. They fail
+without the change.

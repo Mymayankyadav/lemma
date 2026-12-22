@@ -10,6 +10,11 @@ export type InputContext = {task: string; draft: string; plan: string; revision:
 export type RunKey = Pick<WorkflowRunView, 'run_id' | 'generation' | 'epoch' | 'version' | 'plan_id' | 'revision'>;
 export type BoundInputs = {rows: readonly InputBinding[]; ready: boolean};
 export type FileOptions = {files: FileChoice[]; manager: string | null; reader: string; until: string};
+/** An input that still counts, whichever draft or run it belongs to. */
+export type OpenInput = {
+  id: string; port: string; name: string; number: number; reader: string;
+  allowed: boolean; run: string | null; expires: string;
+};
 export type BindingRequest = {
   id: string; alias: string; port: string; kind: 'document' | 'capture';
   read: boolean; selection: FileChoice | File; current?: () => boolean;
@@ -148,7 +153,23 @@ export function fileInputStore(task: string) {
       }
       return row;
     },
-    revoke: (row: InputBinding) => access(row.id,'revoke'),
+    async open(): Promise<OpenInput[]> {
+      const auth = await session(true);
+      const {data, error} = await auth.client.rpc('workflow_input_open',{p_task:task});
+      auth.assertCurrent();
+      if (error || !Array.isArray(data) || !data.every((row: OpenInput) => row &&
+        [row.id,row.port,row.name,row.reader].every(text) && Number.isInteger(row.number) &&
+        typeof row.allowed === 'boolean' && (row.run === null || text(row.run)) &&
+        Number.isFinite(Date.parse(row.expires)))) throw new Error('Inputs unavailable');
+      return data;
+    },
+    /** Resolves only after the server confirms that the input and its read grants ended. */
+    async revoke(row: Pick<InputBinding,'id'>): Promise<InputBinding> {
+      const ended = await access(row.id,'revoke');
+      if (ended.state !== 'Expired — choose again' && ended.state !== 'Replaced — review again')
+        throw new Error('Revoke not confirmed');
+      return ended;
+    },
     check: (row: InputBinding, phase: ReviewPhase, run?: string) =>
       inspectInput(row,{task,binding:row.id,version:row.version,phase,run}, () => access(row.id,phase,run)),
   };

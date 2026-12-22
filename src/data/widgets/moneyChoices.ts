@@ -108,13 +108,21 @@ export function layoutItem(value:Choice,settings:Setting) {
 }
 export type LayoutItem=ReturnType<typeof layoutItem>
 
-/** Explicit widget searches stay local even when no view can be offered. */
+/** Goal, stock, account and interest are ordinary words too, so a view of them needs the word widget. */
+const moneyView=/^(?=.*\bview\b)(?=.*\b(?:money|balance|spending|expenses?|holdings|investments?|inventory|cash|budget)\b)/
 export function viewQuery(text:string,scope:string) {
   if(!['all','money','life'].includes(scope)||/^\s*(?:note|task|\/)/i.test(text))return false
   const words=text.trim().toLowerCase()
   if(!words||/^(?:money )?(?:expense|spending) widget[?.!]*$/.test(words))return false
-  return /\b(?:daily cap|daily limit|stock goal|serving goal|slice account)\b/.test(words)||
-    (/\b(?:widget|view)\b/.test(words)&&(/\b(?:money|account|balance|spending|expenses?|goal|stock|holdings|investments?|inventory|cash|spend|interest|budget)\b/.test(words)||scope==='money'))
+  if(/\b(?:daily cap|daily limit|stock goal|serving goal|slice account)\b/.test(words)||moneyView.test(words))return true
+  return scope==='money'?/\b(?:widget|view)\b/.test(words):/\bwidget\b/.test(words)&&
+    /\b(?:account|goal|stock|spend|interest|money|balance|spending|expenses?|holdings|investments?|inventory|cash|budget)\b/.test(words)
+}
+/** Explicit widget and Money view searches stay local even when no view can be offered.
+ * "daily limit" alone is ordinary text. It still offers the views, beside the normal results. */
+export function privateViewQuery(text:string,scope:string) {
+  const words=text.trim().toLowerCase()
+  return viewQuery(text,scope)&&(scope==='money'||moneyView.test(words)||/\b(?:widget|slice account)\b|\d/.test(words))
 }
 
 export function amountTarget(text:string) {

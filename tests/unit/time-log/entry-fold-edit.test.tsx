@@ -72,6 +72,57 @@ it.each([
  expect(result.reflection).toBe('Saved correction');
  expect([result.intervals[0].start,result.intervals[0].end]).toEqual([expectedStart,expectedEnd]);
 });
+// Both fields are typed one character at a time, in the order the owner uses.
+it.each([
+ ['a daytime entry','UTC','2026-11-02T09:00:00.000Z','2026-11-02T09:50:00.000Z','07:30','08:20','2026-11-02T07:30:00.000Z','2026-11-02T08:20:00.000Z'],
+ ['a later daytime entry','UTC','2026-11-02T09:00:00.000Z','2026-11-02T09:50:00.000Z','11:00','12:10','2026-11-02T11:00:00.000Z','2026-11-02T12:10:00.000Z'],
+ ['a daytime entry that was overnight','UTC','2026-11-02T23:30:00.000Z','2026-11-03T00:30:00.000Z','22:00','23:10','2026-11-02T22:00:00.000Z','2026-11-02T23:10:00.000Z'],
+ ['an overnight entry','UTC','2026-11-02T23:30:00.000Z','2026-11-03T00:30:00.000Z','22:45','00:15','2026-11-02T22:45:00.000Z','2026-11-03T00:15:00.000Z'],
+ ['an overnight entry that was daytime','UTC','2026-11-02T09:00:00.000Z','2026-11-02T09:50:00.000Z','23:00','00:40','2026-11-02T23:00:00.000Z','2026-11-03T00:40:00.000Z'],
+ ['the day before clocks go forward','America/New_York','2026-03-07T14:00:00.000Z','2026-03-07T14:50:00.000Z','07:30','08:20','2026-03-07T12:30:00.000Z','2026-03-07T13:20:00.000Z'],
+ ['the day before clocks go back','America/New_York','2026-10-31T13:00:00.000Z','2026-10-31T13:50:00.000Z','07:30','08:20','2026-10-31T11:30:00.000Z','2026-10-31T12:20:00.000Z'],
+ ['a repeated hour','America/New_York','2026-11-01T05:50:00.000Z','2026-11-01T06:10:00.000Z','01:40','01:15','2026-11-01T05:40:00.000Z','2026-11-01T06:15:00.000Z'],
+] as const)('%s keeps the typed length whichever time is typed first',async(_,zone,start,end,newStart,newEnd,expectedStart,expectedEnd)=>{
+ for(const order of ['end','start'] as const){
+  const api=createDemoStudyApi(true);setStudyApiForTests(api);
+  const saved=(await api.createManualStudyEntry({intent:'Correction '+order,intervals:[{kind:'focus',start,end}]})).record;
+  await act(async()=>root.render(<MemoryRouter><SnackbarProvider>
+   <EntrySheetV7 key={order} entry={saved} zone={zone} busy={false} onClose={()=>{}} onChange={async()=>{}}/>
+  </SnackbarProvider></MemoryRouter>));
+  const type=async(field:string,value:string)=>{
+   const input=document.querySelector<HTMLInputElement>('input[placeholder="'+field+'"]')!;
+   for(let i=0;i<=value.length;i++)await change(input,value.slice(0,i));
+   await act(async()=>input.dispatchEvent(new FocusEvent('focusout',{bubbles:true})));
+  };
+  if(order==='end')await type('09:50',newEnd);
+  await type('09:00',newStart);
+  if(order==='start')await type('09:50',newEnd);
+  await click('Save changes');
+  const [record]=(await api.listStudyEntries({start:'2026-03-01T00:00:00Z',end:'2026-11-05T00:00:00Z'})).filter(row=>row.id===saved.id);
+  expect([order,record.intervals[0].start,record.intervals[0].end]).toEqual([order,expectedStart,expectedEnd]);
+ }
+});
+it.each([
+ // A saved end stays where it is while only the start moves.
+ ['overnight','2026-11-02T23:30:00.000Z','2026-11-03T00:30:00.000Z','23:05','2026-11-02T23:05:00.000Z','2026-11-03T00:30:00.000Z'],
+ ['longer than a day','2026-11-01T09:00:00.000Z','2026-11-02T10:00:00.000Z','08:30','2026-11-01T08:30:00.000Z','2026-11-02T10:00:00.000Z'],
+ ['several days','2026-11-01T09:00:00.000Z','2026-11-03T08:00:00.000Z','10:00','2026-11-01T10:00:00.000Z','2026-11-03T08:00:00.000Z'],
+ // The kept day would add a whole day here, or end before the start.
+ ['overnight moved past midnight','2026-11-02T23:30:00.000Z','2026-11-03T00:30:00.000Z','00:10','2026-11-02T00:10:00.000Z','2026-11-02T00:30:00.000Z'],
+ ['daytime moved to the evening','2026-11-02T09:00:00.000Z','2026-11-02T09:50:00.000Z','23:00','2026-11-02T23:00:00.000Z','2026-11-03T09:50:00.000Z'],
+] as const)('a changed start on an entry saved as %s resolves the end day',async(_,start,end,newStart,expectedStart,expectedEnd)=>{
+ const api=createDemoStudyApi(true);setStudyApiForTests(api);
+ const saved=(await api.createManualStudyEntry({intent:'Start only',intervals:[{kind:'focus',start,end}]})).record;
+ await act(async()=>root.render(<MemoryRouter><SnackbarProvider>
+  <EntrySheetV7 entry={saved} zone="UTC" busy={false} onClose={()=>{}} onChange={async()=>{}}/>
+ </SnackbarProvider></MemoryRouter>));
+ const input=document.querySelector<HTMLInputElement>('input[placeholder="09:00"]')!;
+ // A first attempt with another valid time must not decide the final day.
+ for(const value of ['12:00','',newStart])await change(input,value);
+ await click('Save changes');
+ const [record]=(await api.listStudyEntries({start:'2026-10-30T00:00:00Z',end:'2026-11-05T00:00:00Z'})).filter(row=>row.id===saved.id);
+ expect([record.intervals[0].start,record.intervals[0].end]).toEqual([expectedStart,expectedEnd]);
+});
 it('infers the next day when a new interval receives its end before its start',async()=>{
  const api=createDemoStudyApi(true);setStudyApiForTests(api);
  const saved=(await api.createManualStudyEntry({intent:'Overnight fixture',intervals:[{kind:'focus',start:'2026-11-02T12:00:00.000Z',end:'2026-11-02T13:00:00.000Z'}]})).record;

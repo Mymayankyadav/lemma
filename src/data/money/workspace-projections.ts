@@ -36,12 +36,13 @@ function movement(entry: Entry, account: Account) {
   if (entry.accountId !== account.id) return 0;
   return entry.kind === 'transfer' ? null : entry.amountMinor;
 }
-function updatedBalance(account: Account, entries: Entry[], zone: string) {
+function updatedBalance(account: Account, entries: Entry[], zone: string, mode: MoneySnapshot['mode']) {
   if (account.grade === 'missing' || !civilDay(account.asOf, zone)) return null;
   const balance = account.availableMinor ?? account.balanceMinor;
   // The snapshot RPC includes posted movements and pending holds in availableMinor.
-  // Only replay newer movements when a source explicitly excludes the ledger.
-  if (account.balanceIncludesEntries !== false || account.balanceSource === 'ledger') return total([balance]);
+  // There balanceIncludesEntries only says whether any were added since the balance.
+  // Only replay newer movements when another source explicitly excludes the ledger.
+  if (mode === 'live' || account.balanceIncludesEntries !== false || account.balanceSource === 'ledger') return total([balance]);
   const day = civilDay(account.asOf, zone);
   const later = entries.filter(e => e.kind !== 'opening' && !(e.grade === 'reported' && account.balanceIncludesManual) &&
     (e.valueOn > day || e.valueOn === day && Date.parse(e.createdAt) > Date.parse(account.asOf)));
@@ -59,7 +60,7 @@ export function weeklyCash(snapshot: MoneySnapshot, today: string, obligations: 
   const posted = postedThrough(snapshot, today);
   const reversed = reversedIds(posted);
   const accounts = latest(snapshot.accounts).filter(liquid).map(account => ({ account,
-    availableMinor: updatedBalance(account, posted, snapshot.settings.timeZone) }));
+    availableMinor: updatedBalance(account, posted, snapshot.settings.timeZone, snapshot.mode) }));
   const holds = latest(snapshot.reservations).filter(row => row.status === 'active');
   const spendable = accounts.length ? total([...accounts.map(row => row.availableMinor), ...holds.map(row => -row.amountMinor)]) : null;
   const bills = latest(obligations).filter(row => row.kind !== 'income' && row.status === 'scheduled' && row.dueOn <= through)
@@ -79,15 +80,24 @@ export function weeklyCash(snapshot: MoneySnapshot, today: string, obligations: 
   return { today, through, accounts, holds, spendable, bills, unpaid, reserve, remaining, cause, forecastMatches };
 }
 
+/** A live snapshot lists the newest entries of the month, up to this many. */
+export const snapshotRows = 50;
 export function spending(snapshot: MoneySnapshot, today: string) {
+  if (snapshot.spending?.on === today) {
+    const { todayMinor, sevenDayMinor, monthMinor } = snapshot.spending;
+    return { todayMinor, sevenDayMinor, monthMinor };
+  }
+  const month = today.slice(0, 8) + '01';
+  const partial = snapshot.mode === 'live' && snapshot.entries.length >= snapshotRows;
   const entries = postedThrough(snapshot, today);
   const reversed = reversedIds(entries);
   const expenses = entries.filter(row => row.kind === 'expense' && !reversed.has(row.id));
   const spent = (from: string) => {
+    if (partial || snapshot.mode === 'live' && from < month) return null;
     const rows = expenses.filter(row => row.valueOn >= from);
     return rows.length ? total(rows.map(row => row.grade === 'missing' ? null : Math.abs(row.amountMinor))) : null;
   };
-  return { todayMinor: spent(today), sevenDayMinor: spent(addDays(today, -6)), monthMinor: spent(today.slice(0, 8) + '01') };
+  return { todayMinor: spent(today), sevenDayMinor: spent(addDays(today, -6)), monthMinor: spent(month) };
 }
 
 export function investments(snapshot: MoneySnapshot) {

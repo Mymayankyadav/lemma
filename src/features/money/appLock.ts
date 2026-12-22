@@ -34,7 +34,14 @@ const listeners = new Set<() => void>();
 let unlocked: { generation: number; credential: string | null } | null = null;
 let backgroundedAt: number | null = null;
 let watching = false;
-const publishLock = () => { for (const listener of listeners) listener(); };
+let engaged = false;
+const publishLock = () => {
+  const before = engaged;
+  engaged = isMoneyLocked();
+  for (const listener of listeners) listener();
+  // Selections outside Money (OS-L94) drop their files when the lock engages.
+  if (engaged && !before) window.dispatchEvent(new Event('lemma:locked'));
+};
 const lockCredential = () => getMode() !== 'live' ? null
   : isNative() ? moneyDeviceLock() ? 'device-lock' : null : read(storageKey())?.check ?? null;
 
@@ -58,6 +65,7 @@ function subscribeMoneyLock(listener: () => void) {
     window.addEventListener('storage', event => {
       if (event.key === deviceLockKey || event.key === storageKey() || event.key === null) publishLock();
     });
+    engaged = isMoneyLocked();
   }
   listeners.add(listener);
   return () => { listeners.delete(listener); };

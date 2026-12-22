@@ -2,7 +2,7 @@
 
 ## Owner review
 
-The action bar loads the workflow review only for a local routine or cart request. It compares normalized names against the owner's eligible tasks and their latest saved revisions. A duplicate name requires a choice. A saved routine needs universal search, the action bar and workflows. It can run on an eligible phone without a connected workspace. A missing phone shows a waiting state. File-free routines work with file intake disabled.
+The action bar loads the workflow review only for a local routine or cart request. A cart request is “prepare a cart”, “buy” or “shop for” with an item, or “order” with “from” and a place. Text that starts with “run” shows a card only when a saved routine has that name, or when it contains the word routine. The ordinary results stay below the card. It compares normalized names against the owner's eligible tasks and their latest saved revisions. A duplicate name requires a choice. A saved routine needs universal search, the action bar and workflows. It can run on an eligible phone without a connected workspace. A missing phone shows a waiting state. File-free routines work with file intake disabled.
 
 Workspace plans retain the OS-L89 receipt review and cancellation epoch. **Review in Workflows** rechecks the proposal, opens the existing local editor and keeps publication disabled there. The owner may continue in the library. Publishing checks the current task, participant, OS-L68 plan and all declared file bindings. Publication, scheduling and manual launch are separate actions. The editor uses OS-L69 synthetic simulation. A cart request can only prepare a review. There is no checkout, payment or send control in Search.
 

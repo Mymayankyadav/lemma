@@ -156,3 +156,16 @@ it('keeps intake reads local to the chosen destination and resolves a native ref
   expect(port.add).toHaveBeenCalledTimes(2);
   expect(selection.snapshot().rows.map(r => r.message)).toEqual(['Added','Pick again']);
 });
+
+it('releases the sheet and asks for the files again when the selection ends during or before an upload', async () => {
+  const {path, port, transfer, drop} = setup([picked('Study.md'), picked('proof.tex')]);
+  port.add.mockImplementationOnce(async () => {drop();});
+  await transfer.submit(port);
+  expect(transfer.snapshot()).toMatchObject({path: {id: path.id}, busy: false});
+  expect(transfer.snapshot().rows.map(row => row.message)).toEqual(['Pick again','Pick again']);
+  const early = setup([picked('Study.md')]);
+  early.drop();
+  await early.transfer.submit(early.port);
+  expect(early.port.create).not.toHaveBeenCalled();
+  expect(early.transfer.snapshot()).toMatchObject({busy: false, rows: [{message: 'Pick again'}]});
+});

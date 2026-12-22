@@ -16,6 +16,10 @@ export function LinkedFocus({request,candidate,minutes,target,navigate}:{
   const existing=attempt?.kind==='existing'?attempt.record:!attempt?entry:null;
   const now=useNow(existing?1000:null);
   const cp=target.checkpoint!;
+  async function refusal() {
+    const result=await request.resolve(candidate);
+    return result?.kind==='Unavailable'?result.message:'That path was renamed or removed';
+  }
   async function run(mode:'start'|'open'|'retry'|'path'|'check') {
     if(lock.current||!request.current())return;
     lock.current=true;setBusy(true);
@@ -26,7 +30,7 @@ export function LinkedFocus({request,candidate,minutes,target,navigate}:{
         const start=async()=>{
           const resolved=await request.activate('startFocus',candidate);
           if(!resolved||!resolved.target.checkpoint){
-            setStatus('That path was renamed or removed');
+            setStatus(await refusal());
             return;
           }
           const {projectId,subjectId,title,checkpoint}=resolved.target;
@@ -48,7 +52,7 @@ export function LinkedFocus({request,candidate,minutes,target,navigate}:{
       if(!request.current())return;
       if(!fresh) {
         if(running)throw Error('Not available');
-        setStatus('That path was renamed or removed');return;
+        setStatus(await refusal());return;
       }
       await navigate(fresh.to,mode==='path'?target.title:cp.title,target.title);
     }catch{

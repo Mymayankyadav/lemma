@@ -72,6 +72,7 @@ function MoneyHome(props: Props & { owner: string | null }) {
   const pendingBill = usePendingBill(snapshot.mode);
   const obligations = useBillCommitments(snapshot, pendingBill);
   const cash = weeklyCash(snapshot, moneyViewDate(snapshot), [...obligations.needs, ...obligations.other], obligations.incomplete);
+  const commitments = obligations.incomplete ? undefined : [...obligations.needs, ...obligations.other];
   const { hidden, reveal, conceal } = useMoneyPrivacy();
   const navigate = useNavigate(), runUndo = useUndo();
   const enabled = enabledWidgets(invest, supplies);
@@ -174,7 +175,7 @@ function MoneyHome(props: Props & { owner: string | null }) {
       <DeviceIntakeCoverage live={snapshot.mode === 'live'}/>
       <section className="mw-grid" aria-label="Money widgets">
         {visible(layout).map(id => {
-          const card = widgetCard(snapshot, id, hidden, cash, invest);
+          const card = widgetCard(snapshot, id, hidden, cash, invest, commitments);
           return <Link key={id} className="mw-widget v7-card" to={id === 'deposits' ? '/money?view=deposits' : card.to} data-widget={id}>
             <h2>{names[id]}</h2>
             <strong>{card.value}</strong>

@@ -1,13 +1,16 @@
 import { createElement as el } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { normalizeMoneySnapshot } from '../../../src/data/money/api';
 import type { Account, Entry, Holding, MoneySnapshot } from '../../../src/data/money/contract';
 import { buildMoneyPersona, emptyMoneySnapshot } from '../../../src/data/money/persona';
 import { civilDay, deposits, investments, spending, trustedWorkspaceTotals, weeklyCash } from '../../../src/data/money/workspace-projections';
 import { MoneyPrivacyProvider } from '../../../src/features/money/components';
 import { ExplanationPage } from '../../../src/features/money/workspace/Explanations';
 import { widgetCard } from '../../../src/features/money/workspace/widgets';
+import { productCandidates } from '../../../src/data/money/terms';
+import recorded from './fixtures/live-snapshot.json';
 
 const today = '2026-12-16', at = today + 'T03:50:00.000Z';
 function bank(patch: Partial<Account> = {}): Account {
@@ -172,5 +175,61 @@ describe('Assets are distinct from spendable cash', () => {
     expect(trustedWorkspaceTotals(s, today, { ...access, granted: false })).toEqual({ state: 'Access removed' });
     expect(trustedWorkspaceTotals(s, today, { ...access, invest: false }).portfolio).toBeNull();
     expect(buildMoneyPersona().holdings.some(h => h.kind === 'fd')).toBe(true);
+  });
+});
+
+// Recorded from money_snapshot; tests/mcp/sql/os-l105-money-figures.mjs keeps its shape current.
+describe('A live snapshot', () => {
+  const day = recorded.spending.on;
+  const live = (patch: Record<string, unknown> = {}) => normalizeMoneySnapshot({ ...structuredClone(recorded), ...patch });
+  const payments = (count: number) => Array.from({ length: count }, (_, i) =>
+    ({ ...recorded.entries[0], id: 'payment-' + i, amountMinor: -10_000, postings: [], splits: [] }));
+  const commitments = { needs: [], other: [], incomplete: false };
+  beforeEach(() => { vi.useFakeTimers({ now: new Date(recorded.asOf), toFake: ['Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('counts a statement payment once when the balance already includes it', () => {
+    const s = live();
+    expect(s.entries.map(row => row.amountMinor)).toEqual([-18_600]);
+    expect(weeklyCash(s, day, [], false)).toMatchObject({ spendable: 411_400, remaining: 411_400 });
+    expect(trustedWorkspaceTotals(s, day, access, commitments).cash).toMatchObject({ minor: 411_400, freshness: 'current' });
+    expect(widgetCard(s, 'available', false, weeklyCash(s, day, [], false)).value).toBe('₹4,114');
+  });
+  it('shows the complete spending total beyond the 50 listed entries', () => {
+    const s = live({ entries: payments(50), spending: { on: day, todayMinor: 600_000, sevenDayMinor: 600_000, monthMinor: 600_000 } });
+    expect(spending(s, day)).toEqual({ todayMinor: 600_000, sevenDayMinor: 600_000, monthMinor: 600_000 });
+    expect(widgetCard(s, 'spending', false).value).toBe('₹6,000');
+    expect(trustedWorkspaceTotals(s, day, access, commitments).spend?.minor).toBe(600_000);
+  });
+  it('gives no total when the listed entries can be incomplete', () => {
+    const full = live({ entries: payments(50), spending: undefined });
+    expect(spending(full, day)).toEqual({ todayMinor: null, sevenDayMinor: null, monthMinor: null });
+    expect(widgetCard(full, 'spending', false)).toMatchObject({ value: 'Check inputs', missing: true });
+    // A total from another day is not reused, and fewer than 50 entries are complete.
+    const short = live({ entries: payments(49), spending: { ...recorded.spending, on: '2026-12-21' } });
+    expect(spending(short, day).monthMinor).toBe(490_000);
+    // Listed entries start with the month, so a week that begins earlier has no total.
+    const early = live({ entries: payments(1).map(row => ({ ...row, valueOn: '2026-12-02' })), spending: undefined });
+    expect(spending(early, '2026-12-02')).toEqual({ todayMinor: 10_000, sevenDayMinor: null, monthMinor: 10_000 });
+  });
+  it('counts scheduled bills from the complete list, not from a full page', () => {
+    const bill = { version: 1, accountId: null, amountMinor: 1_000, dueOn: '2026-11-01', kind: 'bill', label: 'Rent',
+      grade: 'reported', status: 'paid', autopay: false, seriesId: null };
+    const paid = Array.from({ length: 50 }, (_, i) => ({ ...bill, id: 'paid-' + i }));
+    const s = live({ obligations: paid });
+    expect(widgetCard(s, 'bills', false).value).toBe('Check inputs');
+    const listed = live({ obligations: [...paid, { ...bill, id: 'one', status: 'scheduled', dueOn: '2026-12-24' },
+      { ...bill, id: 'two', status: 'scheduled', dueOn: '2027-01-24' }, { ...bill, id: 'pay', kind: 'income', status: 'scheduled' },
+      { ...bill, id: 'inferred', version: 0, status: 'scheduled' }] }).obligations;
+    expect(widgetCard(s, 'bills', false, undefined, true, listed).value).toBe('2 scheduled');
+    expect(widgetCard(live({ obligations: [{ ...bill, id: 'one', status: 'scheduled' }] }), 'bills', false).value).toBe('1 scheduled');
+  });
+  it('keeps a fixed deposit as a deposit with its principal and terms', () => {
+    const s = live();
+    expect(s.accounts.map(row => row.kind)).toEqual(['bank', 'fd']);
+    expect(deposits(s, day, true)).toMatchObject({ principal: 2_500_000, available: 0, rows: [{ principal: 2_500_000 }] });
+    expect(widgetCard(s, 'deposits', false).value).toBe('1 deposit');
+    expect(productCandidates(s.accounts, 'my lake deposit').map(row => row.label)).toContain('Lake deposit');
+    expect(weeklyCash(s, day, [], false).accounts).toHaveLength(1);
   });
 });

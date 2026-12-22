@@ -11,7 +11,7 @@ import {createDemoQuickCaptureApi} from '../../../src/data/quick-captures/demo';
 import {Intake,webInputs} from '../../../src/data/attachments/intake';
 import {createActionRequest} from '../../../src/features/search/actionRegistry';
 import {InlineCapture} from '../../../src/features/search/InlineCapture';
-import {restoreDraft} from '../../../src/features/search/captureDraft';
+import {restoreDraft,unsavedDrafts} from '../../../src/features/search/captureDraft';
 
 let root:Root,host:HTMLElement,client:QueryClient;
 const finish=vi.fn(),busyChanged=vi.fn();
@@ -121,4 +121,64 @@ it('keeps a note if a concurrent resolution wins after the open-list check',asyn
   expect(discard).not.toHaveBeenCalled();
   expect(host.textContent).toContain('This note changed. Open it to review.');
   expect((await api.listOpen()).items[0]).toEqual(note);
+});
+
+it('puts the text back when the reply to a completed Undo is lost',async()=>{
+  const files=new Intake();
+  files.add(webInputs([new File(['input'],'one.pdf',{type:'application/pdf'})]));
+  await show('Only copy\nsecond line','note',files);
+  const api=getQuickCaptureApi(),remove=api.undoCreate!.bind(api);
+  vi.spyOn(api,'undoCreate').mockImplementation(async receipt=>{await remove(receipt);throw Error('lost');});
+  await tap('Save note');await tap('Undo');
+  expect((await api.listOpen()).total).toBe(0);
+  expect(editor().value).toBe('Only copy\nsecond line');
+  expect(files.get().items).toHaveLength(1);
+  await tap('Save note');expect((await api.listOpen()).items[0].body).toBe('Only copy\nsecond line');
+});
+it('keeps the text and allows another try while the Undo result cannot be read',async()=>{
+  await show('Only copy');
+  const api=getQuickCaptureApi(),remove=api.undoCreate!.bind(api);
+  const undo=vi.spyOn(api,'undoCreate').mockImplementation(async receipt=>{await remove(receipt);throw Error('lost');});
+  const read=vi.spyOn(api,'read').mockRejectedValue(Error('offline'));
+  await tap('Save note');await tap('Undo');
+  expect(host.textContent).toContain('Could not undo. Try again.');expect(host.textContent).not.toContain('Open it to review');
+  await tap('Done');expect(finish).toHaveBeenCalledOnce();
+  expect(unsavedDrafts(recentSession()).map(draft=>draft.text)).toEqual(['Only copy']);
+  read.mockRestore();
+  await tap('Undo');expect(undo).toHaveBeenCalledOnce();
+  expect(editor().value).toBe('Only copy');expect((await api.listOpen()).total).toBe(0);
+});
+it('does not treat a note that was sorted meanwhile as gone',async()=>{
+  await show('Sorted');
+  const api=getQuickCaptureApi();
+  await tap('Save note');
+  const note=(await api.listOpen()).items[0];
+  vi.spyOn(api,'listOpen').mockResolvedValue({items:[],total:0});
+  vi.spyOn(api,'read').mockResolvedValue({...note,status:'done',version:2});
+  await tap('Undo');
+  expect(host.textContent).toContain('This note changed. Open it to review.');
+  expect(host.querySelector('.bar-verbatim')?.textContent).toBe('Sorted');
+});
+it('puts a task title back when the reply to a completed Undo is lost',async()=>{
+  await show('Read','task');
+  const api=getTaskApi(),remove=api.deleteTask.bind(api);
+  vi.spyOn(api,'deleteTask').mockImplementation(async(id,version)=>{await remove(id,version);throw Error('lost');});
+  await tap('Save task');await tap('Undo');
+  expect(editor().value).toBe('Read');
+});
+it('opens a two-line task in the editor with a space where the line broke',async()=>{
+  await import('../../../src/features/tasks/v7/TaskSheetV7');
+  await show('Buy milk\nand eggs','task');
+  await tap('Open in editor');
+  const title=()=>[...document.querySelectorAll('input')].find(input=>input.value.startsWith('Buy milk'))?.value;
+  await act(async()=>{await vi.waitFor(()=>expect(title()).toBeTruthy());});
+  expect(title()).toBe('Buy milk and eggs');
+  expect(editor().value).toBe('Buy milk\nand eggs');
+});
+it('marks a type the bar cannot open and lets the editor save it as Quick capture does',async()=>{
+  const files=new Intake();
+  files.add(webInputs([new File(['letter'],'letter.docx',{type:'application/msword'})]));
+  await show('Keep the letter','note',files);
+  expect(host.textContent).toContain('Lemma cannot open this type');
+  expect(host.textContent).toContain('Open in editor');expect(host.textContent).not.toContain('Save note');
 });

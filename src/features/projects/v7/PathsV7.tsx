@@ -21,6 +21,7 @@ import {useReadingIntent} from '../../../app/v7/readingIntent';
 import {useBaseSurfaceMotion} from '../../../app/surfaceBeta';
 import {useSignatureElement,useSignatureNavigation} from '../../../app/v7/signatureTransition';
 import {createLazyModule} from '../../../app/lazyModule';
+import {isFlagOn} from '../../../flags';
 import LazyOverlay from '../../../app/v7/LazyOverlay';
 import {Button} from '../../../ui/v7/Controls';
 import {Skeleton} from '../../../ui/v7/SurfaceContent';
@@ -135,6 +136,8 @@ export default function PathsV7({embedded=false,selected}:{embedded?:boolean;sel
  const shown=visible.slice(0,limit),groups=groupBySubject(shown);
  const pinned=all.filter(row=>row.pinned&&row.status!=='archived').length;
  const creating=location.pathname==='/projects/new';
+ // Files chosen in Search stay in Search. Back and Close return to that history entry, not to Study paths.
+ const fromSearch=creating&&isFlagOn('fileIntake')&&!!location.state?.v7SearchFocus&&window.history.state?.idx>0;
  const Tag=embedded?'section':'main';
  const results=visible.length===0?(all.length===0
    ?<EmptyMoment art="paths" title="Every proof starts somewhere" action={{label:'Start a new path',to:'/projects/new'}}>Start a path and your tutor will plan it with you.</EmptyMoment>
@@ -165,6 +168,6 @@ export default function PathsV7({embedded=false,selected}:{embedded?:boolean;sel
    {shown.length<visible.length&&<Button className="v7-paths-moreButton" onClick={()=>setLimit(value=>value+PAGE)}>Show {Math.min(PAGE,visible.length-shown.length)} more</Button>}
   </>}
   {filter==='active'&&all.length>0&&<Link className="v7-paths-new" to="/projects/new"><Plus aria-hidden="true"/><span>Start a new path</span></Link>}
-  {creating&&<LazyOverlay title="New path" onClose={()=>navigate('/projects')} source={newPathModule} bodyProps={{}}/>}
+  {creating&&<LazyOverlay title="New path" onClose={()=>fromSearch?navigate(-1):navigate('/projects')} historyEntry={fromSearch} source={newPathModule} bodyProps={{}}/>}
  </Tag>;
 }

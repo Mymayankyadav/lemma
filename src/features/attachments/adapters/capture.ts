@@ -5,8 +5,8 @@ import type {QuickCaptureDraftFile} from '../../../data/quick-captures/contract'
 
 /** The only conversion of selection references into Quick Capture files. */
 export async function captureFiles(draft:Intake,revision:number,ids:readonly string[]):Promise<QuickCaptureDraftFile[]> {
-  const {acceptedRefs,rejected}=propose(draft.get().items,'capture');
-  if(rejected.length||ids.length!==acceptedRefs.length||draft.get().revision!==revision||!draft.current())throw Error('Check the selected files.');
+  const {acceptedRefs}=propose(draft.get().items,'capture');
+  if(ids.length!==acceptedRefs.length||draft.get().revision!==revision||!draft.current())throw Error('Check the selected files.');
   if(!ids.length)return [];
   const files=await draft.resolve('capture',revision,acceptedRefs);
   if(!draft.current()||draft.get().revision!==revision)throw Error('Pick again');
