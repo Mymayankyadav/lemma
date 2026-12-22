@@ -1,4 +1,5 @@
 import {useEffect, useState, useSyncExternalStore, type ReactNode} from 'react'
+import {ChevronDown, ChevronRight, FilePenLine, ListChecks, Plus, RefreshCw} from 'lucide-react'
 import {useSurfaceBeta} from '../../app/surfaceBeta'
 import type {PlanRevision} from '../../contracts'
 import {authGeneration, authOwner, onAccountChange} from '../../data/authBoundary'
@@ -12,13 +13,15 @@ import {blankPlan, title} from './outline'
 import {History} from './History'
 import {RunByName} from './RunByName'
 import {Editor} from './Editor'
+import type {LibraryView} from './RunPage'
+import {Act, Copy, RoundIcon, startName, stepCount} from './Look'
 import {checkedFiles, chooseFile} from '../../data/workflows/reviewInputs'
 import './editor.css'
 
 type Backend = Pick<ReturnType<typeof workflowStore>, 'list' | 'publish' | 'setEnabled'>
 type Props = {
   discover: () => Promise<Context[]>
-  runs?: (task: string) => ReactNode
+  runs?: (task: string, view: LibraryView, routines: ReactNode) => ReactNode
   store?: (task: string) => Backend
 }
 
@@ -32,7 +35,8 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
   const [restored] = useState(() => load(local))
   const [drafts, setDrafts] = useState<Draft[]>(restored.items)
   const [message, say] = useState(restored.message)
-  const [editing, open] = useState<string>()
+  const [editing, edit] = useState<string>()
+  const [view, choose] = useState<LibraryView>('active')
   const [search, find] = useState('')
   const [tasks, setTasks] = useState<Context[]>([])
   const [selected, select] = useState('')
@@ -72,6 +76,8 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
     return () => { live = false }
   }, [selected, local, store])
 
+  // Drafts and saved plans live under Routines, so the way back from the editor leads there.
+  function open(id?: string) { choose('routines'); edit(id) }
   function save(draft: Draft) {
     if (!local.current()) return
     setDrafts(previous => [draft, ...previous.filter(d => d.id !== draft.id)])
@@ -157,6 +163,21 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
     } catch { say('Trigger change refused. Refresh to check the current state.') }
     finally { pending(false) }
   }
+  // The newest saved version of each plan, for the first view. Every version stays under Routines.
+  const newest = saved.filter(({plan}) => !saved.some(other => other.plan.plan_id === plan.plan_id && other.plan.revision > plan.revision))
+  const routines = (newest.length > 0 || drafts.length > 0) && <section className="wf-group" aria-label="Saved routines" hidden={view !== 'active'}>
+    <div className="wf-head"><h2 className="wf-section">Saved routines</h2>
+      <Act look="quiet" onClick={() => choose('routines')}>See all</Act></div>
+    <ul className="wf-rows">
+      {chosen && newest.slice(0, 3).map(({plan}) => <li key={plan.plan_id} className="wf-row wf-item">
+        <RoundIcon icon={ListChecks}/><Copy name={<span className="wf-cap">{title(plan.plan_id)}</span>} detail={<>{stepCount(plan)} · {startName(plan)}</>}/>
+        <RunByName key={chosen.task_ref} task={chosen.task_ref} plan={plan} busy={busy}/>
+      </li>)}
+      {drafts.length > 0 && <li><button type="button" className="wf-row" onClick={() => choose('routines')}>
+        <RoundIcon icon={FilePenLine}/><Copy name={drafts.length + (drafts.length === 1 ? ' draft' : ' drafts')} detail="On this device"/>
+        <ChevronRight className="wf-arrow" aria-hidden="true"/></button></li>}
+    </ul>
+  </section>
   const matches = (plan: PlanRevision) => title(plan.plan_id).toLowerCase().includes(search.trim().toLowerCase())
 
   return <div className="workflow-library" onKeyDown={event => {
@@ -165,10 +186,9 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
       create()
     }
   }}>
-    <p>Draft privately on this device. Choose a task when you are ready to publish.</p>
-    {message && <p role="status">{message}</p>}
-    <div className="workflow-fields">
-      <label>Publishing task<select disabled={busy} value={selected} onChange={e => {
+    <div className="wf-task">
+      <label className="wf-choice"><span>Publishing task</span><strong aria-hidden="true">{chosen?.title ?? 'Select a task'}</strong>
+        <ChevronDown aria-hidden="true"/><select disabled={busy} value={selected} onChange={e => {
         list([])
         select(e.target.value)
         explain(e.target.value ? 'Loading saved versions…' : '')
@@ -176,43 +196,61 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
         <option value="">Select a task</option>
         {tasks.map(t => <option key={t.task_ref} value={t.task_ref}>{t.title}</option>)}
       </select></label>
-      <button type="button" disabled={busy} onClick={() => {
+      <button type="button" className="wf-slot" aria-label="Refresh tasks" title="Refresh tasks" disabled={busy} onClick={() => {
         list([]); setTasks([]); select(''); explain('Refreshing tasks…'); retry(attempt + 1)
-      }}>Refresh tasks</button>
+      }}><RefreshCw aria-hidden="true"/></button>
     </div>
-    {busy && <p role="status">Saving to the selected task. Wait for its response before making changes.</p>}
+    {message && <p role="status" className="wf-note" data-tone="grey">{message}</p>}
+    {busy && <p role="status" className="wf-support">Saving to the selected task. Wait for its response before making changes.</p>}
     {active ? <Editor key={active.id} value={active.plan} busy={busy} unavailable={reason}
       files={chosen && (!active.task || active.task === selected) ? {task:selected, title:chosen.title, draft:active.id,
         plan:active.plan.plan_id, revision:active.plan.revision} : undefined}
       change={plan => save({...active, plan})} close={() => open(undefined)} publish={publish}/> : <>
-      {reason && <p>{reason}</p>}
-      {chosen ? <History key={chosen.task_ref} task={chosen.task_ref} convert={convert}/> :
-        <p>Select a task to create a routine from history.</p>}
-      <label>Search workflows<input type="search" value={search} onChange={e => find(e.target.value)}/></label>
-      <button type="button" aria-keyshortcuts="Alt+N" disabled={busy} onClick={() => create()}>New workflow</button>
-      {chosen && runs?.(chosen.task_ref)}
-      <h2>Drafts</h2>
-      {!drafts.some(d => matches(d.plan)) && <p>No matching drafts on this device.</p>}
-      <ul>{drafts.filter(d => matches(d.plan)).map(d => <li key={d.id}>
-        <strong>{title(d.plan.plan_id)} · v{d.plan.revision}</strong>
-        <button type="button" disabled={busy} onClick={() => open(d.id)}>Resume draft</button>
-        <button type="button" disabled={busy} onClick={() => create(d.plan)}>Duplicate</button>
-        <button type="button" disabled={busy} onClick={() => discard(d.id)}>Discard draft</button>
-      </li>)}</ul>
-      <h2>Saved</h2>
-      {!saved.some(item => matches(item.plan)) && <p>No matching plans for this task.</p>}
-      <ul>{saved.filter(item => matches(item.plan)).map(item => {
-        const {plan} = item
-        return <li key={plan.plan_id + ':' + plan.revision}>
-          <strong>{title(plan.plan_id)} · v{plan.revision}</strong>
-          <button type="button" disabled={busy} onClick={() => create(plan, true)}>Edit as new revision</button>
-          <button type="button" disabled={busy} onClick={() => create(plan)}>Duplicate</button>
-          {chosen && <RunByName key={chosen.task_ref} task={chosen.task_ref} plan={plan} busy={busy}/>}
-          {plan.trigger.kind !== 'manual' && <button type="button" disabled={busy} onClick={() => toggle(item)}>
-            {item.enabled ? 'Pause trigger' : 'Enable trigger'}
-          </button>}
-        </li>
-      })}</ul>
+      <nav className="wf-tabs" data-v12-tabs="" aria-label="Workflow views">
+        {(['active', 'routines', 'history'] as const).map(name => <button type="button" key={name}
+          aria-current={view === name ? 'true' : undefined} onClick={() => choose(name)}>{title(name[0].toUpperCase() + name.slice(1))}</button>)}
+      </nav>
+      {!chosen && <div className="wf-note" data-tone="soft" hidden={view === 'routines'}>
+        <p>Draft privately on this device. Choose a task when you are ready to publish.</p></div>}
+      {reason && <p className="wf-support">{reason}</p>}
+      {chosen && runs ? runs(chosen.task_ref, view, routines) : routines}
+      <div className="wf-group" hidden={view !== 'history'}>
+        {chosen ? <History key={chosen.task_ref} task={chosen.task_ref} convert={convert}/> :
+          <p className="wf-support">Select a task to create a routine from history.</p>}
+      </div>
+      <div className="wf-group" hidden={view !== 'routines'}>
+        <label>Search workflows<input type="search" value={search} onChange={e => find(e.target.value)}/></label>
+        <h2 className="wf-section">Drafts</h2>
+        {!drafts.some(d => matches(d.plan)) ? <p className="wf-support">No matching drafts on this device.</p> :
+          <ul className="wf-rows">{drafts.filter(d => matches(d.plan)).map(d => <li key={d.id} className="wf-row wf-item">
+            <RoundIcon icon={FilePenLine}/><Copy name={<span className="wf-cap">{title(d.plan.plan_id)}</span>} detail={<>v{d.plan.revision} · {stepCount(d.plan)}</>}/>
+            <Act look="soft" disabled={busy} onClick={() => open(d.id)}>Resume draft</Act>
+            <div className="wf-more-actions">
+              <Act look="quiet" disabled={busy} onClick={() => create(d.plan)}>Duplicate</Act>
+              <Act look="quiet" disabled={busy} onClick={() => discard(d.id)}>Discard draft</Act>
+            </div>
+          </li>)}</ul>}
+        <h2 className="wf-section">Saved</h2>
+        {!saved.some(item => matches(item.plan)) ? <p className="wf-support">No matching plans for this task.</p> :
+          <ul className="wf-rows">{saved.filter(item => matches(item.plan)).map(item => {
+            const {plan} = item
+            return <li key={plan.plan_id + ':' + plan.revision} className="wf-row wf-item">
+              <RoundIcon icon={ListChecks}/><Copy name={<span className="wf-cap">{title(plan.plan_id)}</span>}
+                detail={<>v{plan.revision} · {stepCount(plan)} · {startName(plan)}</>}/>
+              {chosen && <RunByName key={chosen.task_ref} task={chosen.task_ref} plan={plan} busy={busy}/>}
+              <div className="wf-more-actions">
+                <Act look="quiet" disabled={busy} onClick={() => create(plan, true)}>Edit as new revision</Act>
+                <Act look="quiet" disabled={busy} onClick={() => create(plan)}>Duplicate</Act>
+                {plan.trigger.kind !== 'manual' && <Act look="quiet" disabled={busy} onClick={() => toggle(item)}>
+                  {item.enabled ? 'Pause trigger' : 'Enable trigger'}
+                </Act>}
+              </div>
+            </li>
+          })}</ul>}
+      </div>
+      <div className="wf-actions" data-dock="" hidden={view === 'history'}>
+        <Act look="main" icon={Plus} aria-keyshortcuts="Alt+N" disabled={busy} onClick={() => create()}>New workflow</Act>
+      </div>
     </>}
   </div>
 }

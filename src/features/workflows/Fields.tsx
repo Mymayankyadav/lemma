@@ -1,6 +1,8 @@
 import type {
   PlanBinding, PlanComparison, PlanPort, PlanPredicate, PlanSource, PlanType, PlanUnit,
 } from '../../contracts'
+import {Plus} from 'lucide-react'
+import {Act} from './Look'
 import {binding, port, title, type Choice} from './outline'
 
 type Field<T> = {label: string; value: T; set: (value: T) => void}
@@ -38,9 +40,9 @@ export function Ports({value, set, label}: Field<readonly PlanPort[]>) {
   return <>
     {value.map((p, i) => <div key={i} className="workflow-fields">
       <Port label={label + ' ' + (i + 1)} value={p} set={next => set(value.map((old, j) => j === i ? next : old))}/>
-      <button type="button" onClick={() => set(value.filter((_, j) => i !== j))}>Remove {label} {i + 1}</button>
+      <Act look="quiet" onClick={() => set(value.filter((_, j) => i !== j))}>Remove {label} {i + 1}</Act>
     </div>)}
-    {value.length < 32 && <button type="button" onClick={() => set([...value, port('field' + (value.length + 1))])}>Add {label}</button>}
+    {value.length < 32 && <Act look="quiet" icon={Plus} onClick={() => set([...value, port('field' + (value.length + 1))])}>Add {label}</Act>}
   </>
 }
 
@@ -71,11 +73,11 @@ export function Bindings({value, set, choices}: Omit<Field<readonly PlanBinding[
       return <div key={i} className="workflow-fields">
         <Name label="Field" value={field.name} set={name => replace({...field, name})}/>
         <Source label="Source" choices={choices} value={field.source} set={next => replace(binding(next, field.name))}/>
-        <button type="button" onClick={() => set(value.filter((_, j) => j !== i))}>Remove field {i + 1}</button>
+        <Act look="quiet" onClick={() => set(value.filter((_, j) => j !== i))}>Remove field {i + 1}</Act>
       </div>
     })}
-    {value.length < 32 && <button type="button" onClick={() =>
-      set([...value, binding(choices[0], 'input' + (value.length + 1))])}>Add source field</button>}
+    {value.length < 32 && <Act look="quiet" icon={Plus} onClick={() =>
+      set([...value, binding(choices[0], 'input' + (value.length + 1))])}>Add source field</Act>}
   </>
 }
 

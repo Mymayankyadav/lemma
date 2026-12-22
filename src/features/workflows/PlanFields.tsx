@@ -1,7 +1,9 @@
 import type {ReactNode} from 'react'
+import {CalendarClock, Hand, Plus, ShieldCheck, SlidersHorizontal} from 'lucide-react'
 import type {PlanResource, PlanRevision, PlanTrigger} from '../../contracts'
 import {GoalChoice} from './GoalChoice'
 import {Count, Name, Ports, Select} from './Fields'
+import {Act, Fold, span, startName} from './Look'
 import {resource, title, type Change} from './outline'
 
 type Props = {plan: PlanRevision; change: Change; inputs?: ReactNode}
@@ -26,7 +28,7 @@ function Trigger({plan, change}: Props) {
     change({...plan, resources: existing ? plan.resources : [...plan.resources, item], trigger:
       kind === 'goal' ? {kind, alias, transition: 'met', ...rules} : {kind, alias, ...rules}})
   }
-  return <fieldset><legend>Trigger</legend>
+  return <fieldset className="wf-form"><legend className="wf-hidden">Trigger</legend>
     <Select label="Start" options={['manual', 'calendar', 'goal', 'approved_event'] as const} value={t.kind} set={select}/>
     {t.kind === 'calendar' && <>
       <label>Time zone<input value={t.zone} maxLength={64} onChange={e => set({...t, zone: e.target.value})}/></label>
@@ -49,42 +51,45 @@ function Trigger({plan, change}: Props) {
     {t.kind !== 'manual' && <>
       <Select label="Already active" options={policies} value={t.active} set={active => set({...t, active})}/>
       <Select label="Missed start" options={policies} value={t.missed} set={missed => set({...t, missed})}/>
-      <p>Publishing leaves this trigger paused. Enable it separately in Saved.</p>
+      <p className="wf-support">Publishing leaves this trigger paused. Enable it separately in Saved.</p>
     </>}
   </fieldset>
 }
 
 export function PlanFields({plan, change, inputs}: Props) {
-  return <>
-    <Trigger plan={plan} change={change}/>
-    <details><summary>Inputs, results and resources</summary>
-      <p>Use short names starting with a letter. Enter references only. A reference cannot authorize access.</p>
-      <fieldset><legend>Inputs</legend>
+  const parts = plan.input_schema.length + plan.output_schema.length + plan.resources.length
+  return <div className="wf-rows">
+    <Fold icon={plan.trigger.kind === 'manual' ? Hand : CalendarClock} name="Trigger" detail={startName(plan)} value="Edit">
+      <Trigger plan={plan} change={change}/></Fold>
+    <Fold icon={ShieldCheck} name="Inputs, results and resources" value={parts || 'None'}>
+      <p className="wf-support">Use short names starting with a letter. Enter references only. A reference cannot authorize access.</p>
+      <fieldset className="wf-form"><legend>Inputs</legend>
         <Ports label="Input" value={plan.input_schema} set={input_schema => change({...plan, input_schema})}/>
         {inputs}
       </fieldset>
-      <fieldset><legend>Results</legend>
+      <fieldset className="wf-form"><legend>Results</legend>
         <Ports label="Result" value={plan.output_schema} set={output_schema => change({...plan, output_schema})}/>
-        <p>Bind every result by name and type at the end of each path.</p>
+        <p className="wf-support">Bind every result by name and type at the end of each path.</p>
       </fieldset>
       {plan.resources.map((r, i) => {
         const set = (next: PlanResource) => change({...plan, resources: plan.resources.map((item, j) => j === i ? next : item)})
-        return <fieldset key={i}><legend>Resource {i + 1}</legend>
+        return <fieldset key={i} className="wf-form"><legend>Resource {i + 1}</legend>
           <Name label="Alias" value={r.alias} set={alias => set({...r, alias})}/>
           <Select label="Kind" options={['tab','file','workspace','signal','agent','approved_event','goal'] as const}
             value={r.kind} set={kind => set({...r, kind})}/>
           <Name label="Grant reference" value={r.grant_ref} set={grant_ref => set({...r, grant_ref})}/>
           <Count label="Version" value={r.version} set={version => set({...r, version})}/>
           <Ports label="Port" value={r.ports} set={ports => set({...r, ports})}/>
-          <button type="button" onClick={() => change({...plan, resources: plan.resources.filter(v => v !== r)})}>
+          <Act look="quiet" onClick={() => change({...plan, resources: plan.resources.filter(v => v !== r)})}>
             Remove resource {i + 1}
-          </button>
+          </Act>
         </fieldset>
       })}
-      {plan.resources.length < 32 && <button type="button" onClick={() => change({...plan,
-        resources: [...plan.resources, resource('resource' + (plan.resources.length + 1), 'tab')]})}>Add resource</button>}
-    </details>
-    <details><summary>Limits and failure policies</summary>
+      {plan.resources.length < 32 && <Act icon={Plus} onClick={() => change({...plan,
+        resources: [...plan.resources, resource('resource' + (plan.resources.length + 1), 'tab')]})}>Add resource</Act>}
+    </Fold>
+    <Fold icon={SlidersHorizontal} name="Limits and failure policies"
+      detail={'Up to ' + plan.budgets.steps + ' steps · ' + span(plan.budgets.deadline_ms)} value="Edit">
       <div className="workflow-fields">
         {Object.entries(plan.budgets).map(([key, amount]) =>
           <Count key={key} label={title(key)} value={amount} set={next => change({...plan, budgets: {...plan.budgets, [key]: next}})}/>)}
@@ -93,6 +98,6 @@ export function PlanFields({plan, change, inputs}: Props) {
         set={on_missing => change({...plan, on_missing})}/>
       <Select label="Operation failed" value={plan.on_failure} options={['pause','fail'] as const}
         set={on_failure => change({...plan, on_failure})}/>
-    </details>
-  </>
+    </Fold>
+  </div>
 }

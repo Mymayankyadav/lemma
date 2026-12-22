@@ -3,6 +3,8 @@ import type {PlanRevision} from '../../contracts'
 import {workflowStore, type WorkflowRunView} from '../../data/workflows'
 import {available, beginCapture, type HistoryBackend} from '../../data/workflows/capture'
 import {windowMs, type Action} from '../../workflows/routines/trace'
+import {ChevronRight, CircleDot} from 'lucide-react'
+import {Act, Copy, RoundIcon} from './Look'
 import {title} from './outline'
 import {ReviewHistory} from './ReviewHistory'
 
@@ -109,21 +111,25 @@ export function History({task, convert, backend = workflowStore}: {
       convert(plan)
     } catch { if (active.current === recorder) close('Source changed. Recording discarded.') }
   }
-  return <section aria-label="Create from history">
-    {!options && <button type="button" disabled={busy} onClick={open}>Create from history</button>}
-    {message && <p role="status">{message}</p>}
-    {options && !trace && <>
-      <p>Record new workflow actions in one session for up to 15 minutes or 24 actions.
-        No browser history, values, screen images or approvals. Leaving this page discards the recording.</p>
+  return <section aria-label="Create from history" className="wf-group">
+    {!options && <div className="wf-rows"><button type="button" className="wf-row" disabled={busy} onClick={open}>
+      <RoundIcon icon={CircleDot}/><span className="wf-copy"><strong>Create from history</strong></span><ChevronRight className="wf-arrow" aria-hidden="true"/></button></div>}
+    {message && <p role="status" className="wf-note" data-tone="grey">{message}</p>}
+    {options && !trace && <div className="wf-card">
+      <div className="wf-row"><RoundIcon icon={CircleDot}/><Copy name="Record new workflow actions"
+        detail="In one session, for up to 15 minutes or 24 actions."/></div>
       <label>Session to record<select disabled={busy || !!recorder} value={selected} onChange={e => choose(e.target.value)}>
         <option value="">Select a run</option>
         {options.map(r => <option key={r.run_id} value={r.run_id}>{title(r.plan_id)} v{r.revision} · {r.run_id.slice(0, 8)}</option>)}
       </select></label>
-      {recorder ? <button type="button" disabled={busy} onClick={() => sample(recorder, true)}>Stop recording</button> :
-        <button type="button" disabled={!selected || busy} onClick={begin}>Record selected session</button>}
-      <button type="button" onClick={() => close()}>Cancel recording</button>
-    </>}
-    {trace && <fieldset disabled={busy}><legend>Review before conversion</legend>
+      <p className="wf-note" data-tone="soft">No browser history, values, screen images or approvals. Leaving this page discards the recording.</p>
+      <div className="wf-actions">
+        <Act look="plain" onClick={() => close()}>Cancel recording</Act>
+        {recorder ? <Act look="main" disabled={busy} onClick={() => sample(recorder, true)}>Stop recording</Act> :
+          <Act look="main" disabled={!selected || busy} onClick={begin}>Record selected session</Act>}
+      </div>
+    </div>}
+    {trace && <fieldset disabled={busy} className="wf-bare"><legend className="wf-hidden">Review before conversion</legend>
       <ReviewHistory trace={trace} discard={() => close()} convert={edit}/>
     </fieldset>}
   </section>
