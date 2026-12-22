@@ -186,7 +186,7 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
       create()
     }
   }}>
-    <div className="wf-task">
+    <div className="wf-task" data-quiet={active ? '' : undefined}>
       <label className="wf-choice"><span>Publishing task</span><strong aria-hidden="true">{chosen?.title ?? 'Select a task'}</strong>
         <ChevronDown aria-hidden="true"/><select disabled={busy} value={selected} onChange={e => {
         list([])

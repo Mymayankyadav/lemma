@@ -78,7 +78,7 @@ export function Repairs({store, run, active}: Props) {
         {revisions?.map(v => <Act key={v} look="outline" onClick={() => load(v)}>Compare v{v}</Act>)}</div>
     </div>
     {review && <>
-      <h4 className="wf-title">Current v{review.base.revision} → Proposed v{review.next.revision}</h4>
+      <h4 className="wf-title" data-small="">Current v{review.base.revision} → Proposed v{review.next.revision}</h4>
       {review.diff.length > 0 && <ul className="wf-rows">{review.diff.map(item => <li key={item.id} className="wf-change">
         <strong className="wf-cap">{title(item.id)}</strong>
         <span className="wf-eyebrow">Before</span>

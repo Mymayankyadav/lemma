@@ -271,11 +271,11 @@ function OwnerRun({target, store, phone = enrolledPhone}: Props) {
     </div>
     {(display || facts) && <header className="wf-group">
       <div className="wf-head">
+        {facts && <div className="wf-named"><h2 className="wf-title wf-cap">{title(run.plan_id)}</h2>
+          <span className="wf-support">v{run.revision}</span></div>}
         {display ? <StatusBadge tone={label==='Finished'?'success':label==='Needs review'||display.state==='paused'?'warning':'info'}>{label}</StatusBadge> :
           run && <span className="wf-pill wf-cap">{title(run.state)}</span>}
-        {facts && <span className="wf-support">v{run.revision}</span>}
       </div>
-      {facts && <h2 className="wf-title wf-cap">{title(run.plan_id)}</h2>}
       {display && (unresolved(display)?<p role="status" className="wf-lead">Checking what happened…</p>:
         display.state==='pending'?<p className="wf-lead">Waiting for your phone</p>:
         display.state==='paused' && !inputHold && !display.can_resume?<p className="wf-lead">Paused — open Drive to continue</p>:
@@ -287,6 +287,10 @@ function OwnerRun({target, store, phone = enrolledPhone}: Props) {
     {error && <p role="alert" className="wf-note" data-tone="warn">{error}</p>}
     {hint && <p role="status" className="wf-note" data-tone="grey">{hint}</p>}
     {!run && !error && <p role="status" className="wf-support">Checking live run…</p>}
+    {display && display.state==='done' && !unresolved(display) &&
+      <Banner tone="good" action="Done" onAction={()=>void navigate('/life?section=workflows')}>
+        Run finished. Confirmed outputs · {display.effects.filter(e=>e.result_ref).length}
+      </Banner>}
     {!enabled ? <p className="wf-note" data-tone="grey">Workflows are off. Stop is still available for active runs.</p> : run &&
       (stale(run) ? <>
         <p role="status" className="wf-note" data-tone="grey">Stale run. Recheck the task and current device permissions.</p>
@@ -298,16 +302,12 @@ function OwnerRun({target, store, phone = enrolledPhone}: Props) {
           <Repairs store={store} run={run} active={active}/>
         </div>}
       </>)}
-    {display && display.state==='done' && !unresolved(display) &&
-      <Banner tone="good" action="Done" onAction={()=>void navigate('/life?section=workflows')}>
-        Run finished. Confirmed outputs · {display.effects.filter(e=>e.result_ref).length}
-      </Banner>}
     {controls && snapshot?.inputs && !recheck && !changing &&
       <p className="wf-support">Required inputs verified · {snapshot.inputs.rows.map(row=>row.port).join(', ')}</p>}
     {inputHold && controls && !changing && <p role="status" className="wf-note" data-tone="grey">{snapshot?.plan?'The required file could not be verified.':'The saved plan is unavailable.'} This run stays paused. Stop is still available. {snapshot?.plan && 'For a replacement, review and approve the new file version in a new run.'}</p>}
     {controls && !changing && run.state === 'paused' && !inputHold && !recheck && !(run.owner_paused && run.can_resume && !unresolved(run)) &&
       <p className="wf-support">Resolve any outstanding effect and recheck the device before resuming.</p>}
-    <div className="wf-actions" data-dock="">
+    <div className="wf-actions" data-dock={run && terminal(run.state) ? undefined : ''}>
       {changing ? <p role="status">Checking run state…</p> : controls &&
         (run.state !== 'paused' ? <Act look="soft" icon={Pause} onClick={() => pause(true)}>Pause</Act> :
           inputHold || recheck ? <Act look="soft" icon={Play} disabled>Resume</Act> :

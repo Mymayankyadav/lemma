@@ -15,8 +15,8 @@ export function Select<T extends string>({label, value, set, options, describe =
   </select></label>
 }
 
-export function Name({label, value, set}: Field<string>) {
-  return <label>{label}<input type="text" maxLength={64} value={value}
+export function Name({label, value, set, help, wrong}: Field<string> & {help?: string; wrong?: boolean}) {
+  return <label>{label}<input type="text" maxLength={64} value={value} aria-describedby={help} aria-invalid={wrong || undefined}
     onChange={event => set(event.target.value.replaceAll(' ', '_'))}/></label>
 }
 export function Count({label, value, set}: Field<number>) {

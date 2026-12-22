@@ -67,6 +67,7 @@ export function Editor({files, value, change, publish, unavailable, busy, close}
   const [simulate, show] = useState(false)
   const issue = problem(value)
   const reason = issue?.message || unavailable
+  const misnamed = !!issue?.row.endsWith('plan_id')
   function edit(next: PlanRevision) {
     history([...undo.slice(-49), value])
     show(false)
@@ -88,13 +89,14 @@ export function Editor({files, value, change, publish, unavailable, busy, close}
       <legend className="wf-hidden">Plan</legend>
       <div className="wf-top">
         <Act look="quiet" className="wf-back" icon={ChevronLeft} onClick={close}>Back to library</Act>
+        <h2 className="wf-eyebrow">Draft · v{value.revision}</h2>
         <Act look="quiet" icon={Undo2} disabled={!undo.length} onClick={restore} aria-keyshortcuts="Control+Z Meta+Z">Undo</Act>
       </div>
-      <h2 className="wf-eyebrow">Draft · v{value.revision}</h2>
       {busy && <p role="status" className="wf-note" data-tone="grey">Publishing this revision. Editing will resume after the task responds.</p>}
-      {value.revision > 1 ? <strong className="wf-title wf-cap">{title(value.plan_id)}</strong> : <div className="wf-name">
-        <Name label="Workflow name" value={value.plan_id} set={plan_id => edit({...value, plan_id})}/>
-        <p className="wf-support">Use letters, numbers, underscores, dots and hyphens. Start with a letter.</p></div>}
+      {value.revision > 1 ? <strong className="wf-title wf-cap">{title(value.plan_id)}</strong> : <div className="wf-name" data-wrong={misnamed || undefined}>
+        <Name label="Workflow name" value={value.plan_id} help="workflow-name-help" wrong={misnamed}
+          set={plan_id => edit({...value, plan_id})}/>
+        <p id="workflow-name-help" className="wf-support">Use letters, numbers, underscores, dots and hyphens. Start with a letter.</p></div>}
       <div className="wf-head">
         <h3 className="wf-title">Steps</h3>
         <Act look="quiet" className="wf-chip" icon={Play} disabled={!!issue} aria-describedby={issue && 'workflow-reason'}
