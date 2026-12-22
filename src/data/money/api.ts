@@ -70,9 +70,16 @@ export function normalizeMoneySnapshot(value: unknown): MoneySnapshot {
   const result = { ...base, asOf, watermark: String(row.watermark ?? asOf), settings: { ...base.settings, ...record(row.settings) } };
   for (const key of arrays) if (Array.isArray(row[key])) Object.assign(result, { [key]: row[key] });
   if (row.investTargets && typeof row.investTargets === 'object') Object.assign(result, { investTargets: row.investTargets });
-  const spent = record(row.spending), spentMinor = (value: unknown) => value == null ? null : minor(value);
-  if (typeof spent.on === 'string') result.spending = { on: spent.on, todayMinor: spentMinor(spent.todayMinor),
-    sevenDayMinor: spentMinor(spent.sevenDayMinor), monthMinor: spentMinor(spent.monthMinor) };
+  const spent = record(row.spending), optional = (value: unknown) => value == null ? null : minor(value);
+  if (typeof spent.on === 'string') result.spending = { on: spent.on, todayMinor: optional(spent.todayMinor),
+    sevenDayMinor: optional(spent.sevenDayMinor), monthMinor: optional(spent.monthMinor) };
+  const totals = record(row.totals), portfolio = record(totals.portfolio);
+  if (Array.isArray(totals.holds) && Array.isArray(totals.deposits) && Array.isArray(totals.repaid)) result.totals = {
+    holds: totals.holds, deposits: totals.deposits,
+    portfolio: { holdings: Number(portfolio.holdings ?? 0), valueMinor: optional(portfolio.valueMinor), costMinor: optional(portfolio.costMinor),
+      asOf: portfolio.asOf ? String(portfolio.asOf) : null, stale: portfolio.stale === true },
+    repaid: totals.repaid.map(record).map(item => ({ accountId: String(item.accountId), amountMinor: optional(item.amountMinor) })),
+  };
   result.executions = normalizeExecutions(row.executions);
   result.accounts = Array.isArray(row.accounts) ? row.accounts.map(value => accountRow(value, asOf)) : [];
   result.entries = Array.isArray(row.entries) ? row.entries.map(entryRow) : [];
@@ -84,7 +91,8 @@ export function normalizeMoneySnapshot(value: unknown): MoneySnapshot {
   // Missing privacy settings remain masked, including old or incomplete server snapshots.
   result.settings.blurAmounts = record(row.settings).blurAmounts !== false;
   for (const key of ['committed', 'netWorth', 'lockedValue', 'todayAllowance'] as const) if (row[key]) result[key] = fact(row[key], moneyFact(0, asOf));
-  for (const collection of [result.obligations, result.envelopes, result.reservations, result.wishlist, result.holdings, result.goals]) {
+  for (const collection of [result.obligations, result.envelopes, result.reservations, result.wishlist, result.holdings, result.goals,
+    result.totals?.holds ?? [], result.totals?.deposits ?? []]) {
     for (const item of collection) for (const [key, value] of Object.entries(item)) if (key.endsWith('Minor') && value !== null) Object.assign(item, { [key]: minor(value, key) });
   }
   return result;

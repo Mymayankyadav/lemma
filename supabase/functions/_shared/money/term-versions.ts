@@ -32,6 +32,8 @@ export interface EstimateInput {
   closedOn: string | null;
   days: { on: string; closingMinor: number | null; principalMinor: number | null }[];
   credits: { on: string; amountMinor: number }[];
+  /** False when some posted credits may be missing from the list. */
+  creditsComplete?: boolean;
 }
 const validDate = (on: string) => Number.isFinite(dayNumber(on));
 const validLabel = (label: string) => typeof label === 'string' && /^[\p{L}][\p{L}\p{N} .&()-]{0,79}$/u.test(label) && !/\d{5}/.test(label);
@@ -70,11 +72,18 @@ function dailyUnits(rule: ProductRule, on: string, balance: number) {
   }
   return annual * (basis === 365 ? 366n : 365n);
 }
+/** The versions in force on a day, once each replacement is applied. */
+export function termsOn(versions: readonly TermVersion[], on: string) {
+  const active = versions.filter(v => v.rule.from <= on && (!v.rule.until || on <= v.rule.until));
+  const replaced = new Set(active.flatMap(v => v.rule.replaces));
+  return active.filter(v => !replaced.has(v.id));
+}
 export function datedEstimate(input: EstimateInput, history: readonly TermVersion[]) {
   if (!validDate(input.asOf) || (input.closedOn !== null && !validDate(input.closedOn)) || input.days.length > 5500 ||
       input.days.some((day, index) => !validDate(day.on) || day.on > input.asOf ||
         index > 0 && day.on !== addDays(input.days[index - 1].on, 1))) throw RangeError('Expected consecutive civil days');
   const versions = history.filter(v => v.accountId === input.accountId).sort((a, b) => a.revision - b.revision);
+  const retrieved = versions.filter(v => v.rule.retrievedOn <= input.asOf);
   const seen = new Set<string>();
   for (const { id, rule } of versions) {
     if (seen.has(id) || !validRule(rule) || rule.replaces.some(prior => !seen.has(prior))) throw RangeError('Invalid term version');
@@ -91,9 +100,7 @@ export function datedEstimate(input: EstimateInput, history: readonly TermVersio
   }
   for (const { on, closingMinor, principalMinor } of input.days) {
     if (input.closedOn && on >= input.closedOn) break;
-    const active = versions.filter(v => v.rule.from <= on && (!v.rule.until || on <= v.rule.until) && v.rule.retrievedOn <= input.asOf);
-    const replaced = new Set(active.flatMap(v => v.rule.replaces));
-    const matching = active.filter(v => !replaced.has(v.id));
+    const matching = termsOn(retrieved, on);
     if (!matching.length) { skip(on, 'missing'); continue; }
     if (matching.length > 1) { skip(on, 'conflict'); continue; }
     const { id, rule } = matching[0];
@@ -114,8 +121,12 @@ export function datedEstimate(input: EstimateInput, history: readonly TermVersio
   const estimatedMinor = suspended || !rows.length ? null : accrued;
   const credits = input.credits.filter(row => validDate(row.on) && row.on >= (input.days[0]?.on ?? input.asOf) &&
     row.on <= input.asOf && moneyInt(row.amountMinor));
-  const creditedMinor = credits.reduce((sum, row) => moneyAdd(sum, row.amountMinor), 0);
+  // Every posted credit stays listed. Only one on a covered day pays for this estimate.
+  // The closure day earns nothing, but its credit pays for the days before it.
+  const covered = new Set(rows.map(row => row.on));
+  if (input.closedOn && termsOn(retrieved, input.closedOn).length === 1) covered.add(input.closedOn);
+  const creditedMinor = credits.filter(row => covered.has(row.on)).reduce((sum, row) => moneyAdd(sum, row.amountMinor), 0);
   return { inputs: structuredClone(input), rows, skipped, credits, creditedMinor, estimatedMinor,
-    outstandingMinor: estimatedMinor === null ? null : Math.max(0, moneyAdd(estimatedMinor, -creditedMinor)),
+    outstandingMinor: estimatedMinor === null || input.creditsComplete === false ? null : Math.max(0, moneyAdd(estimatedMinor, -creditedMinor)),
     checkCredits: creditedMinor > (estimatedMinor ?? 0), versions: [...new Set(rows.map(row => row.version))] };
 }

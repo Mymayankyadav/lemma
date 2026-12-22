@@ -166,6 +166,43 @@ it('renders the privacy boundary and lets keyboard-accessible controls cancel, s
   }
 });
 
+it('counts the bills on the Money page that the 50 listed ones leave out', async () => {
+  const { act, createElement: el } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { MemoryRouter } = await import('react-router');
+  const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+  const { Workspace } = await import('../../../src/features/money/workspace/Workspace');
+  const { MoneyPrivacyProvider } = await import('../../../src/features/money/components');
+  const { publishAuth } = await import('../../../src/data/authBoundary');
+  const { moneySessionKey } = await import('../../../src/data/money/session');
+  const { normalizeMoneySnapshot } = await import('../../../src/data/money/api');
+  const { moneyViewDate } = await import('../../../src/features/money/format');
+  const { default: recorded } = await import('./fixtures/live-snapshot.json');
+  const row = (n: number) => ({ id: 'bill-' + n, version: 1, label: 'Internet', kind: 'subscription', amount_minor: 4_000, due_on: '2026-12-24',
+    account_id: null, series_id: null, entry_id: null, status: 'scheduled', autopay: false, grade: 'confirmed' });
+  // Without the deposit, Bills is one of the three views the page opens with.
+  const accounts = recorded.accounts.filter(account => account.kind === 'bank');
+  const read = (count: number) => normalizeMoneySnapshot({ ...recorded, accounts, obligations: Array.from({ length: count }, (_, n) => row(n)) });
+  const snapshot = read(50);
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host), client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  try {
+    publishAuth({ id: 'owner-one' });
+    client.setQueryData(['money', moneySessionKey(), 'bill-commitments', moneyViewDate(snapshot)], { obligations: read(63).obligations, series: [] });
+    await act(async () => root.render(el(QueryClientProvider, { client }, el(MemoryRouter, {}, el(MoneyPrivacyProvider, {
+      blur: false, children: el(Workspace, { snapshot, invest: false, supplies: false, reviewLabel: 'To check' }),
+    })))));
+    expect(host.querySelector('[data-widget="bills"] strong')?.textContent).toBe('63 scheduled');
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    host.remove();
+    publishAuth(null);
+    vi.unstubAllGlobals();
+  }
+});
+
 it('keeps the original overview and Stock without the V12 look, and one Show amounts on Accounts', async () => {
   const { act, createElement: el } = await import('react');
   const { createRoot } = await import('react-dom/client');

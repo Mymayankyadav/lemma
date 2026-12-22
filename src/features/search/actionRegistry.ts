@@ -42,7 +42,8 @@ const clarifyCopy = {
   out_of_range: 'Timers run from 1 to 480 minutes.',
 } as const;
 const unavailableCopy = {
-  stale_target: 'That path was renamed or removed', locked: 'Unlock Money to see results',
+  stale_target: 'That path was renamed or removed', no_checkpoint: 'This path has no checkpoint yet',
+  no_active_checkpoint: 'This path has no active checkpoint', locked: 'Unlock Money to see results',
   offline: 'This needs a connection.', no_binding: 'Connect a workspace',
   not_supported: 'Lemma cannot do that yet.', unknown_kind: 'Lemma cannot do that yet.',
 } as const;
@@ -124,6 +125,14 @@ export function createActionRequest(intent: LocalIntent, binding: Binding, resou
   const expiredCapture = () => intent.kind === 'capture' && bound() && Date.now() >= expires;
   const choices = new Map<string, {path: Path; checkpoint?: {id: string; title: string; position: number}}>();
   const issued = new Map<string, StudyTarget>();
+  // What the last read confirmed for a candidate: its path, then its checkpoint. A refusal can still offer the path.
+  const verified = new Map<string, StudyTarget>();
+  const refusals = new WeakMap<Result, string>();
+  function refuse(ref: string, reasonCode: keyof typeof unavailableCopy, alternative: ActionId = 'openPath') {
+    const result = unavailable(reasonCode, [alternative]);
+    refusals.set(result, ref);
+    return result;
+  }
   if (current() && intent.kind !== 'capture') {
     const paths = resources.paths.filter(p => !p.system && !p.deletion && p.status !== 'archived' && safePart(p.slug));
     const exact = paths.filter(p => same(p.title, intent.target));
@@ -158,6 +167,7 @@ export function createActionRequest(intent: LocalIntent, binding: Binding, resou
         subjectOf(p.subjectId) !== subjectOf(path.subject.id) || p.system || p.status === 'archived') return unavailable('stale_target');
     const pathRoute = '/p/' + encodeURIComponent(p.slug);
     const target: StudyTarget = {projectId:p.id, subjectId:subjectOf(p.subjectId), title:p.title, slug:p.slug, path:pathRoute};
+    verified.set(ref, {...target});
     const valid = detail.checkpoints.filter(cp => (!cp.planState || cp.planState === 'active') && safePart(cp.code));
     const candidates = ['now','revisit','next'].map(state => valid.filter(cp => cp.ui === state)).find(group => group.length) ?? [];
     if (candidates.length > 1 && !found.checkpoint) {
@@ -167,15 +177,16 @@ export function createActionRequest(intent: LocalIntent, binding: Binding, resou
     }
     const cp = found.checkpoint ? candidates.find(c => c.id === found.checkpoint?.id) : candidates[0];
     if ((found.checkpoint && !cp) || (!same(path.title, intent.target) && (!cp || !same(cp.title, intent.target)))) {
-      return unavailable('stale_target', ['openPath']);
+      return refuse(ref, 'stale_target');
     }
     if (cp) target.checkpoint = {id:cp.id, code:cp.code, title:cp.title, to:pathRoute + '/cp/' + encodeURIComponent(cp.code)};
     const original = issued.get(ref);
-    if (original && JSON.stringify(original) !== JSON.stringify(target)) return unavailable('stale_target', ['openPath']);
+    if (original && JSON.stringify(original) !== JSON.stringify(target)) return refuse(ref, 'stale_target');
     issued.set(ref, target);
+    verified.set(ref, target);
     if (intent.kind === 'focus') {
-      if (!cp) return unavailable('stale_target', ['openPath']);
-      if (minutes === undefined) return unavailable('not_supported', ['openCheckpoint']);
+      if (!cp) return refuse(ref, valid.length ? 'no_active_checkpoint' : 'no_checkpoint');
+      if (minutes === undefined) return refuse(ref, 'not_supported', 'openCheckpoint');
       return {schemaVersion:1, kind:'Preview', invocationId, effectSummary:actions.startFocus.effect,
         orderedActions:[{id:'startFocus', minutes, candidateRef:ref}, {id:'openCheckpoint', candidateRef:ref}]};
     }
@@ -186,13 +197,16 @@ export function createActionRequest(intent: LocalIntent, binding: Binding, resou
   function target(ref: string) { return current() ? issued.get(ref) : undefined; }
   async function activate(id: unknown, ref: string) {
     if (!isActionId(id) || !['openPath','openCheckpoint','startFocus'].includes(id) ||
-        (id === 'startFocus' && intent.kind !== 'focus') || !target(ref)) return null;
+        (id === 'startFocus' && intent.kind !== 'focus') || !choices.has(ref)) return null;
+    verified.delete(ref);
     const result = await resolve(ref);
-    if (result?.kind !== 'Navigate' && result?.kind !== 'Preview') return null;
-    const fresh = target(ref);
-    if (!fresh || (id !== 'openPath' && !fresh.checkpoint)) return null;
-    return {target:fresh, invocationId, to:id === 'openPath' ? fresh.path : fresh.checkpoint!.to};
+    const fresh = current() ? verified.get(ref) : undefined;
+    if (!fresh || (id === 'startFocus' && result?.kind !== 'Preview')) return null;
+    if (id === 'openPath') return {target:fresh, invocationId, to:fresh.path};
+    return fresh.checkpoint ? {target:fresh, invocationId, to:fresh.checkpoint.to} : null;
   }
-  return {invocationId, current, expiredCapture, resolve, target, projects, activate};
+  /** The candidate that a refusal can still open. */
+  const refused = (result: Result) => refusals.get(result);
+  return {invocationId, current, expiredCapture, resolve, target, projects, activate, refused};
 }
 export type ActionRequest = ReturnType<typeof createActionRequest>;

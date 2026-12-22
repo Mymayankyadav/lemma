@@ -1,7 +1,11 @@
 import {onAccountChange} from '../authBoundary';
-import type {Intake} from './intake';
+import {propose, type Intake} from './intake';
 
-export type FileReview = {target:'newPath'|'workflowInput'; files:readonly File[]; current:()=>boolean};
+export type FileReview = {
+  target:'newPath'|'workflowInput'; files:readonly File[]; current:()=>boolean;
+  /** The selection the files came from, with one reference per file. */
+  draft:Intake; refs:readonly string[];
+};
 let pending:FileReview|undefined;
 let release:(()=>void)|undefined;
 const listeners=new Set<()=>void>();
@@ -20,11 +24,11 @@ export function stageReview(target:FileReview['target'],draft:Intake,revision:nu
   const current=()=>draft.current() && draft.get().revision===revision;
   if (!files.length || !current()) throw Error('Pick again');
   clearReview(pending);
-  const row={target,files,current};
+  const row={target,files,current,draft,refs:propose(draft.get().items,target).acceptedRefs};
   pending=row;
   release=draft.subscribe(()=>{if(!current()) clearReview(row);});
   listeners.forEach(notify=>notify());
 }
 export const fileReview=(target:FileReview['target'])=>pending?.target===target && pending.current()?pending:undefined;
 export const workflowReview=()=>fileReview('workflowInput');
-onAccountChange(()=>clearReview(pending));
+onAccountChange(()=>{if (!pending?.current()) clearReview(pending);});

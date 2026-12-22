@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildMoneyPersona } from '../../../src/data/money/persona';
-import { approveVersion, datedEstimate, estimateInput, previewVersion, productCandidates, ratePpm, readTerms, validRule,
+import type { MoneyAccrualAccount } from '../../../src/data/money/accrual-inputs';
+import { addDays } from '../../../src/lib/calendar';
+import { approveVersion, datedEstimate, estimateInput, otherSources, previewVersion, productCandidates, ratePpm, readTerms, validRule,
   type EstimateInput, type ProductRule, type TermVersion } from '../../../src/data/money/terms';
 
 const accountId = 'savings';
@@ -124,6 +126,96 @@ it('derives the covered daily closing balances from complete movements and stops
   }, '2026-12-16');
   expect(input.days.map(d => d.closingMinor)).toEqual([1_000_000, 1_025_000, 1_025_000]);
   expect(datedEstimate(input, [{ ...version(), accountId: account.id }]).rows).toHaveLength(2);
+});
+
+/** Complete reconciled movements for one account, as money_accrual_inputs sends them. */
+const ledger = (id: string, asOf: string, movements: { on: string; amountMinor: number }[], patch: Partial<MoneyAccrualAccount> = {}) => ({
+  fromOn: '2025-04-01', asOfOn: asOf, rates: [],
+  accounts: [{ id, kind: 'savings', openedOn: '2026-04-01', asOf, openingMinor: 0, grade: 'reported' as const, movementsComplete: true, terms: null,
+    epfPassbook: null, posted: [], balanceMinor: movements.reduce((sum, row) => sum + row.amountMinor, 0), movements, ...patch }],
+});
+describe('Credits count only on the days the terms cover', () => {
+  const snapshot = buildMoneyPersona(), account = snapshot.accounts[0], asOf = '2026-07-20';
+  const terms = (changes: Partial<ProductRule>, id = 1) => ({ ...version({ documentOn: '2026-06-01', retrievedOn: '2026-06-02', from: '2026-07-01', ...changes }, id), accountId: account.id });
+  const estimate = (credits: { on: string; amountMinor: number }[], versions = [terms({})], closedOn: string | null = null) => {
+    const paid = credits.reduce((sum, row) => sum + row.amountMinor, 0);
+    const data = ledger(account.id, asOf, [{ on: '2026-04-01', amountMinor: 1_010_000 - paid }, ...credits],
+      { posted: credits.map(row => ({ ...row, source: 'reported' })), credits });
+    return datedEstimate(estimateInput(account, snapshot, asOf, data, closedOn), versions);
+  };
+  it.each([1_000, 10_000])('leaves %s paise of interest from before the terms out of the estimate', amountMinor => {
+    const result = estimate([{ on: '2026-06-30', amountMinor }]);
+    expect(result).toMatchObject({ estimatedMinor: 2020, creditedMinor: 0, outstandingMinor: 2020, checkCredits: false });
+    expect(result.credits).toEqual([{ on: '2026-06-30', amountMinor }]);
+  });
+  it('takes both ends of the range, and neither day beside it', () => {
+    const bounded = [terms({ until: '2026-07-10' })];
+    const credited = (on: string, versions = bounded) => estimate([{ on, amountMinor: 1 }], versions).creditedMinor;
+    expect(['2026-06-30', '2026-07-01', '2026-07-10', '2026-07-11'].map(on => credited(on))).toEqual([0, 1, 1, 0]);
+    // A gap between two versions is not covered. Adjoining versions leave no gap.
+    const later = (from: string) => [...bounded, terms({ from }, 2)];
+    expect([credited('2026-07-11', later('2026-07-13')), credited('2026-07-13', later('2026-07-13'))]).toEqual([0, 1]);
+    expect([credited('2026-07-10', later('2026-07-11')), credited('2026-07-11', later('2026-07-11'))]).toEqual([1, 1]);
+  });
+  it('counts the credit of the closure day and none after it', () => {
+    expect(estimate([{ on: '2026-07-10', amountMinor: 5 }], undefined, '2026-07-10').creditedMinor).toBe(5);
+    expect(estimate([{ on: '2026-07-11', amountMinor: 5 }], undefined, '2026-07-10').creditedMinor).toBe(0);
+  });
+  it('gives no outstanding figure when some credits may be missing', () => {
+    const daily = Array.from({ length: 111 }, (_, i) => ({ on: addDays('2026-04-01', i), amountMinor: 1 }));
+    const live = { ...snapshot, mode: 'live' as const };
+    const data = (patch: Partial<MoneyAccrualAccount>) => ledger(account.id, asOf, daily, { posted: daily.slice(0, 100).map(row => ({ ...row, source: 'reported' })), ...patch });
+    const result = (patch: Partial<MoneyAccrualAccount>) => datedEstimate(estimateInput(account, live, asOf, data(patch)), [terms({ slabs: [{ lowerMinor: 0, ratePpm: 1_000_000 }] })]);
+    expect(result({ credits: daily })).toMatchObject({ creditedMinor: 20, outstandingMinor: expect.any(Number) });
+    expect(result({}).outstandingMinor).toBeNull();
+  });
+});
+describe('A deposit is estimated from its first day', () => {
+  const snapshot = buildMoneyPersona(), asOf = '2026-12-16';
+  const account = { ...snapshot.accounts[0], id: 'fd', kind: 'fd' as const, balanceMinor: 1_000_000, grade: 'reported' as const, asOf: asOf + 'T04:00:00Z' };
+  const recorded = { id: 'rule', version: 1, annualRate: 0.0365, compounding: 'simple' as const, dayCount: 'actual_365' as const,
+    startedOn: '2026-12-10', maturityOn: '2027-12-10', principalMinor: 900_000 };
+  const estimate = (patch: Partial<MoneyAccrualAccount>, kind: 'fd' | 'rd' = 'fd', openedOn = '2026-12-14') => datedEstimate(estimateInput({ ...account, kind }, snapshot, asOf,
+    ledger('fd', asOf, [{ on: openedOn < '2025-04-01' ? '2025-04-01' : openedOn, amountMinor: 1_000_000 }], { kind, openedOn, ...patch })),
+    [{ ...version({ from: '2025-01-01', eligibility: 'principal' }), accountId: 'fd' }]);
+  it('uses the complete ledger without recorded dates, and the recorded principal inside them', () => {
+    expect(estimate({}).rows.map(row => [row.on, row.balanceMinor])).toEqual([14, 15, 16].map(n => ['2026-12-' + n, 1_000_000]));
+    const dated = estimate({ terms: recorded });
+    expect([dated.rows.length, dated.rows[0], dated.skipped]).toEqual([7, { on: '2026-12-10', version: '1', balanceMinor: 900_000, dailyMinor: 90 }, []]);
+    expect(estimate({ terms: { ...recorded, maturityOn: '2026-12-15' } }).skipped).toEqual([{ from: '2026-12-16', until: '2026-12-16', reason: 'balance' }]);
+  });
+  it('names the days a ledger cannot show, and takes instalments from the ledger alone', () => {
+    const monthly = estimate({ terms: recorded }, 'rd');
+    expect(monthly.rows.map(row => row.balanceMinor)).toEqual([1_000_000, 1_000_000, 1_000_000]);
+    expect(monthly.skipped).toEqual([{ from: '2026-12-10', until: '2026-12-13', reason: 'balance' }]);
+    expect(estimate({}, 'fd', '2025-03-30').skipped).toEqual([{ from: '2025-03-30', until: '2025-03-31', reason: 'balance' }]);
+    expect(estimate({ movementsComplete: false })).toMatchObject({ estimatedMinor: null, skipped: [{ from: '2026-12-14', until: asOf, reason: 'balance' }] });
+    expect(estimateInput({ ...account, grade: 'confirmed' }, snapshot, asOf).days).toEqual([{ on: asOf, closingMinor: null, principalMinor: null }]);
+  });
+});
+describe('Two sources', () => {
+  const river = previewVersion([], accountId, rule(), '2026-12-16');
+  const other = rule({ issuer: 'Another source', slabs: [{ lowerMinor: 0, ratePpm: ratePpm('7.3') }] });
+  it('stay beside each other unless the owner says that the new one replaces the old one', () => {
+    expect(otherSources([river], accountId, other)).toEqual([river]);
+    const beside = previewVersion([river], accountId, other, '2026-12-16');
+    expect(beside.rule.replaces).toEqual([]);
+    expect(datedEstimate(vector, [river, beside])).toMatchObject({ estimatedMinor: null, skipped: [{ reason: 'conflict' }] });
+    expect(() => previewVersion([river, beside], accountId, other, '2026-12-16')).toThrow('Already recorded');
+    const settled = previewVersion([river, beside], accountId, other, '2026-12-16', true);
+    expect(settled.rule.replaces).toEqual([river.id, beside.id]);
+    expect(datedEstimate(vector, [river, beside, settled]).estimatedMinor).toBe(600);
+    expect(otherSources([river, beside, settled], accountId, rule({ issuer: 'another  Source' }))).toEqual([]);
+  });
+  it('ask only while the other terms still apply on some day of the new ones', () => {
+    expect(otherSources([river], accountId, rule({ product: 'Salary account' }))).toEqual([river]);
+    expect(otherSources([river], accountId, rule({ issuer: 'RIVER' }))).toEqual([]);
+    expect(previewVersion([river], accountId, rule({ issuer: 'RIVER', from: '2026-12-15' }), '2026-12-16').rule.replaces).toEqual([river.id]);
+    expect(otherSources([river], accountId, rule({ issuer: 'Another source', from: '2026-11-01', until: '2026-11-30' }))).toEqual([]);
+    const month = previewVersion([river], accountId, { ...other, until: '2026-12-31' }, '2026-12-16', true);
+    expect(otherSources([river, month], accountId, { ...other, until: '2026-12-31' })).toEqual([]);
+    expect(otherSources([river, month], accountId, other)).toEqual([river]);
+  });
 });
 
 it('locks local candidate text and approval buttons behind the existing amount mask', async () => {

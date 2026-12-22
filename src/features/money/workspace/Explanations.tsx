@@ -83,7 +83,7 @@ function Available({ snapshot, cash }: { snapshot: MoneySnapshot; cash: Cash }) 
 }
 
 function Investments({ snapshot }: { snapshot: MoneySnapshot }) {
-  const { rows, market, change, cost, asOf } = investments(snapshot);
+  const { rows, count, market, change, cost, asOf } = investments(snapshot);
   return <section className="mw-explanation">
     <p>Market value · {asOf ? moneyDate(civilDay(asOf, snapshot.settings.timeZone)) : 'Check inputs'}</p>
     <strong className="mw-total">{amountText(market)}</strong>
@@ -95,6 +95,7 @@ function Investments({ snapshot }: { snapshot: MoneySnapshot }) {
     {rows.map(row => <MoneySource key={row.id} snapshot={snapshot}
       name={safeName(row.label) + ' · ' + (row.grade === 'missing' ? 'Missing price' : amountText(row.valueMinor))}
       stamp={row.asOf} stale={row.grade === 'stale'} to={'/money/invest/h/' + row.id}/>)}
+    {rows.length < count && <p>Showing {rows.length} of {count} holdings. The total counts all of them.</p>}
     <p className="mw-fact"><CheckCircle2 aria-hidden="true"/> Market changes stay separate from spendable cash.</p>
     <Link className="mw-line" to="/money?view=deposits">Deposits</Link>
     <Link className="mw-link" to="/money/invest">Open investments</Link>
@@ -103,7 +104,7 @@ function Investments({ snapshot }: { snapshot: MoneySnapshot }) {
 
 function Deposits({ snapshot, invest }: { snapshot: MoneySnapshot; invest: boolean }) {
   const today = moneyViewDate(snapshot);
-  const { rows, principal } = deposits(snapshot, today, invest);
+  const { rows, known, principal } = deposits(snapshot, today, invest);
   const terms = isFlagOn('moneyTerms');
   const evidence = useQuery({ queryKey: ['money', snapshot.mode === 'live' ? authOwner() : 'demo', 'accrual-inputs'],
     queryFn: () => getMoneyApi().accrualInputs(), enabled: terms && rows.some(row => row.account), retry: false });
@@ -113,7 +114,7 @@ function Deposits({ snapshot, invest }: { snapshot: MoneySnapshot; invest: boole
     const recorded = row.account && evidence.data?.accounts.find(item => item.id === row.account?.id)?.terms;
     return { ...row, maturity: recorded?.maturityOn ?? row.maturity };
   });
-  const next = items.map(row => row.maturity).filter((on): on is string => Boolean(on && on >= today)).sort()[0];
+  const next = items.map(row => row.maturity).filter((on): on is string => Boolean(known && on && on >= today)).sort()[0];
   const days = next ? dayNumber(next) - dayNumber(today) : null;
   return <section className="mw-explanation">
     <p>Next maturity · {next ? moneyDate(next) : 'Check inputs'}</p>

@@ -5,7 +5,6 @@ import {Sheet} from '../../ui/v7/Sheet';
 import {useOnline} from '../../ui/v7/savedCopy';
 import {isFlagOn} from '../../flags';
 import {getMode} from '../../data/mode';
-import {QUICK_CAPTURE_FILE_LIMIT} from '../../data/quick-captures/model';
 import {isNative} from '../../platform/native';
 import {useMoneyLocked} from '../money/appLock';
 import {holdMoneyShare,holdSharedSources} from '../../platform/share';
@@ -38,7 +37,7 @@ function describe(item: Item) {
   return (item.declaredType.split('/').pop() || item.displayName.split('.').pop() || 'File') + ' · ' + fileSize(item.size);
 }
 
-export function useIntake(enabled: boolean, draftId?: string) {
+export function useIntake(enabled: boolean, draftId?: string, limit = fileLimit) {
   // Keeps the Money lock watched, so an open selection hears it engage.
   useMoneyLocked();
   const [draft, setDraft] = useState(()=>getIntake(draftId));
@@ -48,8 +47,13 @@ export function useIntake(enabled: boolean, draftId?: string) {
     if (!draft.current()) {setDraft(getIntake());return;}
     rememberIntake(draft);
   },[draft,state,enabled]);
-  useEffect(()=>enabled ? mountIntake(draft) : undefined,[draft,enabled]);
-  return {draft,state};
+  useEffect(()=>{
+    if (!enabled) return;
+    // A draft that Quick capture let grow keeps that limit in the Search it came from.
+    draft.limit=Math.max(draft.limit,limit);
+    return mountIntake(draft);
+  },[draft,enabled,limit]);
+  return {draft,state,setDraft};
 }
 
 function CapturePhoto({draft,fileRef}:{draft:Intake;fileRef:string}) {
@@ -75,7 +79,6 @@ export function AttachmentRow({draft,disabled=false,onNavigate,onCapture,locked=
   const [selected,setSelected] = useState<Destination>();
   const input = useRef<HTMLInputElement>(null), replacing = useRef<string|undefined>(undefined);
   const online = useOnline();
-  const limit = quickCapture ? QUICK_CAPTURE_FILE_LIMIT : fileLimit;
   const refused = quickCapture ? propose(items,'capture').rejected : [];
   const chipReason = (item:Item) => item.reason ?? (quickCapture ? refused.find(entry=>entry.item===item)?.reason : unknownType(item));
   const lock = useRef(locked);
@@ -87,11 +90,11 @@ export function AttachmentRow({draft,disabled=false,onNavigate,onCapture,locked=
       // Ignore a paste in another sheet, including a busy nested editor.
       if (event.target instanceof Element && event.target.closest('dialog') !== input.current?.closest('dialog')) return;
       event.preventDefault();
-      draft.add(webInputs([...event.clipboardData.files],'paste'),undefined,limit);
+      draft.add(webInputs([...event.clipboardData.files],'paste'));
     };
     document.addEventListener('paste',paste);
     return ()=>document.removeEventListener('paste',paste);
-  },[draft,disabled,busy,limit]);
+  },[draft,disabled,busy]);
   useEffect(()=>{if (!items.length) setOpen(false);else if (shareWaiting() && !state.incoming) setOpen(true);setMessage('');setSelected(undefined);},[revision,items.length]);
   function pick(ref?:string) {
     replacing.current=ref;
@@ -158,7 +161,7 @@ export function AttachmentRow({draft,disabled=false,onNavigate,onCapture,locked=
   return <div className="attachment-row">
     <input hidden multiple ref={input} type="file" aria-label="Choose attachments" onChange={event=>{
       const files=[...(event.currentTarget.files??[])];event.currentTarget.value='';
-      draft.add(webInputs(files),replacing.current,limit);
+      draft.add(webInputs(files),replacing.current);
     }}/>
     <div className="attachment-actions">
       <Button variant="ghost" disabled={busy||disabled} onClick={()=>pick()}><Paperclip aria-hidden="true"/>Attach files</Button>

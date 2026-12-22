@@ -59,7 +59,7 @@ export function widgetCard(snapshot: MoneySnapshot, id: WidgetId, hidden: boolea
     case 'investments': {
       if (!invest) return { value: 'Access removed', source: 'Investments', to: '/money', missing: true };
       const market = investments(snapshot);
-      return make(amountText(market.market), 'Market value', market.asOf, market.rows.some(h => h.grade === 'stale'));
+      return make(amountText(market.market), 'Market value', market.asOf, market.stale);
     }
     case 'deposits': {
       // This count is specifically the number of deposit accounts. The details

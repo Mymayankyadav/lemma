@@ -28,6 +28,9 @@ function postedThrough(snapshot: MoneySnapshot, today: string) {
   return entries.filter(e => e.status === 'posted' || e.status === 'reversed' && reversed.has(e.id));
 }
 const reversedIds = (entries: Entry[]) => new Set(entries.filter(e => e.kind === 'reversal').map(e => e.reversesEntryId));
+/** Each list in a live snapshot stops at this many rows. A full one can leave rows out. */
+export const snapshotRows = 50;
+const complete = (snapshot: MoneySnapshot, listed: readonly unknown[]) => snapshot.mode !== 'live' || listed.length < snapshotRows;
 const liquid = (account: Account) => !account.archived && account.includeInAvailable && account.liquidity === 'instant' &&
   ['bank', 'cash', 'upi_lite', 'wallet'].includes(account.kind);
 
@@ -61,8 +64,9 @@ export function weeklyCash(snapshot: MoneySnapshot, today: string, obligations: 
   const reversed = reversedIds(posted);
   const accounts = latest(snapshot.accounts).filter(liquid).map(account => ({ account,
     availableMinor: updatedBalance(account, posted, snapshot.settings.timeZone, snapshot.mode) }));
-  const holds = latest(snapshot.reservations).filter(row => row.status === 'active');
-  const spendable = accounts.length ? total([...accounts.map(row => row.availableMinor), ...holds.map(row => -row.amountMinor)]) : null;
+  const holds = snapshot.totals?.holds ?? latest(snapshot.reservations).filter(row => row.status === 'active');
+  const spendable = accounts.length && (snapshot.totals || complete(snapshot, snapshot.reservations)) ?
+    total([...accounts.map(row => row.availableMinor), ...holds.map(row => -row.amountMinor)]) : null;
   const bills = latest(obligations).filter(row => row.kind !== 'income' && row.status === 'scheduled' && row.dueOn <= through)
     .map(bill => ({ bill, uncoveredMinor: uncovered(bill, posted, reversed) }));
   const unpaid = incomplete ? null : total(bills.map(row => row.uncoveredMinor));
@@ -80,15 +84,13 @@ export function weeklyCash(snapshot: MoneySnapshot, today: string, obligations: 
   return { today, through, accounts, holds, spendable, bills, unpaid, reserve, remaining, cause, forecastMatches };
 }
 
-/** A live snapshot lists the newest entries of the month, up to this many. */
-export const snapshotRows = 50;
 export function spending(snapshot: MoneySnapshot, today: string) {
   if (snapshot.spending?.on === today) {
     const { todayMinor, sevenDayMinor, monthMinor } = snapshot.spending;
     return { todayMinor, sevenDayMinor, monthMinor };
   }
   const month = today.slice(0, 8) + '01';
-  const partial = snapshot.mode === 'live' && snapshot.entries.length >= snapshotRows;
+  const partial = !complete(snapshot, snapshot.entries);
   const entries = postedThrough(snapshot, today);
   const reversed = reversedIds(entries);
   const expenses = entries.filter(row => row.kind === 'expense' && !reversed.has(row.id));
@@ -102,10 +104,14 @@ export function spending(snapshot: MoneySnapshot, today: string) {
 
 export function investments(snapshot: MoneySnapshot) {
   const rows = latest(snapshot.holdings).filter(h => h.kind !== 'fd');
-  const market = rows.length ? total(rows.map(row => row.grade === 'missing' ? null : row.valueMinor)) : null;
-  const cost = rows.length ? total(rows.map(row => row.costKnown === false ? null : row.costMinor)) : null;
+  const known = rows.length > 0 && complete(snapshot, snapshot.holdings);
+  const whole = snapshot.totals?.portfolio ?? { holdings: rows.length,
+    valueMinor: known ? total(rows.map(row => row.grade === 'missing' ? null : row.valueMinor)) : null,
+    costMinor: known ? total(rows.map(row => row.costKnown === false ? null : row.costMinor)) : null,
+    asOf: rows.map(row => row.asOf).filter(Boolean).sort()[0], stale: rows.some(row => row.grade === 'stale') };
+  const market = whole.valueMinor, cost = whole.costMinor;
   const change = market === null || cost === null ? null : total([market, -cost]);
-  return { rows, market, cost, change, asOf: rows.map(row => row.asOf).filter(Boolean).sort()[0] };
+  return { rows, count: whole.holdings, market, cost, change, asOf: whole.asOf ?? undefined, stale: whole.stale };
 }
 
 export interface DepositRow {
@@ -119,7 +125,9 @@ export interface DepositRow {
 export function deposits(snapshot: MoneySnapshot, today: string, includeHoldings: boolean) {
   const records = latest(snapshot.accounts);
   const spendable = records.filter(liquid);
-  const holdings = includeHoldings ? latest(snapshot.holdings).filter(h => h.kind === 'fd') : [];
+  const { totals } = snapshot;
+  const holdings = includeHoldings ? latest(totals?.deposits ?? snapshot.holdings).filter(h => h.kind === 'fd') : [];
+  const known = !includeHoldings || !!totals || complete(snapshot, snapshot.holdings);
   const used = new Set<string>();
   const posted = postedThrough(snapshot, today);
   const reversed = reversedIds(posted);
@@ -131,13 +139,16 @@ export function deposits(snapshot: MoneySnapshot, today: string, includeHoldings
     const principal = account.grade === 'missing' ? null : account.balanceMinor;
     const transfers = posted.filter(row => row.kind === 'transfer' && !reversed.has(row.id) &&
       row.postings.some(p => p.accountId === account.id && p.amountMinor < 0));
-    const received = total(transfers.map(row => {
+    const listed = total(transfers.map(row => {
       const debit = total(row.postings.filter(p => p.accountId === account.id && p.amountMinor < 0).map(p => -p.amountMinor));
       const credit = total(row.postings.filter(p => p.amountMinor > 0 && spendable.some(a => a.id === p.accountId &&
         a.grade !== 'missing' && (a.balanceIncludesEntries === true || a.balanceSource === 'ledger' ||
           a.balanceIncludesEntries === false || Date.parse(a.asOf) >= Date.parse(row.createdAt)))).map(p => p.amountMinor));
       return debit === null || credit === null ? null : Math.min(debit, credit);
     }));
+    // A live snapshot lists only this month's entries, so there the server adds up what was repaid.
+    const received = totals ? totals.repaid.find(row => row.accountId === account.id)?.amountMinor ?? null :
+      snapshot.mode === 'live' ? null : listed;
     const original = principal === 0 && received && received > 0 ? received : principal;
     rows.push({ account, holding, principal: original, maturity: holding?.lockedUntil ?? null,
       available: received === null || original === null ? null : Math.min(original, received), asOf: account.asOf });
@@ -152,8 +163,10 @@ export function deposits(snapshot: MoneySnapshot, today: string, includeHoldings
       available: principal === null ? null : 0, asOf: holding.asOf });
   }
   const next = rows.filter(row => row.maturity && row.maturity >= today).sort((a, b) => a.maturity!.localeCompare(b.maturity!))[0];
-  return { rows, next: next?.maturity ?? null, principal: rows.length ? total(rows.map(row => row.principal)) : null,
-    available: rows.length ? total(rows.map(row => row.available)) : null };
+  // Repaid principal is cash. It stays on its own row and out of the total.
+  const held = rows.map(row => row.principal !== null && row.account ? row.account.balanceMinor : row.principal);
+  return { rows, known, next: known ? next?.maturity ?? null : null, principal: rows.length && known ? total(held) : null,
+    available: rows.length && known ? total(rows.map(row => row.available)) : null };
 }
 
 /** Aggregate handoff for OS-L102. Its caller must separately enforce a current
@@ -180,8 +193,8 @@ export function trustedWorkspaceTotals(snapshot: MoneySnapshot, today: string,
     ['locked deposits', 'investments', 'expected income'], cash.accounts.some(row => row.account.grade === 'stale') ||
       cash.bills.some(row => row.bill.grade === 'stale')),
     spend: measure(spend.sevenDayMinor, addDays(today, -6), today, [snapshot.asOf], ['transfers', 'reversals']),
-    portfolio: investmentsView && measure(investmentsView.market, today, today, investmentsView.rows.map(h => h.asOf), ['deposits'],
-      investmentsView.rows.some(row => row.grade === 'stale')),
+    portfolio: investmentsView && measure(investmentsView.market, today, today, [investmentsView.asOf ?? ''], ['deposits'],
+      investmentsView.stale),
     deposits: measure(depositsView.principal, today, today, depositsView.rows.map(row => row.asOf), ['uncredited interest'],
       depositsView.rows.some(row => (row.account ?? row.holding)?.grade === 'stale')),
   } as const;

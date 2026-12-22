@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {clearIntakes,getIntake,Intake,intakeMounted,mountIntake,propose,rememberIntake,webInputs,byteLimit} from '../../../src/data/attachments/intake';
+import {clearIntakes,getIntake,incomingIntake,Intake,intakeMounted,mountIntake,pinIntakes,propose,rememberIntake,webInputs,byteLimit} from '../../../src/data/attachments/intake';
 import {attachDraft,draftFor} from '../../../src/features/search/attachmentSlot';
 
 const pdf = new File(['data'],'Text.pdf',{type:'application/pdf'});
@@ -113,6 +113,31 @@ it('mounts the existing picker and chooser, keeps two image choices equal, and r
   } finally {
     await act(async()=>root.unmount());host.remove();history.replaceState({},'','/');
   }
+});
+
+it('drops the files on a later change of account, also where the owner name stays the same',async()=>{
+  const {publishAuth}=await import('../../../src/data/authBoundary');
+  history.replaceState({},'','/?demo=1');
+  try {
+    publishAuth({id:'owner-a'});
+    const draft=getIntake();
+    draft.add(webInputs([pdf]));rememberIntake(draft);
+    publishAuth({id:'owner-b'});
+    expect(draft.get().items).toEqual([]);expect(draft.current()).toBe(false);
+  } finally {publishAuth(null);history.replaceState({},'','/');}
+});
+
+it('makes room for a new selection without dropping it or the files of an unsaved draft',()=>{
+  const add=()=>{const draft=new Intake();draft.add(webInputs([pdf]));rememberIntake(draft);return draft;};
+  const plain=add(),unsaved=Array.from({length:9},add);
+  try {
+    pinIntakes(unsaved);
+    const first=add();
+    expect(plain.current()).toBe(false);
+    pinIntakes([...unsaved,first]);
+    const next=add();
+    expect([...unsaved,first,next].every(draft=>draft.current())).toBe(true);
+  } finally {pinIntakes([]);}
 });
 
 it('keeps a shared selection until both the editor and its parent have unmounted',async()=>{
@@ -326,6 +351,62 @@ describe('OS-L94 Quick capture with file intake on',()=>{
     const {clearToasts}=await import('../../../src/ui/Toast');
     expect(sheet.onClose).toHaveBeenCalledOnce();
     clearToasts();
+  });
+  const photos=(count:number,prefix='photo')=>Array.from({length:count},(_,index)=>new File(['photo'],prefix+'-'+(index+1)+'.png',{type:'image/png'}));
+  const attached=()=>[...document.querySelectorAll('.attachment-chips li>span:first-of-type>span:first-child')].map(name=>name.textContent);
+  it('keeps up to ten files from Attach files and from a paste',async()=>{
+    const {act}=await import('react');
+    const sheet=await open(demo);
+    await sheet.pick('Choose attachments',photos(7));
+    expect(attached()).toHaveLength(7);
+    const paste=new Event('paste',{bubbles:true,cancelable:true});
+    Object.defineProperty(paste,'clipboardData',{value:{files:photos(4,'pasted')}});
+    await act(async()=>{document.querySelector('textarea')!.dispatchEvent(paste);});
+    expect(attached()).toHaveLength(10);
+    expect(sheet.text()).toContain('A quick capture keeps up to 10 photos or files.');
+    await sheet.tap('Save');
+    expect(sheet.save.mock.calls[0][0].files).toHaveLength(10);
+  });
+  it('changes, adds and accepts files from Android by the same limit of ten',async()=>{
+    const {act}=await import('react');
+    const {stageNative}=await import('../../../src/data/attachments/android');
+    const sheet=await open(demo),native={shareAck:vi.fn(async()=>{})};
+    let delivery=0;
+    const deliver=(count:number,{picker=false,replace,dropped,size=2048}:{picker?:boolean;replace?:string;dropped?:number;size?:number}={})=>act(async()=>{
+      const id='quick-'+(++delivery);
+      stageNative(incomingIntake(),{kind:'file',id,droppedCount:dropped,references:Array.from({length:count},(_,index)=>({
+        transientRef:id+'-'+index,displayName:id+'-'+(index+1)+'.jpg',declaredType:'image/jpeg',size,source:picker?'picker' as const:'share' as const,accessState:'ready' as const,
+      }))},native,'fixture',()=>true,picker,replace);
+    });
+    const first=()=>incomingIntake().get().items[0].ref;
+    await sheet.pick('Choose photos',photos(6));
+    await deliver(1,{picker:true});
+    await deliver(1);
+    await sheet.tap('Add to this draft');
+    await sheet.tap('Back');
+    expect(attached()).toEqual([...photos(6).map(file=>file.name),'quick-1-1.jpg','quick-2-1.jpg']);
+    await deliver(1,{picker:true,replace:first()});
+    expect(attached()).toHaveLength(8);
+    expect(attached()[0]).toBe('quick-3-1.jpg');
+    // A replacement that cannot be used leaves the photo it would replace.
+    await deliver(1,{picker:true,replace:first(),size:byteLimit+1});
+    expect(attached()).toHaveLength(8);
+    expect(attached()[0]).toBe('quick-3-1.jpg');
+    expect(sheet.text()).toContain('quick-4-1.jpg · Too large (over 50 MB)');
+    expect(sheet.text()).not.toContain('Only the first five files were kept.');
+    await deliver(5,{picker:true,dropped:2});
+    expect(attached()).toHaveLength(10);
+    expect(sheet.text()).toContain('A quick capture keeps up to 10 photos or files.');
+    await deliver(1,{picker:true,replace:first()});
+    expect(attached()).toHaveLength(10);
+    expect(attached()[0]).toBe('quick-6-1.jpg');
+  });
+  it('says that Android adds five files at a time while there is room for more',()=>{
+    const draft=new Intake();
+    draft.limit=10;
+    draft.add(webInputs(photos(8)));
+    draft.reportDropped(2);
+    expect(draft.get().notice).toBe('Only five files can be added at a time.');
   });
   it('keeps the share rules for the other destinations',()=>{
     const draft=new Intake();

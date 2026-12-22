@@ -47,7 +47,7 @@ export function takeScreenshot(purpose: Purpose) {
 export function releaseScreenshot(draft: Screenshot) {
   if (selection===draft) selection=undefined;
 }
-onAccountChange(() => { selection=undefined; });
+onAccountChange(() => { if (!selection?.current()) selection=undefined; });
 if (typeof window!=='undefined') subscribeDeviceSession(() => { if (!selection?.current()) selection=undefined; });
 
 async function connect(current: () => boolean) {

@@ -1,6 +1,6 @@
 import {act, Component, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {MemoryRouter} from 'react-router'
+import {MemoryRouter, useLocation} from 'react-router'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
 const file = {available: false, reads: 0}
@@ -14,7 +14,8 @@ class Screen extends Component<{children: ReactNode}, {failed: boolean}> {
   static getDerivedStateFromError() { return {failed: true} }
   render() { return this.state.failed ? <p>Couldn’t open this screen</p> : this.props.children }
 }
-const show = (part: ReactNode) => act(async () => root.render(<MemoryRouter><Screen><h1>Today</h1>{part}</Screen></MemoryRouter>))
+const Where = () => { const {pathname, search} = useLocation(); return <p>{pathname + search}</p> }
+const show = (part: ReactNode, at = '/') => act(async () => root.render(<MemoryRouter initialEntries={[at]}><Screen><h1>Today</h1>{part}</Screen></MemoryRouter>))
 // Two automatic retries, 500 and 1500 ms apart.
 const wait = () => act(async () => { await vi.advanceTimersByTimeAsync(2500) })
 const press = (text: string) => act(async () => [...document.querySelectorAll('button')].find(node => node.textContent?.startsWith(text))!.click())
@@ -73,5 +74,21 @@ describe('Goals file on Today', () => {
     file.available = true
     await press('Retry'); await wait()
     expect(document.body.textContent).toContain('Goal list')
+  })
+  it('keeps the app and its navigation when the Goals and habits route cannot open', async () => {
+    await show(<nav>Today Study<entry.GoalsRoute/></nav>, '/insights?section=goals&range=7'); await wait()
+    expect(host.querySelector('h1')?.textContent).toBe('Today')
+    expect(host.textContent).toContain('Today Study')
+    const sheet = () => document.querySelector('dialog')
+    expect(sheet()?.querySelector('[role="alert"]')?.textContent).toBe('Couldn’t open Goals and habits.')
+    file.available = true
+    await press('Retry'); await wait()
+    expect(sheet()).toBeNull(); expect(host.textContent).toContain('Goal route')
+  })
+  it('closes a Goals and habits route that could not open', async () => {
+    await show(<><entry.GoalsRoute/><Where/></>, '/insights?section=goals&range=7'); await wait()
+    await act(async () => document.querySelector<HTMLButtonElement>('dialog button[aria-label^="Close"], dialog button[aria-label^="Back"]')!.click())
+    expect(host.textContent).toContain('/insights?range=7')
+    expect(host.textContent).not.toContain('Couldn’t open')
   })
 })

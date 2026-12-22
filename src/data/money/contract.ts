@@ -212,10 +212,19 @@ export interface MoneySnapshot {
   imports: ImportBatch[]; forecast: ForecastView | null;
   notices: { id: string; label: string; detail: string; href: string; severity: 'info' | 'warning' }[];
   spending?: SpendingTotals;
+  totals?: WorkspaceTotals;
 }
 /** Complete posted spending through "on". Null when the period has none. */
 export interface SpendingTotals {
   on: CivilDate; todayMinor: MoneyMinor | null; sevenDayMinor: MoneyMinor | null; monthMinor: MoneyMinor | null;
+}
+/** Complete figures for Money home, where the lists above stop at 50 rows. */
+export interface WorkspaceTotals {
+  holds: Reservation[];
+  /** Every holding that is not a deposit. */
+  portfolio: { holdings: number; valueMinor: MoneyMinor | null; costMinor: MoneyMinor | null; asOf: string | null; stale: boolean };
+  deposits: Holding[];
+  repaid: { accountId: string; amountMinor: MoneyMinor | null }[];
 }
 export type MoneyResource = 'money_accounts' | 'money_entries' | 'money_review_items' | 'money_categories' | 'money_category_rules' | 'money_settings' |
   'money_obligations' | 'money_series' | 'money_envelopes' | 'money_policies' | 'money_experiments' | 'money_interest_rules' | 'money_reservations' |

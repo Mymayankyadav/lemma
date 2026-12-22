@@ -1,11 +1,13 @@
 import {act} from 'react';
 import {createRoot,type Root} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,expect,it,onTestFinished,vi} from 'vitest';
 import SearchSheet from '../../../src/app/v7/SearchSheet';
 import type {SearchSnapshot} from '../../../src/app/v7/searchModel';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {LemmaError} from '../../../src/data/api';
+import {setQuickCaptureApiForTests} from '../../../src/data/quick-captures';
+import {createDemoQuickCaptureApi} from '../../../src/data/quick-captures/demo';
 
 const f=vi.hoisted(()=>({
   intake:false, on:[] as string[], locked:true, workflows:false, enabled:true, paths:[] as unknown[], project:vi.fn(), index:vi.fn(), browser:vi.fn(), external:vi.fn(),
@@ -230,7 +232,7 @@ it('keeps an edited capture past expiry and requires review then a separate Save
   const {createDemoQuickCaptureApi}=await import('../../../src/data/quick-captures/demo');
   const {setQuickCaptureApiForTests}=await import('../../../src/data/quick-captures');
   const api=createDemoQuickCaptureApi(),save=vi.spyOn(api,'save');
-  setQuickCaptureApiForTests(api);
+  setQuickCaptureApiForTests(api);onTestFinished(()=>setQuickCaptureApiForTests(null));
   const time=Date.now(),clock=vi.spyOn(Date,'now').mockReturnValue(time);
   const button=(label:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===label)!;
   try{
@@ -425,6 +427,51 @@ it('opens a path without a subject by name',async()=>{
   await render('Focus for 25 minutes on Topology');
   expect(host.textContent).toContain('Start a 25-minute timer');
 });
+it('says that a new path has no checkpoint yet and opens the path instead',async()=>{
+  await noSubject();
+  f.paths=[{...f.paths[0] as object,current:null}];
+  const {project}=await f.project();
+  const query='focus for 25 minutes on Topology';
+  const button=(label:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===label);
+  const done={id:'c',code:'open',title:'Open sets',ui:'done',planState:'active',position:0};
+  for(const [checkpoints,message] of [[[],'This path has no checkpoint yet'],[[{...done,planState:'proposed'}],'This path has no checkpoint yet'],
+    [[done],'This path has no active checkpoint']] as const){
+    f.project.mockResolvedValue({project,checkpoints});
+    await render(query);
+    expect(host.textContent).toContain(message);expect(host.textContent).not.toContain('renamed or removed');
+    await act(async()=>button('Open path')!.click());
+    expect(f.pick.mock.calls.at(-1)![0]).toMatchObject({to:'/p/topology',title:'Topology'});
+    await act(async()=>root.unmount());root=createRoot(host);
+  }
+  // The path is read again before it opens.
+  await render(query);f.pick.mockClear();
+  f.project.mockRejectedValue(new LemmaError('not_found','gone'));
+  await act(async()=>button('Open path')!.click());
+  expect(f.pick).not.toHaveBeenCalled();expect(host.textContent).toContain('That path was renamed or removed');
+  expect(button('Open path')).toBeUndefined();
+});
+it('offers the path when the checkpoint on the card is no longer current',async()=>{
+  const moved={...detail,checkpoints:[{...detail.checkpoints[0],id:'next',code:'closed',title:'Closed sets'}]};
+  const button=(label:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===label);
+  for(const [query,action] of [['Open Topology','Open checkpoint'],['Focus for 25 minutes on Topology','Start & open']]){
+    f.project.mockResolvedValue(detail);await render(query);
+    f.project.mockResolvedValue(moved);
+    await act(async()=>button(action)!.click());
+    expect(f.pick).not.toHaveBeenCalled();
+    await act(async()=>button('Open path')!.click());
+    expect(f.pick.mock.calls[0][0].to).toBe('/p/topology');
+    f.pick.mockClear();await act(async()=>root.unmount());root=createRoot(host);
+  }
+  // A checkpoint found by its name in a list that is out of date.
+  f.project.mockResolvedValue(moved);await render('Open open sets');
+  await act(async()=>button('Open path')!.click());
+  expect(f.pick.mock.calls[0][0].to).toBe('/p/topology');
+});
+it('opens the checkpoint when no timer length is known',async()=>{
+  await render('focus on Topology');
+  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Open checkpoint')!.click());
+  expect(f.pick.mock.calls[0][0].to).toBe('/p/topology/cp/open');
+});
 it('keeps the path row and never says renamed when one read fails or the words name no path',async()=>{
   f.project.mockRejectedValue(new LemmaError('server','busy'));
   await render('Topology');
@@ -457,4 +504,137 @@ it('keeps every other matching path beside the one on the card',async()=>{
   await render('Analysis');
   expect(host.querySelector('.bar-action-card h2')?.textContent).toBe('Analysis');
   expect(titles()).toContain('Real Analysis');expect(titles()).not.toContain('Analysis');
+});
+
+const box=()=>host.querySelector<HTMLTextAreaElement>('textarea')!;
+const button=(label:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===label||b.getAttribute('aria-label')===label);
+const press=(label:string)=>act(async()=>{button(label)!.click();});
+const write=(into:HTMLInputElement|HTMLTextAreaElement,value:string)=>act(async()=>{
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(into),'value')!.set!.call(into,value);
+  into.dispatchEvent(new Event('input',{bubbles:true}));
+});
+const attach=(name:string)=>act(async()=>{
+  const picker=host.querySelector<HTMLInputElement>('input[aria-label="Choose attachments"]')!;
+  Object.defineProperty(picker,'files',{configurable:true,value:[new File(['x'],name,{type:'image/png'})]});
+  picker.dispatchEvent(new Event('change',{bubbles:true}));
+});
+const reopen=async()=>{await act(async()=>root.unmount());root=createRoot(host);await render('');};
+it.each(['note buy milk','task buy milk','lunch 120','topology'])('keeps the files of an unsaved draft out of "%s"',async next=>{
+  f.intake=true;await render('');
+  await write(field(),'note lecture');await write(box(),'lecture three');await attach('board.png');
+  // In the same Search.
+  await write(field(),next);
+  expect(host.textContent).not.toContain('board.png');expect(host.textContent).not.toContain('Tasks cannot hold files');
+  // In the next Search.
+  await reopen();await write(field(),next);
+  expect(host.textContent).not.toContain('board.png');expect(host.textContent).not.toContain('Tasks cannot hold files');
+  await attach('milk.png');
+  await write(field(),'');await reopen();
+  await press('Note · lecture three');
+  expect(field().value).toBe('note lecture');expect(box().value).toBe('lecture three');
+  expect(host.textContent).toContain('board.png');expect(host.textContent).not.toContain('milk.png');
+});
+it('keeps two drafts with the same first words and gives each its own files',async()=>{
+  f.intake=true;await render('');
+  await press('Capture');await write(box(),'first');await attach('one.png');
+  await reopen();
+  await press('Capture');expect(box().value).toBe('');await write(box(),'second');await attach('two.png');
+  await reopen();
+  await press('Note · first');
+  expect(box().value).toBe('first');expect(host.textContent).toContain('one.png');expect(host.textContent).not.toContain('two.png');
+  await reopen();
+  await press('Note · second');
+  expect(box().value).toBe('second');expect(host.textContent).toContain('two.png');expect(host.textContent).not.toContain('one.png');
+});
+it('offers a draft that was only typed in the search field again, with its files',async()=>{
+  f.intake=true;await render('');
+  await write(field(),'note lecture 3 board and remarks');await attach('board.png');
+  await reopen();
+  await press('Note · lecture 3 board and remarks');
+  expect(box().value).toBe('lecture 3 board and remarks');expect(host.textContent).toContain('board.png');
+  await write(field(),'note lecture 4');expect(host.textContent).toContain('board.png');
+  await reopen();
+  expect(button('Note · lecture 3 board and remarks')).toBeUndefined();
+  await press('Discard Note · lecture 4');
+  await reopen();
+  expect(host.textContent).not.toContain('Unsaved');expect(host.textContent).not.toContain('board.png');
+});
+it('keeps a word that the keyboard still composes when Search closes',async()=>{
+  await render('');await write(field(),'note lecture');
+  await act(async()=>{field().dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));});
+  await write(field(),'note lecture three');
+  await reopen();
+  expect(button('Note · lecture three')).toBeTruthy();expect(button('Note · lecture')).toBeUndefined();
+});
+it('offers files that were attached beside a search again after it closes',async()=>{
+  f.intake=true;await render('');
+  await write(field(),'topology');await attach('board.png');
+  await reopen();
+  await press('1 file');
+  expect(field().value).toBe('topology');expect(host.textContent).toContain('board.png');
+  // Back shows them again, so they are not listed a second time.
+  await press('Open path');
+  const visit=f.pick.mock.calls[0][1] as SearchSnapshot;
+  await reopen();expect(button('1 file')).toBeTruthy();
+  await act(async()=>root.unmount());root=createRoot(host);await render('',visit);
+  expect(host.textContent).toContain('board.png');
+  await write(field(),'');expect(button('1 file')).toBeUndefined();
+});
+it('starts an empty note after a saved one, also when Search closed without Done',async()=>{
+  f.intake=true;const api=Object.assign(createDemoQuickCaptureApi(),{mode:'live' as const});setQuickCaptureApiForTests(api);onTestFinished(()=>setQuickCaptureApiForTests(null));
+  await render('');
+  await press('Capture');await write(box(),'read chapter two');await attach('page.png');
+  await press('Save note');
+  await act(async()=>{await vi.waitFor(()=>expect(host.textContent).toContain('Saved in Quick capture'));});expect((await api.listOpen()).total).toBe(1);
+  await reopen();
+  expect(host.textContent).not.toContain('Unsaved');
+  await press('Capture');
+  expect(host.textContent).not.toContain('Saved in Quick capture');
+  expect(box().value).toBe('');expect(host.textContent).not.toContain('page.png');
+});
+
+/** The app opens from the sign-in saved on this device. No account is confirmed yet. */
+async function unconfirmed(online:boolean) {
+  await act(async()=>root.unmount());root=createRoot(host);
+  vi.resetModules();vi.doMock('../../../src/data/env',()=>({supabaseUrl:'https://fixture.supabase.co'}));
+  const owner='00000000-0000-4000-8000-000000000001';
+  const claims=btoa(JSON.stringify({sub:owner,session_id:'00000000-0000-4000-8000-000000000002'}));
+  localStorage.setItem('sb-fixture-auth-token',JSON.stringify({user:{id:owner},access_token:'header.'+claims+'.signature'}));
+  const network=vi.spyOn(navigator,'onLine','get').mockReturnValue(online);
+  onTestFinished(()=>{vi.doUnmock('../../../src/data/env');network.mockRestore();});
+  const {default:Sheet}=await import('../../../src/app/v7/SearchSheet');
+  const auth=await import('../../../src/data/authBoundary'),captures=await import('../../../src/data/quick-captures');
+  const api=Object.assign((await import('../../../src/data/quick-captures/demo')).createDemoQuickCaptureApi(),{mode:'live' as const});
+  captures.setQuickCaptureApiForTests(api);onTestFinished(()=>setQuickCaptureApiForTests(null));
+  const open=async()=>{
+    await act(async()=>root.unmount());root=createRoot(host);
+    await act(async()=>root.render(<QueryClientProvider client={client}><Sheet onPick={f.pick} onClose={f.close}/></QueryClientProvider>));
+  };
+  await open();
+  return {owner,api,open,network,confirm:(id:string|null)=>act(async()=>auth.publishAuth(id?{id}:null))};
+}
+it.each([[true,'Finishing sign-in…'],[false,'Connect to finish signing in.']])(
+  'drafts before the saved sign-in is confirmed and holds back only saving (online: %s)',async(online,reason)=>{
+  f.intake=true;const {owner,api,open,network,confirm}=await unconfirmed(online),save=vi.spyOn(api,'save');
+  await write(field(),'task buy milk');
+  expect(box().value).toBe('buy milk');expect(button('Save task')!.disabled).toBe(true);expect(host.textContent).toContain(reason);
+  await write(field(),'note board');
+  expect(box().value).toBe('board');expect(button('Save note')!.disabled).toBe(true);expect(host.textContent).toContain(reason);
+  await write(box(),'board and remarks');await attach('board.png');
+  await open();expect(button('Note · board and remarks')).toBeTruthy();
+  network.mockReturnValue(true);
+  await confirm(owner);
+  await open();await press('Note · board and remarks');
+  expect(host.textContent).not.toContain(reason);expect(host.textContent).toContain('board.png');
+  await press('Save note');
+  await act(async()=>{await vi.waitFor(()=>expect(save).toHaveBeenCalledOnce());});
+  expect(save.mock.calls[0][0]).toMatchObject({body:'board and remarks',files:[{name:'board.png'}]});
+});
+it.each([['another owner','00000000-0000-4000-8000-000000000003'],['a sign-out',null]])('drops a draft of the saved sign-in on %s',async(_,id)=>{
+  f.intake=true;const {open,confirm}=await unconfirmed(true);
+  await write(field(),'note board');await write(box(),'private remarks');await attach('board.png');
+  await confirm(id);
+  expect(host.textContent).not.toContain('board.png');
+  await open();
+  expect(host.textContent).not.toContain('Unsaved');expect(host.textContent).not.toContain('private remarks');
 });

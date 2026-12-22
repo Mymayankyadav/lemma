@@ -1,5 +1,5 @@
-import {onAccountChange} from '../authBoundary';
-import {recentSession} from '../../ui/v7/recentScope';
+import {authGeneration,onAccountChange} from '../authBoundary';
+import {recentSessionForMountedView} from '../../ui/v7/recentScope';
 import {isSharedMoneyFile, isSharedStudyFile} from '../../platform/share';
 import {quickCaptureId, quickCaptureName, QUICK_CAPTURE_FILE_BYTES} from '../quick-captures/model';
 
@@ -18,7 +18,7 @@ export const image = (item: Item) => /^image\/(?:jpeg|png|webp)$/i.test(item.dec
   /\.(?:png|jpe?g|webp)$/i.test(item.displayName);
 const study = (item: Item) => isSharedStudyFile(item.displayName, item.declaredType);
 const money = (item: Item) => isSharedMoneyFile(item.displayName, item.declaredType);
-function problem(item: Item) {
+function problem(item: Omit<Item, 'ref'>) {
   if (item.reason) return item.reason;
   if (item.size > byteLimit) return 'Too large (over 50 MB)';
   if (!Number.isSafeInteger(item.size) || item.size <= 0) return 'Could not read the file — pick again';
@@ -62,12 +62,14 @@ export function webInputs(files: readonly File[], source: 'picker' | 'paste' = '
  * random local references. A replaced or removed item invalidates any outstanding preview. */
 export class Intake {
   readonly draftId = quickCaptureId();
+  /** How many files this draft holds. Its destination decides, not the picker or share that delivers them. */
+  limit = fileLimit;
   private readonly resources = new Map<string, Resource & {pending?: Promise<File>}>();
   private readonly listeners = new Set<()=>void>();
   private incoming: Input[] = [];
   private state: State = {items:[], revision:0, notice:'', incoming:false};
   private active = true;
-  constructor(private readonly session = recentSession(), private readonly owner = recentSession) {}
+  constructor(private readonly session = recentSessionForMountedView(), private readonly owner = recentSessionForMountedView) {}
   current = () => this.active && this.owner() === this.session;
   // Native picker references also say "picker". Never resolve one for a thumbnail.
   createPhotoPreview(ref: string) {
@@ -85,21 +87,28 @@ export class Intake {
     this.resources.delete(ref);
     resource?.release?.(false);
   }
-  /** Files added in Quick capture follow its own limit and type rules, not the share rules. */
-  add(inputs: readonly Input[], replace?: string, limit = fileLimit) {
+  add(inputs: readonly Input[], replace?: string, limit = this.limit) {
     if (!inputs.length) return;
     if (!this.current()) {inputs.forEach(input=>input.release?.(false)); return;}
     const items = [...this.state.items];
-    let index = replace ? items.findIndex(item=>item.ref===replace) : -1;
-    if (replace && index < 0) {inputs.forEach(input=>input.release?.(false));return;}
-    if (replace) {this.removeResource(replace);items.splice(index,1);}
-    else index = items.length;
+    let index = replace ? items.findIndex(item=>item.ref===replace) : items.length;
+    if (index < 0) {inputs.forEach(input=>input.release?.(false));return;}
+    // A replacement adds no file, so a full draft takes it too.
+    const most = replace ? Math.max(limit,items.length) : limit;
+    if (replace) {
+      const refused = items[index].reason ? undefined : problem(inputs[0]);
+      if (refused && inputs.every(problem)) {
+        inputs.forEach(input=>input.release?.(false));
+        this.publish(items,quickCaptureName(inputs[0].displayName,inputs[0].declaredType) + ' · ' + refused);
+        return;
+      }
+      this.removeResource(replace);items.splice(index,1);
+    }
     let limited = false;
     for (const input of inputs) {
-      if (items.length >= limit) {limited = true;input.release?.(false);continue;}
+      if (items.length >= most) {limited = true;input.release?.(false);continue;}
       const item = {ref:quickCaptureId(), displayName:quickCaptureName(input.displayName,input.declaredType),
-        declaredType:input.declaredType, size:input.size, source:input.source, reason:input.reason};
-      item.reason = problem(item);
+        declaredType:input.declaredType, size:input.size, source:input.source, reason:problem(input)};
       if (item.reason) input.release?.(false);
       else this.resources.set(item.ref, {read:input.read, release:input.release, localPhoto:input.localPhoto});
       items.splice(index++,0,item);
@@ -107,9 +116,11 @@ export class Intake {
     this.publish(items, !limited ? '' : limit === fileLimit ? 'Only the first five files were kept.' :
       'A quick capture keeps up to ' + limit + ' photos or files.');
   }
+  /** Android hands over five files at a time, also to a draft that holds more. */
   reportDropped(count?: number) {
     if (this.current() && count !== undefined && Number.isSafeInteger(count) && count > 0) {
-      this.publish(this.state.items,'Only the first five files were kept.');
+      if (this.limit === fileLimit) this.publish(this.state.items,'Only the first five files were kept.');
+      else if (!this.state.notice) this.publish(this.state.items,'Only five files can be added at a time.');
     }
   }
   receive(inputs: Input[]) {
@@ -179,8 +190,21 @@ let waiting: Intake | undefined;
 // A nested editor can share its parent’s selection. Each mount owns only its own registration.
 const mounted = new Set<{draft: Intake}>();
 const retained = new WeakSet<Intake>();
+// Selections of unsaved drafts. They stay until their draft is saved or discarded.
+let pinned: ReadonlySet<Intake> = new Set();
 export function retainForBack(draft:Intake) {
   if(draft.current()) retained.add(draft);
+}
+export function pinIntakes(drafts: readonly Intake[]) {
+  const before = pinned;
+  pinned = new Set(drafts);
+  before.forEach(forgetUnused);
+}
+/** A sheet can remount in the same render, including a development StrictMode replay. */
+function forgetUnused(draft: Intake) {
+  queueMicrotask(()=>{
+    if (!intakeMounted(draft) && !retained.has(draft) && !pinned.has(draft) && waiting!==draft) forgetIntake(draft);
+  });
 }
 export function intakeMounted(draft:Intake) {
   return [...mounted].some(entry=>entry.draft===draft);
@@ -191,10 +215,7 @@ export function mountIntake(draft: Intake) {
   mounted.add(registration);
   return ()=>{
     mounted.delete(registration);
-    // A sheet can remount in the same render, including a development StrictMode replay.
-    queueMicrotask(()=>{
-      if (!intakeMounted(draft) && !retained.has(draft) && waiting!==draft) forgetIntake(draft);
-    });
+    forgetUnused(draft);
   };
 }
 export function getIntake(draftId?: string) {
@@ -208,7 +229,7 @@ export function rememberIntake(intake: Intake) {
   if (waiting === intake) waiting = undefined;
   drafts.set(intake.draftId,intake);
   if (drafts.size > 10) {
-    const oldest = drafts.values().next().value;
+    const oldest = [...drafts.values()].find(draft=>draft!==intake && !pinned.has(draft));
     if (oldest) forgetIntake(oldest);
   }
 }
@@ -231,16 +252,17 @@ export function clearIntakes() {
   mounted.clear();
   active.forEach(item=>item.revoke());
 }
-function lockIntakes() {
-  const active = new Set(drafts.values());
+function openDrafts() {
+  const active = new Set([...drafts.values(),...pinned]);
   if (waiting) active.add(waiting);
   for (const {draft} of mounted) active.add(draft);
-  active.forEach(item=>item.lock());
+  return active;
 }
-onAccountChange(clearIntakes);
+// The first confirmation of the sign-in this device already had is not a change of owner. Its files stay.
+onAccountChange(()=>openDrafts().forEach(item=>{if (authGeneration() > 1 || !item.current()) forgetIntake(item);}));
 if (typeof window !== 'undefined') {
   // The Money lock sends this when a lock the owner set engages. Time away alone never drops a file.
-  window.addEventListener('lemma:locked',lockIntakes);
+  window.addEventListener('lemma:locked',()=>openDrafts().forEach(item=>item.lock()));
   document.addEventListener('visibilitychange',()=>{
     if (document.visibilityState === 'hidden' && (mounted.size || drafts.size)) {
       document.documentElement.dataset.selectionHidden = '';

@@ -7,7 +7,7 @@ import { getDemoProfile } from '../../../data/mode';
 import type { MoneyAccrualInputs } from '../../../data/money/accrual-inputs';
 import { encryptMoneyBackup } from '../../../data/money/backup';
 import type { Account, MoneySnapshot } from '../../../data/money/contract';
-import { approveVersion, datedEstimate, draftName, estimateInput, previewVersion, productCandidates, ratePpm,
+import { approveVersion, datedEstimate, draftName, estimateInput, otherSources, previewVersion, productCandidates, ratePpm,
   readTerms, termPassage, type ProductRule, type TermVersion } from '../../../data/money/terms';
 import { addDays } from '../../../../supabase/functions/_shared/money/stats.ts';
 import { Button, Sheet } from '../../../ui/v7/components';
@@ -16,6 +16,7 @@ import { MoneySection, ShowAmounts, useMoneyPrivacy } from '../components';
 import { SelectField, TextareaField } from '../forms';
 import { moneyDate, moneyText, moneyViewDate, parseRupees } from '../format';
 import { MoneyField as Field } from '../MoneyField';
+import { DepositDates } from './DepositDates';
 
 const ownerKey = (snapshot: MoneySnapshot) => snapshot.mode === 'demo' ? 'demo:' + getDemoProfile() : authOwner() ?? '';
 const prettyDate = (date: string) => moneyDate(date).replace(/^\S+ /, '');
@@ -125,6 +126,8 @@ function TermsPanel({ snapshot, account, data }: TermsProps) {
     queryFn: () => readTerms(snapshot.mode, account.id), retry: false });
   const [saved, setSaved] = useState<TermVersion[]>();
   const [pending, setPending] = useState<TermVersion>();
+  // Terms from another source, and whether the owner lets the pending ones replace them.
+  const [others, setOthers] = useState<TermVersion[]>([]), [replacing, setReplacing] = useState<boolean | null>(null);
   const [editing, setEditing] = useState(false), [review, setReview] = useState(false);
   const [passage, setPassage] = useState(''), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [closed, setClosed] = useState('');
@@ -140,6 +143,16 @@ function TermsPanel({ snapshot, account, data }: TermsProps) {
   const conflict = estimate.skipped.some(gap => gap.reason === 'conflict');
   const status = pending ? 'Changed — review' : conflict ? 'Conflict' : !last ? 'Draft' :
     estimate.estimatedMinor === null ? 'Unknown' : 'Verified';
+  const deposit = account.kind === 'fd' || account.kind === 'rd' ? data?.accounts.find(row => row.id === account.id) : undefined;
+  const undecided = others.length > 0 && replacing === null;
+  function decide(replace: boolean) {
+    if (!pending) return;
+    try {
+      setPending(previewVersion(versions, account.id, { ...pending.rule, replaces: [] }, today, replace));
+      setReplacing(replace); setError('');
+    } catch { setReplacing(null); setError('Both sources are already recorded.'); }
+    setReview(false);
+  }
   const dateDelta = changed?.estimatedMinor != null && estimate.estimatedMinor != null ?
     changed.estimatedMinor - estimate.estimatedMinor : null;
   async function approve() {
@@ -203,19 +216,31 @@ function TermsPanel({ snapshot, account, data }: TermsProps) {
     {!hidden && pending && changed && <>
       <Source version={pending}/>
       <p>From {moneyDate(pending.rule.from)} · Only this account {account.mask && '••' + account.mask.slice(-2)}</p>
-      <p>Estimated before {amount(estimate.estimatedMinor)} · after {amount(changed.estimatedMinor)}</p>
-      <p>Estimated difference {amount(dateDelta)}</p>
-      <p>Estimated per day before {amount(estimate.rows.at(-1)?.dailyMinor ?? null)} · after {amount(changed.rows.at(-1)?.dailyMinor ?? null)}</p>
+      {others.length > 0 && <fieldset className="money-stack" disabled={busy}>
+        <legend>Does this source replace {[...new Set(others.map(v => v.rule.issuer + ' · ' + v.rule.product))].join(', ')}?</legend>
+        <label className="money-check"><input type="radio" name="replaces" checked={replacing === true} onChange={() => decide(true)}/> Yes, replace it</label>
+        <label className="money-check"><input type="radio" name="replaces" checked={replacing === false} onChange={() => decide(false)}/> No, keep both</label>
+      </fieldset>}
+      {!undecided && <>
+        <p>Estimated before {amount(estimate.estimatedMinor)} · after {amount(changed.estimatedMinor)}</p>
+        <p>Estimated difference {amount(dateDelta)}</p>
+        <p>Estimated per day before {amount(estimate.rows.at(-1)?.dailyMinor ?? null)} · after {amount(changed.rows.at(-1)?.dailyMinor ?? null)}</p>
+      </>}
       <div className="money-actions">
         <Button disabled={busy} onClick={() => { setReview(false); setPending(undefined); setError(''); }}>Cancel</Button>
         {review ? <Button variant="primary" disabled={busy} onClick={() => void approve()}>{busy ? 'Saving…' : 'Approve terms'}</Button> :
-          <Button variant="primary" onClick={() => setReview(true)}>Review change</Button>}
+          <Button variant="primary" disabled={undecided} onClick={() => setReview(true)}>Review change</Button>}
       </div>
     </>}
+    {deposit && <div hidden={hidden || editing || !!pending}>
+      <DepositDates deposit={deposit} rule={last?.rule} principalMinor={input.days.at(-1)?.principalMinor ?? null}/>
+    </div>}
     {editing ? <div hidden={hidden || !!pending}>
       <RuleEditor previous={last?.rule} account={account} today={today} cancel={() => setEditing(false)}
         preview={(rule, text) => {
-          setPending(previewVersion(versions, account.id, rule, today)); setPassage(text); setReview(false); setError(''); setNotice('');
+          const beside = otherSources(versions, account.id, rule);
+          setPending(previewVersion(versions, account.id, rule, today, beside.length > 0)); setOthers(beside); setReplacing(null);
+          setPassage(text); setReview(false); setError(''); setNotice('');
         }}/>
     </div> : !hidden && !pending && <Button onClick={() => setEditing(true)}>{last ? 'Revise terms' : 'Add product terms'}</Button>}
   </div>;

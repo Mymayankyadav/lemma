@@ -2,7 +2,7 @@
 
 ### Contract and implementation
 
-With `actionBar` on, an explicit note or task prefix opens an editable local draft. The type switch keeps every line. Typing and Enter do not save. While the draft is open Search suppresses providers and Ask. The last edited draft is held in memory for the current owner generation. Closing and reopening the same request restores its edits. Search also lists every unsaved note and task under Unsaved, before anything is typed, with its files and a way to discard it. An account change drops the drafts. Reloading the app ends that in-memory recovery.
+With `actionBar` on, an explicit note or task prefix opens an editable local draft. The type switch keeps every line. Typing and Enter do not save. While the draft is open Search suppresses providers and Ask. Drafts are held in memory for the current owner generation. Closing and reopening the same request restores its edits. Search also lists every unsaved note and task under Unsaved, before anything is typed, with its files and a way to discard it. An account change drops the drafts. The first confirmation of the sign-in saved on this device does not. Before that confirmation a note or task can be written, and only its Save button waits, with the reason. Reloading the app ends that in-memory recovery.
 
 Only `fileIntake` enables attachments. The shared capture adapter converts the selected references to Quick Capture files after the named save. The same file and capture identifiers survive a failed attempt. The original text and attachments remain in the sheet through a successful Undo. A task with a due date or unsupported attachment opens the existing editor with the text intact. Files remain in the bar until the owner explicitly chooses a compatible destination.
 
@@ -30,7 +30,15 @@ An unfinished note or task stays editable when the five-minute action expires. A
 An unsaved note could be reached again only by typing its first words
 exactly. A second draft replaced the first. Drafts are now kept in a list
 for the current owner session, in memory only, and an empty Search offers
-them. A selection of files that was not used comes back with them.
+them.
+
+Each draft keeps its own files. They return only when that draft is opened
+from Unsaved, and another note, task or search starts without files. Text
+typed only in the search field is kept when Search closes, and so are files
+attached beside an ordinary search. Discard releases the files.
+
+A receipt belongs to the Search visit that saved it. Closing that visit ends
+it like Done, so the next note starts empty.
 
 After a failed Undo the note is read by its ID. If it is gone, the draft is
 editable again. If it is still there, the message is “Could not undo. Try

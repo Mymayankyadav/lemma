@@ -71,3 +71,15 @@ the sheet stays usable.
 `tests/e2e/money-files/new-path.spec.ts` cover this. The unit cases and the
 three browser cases fail without the change. The spec passed locally in
 Chromium with one worker, all eight cases.
+
+### Sources before and after Review
+
+The form and Review show the same draft. Back from Review returns to the form
+with its files, name and subject. Add takes more files at any time before the
+path exists, Remove takes one out, and the number of files has no limit of
+its own. A source keeps its row and its order when others come or go. Once
+the path exists, Back leads to Study.
+
+Files that Search handed over leave its selection when the path has them.
+Refused and failed files stay there. A selection in Search still holds five
+files at a time.

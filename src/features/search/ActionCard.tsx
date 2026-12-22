@@ -4,11 +4,11 @@ import {isFlagOn} from '../../flags';
 import {getMode} from '../../data/mode';
 import {authOwner} from '../../data/authBoundary';
 import type {ProjectSummary} from '../../data/types';
-import {recentSession} from '../../ui/v7/recentScope';
+import {recentSession, recentSessionForMountedView} from '../../ui/v7/recentScope';
 import {Button} from '../../ui/v7/Controls';
 import {LinkedFocus} from './LinkedFocus';
 import {useActiveFocus} from '../../app/v7/focus';
-import {createActionRequest, unavailable, type ActionRequest, type LocalIntent, type Result} from './actionRegistry';
+import {actions, createActionRequest, unavailable, type ActionRequest, type LocalIntent, type Result} from './actionRegistry';
 import type {SearchScope} from './types';
 
 export type NavigateLocal = (to:string,title:string,subtitle?:string)=>void|Promise<void>;
@@ -25,7 +25,9 @@ export function useLocalAction({intent,session,paths:allPaths,scope,attachmentRe
   const [proposal,setProposal] = useState<(Proposal & {intent: LocalIntent})|null>(null);
   useEffect(()=>{
     const number = ++revision.current;
-    if (!intent || (getMode() !== 'demo' && !authOwner()) || session !== recentSession()) return;
+    // The restored owner can write a draft before the sign-in is confirmed. It reads nothing.
+    const drafting = intent?.kind === 'capture' && session !== recentSessionForMountedView();
+    if (!intent || (getMode() !== 'demo' && !authOwner() && !drafting) || session !== recentSession()) return;
     if (intent.kind !== 'capture' && !paths) return;
     let live = true;
     const current = () => ({session:recentSession(),revision:live ? revision.current : -1,scope});
@@ -99,9 +101,15 @@ export function ActionCard({proposal,navigate,refused}:{
     {result.authorizedChoices.map(choice=><Button key={choice.candidateRef} disabled={busy}
       onClick={()=>void choose(choice.candidateRef)}>{choice.title} · {choice.subtitle}</Button>)}
   </section>;
-  if (result.kind === 'Unavailable') return <div className="bar-action-card" role="status">
-    <p>{result.message}</p>{result.reasonCode==='offline'&&<Button onClick={()=>navigate('/focus','Timer only')}>Timer only</Button>}
-  </div>;
+  if (result.kind === 'Unavailable') {
+    const refusedRef = request.refused(result);
+    return <div className="bar-action-card" role="status">
+      <p>{result.message}</p>{result.reasonCode==='offline'&&<Button onClick={()=>navigate('/focus','Timer only')}>Timer only</Button>}
+      {refusedRef&&result.safeAlternatives.length>0&&<div className="bar-action-buttons">
+        {result.safeAlternatives.map(id=><Button key={id} disabled={busy} onClick={()=>void open(refusedRef,id==='openPath')}>{actions[id].label}</Button>)}
+      </div>}
+    </div>;
+  }
   if (result.kind !== 'Navigate' && result.kind !== 'Preview') return null;
   const ref = result.kind === 'Navigate' ? result.candidateRef : result.orderedActions[0].candidateRef;
   const target = request.target(ref);

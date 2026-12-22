@@ -178,6 +178,135 @@ try {
   await grant(lesson.file)
   equal(await reads(lesson.version),true)
 
+  // A file input ends with its run.
+  await admin()
+  await q("insert into lemma_life.workflow_plans(task_id,plan_id,revision,body) select id,'Study',2,$2 from lemma_life.drive_tasks where ref=$1",
+    [task,JSON.stringify({...plan,revision:2,budgets:{deadline_ms:60000,steps:4}})])
+  const single = async (allow = true, draft = randomUUID(), version = lesson.version) => {
+    const id = randomUUID()
+    await signedIn(owner)
+    await call('workflow_input_bind',[task,id,draft,JSON.stringify({...map,revision:2}),allow,version,null])
+    return {id,draft}
+  }
+  const begin = async (input, slot = randomUUID()) => {
+    await signedIn(owner)
+    const id = await call('workflow_start',[task,'Study',2,slot,'now',member,'binding-id',later(),'input-reference',false])
+    equal(await access(input.id,'launch',id),'Ready')
+    equal(await reads(lesson.version),true)
+    return id
+  }
+  const finish = async (id, state) => {
+    const lease = await service('workflow_claim',[owner,task,client,id,'binding-id',0])
+    await service('workflow_advance',[owner,task,client,JSON.stringify({protocol_version:3,run_id:id,binding_id:'binding-id',
+      revision:2,epoch:lease.epoch,expected_version:lease.version,lease_id:lease.lease_id,event_id:randomUUID(),
+      checkpoint:{...lease.checkpoint,state},requests:[],receipts:[]})])
+  }
+  const overdue = field => async id => {
+    await admin()
+    await q('update lemma_life.workflow_runs set '+field+"=clock_timestamp()-interval '1 second' where run_id=$1",[id])
+  }
+  const stop = async id => {
+    await signedIn(owner)
+    await call('workflow_stop',[task,id])
+  }
+  const ends = {done:id => finish(id,'done'), failed:id => finish(id,'failed'), expired:id => finish(id,'expired'),
+    stopped:stop, deadline:overdue('deadline'), 'run grant':overdue('grant_expires')}
+  for (const [name,end] of Object.entries(ends)) await isolated(async () => {
+    const input = await single(), id = await begin(input)
+    await end(id)
+    equal(await reads(lesson.version),false,name)
+    equal(await access(input.id,'read',id),'Expired — choose again',name)
+    equal(await reads(notes.version),true,name)
+    equal(await reads(lesson.version,helper),true,name)
+    await grant(lesson.file)
+    equal(await reads(lesson.version),true,name)
+    equal(await open(),[],name)
+    // The next run has its own input.
+    const next = await single(), following = await begin(next)
+    await stop(following)
+    equal(await reads(lesson.version),false,name)
+  })
+
+  // A paused run keeps its input, listed with Revoke.
+  await isolated(async () => {
+    const input = await single(), id = await begin(input)
+    await signedIn(owner)
+    equal(await call('workflow_set_paused',[task,id,0,0,true]),true)
+    equal(await reads(lesson.version),true)
+    equal((await open()).map(row => row.id),[input.id])
+    equal(await access(input.id,'revoke'),'Expired — choose again')
+    equal(await reads(lesson.version),false)
+  })
+
+  // Another choice replaces the input.
+  for (const allow of [true,false]) await isolated(async () => {
+    const input = await single()
+    await single(allow,input.draft,notes.version)
+    equal(await access(input.id),'Replaced — review again')
+    equal(await reads(lesson.version),false)
+    equal(await reads(notes.version),allow)
+    equal((await open()).map(row => row.name),['Notes.pdf'])
+    await grant(lesson.file)
+    equal(await reads(lesson.version),true)
+  })
+  await isolated(async () => {
+    const input = await single()
+    await single(false,input.draft)
+    equal(await reads(lesson.version),false)
+    await single(true,input.draft,notes.version)
+    equal(await reads(lesson.version),false)
+    equal(await reads(notes.version),true)
+    await grant(lesson.file)
+    equal(await reads(lesson.version),true)
+  })
+  await isolated(async () => {
+    const input = await single(), id = await begin(input)
+    await single(false,input.draft,notes.version)
+    equal(await access(input.id,'read',id),'Replaced — review again')
+    equal(await reads(lesson.version),false)
+  })
+  // The same choice again with the tick needs no second Drive grant.
+  await isolated(async () => {
+    const input = await single()
+    await single(true,input.draft)
+    equal(await reads(lesson.version),true)
+    await single(false,input.draft)
+    equal(await reads(lesson.version),false)
+    const allowed = await single(true,input.draft)
+    equal(await reads(lesson.version),true)
+    await stop(await begin(allowed))
+    equal(await reads(lesson.version),false)
+  })
+
+  // A newer version replaces the file.
+  await isolated(async () => {
+    const input = await single(), id = await begin(input)
+    await service('drive_task_grant',[owner,task,member,0,'file',lesson.file,'offer',later()])
+    const next = await service('drive_file_offer',[owner,task,client,'Lesson.pdf','b'.repeat(64),101,'application/pdf','derived',lesson.file])
+    await store(next.path)
+    await admit(next.version)
+    equal(await access(input.id,'read',id),'Replaced — review again')
+    equal(await reads(lesson.version),false)
+    equal(await reads(next.version),false)
+    await grant(lesson.file)
+    equal(await reads(next.version),true)
+  })
+
+  // Two inputs for one file.
+  await isolated(async () => {
+    const one = await single(), two = await single()
+    const first = await begin(one), next = await begin(two)
+    await finish(first,'done')
+    equal(await reads(lesson.version),true)
+    equal((await open()).map(row => row.id),[two.id])
+    await single(false,one.draft,notes.version)
+    equal(await reads(lesson.version),true)
+    await stop(next)
+    equal(await reads(lesson.version),false)
+    await grant(lesson.file)
+    equal(await reads(lesson.version),true)
+  })
+
   // Listing and Revoke remain while the features are off.
   const last = await bind(lesson.version,false)
   await admin()
