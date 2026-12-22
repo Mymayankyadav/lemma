@@ -1,8 +1,8 @@
-import type { MoneySnapshot } from '../../../data/money/contract';
+import type { MoneySnapshot, Obligation } from '../../../data/money/contract';
 import type { WidgetId } from '../../../data/money/workspace';
 import { localWallParts } from '../../time-log/local-time';
 import { moneyClock, moneyDate, moneyText, moneyViewDate } from '../format';
-import { investments, spending, weeklyCash } from '../../../data/money/workspace-projections';
+import { investments, snapshotRows, spending, weeklyCash } from '../../../data/money/workspace-projections';
 
 export const inventoryLabel = 'Inventory';
 export const names: Record<WidgetId, string> = {
@@ -27,7 +27,8 @@ export interface Card {
   missing?: boolean;
 }
 
-export function widgetCard(snapshot: MoneySnapshot, id: WidgetId, hidden: boolean, knownCash?: ReturnType<typeof weeklyCash>, invest = true): Card {
+export function widgetCard(snapshot: MoneySnapshot, id: WidgetId, hidden: boolean, knownCash?: ReturnType<typeof weeklyCash>, invest = true,
+  commitments?: readonly Obligation[]): Card {
   const today = moneyViewDate(snapshot);
   const accounts = snapshot.accounts.filter(a => !a.archived);
   const to = ['available', 'investments'].includes(id) ? '/money?view=' + id : routes[id];
@@ -70,7 +71,9 @@ export function widgetCard(snapshot: MoneySnapshot, id: WidgetId, hidden: boolea
     case 'accounts':
       return make(String(accounts.length) + (accounts.length === 1 ? ' account' : ' accounts'), 'Balances', firstDate(accounts.map(a => a.asOf)));
     case 'bills': {
-      const bills = snapshot.obligations.filter(b => b.kind !== 'income' && b.status === 'scheduled');
+      // A full snapshot page can leave out bills. Count the complete list, without inferred dates.
+      const listed = commitments ?? (snapshot.mode === 'demo' || snapshot.obligations.length < snapshotRows ? snapshot.obligations : []);
+      const bills = listed.filter(b => b.version > 0 && b.kind !== 'income' && b.status === 'scheduled');
       return make(bills.length ? String(bills.length) + ' scheduled' : undefined, 'Bills and commitments', snapshot.asOf);
     }
   }

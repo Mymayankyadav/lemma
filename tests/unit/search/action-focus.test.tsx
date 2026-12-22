@@ -4,6 +4,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {createDemoStudyApi} from '../../../src/data/study/demo';
 import {getStudyApi,setStudyApiForTests} from '../../../src/data/study';
 import {getPresetApi,setPresetApiForTests} from '../../../src/data/presets';
+import {LemmaError} from '../../../src/data/api';
 import type {ProjectDetail,ProjectSummary} from '../../../src/data/types';
 import {createActionRequest,matchAction} from '../../../src/features/search/actionRegistry';
 import {startTimer} from '../../../src/features/search/commands/startTimer';
@@ -20,8 +21,8 @@ const options={session:'demo',scope:'all',revision:1} as const;
 let root:Root,host:HTMLElement;
 const navigate=vi.fn(),read=vi.fn();
 const timer=(minutes=25)=>startTimer({invocationId:'one',minutes,intent:'Analysis',assertCurrent:()=>{}});
-async function show(raw='start 25 min timer and let’s study topology') {
-  const request=createActionRequest(matchAction(raw,options)!,{...options,current:()=>options},{paths:[path],read});
+async function show(raw='start 25 min timer and let’s study topology',paths=[path]) {
+  const request=createActionRequest(matchAction(raw,options)!,{...options,current:()=>options},{paths,read});
   const result=await request.resolve();
   if(!result)throw Error('No result');
   await act(async()=>root.render(<ActionCard proposal={{request,result}} navigate={navigate}/>));
@@ -62,6 +63,23 @@ it('opens without a timer and refuses a changed checkpoint before starting',asyn
   read.mockResolvedValue({...detail,checkpoints:[{...checkpoint,id:'replacement'}]});
   await press('Start & open');
   expect(host.textContent).toContain('That path was renamed or removed');
+  expect(await getStudyApi().activeStudyEntry()).toBeNull();
+});
+it('starts a timer without a subject on a path that has none',async()=>{
+  // As a live account returns them: 'unassigned' in the list, an empty id in the detail.
+  read.mockResolvedValue({...detail,project:{...detail.project,subjectId:''}});
+  const start=vi.spyOn(getStudyApi(),'startStudyEntry');
+  await show(undefined,[{...path,subject:{id:'unassigned',name:'Unassigned'}} as ProjectSummary]);
+  await press('Start & open');
+  expect(start.mock.calls[0][0]).toMatchObject({projectId:'p',subjectId:null,checkpointId:'c'});
+  expect(await getStudyApi().activeStudyEntry()).toMatchObject({subjectId:null,status:'running'});
+});
+it('says that a connection is missing, not that the path is gone, when a read fails before the start',async()=>{
+  await show();
+  read.mockRejectedValue(new LemmaError('server','busy'));
+  await press('Start & open');
+  expect(host.textContent).toContain('This needs a connection.');
+  expect(host.textContent).not.toContain('renamed or removed');
   expect(await getStudyApi().activeStudyEntry()).toBeNull();
 });
 it('keeps an existing timer and offers both independent destinations',async()=>{

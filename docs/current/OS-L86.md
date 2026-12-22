@@ -39,3 +39,22 @@ The index request is the existing `search_everything` call on Lemma's own databa
 Enter on ordinary text still submits the same text to the index and hides the cached path rows. Back restores that submission only for the same session, query, scope and selection.
 
 `tests/unit/search/action-bar.test.tsx` covers results while typing without Enter. A second case types partial and full queries, including an Ask phrase and a task draft. In that case the only request is the owner index with the typed text. Nothing calls the Ask link, workflow hosts, external suggestions, `fetch` or `sendBeacon`. The earlier cases now expect the index request while typing instead of none. They also use a cached path row to show whether a Back submission was restored. Without the engine change, the while-typing case and eight of the earlier cases fail.
+
+### Enter, ordinary words and the rows below a card
+
+Enter opens the selected row when that writes and sends nothing. That covers
+an internal page, an address, Reader, Settings and New research, and it
+copies a calculated answer. Without a selection it does the same for an
+address, a calculation, a Money question or a command, as Search does with
+the action bar off. Commands that write keep their own button. Web and Ask
+rows send the text to another service, so Enter on a selected one does
+nothing. A tap opens them, and Ctrl or Cmd and Enter still searches the web.
+
+A card no longer replaces the search. A path card, a cart request, a saved
+routine or a Money view shows at most three other results under
+Alternatives, with Ask last. Only the path on the card is left out of them.
+A card that cannot open anything leaves out none.
+
+`tests/unit/search/action-bar.test.tsx` covers an address, `12*7`,
+`balance`, `/research`, seven ordinary phrases and two paths with similar
+names. Those cases fail without the change.

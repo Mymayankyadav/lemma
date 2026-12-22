@@ -22,12 +22,14 @@ function problem(item: Item) {
   if (item.reason) return item.reason;
   if (item.size > byteLimit) return 'Too large (over 50 MB)';
   if (!Number.isSafeInteger(item.size) || item.size <= 0) return 'Could not read the file — pick again';
-  if (!study(item) && !money(item)) return 'Lemma cannot open this type';
 }
+/** Quick capture keeps any type as it is, so an unknown type stays readable for it. */
+export const unknownType = (item: Item) => !item.reason && !study(item) && !money(item) ? 'Lemma cannot open this type' : undefined;
 export function propose(items: readonly Item[], destination: Destination) {
   const acceptedRefs: string[] = [], rejected: {item: Item; reason: string}[] = [];
   for (const item of items) {
-    let reason = item.reason;
+    let reason = item.reason ?? (destination === 'capture' ? undefined :
+      unknownType(item) ?? (acceptedRefs.length >= fileLimit ? 'Choose up to five files' : undefined));
     if (!reason) switch (destination) {
       case 'newPath':
         if (!study(item)) reason = 'PDF, TeX or Markdown only';
@@ -83,7 +85,8 @@ export class Intake {
     this.resources.delete(ref);
     resource?.release?.(false);
   }
-  add(inputs: readonly Input[], replace?: string) {
+  /** Files added in Quick capture follow its own limit and type rules, not the share rules. */
+  add(inputs: readonly Input[], replace?: string, limit = fileLimit) {
     if (!inputs.length) return;
     if (!this.current()) {inputs.forEach(input=>input.release?.(false)); return;}
     const items = [...this.state.items];
@@ -93,7 +96,7 @@ export class Intake {
     else index = items.length;
     let limited = false;
     for (const input of inputs) {
-      if (items.length >= fileLimit) {limited = true;input.release?.(false);continue;}
+      if (items.length >= limit) {limited = true;input.release?.(false);continue;}
       const item = {ref:quickCaptureId(), displayName:quickCaptureName(input.displayName,input.declaredType),
         declaredType:input.declaredType, size:input.size, source:input.source, reason:input.reason};
       item.reason = problem(item);
@@ -101,7 +104,8 @@ export class Intake {
       else this.resources.set(item.ref, {read:input.read, release:input.release, localPhoto:input.localPhoto});
       items.splice(index++,0,item);
     }
-    this.publish(items, limited ? 'Only the first five files were kept.' : '');
+    this.publish(items, !limited ? '' : limit === fileLimit ? 'Only the first five files were kept.' :
+      'A quick capture keeps up to ' + limit + ' photos or files.');
   }
   reportDropped(count?: number) {
     if (this.current() && count !== undefined && Number.isSafeInteger(count) && count > 0) {
@@ -135,6 +139,12 @@ export class Intake {
     this.publish([]);
   }
   revoke() {this.active=false;this.clear();}
+  /** The Money lock engaged. Drop the files and their names, keep the draft and say what happened. */
+  lock() {
+    if (!this.state.items.length && !this.incoming.length) return;
+    this.clear();
+    this.publish([],'Files were cleared when Money locked. Pick again.');
+  }
   async resolve(destination: Destination, revision: number, refs: readonly string[]) {
     const proposal = propose(this.state.items,destination);
     if (!this.current() || revision !== this.state.revision || !refs.length ||
@@ -221,19 +231,21 @@ export function clearIntakes() {
   mounted.clear();
   active.forEach(item=>item.revoke());
 }
+function lockIntakes() {
+  const active = new Set(drafts.values());
+  if (waiting) active.add(waiting);
+  for (const {draft} of mounted) active.add(draft);
+  active.forEach(item=>item.lock());
+}
 onAccountChange(clearIntakes);
 if (typeof window !== 'undefined') {
-  window.addEventListener('lemma:locked',clearIntakes);
-  let hiddenAt: number | undefined;
+  // The Money lock sends this when a lock the owner set engages. Time away alone never drops a file.
+  window.addEventListener('lemma:locked',lockIntakes);
   document.addEventListener('visibilitychange',()=>{
     if (document.visibilityState === 'hidden' && (mounted.size || drafts.size)) {
-      hiddenAt = Date.now();
       document.documentElement.dataset.selectionHidden = '';
-    } else {
-      if (hiddenAt !== undefined && Date.now() - hiddenAt >= 120_000) clearIntakes();
-      hiddenAt = undefined;
-      delete document.documentElement.dataset.selectionHidden;
-    }
+    } else delete document.documentElement.dataset.selectionHidden;
   });
-  window.addEventListener('pagehide',clearIntakes);
+  // A page kept for Back comes back with its draft, so it keeps its files too.
+  window.addEventListener('pagehide',event=>{if (!event.persisted) clearIntakes();});
 }

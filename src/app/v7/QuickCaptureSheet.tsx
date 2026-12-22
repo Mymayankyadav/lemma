@@ -71,14 +71,15 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice,dra
   if(initialBody===undefined)void getQuickCaptureApi().retryCleanup().catch(()=>undefined);
  },[initialBody]);
  const baseReason=useMemo(()=>quickCaptureProblem(body,files),[body,files]);
- const reason=intakeEnabled&&selection.items.length ? proposal.rejected[0]?.reason??'' : baseReason;
+ // A refused file says so on its own chip and never holds back the text or the other files.
+ const reason=intakeEnabled&&proposal.acceptedRefs.length&&!body.trim() ? '' : baseReason;
  useEffect(()=>{if(intakeEnabled)setId(quickCaptureId());},[intakeEnabled,selection.revision]);
  function add(event:ChangeEvent<HTMLInputElement>){
   const chosen=[...(event.target.files??[])];
   event.target.value='';
   if(!chosen.length)return;
   setError('');setId(quickCaptureId());
-  if(intakeEnabled){draft.add(webInputs(chosen));return;}
+  if(intakeEnabled){draft.add(webInputs(chosen),undefined,QUICK_CAPTURE_FILE_LIMIT);return;}
   const made=chosen.map(file=>({id:quickCaptureId(),file,name:quickCaptureName(file.name,file.type),
    preview:file.type.startsWith('image/')&&typeof URL.createObjectURL==='function'?URL.createObjectURL(file):null}));
   setFiles(current=>{
@@ -108,7 +109,8 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice,dra
    // A caller-owned selection stays available in the parent for Undo.
    if(intakeEnabled&&!draftId)forgetIntake(draft);
    onSaved?.(made);
-   if(!onSaved)notify('Saved for sorting',{tone:'success',action:{label:'Undo',onClick:()=>api.discard(made.id).catch(problem=>
+   const left=intakeEnabled?proposal.rejected.length:0;
+   if(!onSaved)notify('Saved for sorting'+(left?' · '+left+(left===1?' file':' files')+' left out':''),{tone:'success',action:{label:'Undo',onClick:()=>api.discard(made.id).catch(problem=>
     notify(problem instanceof Error?problem.message:'Could not remove the quick capture.',{tone:'danger'}))}});
    // A saved draft is not unsaved work: clear it so closing does not ask to discard it.
    for(const item of snapshot.files)if(item.preview)URL.revokeObjectURL(item.preview);

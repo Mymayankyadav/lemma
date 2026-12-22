@@ -105,6 +105,23 @@ try {
   equal((await review('undo',{id:linked.id})).undone,true)
   equal((await review('undo',{id:entry.id})).undone,true)
   equal(await totals(),{today:16000,week:112000})
+  // Two payments of one amount on one day, each with its own bank reference.
+  const twin = (reference,n) => ({...payment,id:randomUUID(),valueMinor:25000,reference,sourceHash:n.repeat(64)})
+  const one = await review('save',await check(twin('512345678901','1')))
+  const two = await review('save',await check(twin('512345678902','2')))
+  equal([one.state,two.state],['created','created'])
+  equal(one.entryId===two.entryId,false)
+  equal(await totals(),{today:66000,week:162000})
+  // The same reference, a cropped one, none, or the same image still finds the saved payment.
+  for (const [again,entryId] of [[twin('512345678902','3'),two.entryId],[twin('5123-4567-8902','4'),two.entryId],
+    [twin('678902','5'),two.entryId],[twin(null,'6'),one.entryId],[twin('512345678903','2'),two.entryId]]) {
+    const found = await review('check',again)
+    equal([found.state,found.match.entryId],['linked',entryId],again.reference)
+  }
+  // An entry without a reference stays a possible match for a full one.
+  const plain = randomUUID()
+  await command('money_entries','create_manual',plain,{accountId:bank,valueOn:today,amountMinor:-31000})
+  equal((await review('check',{...twin('512345678904','7'),valueMinor:31000})).match.entryId,plain)
   await eraseOwner()
   equal(await value('select count(*)::int as result from lemma_money.image_reviews where user_id=$1',[owner]),0)
   console.log('PASS OS-L97',checks,'database checks')

@@ -37,10 +37,11 @@ export default function NewPathSheet(){
   const selected=intake&&fileReview('newPath');
   if(selected&&!transfer){
    clearReview(selected);
+   // The sheet holds the files now. Clearing the Search selection, as the Money lock does, must not stop it.
    setTransfer(pickedStudySources(selected.files,{
     back:()=>navigate(-1),
     open:project=>navigate('/p/'+encodeURIComponent(project.slug)+'?new=1')
-   },name,selected.current));
+   },name));
    return;
   }
   const consume=()=>{if(uploading.current||transfer)return;const shared=takeSharedSources();if(!shared.length)return;select(shared);if(!intake)setName(previous=>previous||shared[0].name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').slice(0,100));};

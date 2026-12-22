@@ -8,10 +8,10 @@ export const studyIntakeOn = () => isFlagOn('fileIntake');
 
 /** File picker and the existing one-shot share handoff enter the same
  * destination. Selection refs from intake can pass StudySelection directly. */
-export function pickedStudySources(files: readonly File[], actions: Pick<StudySelection, 'back' | 'open'>, name?: string, available = () => true) {
+export function pickedStudySources(files: readonly File[], actions: Pick<StudySelection, 'back' | 'open'>, name?: string) {
   const generation = authGeneration();
   const sameSession = bindShareSession();
-  const current = () => generation === authGeneration() && sameSession() && available();
+  const current = () => generation === authGeneration() && sameSession();
   return new PathTransfer({
     ...actions, current,
     sources: files.map(file => ({

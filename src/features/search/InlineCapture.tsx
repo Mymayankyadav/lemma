@@ -1,14 +1,15 @@
 import {lazy,Suspense,useEffect,useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
-import {Button} from '../../ui/v7/Controls';
+import {X} from 'lucide-react';
+import {Button,IconButton} from '../../ui/v7/Controls';
 import {getMode} from '../../data/mode';
 import {recentSession} from '../../ui/v7/recentScope';
-import {propose,type Intake} from '../../data/attachments/intake';
+import {propose,unknownType,type Intake} from '../../data/attachments/intake';
 import {QUICK_CAPTURE_TEXT_LIMIT} from '../../data/quick-captures/model';
 import LazyOverlay from '../../app/v7/LazyOverlay';
 import {ActionFrame} from './ActionCard';
 import type {ActionRequest,Result} from './actionRegistry';
-import {clearDraft,freshDraft,restoreDraft,retainDraft,sameRefs,saveDraft,undoDraft,type Draft,type Saved} from './captureDraft';
+import {clearDraft,freshDraft,restoreDraft,retainDraft,sameRefs,saveDraft,undoDraft,unsavedDrafts,type Draft,type Saved} from './captureDraft';
 
 const TaskEditor=lazy(()=>import('../tasks/v7/TaskSheetV7'));
 const noteSource={read:()=>import('../../app/v7/QuickCaptureSheet')};
@@ -23,17 +24,19 @@ export function InlineCapture({result,request,intake,session,query,busyChanged,f
   const [status,setStatus]=useState('');
   const [editor,setEditor]=useState(false);
   const [receipt,setReceipt]=useState<Saved|undefined>(draft.saved);
+  const [undoable,setUndoable]=useState(true);
   const lock=useRef(false),live=useRef(true);
   const client=useQueryClient();
   const {text,kind}=draft;
   const isTask=kind==='task',busy=!!status,expired=request.expiredCapture();
-  const excluded=intake&&propose(intake.get().items,'capture').rejected[0]?.reason;
+  const items=intake?.get().items??[];
+  const excluded=propose(items,'capture').rejected[0]?.reason??items.map(unknownType).find(Boolean);
   const needsEditor=isTask&&(refs.length>0||text.length>200||/\n|\bdue\s+(?:on\s+)?\S|\bby\s+\d{4}-\d\d-\d\d/i.test(text));
   const valid=(!!text.trim()||(!isTask&&!!refs.length))&&text.length<=QUICK_CAPTURE_TEXT_LIMIT;
   const current=()=>live.current&&session===recentSession();
   useEffect(()=>{live.current=true;return ()=>{live.current=false;busyChanged(false);};},[busyChanged]);
   function replace(value:Draft){
-    retainDraft(value);setDraft(value);setReceipt(undefined);setError('');
+    retainDraft(value);setDraft(value);setReceipt(undefined);setError('');setUndoable(true);
   }
   function edit(value:string,next=kind){
     if(lock.current)return;
@@ -60,15 +63,27 @@ export function InlineCapture({result,request,intake,session,query,busyChanged,f
     lock.current=true;busyChanged(true);setStatus('Undoing…');setError('');
     try{
       const removed=await undoDraft(draft,receipt);
+      draft.undoUnsure=false;
+      if(removed==='changed'){
+        if(current()){setUndoable(false);setError('This '+receipt.kind+' changed. Open it to review.');}
+        return;
+      }
+      // The text goes back even if Search closed before the reply.
+      const again=freshDraft(session,query,kind,text,refs);
+      retainDraft(again);
       if(!current())return;
-      if(removed==='changed'){setError('This '+receipt.kind+' changed. Open it to review.');return;}
-      invalidate();replace(freshDraft(session,query,kind,text,refs));
+      invalidate();replace(again);
       if(removed==='cleanup')setError('Note removed. File cleanup is pending.');
-    }catch{if(current())setError('Could not undo. Open it to review.');}
+    }catch{
+      // The item may be gone. Keep the text and let the owner check again.
+      draft.undoUnsure=true;retainDraft(draft);
+      if(current())setError('Could not undo. Try again.');
+    }
     finally{lock.current=false;if(current()){setStatus('');busyChanged(false);}}
   }
   function done(){
     if(!current())return;
+    if(draft.undoUnsure){finish();return;}
     // A task takes no files. A note owns only the selection used for this receipt.
     if(receipt?.kind==='note'&&intake?.current()){
       for(const item of intake.get().items)if(draft.refs.includes(item.ref))intake.remove(item.ref);
@@ -86,7 +101,7 @@ export function InlineCapture({result,request,intake,session,query,busyChanged,f
     <p className="bar-verbatim">{receipt.kind==='task'?receipt.item.title:receipt.item.body}</p>
     <p role="status">{status||error}</p>
     <div className="bar-action-buttons">
-      <Button disabled={busy||!!error} onClick={()=>void undo()}>Undo</Button>
+      <Button disabled={busy||!undoable} onClick={()=>void undo()}>Undo</Button>
       <Button disabled={busy} onClick={done}>Done</Button>
     </div>
   </ActionFrame>;
@@ -114,8 +129,26 @@ export function InlineCapture({result,request,intake,session,query,busyChanged,f
         <Button variant="primary" disabled={!valid||busy} onClick={()=>void save()}>{isTask?'Save task':'Save note'}</Button>}
     </div>
     {editor&&(isTask?<Suspense fallback={<p role="status">Opening task…</p>}>
-      <TaskEditor initialTitle={text} onDismiss={()=>setEditor(false)} onSaved={item=>savedElsewhere({kind:'task',item})}/>
+      <TaskEditor initialTitle={text.trim().replace(/\s*\n\s*/g,' ')} onDismiss={()=>setEditor(false)} onSaved={item=>savedElsewhere({kind:'task',item})}/>
     </Suspense>:<LazyOverlay title="Quick capture" source={noteSource} onClose={()=>setEditor(false)}
       bodyProps={{initialBody:text,draftId:intake?.draftId,onClose:()=>setEditor(false),onSaved:item=>savedElsewhere({kind:'note',item})}}/>)}
   </ActionFrame>;
+}
+
+const summary=(draft:Draft)=>draft.text.trim().split('\n')[0].slice(0,80)||draft.refs.length+(draft.refs.length===1?' file':' files');
+/** Text typed in the draft box is offered again after Search closes, until the owner saves or discards it. */
+export function UnsavedDrafts({session,resume}:{session:string;resume:(query:string)=>void}) {
+  const [,refresh]=useState(0);
+  const drafts=unsavedDrafts(session);
+  if(!drafts.length)return null;
+  return <section aria-label="Unsaved" className="bar-idle">
+    <h3 className="lemma-bar-group-name">Unsaved</h3>
+    {drafts.map(draft=>{
+      const label=(draft.kind==='task'?'Task':'Note')+' · '+summary(draft);
+      return <div key={draft.id} className="bar-action-buttons bar-unsaved">
+        <Button onClick={()=>resume(draft.query)}>{label}</Button>
+        <IconButton label={'Discard '+label} onClick={()=>{clearDraft(draft);refresh(value=>value+1);}}><X/></IconButton>
+      </div>;
+    })}
+  </section>;
 }

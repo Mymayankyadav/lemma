@@ -87,9 +87,18 @@ export class PathTransfer {
     return () => { this.listeners.delete(notify); };
   };
   private update(patch: Partial<Snapshot>) {
-    if (!this.selection.current()) return;
+    if (!this.selection.current()) return this.expire();
+    this.publish(patch);
+  }
+  private publish(patch: Partial<Snapshot>) {
     this.value = {...this.value, ...patch};
     this.listeners.forEach(notify => notify());
+  }
+  /** The selection ended while the sheet is open. Ask for the files again and release the sheet. */
+  private expire() {
+    const rows = this.value.rows.map((row): Row => row.state === 'added' || row.state === 'excluded' ? row
+      : {...row, state: 'excluded', message: 'Pick again'});
+    this.publish({rows, busy: false});
   }
   private row(index: number, state: Row['state'], message: string, digest?: string) {
     const current = this.value.rows[index];
@@ -166,7 +175,8 @@ export class PathTransfer {
 
   async submit(port: Port, retry?: number) {
     const {busy, name, path, rows} = this.value;
-    if (busy || pathNameError(name) || !this.selection.current()) return;
+    if (busy || pathNameError(name)) return;
+    if (!this.selection.current()) return this.expire();
     if (retry === undefined) {
       if (path) return;
       for (const [index, row] of rows.entries()) {

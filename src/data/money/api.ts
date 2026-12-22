@@ -70,6 +70,9 @@ export function normalizeMoneySnapshot(value: unknown): MoneySnapshot {
   const result = { ...base, asOf, watermark: String(row.watermark ?? asOf), settings: { ...base.settings, ...record(row.settings) } };
   for (const key of arrays) if (Array.isArray(row[key])) Object.assign(result, { [key]: row[key] });
   if (row.investTargets && typeof row.investTargets === 'object') Object.assign(result, { investTargets: row.investTargets });
+  const spent = record(row.spending), spentMinor = (value: unknown) => value == null ? null : minor(value);
+  if (typeof spent.on === 'string') result.spending = { on: spent.on, todayMinor: spentMinor(spent.todayMinor),
+    sevenDayMinor: spentMinor(spent.sevenDayMinor), monthMinor: spentMinor(spent.monthMinor) };
   result.executions = normalizeExecutions(row.executions);
   result.accounts = Array.isArray(row.accounts) ? row.accounts.map(value => accountRow(value, asOf)) : [];
   result.entries = Array.isArray(row.entries) ? row.entries.map(entryRow) : [];

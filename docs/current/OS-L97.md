@@ -14,7 +14,9 @@ The owner can save one successful expense. A pending or failed payment,
 refund or transfer can be kept as a note. A matching expense opens the
 existing entry. Linking the image is an explicit choice. References are
 masked, partial references never prove identity and the screenshot is
-absent from the review screen. Save uses the same intent on retry and
+absent from the review screen. Two payments of one amount on one day stay
+separate when each has its own full reference; a missing or cropped
+reference still asks the owner to review the same-day match. Save uses the same intent on retry and
 rechecks the owner, account and match under the Money command lock.
 
 ### Where the records go
@@ -41,7 +43,8 @@ rechecks the owner, account and match under the Money command lock.
 | ₹12,114 recorded and ₹12,050 reported | ₹64 lower than recorded. One To check item. Account projection and spending unchanged. |
 | Access and lifecycle | A second owner could not read, write or undo the review. Account deletion removed it. |
 
-PGlite passed 48 checks. Vitest passed 81 tests in eight files including
+PGlite passed 58 checks. `public.money_image_review` was replaced with the
+same signature in `20261224014200_os_l105_payment_match.sql`. Vitest passed 81 tests in eight files including
 the existing review, share, app lock and workspace suites. The browser
 tests for the two target widths, the flag rollback and enlarged text
 await CI. The mounted intake tests select Payment and Balance separately

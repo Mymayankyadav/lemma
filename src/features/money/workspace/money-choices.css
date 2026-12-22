@@ -9,6 +9,7 @@
 .mw-choices.v7-card { padding: var(--v7-space-4); }
 .mw-choices h3 { display: flex; align-items: center; gap: var(--v7-space-2); }
 .mw-choices :is(h2,h3,p) { margin: 0; }
+.mw-settings:not([hidden]) { display: contents; }
 .mw-choices :is(button,select,input) { min-inline-size: 0; max-inline-size: 100%; white-space: normal; }
 .mw-choices :is(.v7-button-label,pre) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mw-choices .v7-button { block-size: auto; min-block-size: var(--v7-field); }

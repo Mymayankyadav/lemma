@@ -4,6 +4,7 @@ import type {PlanPort, PlanRevision} from '../../contracts';
 import {fileInputStore, type FileOptions, type InputContext} from '../../data/workflows/fileInputs';
 import {fileAliases, fileIssue, type FileChoice, type InputBinding} from '../../workflows/fileInput';
 import {Button} from '../../ui/v7/Controls';
+import {revokeFailed} from './OpenInputs';
 
 type Choice = File | FileChoice;
 type Props = {context: InputContext; plan: PlanRevision; preview: boolean; invalidate: () => void};
@@ -116,7 +117,7 @@ export function FileInputs({context, plan, preview, invalidate}: Props) {
       invalidate();
       reset();
     } catch {
-      say('Could not confirm the change. Your selection is still here. Check access before trying again.');
+      say(revoke ? revokeFailed : 'Could not confirm the change. Your selection is still here. Check access before trying again.');
     } finally {
       writing.current = false;
       pending(false);

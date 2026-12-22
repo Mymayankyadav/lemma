@@ -212,3 +212,135 @@ it('keeps Quick Capture photo previews local and releases them with the selected
     host.remove();
   }
 });
+
+/** Leave the app and come back after a while, as Android and Chrome report it. */
+async function away(seconds:number) {
+  const {act}=await import('react');
+  const now=Date.now(),clock=vi.spyOn(Date,'now');
+  const show=(value:'hidden'|'visible')=>{
+    Object.defineProperty(document,'visibilityState',{value,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  try {
+    await act(async()=>show('hidden'));
+    clock.mockReturnValue(now+seconds*1000);
+    await act(async()=>show('visible'));
+  } finally {clock.mockRestore();Reflect.deleteProperty(document,'visibilityState');}
+}
+describe('OS-L94 Quick capture with file intake on',()=>{
+  const mounted:(()=>Promise<void>)[]=[];
+  afterEach(async()=>{for(const close of mounted.splice(0))await close();});
+  async function open(url:string,mode:'demo'|'live'='demo') {
+    const {act,createElement}=await import('react');
+    const {createRoot}=await import('react-dom/client');
+    const {QueryClient,QueryClientProvider}=await import('@tanstack/react-query');
+    const {default:LazyOverlay}=await import('../../../src/app/v7/LazyOverlay');
+    const {default:QuickCaptureSheet}=await import('../../../src/app/v7/QuickCaptureSheet');
+    const {createDemoQuickCaptureApi}=await import('../../../src/data/quick-captures/demo');
+    const {setQuickCaptureApiForTests}=await import('../../../src/data/quick-captures');
+    const {publishAuth}=await import('../../../src/data/authBoundary');
+    Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+    history.replaceState({},'',url);sessionStorage.clear();publishAuth({id:'capture-owner'});
+    const api={...createDemoQuickCaptureApi(),mode};
+    setQuickCaptureApiForTests(api);
+    const save=vi.spyOn(api,'save'),onClose=vi.fn();
+    const host=document.createElement('div');document.body.append(host);
+    const root=createRoot(host),client=new QueryClient();
+    const source={read:async()=>({default:QuickCaptureSheet}),peek:()=>({default:QuickCaptureSheet})},bodyProps={onClose};
+    await act(async()=>root.render(createElement(QueryClientProvider,{client},
+      createElement(LazyOverlay<{onClose:()=>void}>,{title:'Quick capture',source,bodyProps,onClose}))));
+    mounted.push(async()=>{
+      await act(async()=>root.unmount());host.remove();client.clear();setQuickCaptureApiForTests(null);
+      localStorage.clear();sessionStorage.clear();history.replaceState({},'','/');publishAuth(null);
+    });
+    const text=()=>document.body.textContent??'';
+    const button=(label:string)=>[...document.querySelectorAll('button')].find(b=>b.textContent===label||b.getAttribute('aria-label')===label)!;
+    return {save,onClose,text,button,
+      async type(value:string) {
+        const field=document.querySelector<HTMLTextAreaElement>('textarea')!;
+        await act(async()=>{
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(field,value);
+          field.dispatchEvent(new Event('input',{bubbles:true}));
+        });
+      },
+      body:()=>document.querySelector<HTMLTextAreaElement>('textarea')!.value,
+      async pick(label:string,files:File[]) {
+        const input=document.querySelector<HTMLInputElement>('input[aria-label="'+label+'"]')!;
+        Object.defineProperty(input,'files',{value:files,configurable:true});
+        await act(async()=>{input.dispatchEvent(new Event('change',{bubbles:true}));});
+      },
+      async tap(label:string) {await act(async()=>button(label).click());},
+    };
+  }
+  const demo='/?demo=1&flags=fileIntake,money';
+
+  it('keeps the photo and the text after two minutes in another app when no lock is set',async()=>{
+    const sheet=await open(demo);
+    await sheet.type('board');
+    await sheet.pick('Choose photos',[new File(['photo'],'board.png',{type:'image/png'})]);
+    await away(130);
+    expect(sheet.text()).toContain('board.png');
+    await sheet.tap('Save');
+    expect(sheet.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({body:'board',
+      files:[expect.objectContaining({name:'board.png'})]}));
+  });
+  it('drops the files with a reason when the Money lock the owner set engages, and keeps the text',async()=>{
+    const {setMoneyWebPin}=await import('../../../src/features/money/appLock');
+    const sheet=await open('/?demo=0&flags=fileIntake,money','live');
+    expect(await setMoneyWebPin('482916')).toBe(true);
+    await sheet.type('board');
+    await sheet.pick('Choose photos',[new File(['photo'],'board.png',{type:'image/png'})]);
+    await away(60);
+    expect(sheet.text()).toContain('board.png');
+    await away(130);
+    expect(sheet.text()).not.toContain('board.png');
+    expect(sheet.text()).toContain('Pick again');
+    expect(sheet.body()).toBe('board');
+    await sheet.pick('Choose photos',[new File(['photo'],'second.png',{type:'image/png'})]);
+    expect(sheet.text()).not.toContain('Pick again');
+    expect(sheet.text()).toContain('second.png');
+  });
+  it('saves every kind of file the regular Quick capture picker takes, up to ten',async()=>{
+    const sheet=await open(demo);
+    const names=['letter.docx','notes.txt','photo.heic','memo.m4a','data.zip'];
+    const types=['application/vnd.openxmlformats-officedocument.wordprocessingml.document','text/plain','image/heic','audio/mp4','application/zip'];
+    await sheet.pick('Choose files',names.map((name,index)=>new File(['bytes'],name,{type:types[index]})));
+    await sheet.pick('Choose photos',['a.png','b.png','c.png'].map(name=>new File(['photo'],name,{type:'image/png'})));
+    expect(sheet.text()).not.toContain('Lemma cannot open this type');
+    expect(sheet.button('Save').disabled).toBe(false);
+    await sheet.tap('Save');
+    expect(sheet.save.mock.calls[0][0].files.map(file=>file.name)).toEqual([...names,'a.png','b.png','c.png']);
+    expect(sheet.onClose).toHaveBeenCalledOnce();
+  });
+  it('marks one refused file on its own chip and still saves the text and the other files',async()=>{
+    const sheet=await open(demo);
+    const large=new File(['x'],'video.mov',{type:'video/quicktime'});
+    Object.defineProperty(large,'size',{value:26*1024*1024});
+    await sheet.type('keep this');
+    await sheet.pick('Choose files',[large,new File(['bytes'],'notes.txt',{type:'text/plain'})]);
+    const chip=[...document.querySelectorAll('.attachment-chips li')].find(row=>row.textContent?.includes('video.mov'))!;
+    expect(chip.textContent).toContain('Quick capture accepts up to 25 MB per file');
+    await sheet.tap('Save');
+    expect(sheet.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({body:'keep this',
+      files:[expect.objectContaining({name:'notes.txt'})]}));
+    const {clearToasts}=await import('../../../src/ui/Toast');
+    expect(sheet.onClose).toHaveBeenCalledOnce();
+    clearToasts();
+  });
+  it('keeps the share rules for the other destinations',()=>{
+    const draft=new Intake();
+    draft.add(webInputs([unknown,...Array.from({length:7},(_,index)=>new File(['data'],index+'.pdf',{type:'application/pdf'}))]),undefined,10);
+    const {acceptedRefs,rejected}=propose(draft.get().items,'newPath');
+    expect(acceptedRefs).toHaveLength(5);
+    expect(rejected.map(entry=>entry.reason)).toEqual(['Lemma cannot open this type','Choose up to five files','Choose up to five files']);
+    expect(propose(draft.get().items,'capture').acceptedRefs).toHaveLength(8);
+  });
+  it('keeps the selection in a page the browser holds for Back and drops it when the page ends',()=>{
+    const draft=getIntake();
+    rememberIntake(draft);draft.add(webInputs([pdf]));
+    window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    expect(draft.get().items).toHaveLength(1);
+    window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:false}));
+    expect(draft.get().items).toHaveLength(0);
+  });
+});

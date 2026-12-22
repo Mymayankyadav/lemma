@@ -15,6 +15,8 @@ export interface QuickCaptureApi{
  save(input:{id:string;body:string;files:readonly QuickCaptureDraftFile[]}):Promise<QuickCapture>;
  /** The newest captures still waiting to be sorted. */
  listOpen(limit?:number):Promise<{items:QuickCapture[];total:number}>;
+ /** One capture in any state, or null once it is gone. */
+ read?(id:string):Promise<QuickCapture|null>;
  /** Remove a capture and its files. Rejects if a file could not be removed yet; it stays pending for retryCleanup. */
  discard(id:string):Promise<void>;
  /** Conditional Undo is separate from the explicit discard action. Missing support fails closed. */

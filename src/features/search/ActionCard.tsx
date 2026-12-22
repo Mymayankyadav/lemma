@@ -17,7 +17,9 @@ type Read = {
   intent:LocalIntent|null; session:string; paths:readonly ProjectSummary[]|undefined;
   scope:SearchScope; attachmentRefs:readonly string[];
 };
-export function useLocalAction({intent,session,paths,scope,attachmentRefs}:Read) {
+export function useLocalAction({intent,session,paths:allPaths,scope,attachmentRefs}:Read) {
+  // A draft names no path, so a refreshed path list never replaces its request.
+  const paths = intent?.kind === 'capture' ? undefined : allPaths;
   const revision = useRef(0);
   const [review,setReview] = useState(0);
   const [proposal,setProposal] = useState<(Proposal & {intent: LocalIntent})|null>(null);
@@ -36,6 +38,8 @@ export function useLocalAction({intent,session,paths,scope,attachmentRefs}:Read)
         paths:paths??[],read:slug=>getApi().getProject(slug),defaultMinutes:defaults,attachmentRefs,
       });
       const result = await request.resolve();
+      // A name typed as ordinary text needs no refusal. Its results stay below.
+      if (intent.kind === 'find' && !intent.explicit && result?.kind === 'Unavailable') return;
       if (result && request.current()) setProposal({request,result,intent});
     }
     void read();
@@ -45,7 +49,8 @@ export function useLocalAction({intent,session,paths,scope,attachmentRefs}:Read)
   const reviewCapture = () => {
     if (proposal.request.expiredCapture()) setReview(value=>value+1);
   };
-  return proposal.request.current() || proposal.request.expiredCapture() ? {...proposal,reviewCapture} : null;
+  // While a changed attachment list is checked, the draft and any open editor stay. The old request cannot save.
+  return intent.kind === 'capture' || proposal.request.current() ? {...proposal,reviewCapture} : null;
 }
 
 export function ActionFrame({kind,title,subtitle,host,children}:{
@@ -60,8 +65,8 @@ export function ActionFrame({kind,title,subtitle,host,children}:{
 }
 
 /** The card, including all effectful buttons, stays outside the Search listbox. */
-export function ActionCard({proposal,navigate}:{
-  proposal:Proposal; navigate:NavigateLocal;
+export function ActionCard({proposal,navigate,refused}:{
+  proposal:Proposal; navigate:NavigateLocal; refused?:()=>void;
 }) {
   const {request} = proposal;
   const [result,setResult] = useState(proposal.result);
@@ -80,7 +85,12 @@ export function ActionCard({proposal,navigate}:{
     lock.current=true;setBusy(true);
     try {
       const fresh = await request.activate(path?'openPath':'openCheckpoint',ref);
-      if (!fresh) {setResult(unavailable('stale_target'));return;}
+      if (!fresh) {
+        const reason = await request.resolve(ref);
+        setResult(reason??unavailable('stale_target'));
+        if (reason?.kind === 'Unavailable') refused?.();
+        return;
+      }
       navigate(fresh.to,path?fresh.target.title:fresh.target.checkpoint!.title,fresh.target.title);
     } finally {lock.current=false;setBusy(false);}
   }

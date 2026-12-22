@@ -54,7 +54,7 @@ export function MoneyWidgetChoices(props:Props){
   const enabled=useSyncExternalStore(subscribeSurfaceBeta,proposalEnabled,()=>false)
   const generation=useSyncExternalStore(onAccountChange,authGeneration,authGeneration)
   if(!enabled)return null
-  return <Choices key={generation+'-'+String(props.masked)} {...props}/>
+  return <Choices key={generation} {...props}/>
 }
 function Choices({entry,initialQuery='',snapshot,masked,edit,previousSelection,done}:Props){
   const [text,change]=useState(initialQuery)
@@ -76,6 +76,12 @@ function Choices({entry,initialQuery='',snapshot,masked,edit,previousSelection,d
   useEffect(()=>()=>{
     life.current?.abort()
   },[])
+  // Hiding amounts stops a save in progress. The typed request and settings stay.
+  useEffect(()=>{
+    if(!masked||!pending.current)return
+    life.current?.abort()
+    wait(false)
+  },[masked])
   async function add(item:Choice,settings:Setting,itemId:string,accountId:string){
     if(pending.current||masked)return
     const owner=viewOwner()
@@ -109,8 +115,10 @@ function Choices({entry,initialQuery='',snapshot,masked,edit,previousSelection,d
   </section>
   if(selected)return <section aria-label="Edit widget" className="mw-choices v7-card">
     <Preview item={selected} checked={checked?.choice===selected?checked:undefined} masked={masked}/>
-    {masked?<p>Show amounts before changing this view.</p>:
-      <Settings item={selected} previous={edit} selection={previousSelection} snapshot={snapshot} save={add} busy={busy}/>}
+    {masked&&<p>Show amounts before changing this view.</p>}
+    <div className="mw-settings" hidden={masked}>
+      <Settings item={selected} previous={edit} selection={previousSelection} snapshot={snapshot} save={add} busy={busy}/>
+    </div>
     {status}
     <Button disabled={busy} onClick={()=>edit?done?.():pick(undefined)}>{edit?'Cancel':'Compare views'}</Button>
   </section>

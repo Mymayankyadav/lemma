@@ -23,10 +23,12 @@ import {runSearchCommand} from './commands';
 import {browserSearchProviders,hasBrowserSearch,hasBrowserSuggestions,hasBrowserSearchSettings,openBrowserSearchSettings} from './browserProviders';
 import type {SearchAction,SearchGroupName,SearchOptions,SearchRow,SearchScope} from './types';
 import {actionBarEnabled,matchAction} from './actionRegistry';
-import {routineQuery} from './routineQuery';
+import {namesRoutine,routineQuery} from './routineQuery';
 import {ActionWidget,MoneyViewResult,widgetTopic} from './ActionWidget';
-import {proposalEnabled,viewQuery} from '../../data/widgets/moneyChoices';
-import {InlineCapture} from './InlineCapture';
+import {privateViewQuery,proposalEnabled,viewQuery} from '../../data/widgets/moneyChoices';
+import {InlineCapture,UnsavedDrafts} from './InlineCapture';
+import {keepSelection,selectionFor} from './captureDraft';
+import {shareWaiting} from '../../data/attachments/intake';
 import {ActionCard,ActionFrame,Examples,Now,useLocalAction} from './ActionCard';
 import {NoResults} from '../../ui/v8/UniversalBarSlot';
 import {useOnline} from '../../ui/v7/savedCopy';
@@ -45,6 +47,13 @@ const positions = new WeakMap<SearchSnapshot,{start:number;end:number;scroll:num
 const scopeNames:Record<SearchScope,string>={all:'All',study:'Study',life:'Life',web:'Web',lemma:'Lemma',money:'Money',browser:'Browser',tabs:'Tabs',ask:'Ask'};
 const groupIcons={ 'Go to':Globe,Commands:Command,Answers:Calculator,Money:Wallet,Lemma:BookOpen,'Saved links':BookOpen,
  Browser:Globe,Web:Search,Ask:MessageCircle,Recents:History,Pinned:Pin };
+// Commands that only open a screen are rows. Every other command writes and keeps its own button.
+const openingCommands:readonly string[]=['read','settings','research'];
+/** Effect class none: open a place or an address, or copy an answer. Web and Ask rows send the text away. */
+function opensOnEnter({action}:SearchRow){
+ if(action.type==='command')return !!action.preview.execute&&openingCommands.includes(action.preview.id);
+ return action.type==='navigate'||action.type==='browser'||action.type==='copy';
+}
 const privateQueryKey=(query:string)=>query.trim().toLowerCase();
 type BrowserAction=Extract<SearchAction,{type:'browser'|'web'}>;
 const isBrowserAction=(action:SearchAction):action is BrowserAction=>action.type==='browser'||action.type==='web';
@@ -70,7 +79,8 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
     prior.selected===initial.activeId&&!initial.universal?.privateMoney);
  });
  const intakeEnabled=enhanced&&isFlagOn('fileIntake');
- const {draft:fileDraft,state:selection}=useIntake(intakeEnabled,draftFor(initial));
+ const {draft:fileDraft,state:selection}=useIntake(intakeEnabled,draftFor(initial)??(enhanced&&!shareWaiting()?selectionFor(session):undefined));
+ useEffect(()=>()=>{if(intakeEnabled)keepSelection(session,fileDraft);},[intakeEnabled,session,fileDraft]);
  const attachmentRefs=useMemo(()=>intakeEnabled?selection.items.map(item=>item.ref):[],[selection.items,intakeEnabled]);
  const [query,setQuery]=useState(initial?.query??'');
  const queryRevision=useRef(1);
@@ -102,14 +112,18 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  const options=useMemo<SearchOptions>(()=>({scope,session,
   money:{enabled:moneyEnabled,locked,snapshot:moneyEnabled?money.data:undefined,hidden,invest,supplies,chat},
   providers:enhanced?browserSearchProviders.filter(p=>p.localOnly):browserSearchProviders,
-  onDevicePaths:devicePaths,webFirst:browser||suggestions,deferExternal:waitingForMoney,privateMoneyHint:viewRequest||privateQueries.current.has(privateQueryKey(query)),
+  onDevicePaths:devicePaths,webFirst:browser||suggestions,deferExternal:waitingForMoney,privateMoneyHint:viewRequest&&privateViewQuery(query,scope)||privateQueries.current.has(privateQueryKey(query)),
  }),[scope,session,moneyEnabled,locked,money.data,hidden,invest,supplies,chat,browser,suggestions,waitingForMoney,query,enhanced,devicePaths,viewRequest]);
  const intent=useMemo(()=>resolveSearchIntent(query,options),[query,options]);
- const localIntent=useMemo(()=>enhanced?matchAction(query,options):null,[enhanced,query,options]);
+ // A refreshed Money snapshot rebuilds the options. The same request must keep its card and any open editor.
+ const matched=useMemo(()=>enhanced?matchAction(query,options):null,[enhanced,query,options]);
+ const matchedKey=JSON.stringify(matched);
+ const localIntent=useMemo(()=>matched,[matchedKey]);
  const routine=useMemo(()=>enhanced?routineQuery(intent.query,intent.scope,intent.privateMoney):null,
   [enhanced,intent.query,intent.scope,intent.privateMoney]);
  const resultTopic=enhanced?widgetTopic(intent.query,intent.scope,intent.privateMoney):null;
  const resultKey=useMemo(()=>crypto.randomUUID(),[query,scope,session]);
+ const [routineFound,setRoutineFound]=useState(''),[refused,setRefused]=useState('');
  const drafting=enhanced&&localIntent?.kind==='capture';
  const proposal=useLocalAction({intent:localIntent,session,scope,paths:home.data?.projects,attachmentRefs});
  const intrinsicPrivate=useMemo(()=>resolveSearchIntent(intent.query,{...options,scope:'all',privateMoneyHint:false}).privateMoney,[intent.query,options]);
@@ -120,19 +134,19 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   if(intrinsicPrivate||options.privateMoneyHint){
    privateQueries.current.add(privateQueryKey(query));privateQueries.current.add(privateQueryKey(intent.query));
   }
-  if(drafting||viewRequest||routine){
+  if(drafting){
    setResult({query,options,rows:[]});setCompletion({query,options,failed:false});return;
   }
   return startSearch(query,options,rows=>{
    if(session===recentSession())setResult({query,options,rows});
   },failed=>{if(session===recentSession())setCompletion({query,options,failed});});
- },[query,options,session,idleHistoryRevision,intrinsicPrivate,intent.query,drafting,viewRequest,routine]);
+ },[query,options,session,idleHistoryRevision,intrinsicPrivate,intent.query,drafting]);
  // Never display a previous query/account/lock's rows while the new effect is being installed.
  const settled=v12On()&&!moneyOnly;
  const idle=!query.trim();
  const allRows=result?.query===query&&result.options===options?result.rows:[];
  const buttons=enhanced?allRows.filter(row=>row.action.type==='command'&&row.action.preview.execute&&
-  !['read','settings'].includes(row.action.preview.id)):[];
+  !openingCommands.includes(row.action.preview.id)):[];
  const rows=buttons.length?allRows.filter(row=>!buttons.includes(row)):allRows;
  const complete=completion?.query===query&&completion.options===options;
  const loading=settled&&(!complete||(!idle&&waitingForMoney)||(idle&&home.isPending&&!home.data));
@@ -140,10 +154,15 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  const idleRows=settled&&idle?settledIdleRows(intent.scope,home.data?.due??0):[];
  const typed=enhanced&&intent.scope==='all'&&!intent.privateMoney;
  const resultsWithoutAsk=rows.filter(row=>row.group!=='Ask');
- const alternatives=resultsWithoutAsk.filter(row=>!proposal||!row.id.startsWith('lemma:project:'));
+ const quietRoutine=routine?.kind==='saved'&&!namesRoutine(intent.query);
+ const card=!!proposal||viewRequest&&!locked||!!routine&&(!quietRoutine||routineFound===resultKey);
+ // Drop only a path that the card opens. A card that refuses opens none.
+ const onCard=proposal&&proposal.result.kind!=='Unavailable'&&refused!==proposal.request.invocationId?
+  proposal.request.projects().map(id=>'lemma:project:'+id):[];
+ const alternatives=resultsWithoutAsk.filter(row=>!onCard.includes(row.id));
  const ask=rows.filter(row=>row.group==='Ask');
  const visible=typed?(drafting?[]:idle?rows.filter(row=>row.action.type==='navigate').slice(0,3):
-    proposal?[...alternatives.slice(0,3),...ask]:rows):settled?(loading||unavailable?[]:settledSearchRows([...idleRows,...rows])):rows;
+    card?[...alternatives.slice(0,3),...ask]:rows):settled?(loading||unavailable?[]:settledSearchRows([...idleRows,...rows])):rows;
  const groups=groupSearchRows(visible,expanded);
  const list=groups.flatMap(group=>group.rows);
  const groupLabel=(name:SearchGroupName)=>typed&&idle?'Recent':settled&&idle?(name==='Lemma'?'In your study':name==='Commands'?'Do something':name==='Recents'?'Recent':name):name;
@@ -329,11 +348,10 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
      if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();searchWeb();return;}
      if(enhanced&&event.key==='Enter'){
       event.preventDefault();
-      if(drafting||proposal?.result.kind==='Clarify')return;
+      if(drafting)return;
       if(activeId===null&&localIntent?.kind==='find'&&localIntent.explicit){
        results.current?.querySelector<HTMLButtonElement>('[data-action-open]')?.click();
-      }else if(activeId!==null&&activeRow?.action.type==='navigate')void activate(activeRow);
-      else if(activeRow?.action.type==='command'&&['read','settings'].includes(activeRow.action.preview.id))void activate(activeRow);
+      }else if(activeRow&&(activeId!==null||intent.kind!=='text')&&opensOnEnter(activeRow))void activate(activeRow,event.altKey);
       else if(!proposal&&intent.kind==='text'&&!intent.privateMoney)setSubmitted(true);
       return;
      }
@@ -361,20 +379,22 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
    {buttons.map(row=><div key={row.id} className="bar-action-card v7-card">
     <p>{row.subtitle}</p><Button disabled={busy} onClick={()=>void activate(row)}>{row.title}</Button>
    </div>)}
+   {typed&&idle&&<UnsavedDrafts session={session} resume={value=>{captureOrigin.current='';updateQuery(value);input.current?.focus();}}/>}
    {typed&&idle&&<Now navigate={navigateLocal}/>}
    {proposal&&(proposal.result.kind==='CaptureDraft'?<InlineCapture key={JSON.stringify([session,scope,query,fileDraft.draftId])}
     session={session} query={query} request={proposal.request} result={proposal.result} intake={intakeEnabled?fileDraft:undefined}
     busyChanged={setBusy} reviewCapture={proposal.reviewCapture} finish={()=>{
      updateQuery(captureOrigin.current);captureOrigin.current='';input.current?.focus();
-    }}/>:<ActionCard key={proposal.request.invocationId} proposal={proposal} navigate={navigateLocal}/>)}
+    }}/>:<ActionCard key={proposal.request.invocationId} proposal={proposal} navigate={navigateLocal}
+     refused={()=>setRefused(proposal.request.invocationId)}/>)}
    {enhanced&&online&&!drafting&&!intent.privateMoney&&!intrinsicPrivate&&!options.privateMoneyHint&&!waitingForMoney&&
     (intent.scope==='ask'||typed&&intent.kind==='text'&&(proposal||submitted))&&
     <PlanRequest key={revision} revision={revision}
       request={{current:()=>session===recentSession()&&queryRevision.current===revision&&(!proposal||proposal.request.current())}}
       frame={button=><ActionFrame kind="Workflow" title="Review a plan" subtitle="Choose exactly what to share.">{button}</ActionFrame>}
       setup={()=>navigateLocal('/settings?section=integrations','Connect a workspace')}/>}
-   {routine&&!drafting&&!proposal&&<Suspense fallback={<p role="status">Checking saved routines…</p>}>
-    <ActionWorkflow key={resultKey} request={routine} navigate={navigateLocal}/>
+   {routine&&!drafting&&!proposal&&<Suspense fallback={quietRoutine?null:<p role="status">Checking saved routines…</p>}>
+    <ActionWorkflow key={resultKey} request={routine} navigate={navigateLocal} quiet={quietRoutine} found={()=>setRoutineFound(resultKey)}/>
    </Suspense>}
    {viewRequest&&!drafting&&!proposal&&!locked&&<MoneyViewResult key={resultKey}
     initialQuery={query} snapshot={money.data} masked={hidden}/>}
@@ -384,12 +404,12 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
     onNavigate={to=>navigateLocal(to,'Use files in…')} onCapture={drafting?undefined:()=>capture(query)}/>}
    {loading&&!proposal&&!typed&&<div className="lemma-bar-loading" aria-hidden="true">{Array.from({length:4},(_,index)=><div key={index}><span/><span/></div>)}</div>}
    {unavailable&&<p className="lemma-bar-error" role="alert">Could not load search results. Change the query to try again.</p>}
-   {typed&&proposal&&alternatives.length>0&&<h3 className="lemma-bar-group-name">Alternatives</h3>}
-   {typed&&!idle&&complete&&!proposal&&!drafting&&!resultTopic&&!routine&&intent.kind==='text'&&resultsWithoutAsk.every(row=>row.group==='Web')&&
+   {typed&&card&&alternatives.length>0&&<h3 className="lemma-bar-group-name">Alternatives</h3>}
+   {typed&&!idle&&complete&&!card&&!drafting&&!resultTopic&&intent.kind==='text'&&resultsWithoutAsk.every(row=>row.group==='Web')&&
     <NoResults query={query} onCapture={()=>capture(query)}/>}
    <div id={listId} role="listbox" aria-label="Search results">
     {groups.map(group=><div key={group.id} role="group" aria-label={group.continued ? groupLabel(group.name)+' continued' : groupLabel(group.name)+', '+group.total+(group.total===1?' result':' results')} className="lemma-bar-group">
-     {!group.continued&&!(typed&&proposal)&&<h3 className="lemma-bar-group-name" aria-hidden="true">{groupLabel(group.name)}<span>{group.total}</span></h3>}
+     {!group.continued&&!(typed&&card)&&<h3 className="lemma-bar-group-name" aria-hidden="true">{groupLabel(group.name)}<span>{group.total}</span></h3>}
      {group.rows.map(row=>option(row,cursor++))}
      {group.showAll&&<button type="button" className="lemma-bar-show-all" onClick={()=>setExpanded(previous=>new Set([...previous,group.name]))}>Show all {group.total}</button>}
     </div>)}

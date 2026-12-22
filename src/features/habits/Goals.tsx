@@ -53,7 +53,7 @@ function GoalDetail({item, book, refreshList, onBack, onEdit, services, host}: {
   const [transition,setTransition] = useState<Reason>()
   const [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
   const current = activeRevision(item.revisions)
-  const [entryDay, setEntryDay] = useState(() => currentDay(current ?? newest))
+  const [picked, pick] = useState<{period: string; day: string}>()
   const entryDate = useRef<HTMLInputElement>(null)
   const generation = useRef(0), mounted = useRef(true)
   const projection = useMemo(() => new GoalProjection(item.revisions, host, services), [item.revisions, host, services])
@@ -62,6 +62,10 @@ function GoalDetail({item, book, refreshList, onBack, onEdit, services, host}: {
   const rule = useMemo(() => activeRevision(item.revisions, anchor), [item.revisions, anchor])
   const day = typeof anchor === 'number' ? currentDay(rule ?? newest, anchor) : anchor
   const window = rule ? period(rule, day) : undefined
+  // The entry date belongs to the period shown: today when it is inside, else the nearest day.
+  const today = rule ? currentDay(rule, typeof anchor === 'number' ? anchor : Date.now()) : day
+  const entryDay = !window ? day : picked?.period === window.day ? picked.day :
+    today < window.startOn ? window.startOn : today < window.endOn ? today : addDays(window.endOn, -1)
   const moneyMasked = !!rule?.bindings.some(binding => binding.measure === 'money.expense') && !host.moneyVisible?.()
   const masked = moneyMasked || (!!rule?.bindings.some(binding => binding.measure === 'run.summary') && !isFlagOn('workflows'))
   const refresh = useCallback(async (cause: Cause = 'restore', previous?: GoalResult) => {
@@ -108,6 +112,10 @@ function GoalDetail({item, book, refreshList, onBack, onEdit, services, host}: {
     catch (error) { if (mounted.current) setNotice((error as Error).message) }
     finally { if (mounted.current) setBusy(false) }
   }
+  const checkin = (alias: string, present: boolean) => action(async () => {
+    await projection.checkin(alias, entryDay, present)
+    if (mounted.current) setNotice(`Check-in ${present ? 'recorded' : 'removed'} for ${entryDay}.`)
+  }, 'correction')
   const shown = masked && result ? {...result, status: 'hidden' as const, versions: {}, trace: undefined} : result
   const words = masked ? {label: 'Hidden', explanation: moneyMasked ?
     'Money is private or locked. Contributing evidence stays hidden.' :
@@ -140,11 +148,11 @@ function GoalDetail({item, book, refreshList, onBack, onEdit, services, host}: {
           }) }}>Remove {sourceNames[binding.measure]} access</button></div>
       </li>)}</ul>
       {rule.bindings.some(binding => binding.measure === 'manual.checkins') && <fieldset id="habit-checkins"><legend>Manual entry and correction</legend>
-        <label>Entry date<input ref={entryDate} type="date" value={entryDay} onChange={event => setEntryDay(event.target.value)}/></label>
+        <label>Entry date<input ref={entryDate} type="date" value={entryDay} onChange={event => pick({period: window!.day, day: event.target.value})}/></label>
         <p>A check-in contributes once on its date. Removing it corrects every affected daily or rolling period.</p>
         {rule.bindings.filter(binding => binding.measure === 'manual.checkins').map((binding, index) => <div className="habit-actions" key={binding.alias}>
-          <button type="button" disabled={busy} onClick={() => void action(() => projection.checkin(binding.alias, entryDay, true), 'correction')}>Record check-in {index + 1}</button>
-          <button type="button" disabled={busy} onClick={() => void action(() => projection.checkin(binding.alias, entryDay, false), 'correction')}>Remove check-in {index + 1}</button>
+          <button type="button" disabled={busy} onClick={() => void checkin(binding.alias, true)}>Record check-in {index + 1}</button>
+          <button type="button" disabled={busy} onClick={() => void checkin(binding.alias, false)}>Remove check-in {index + 1}</button>
         </div>)}
       </fieldset>}
     </>}

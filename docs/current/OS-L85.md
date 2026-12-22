@@ -21,3 +21,15 @@ These use one authorized path named Topology, whose current checkpoint is Open s
 Vitest ran `tests/unit/flags.test.ts`, `tests/unit/search` and `tests/unit/v7/search-privacy.test.tsx`. All 150 tests in nine files passed. The 14 registry cases cover word order, owner presets, duration validation, ambiguous names, stale objects and revisions, two owners, expiry, unknown kinds, ordinary command precedence, Money isolation, flags and capture. The affected commands and privacy suites passed unchanged.
 
 TypeScript passed with `tsc -p tsconfig.json --noEmit`. The registry has no new screen, no financial calculations and no new dependency. The remaining OS-F12 members own UI and execution.
+
+### Paths without a subject and failed reads
+
+A path with no subject opens by its name. The path list calls the missing
+subject `unassigned` and the path itself has an empty one, so the two never
+matched and the card said “That path was renamed or removed”. Both now mean
+no subject, and a linked timer starts without one.
+
+That sentence now appears only when the path is gone or changed. A failed
+read says “This needs a connection.” Words that name no path are ordinary
+text and get no card. `tests/unit/search/action-bar.test.tsx` builds its
+paths with the live row mappers.

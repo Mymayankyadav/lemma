@@ -1,6 +1,6 @@
 # OS-F16 · Scoped views, the reviewed run and the check of the whole bar
 
-Five members are integrated on [OS-F14](https://github.com/Mymayankyadav/lemma/pull/2238), together with OS-F15, OS-L76 and the landed OS-L74 history. The whole-bar comparison in OS-L93 is still pending. With the optional features disabled, built-in Money views, authorized plain text and local actions remain available.
+Five members are integrated on [OS-F14](https://github.com/Mymayankyadav/lemma/pull/2238), together with OS-F15, OS-L76 and the landed OS-L74 history. [OS-L93](OS-L93.md) compares the whole bar with today's Search. With the optional features disabled, built-in Money views, authorized plain text and local actions remain available.
 
 ## What the owner sees
 
@@ -29,10 +29,11 @@ The member notes retain commands, tested sources and remaining checks. These run
 | OS-L102 | 337 integrated unit cases, two Deno cases, four Chromium cases and the scoped database runner on PostgreSQL and PGlite. |
 | OS-L90 | 12 Search and placement cases, 46 placement assertions per database engine and 50 existing package assertions. The eight host tests passed after the visit reveal correction. |
 | OS-L103 | 16 choice cases and 13 affected Chromium checks. The calendar correction passed 22 choice cases plus five placement checks. |
+| OS-L93 | 16 journey cases in the unit suite and 12 in Chromium, with the wave flags off and on. Taps and first-result times are in its note. |
 | OS-L91 | 84 workflow checks, nine input store tests, 195 PGlite and 194 PostgreSQL assertions. The combined proposal, pickup and routine suites passed all 12 checks after merging the current OS-F14 host. |
 
 The supplemental OS-L91 Chromium run used tree `da8d4683` with the real input store and simulated owner, service and phone responses. The first setup stopped on an unresolved PWA module before mounting. Loading the project’s Vite configuration resolved it. All 12 cases passed with unchanged assertions and time limits at 390 × 844 and 1180 × 820, both themes and 200% text.
 
 ## Remaining checks
 
-OS-L93 still needs the actual OS-L88 capture implementation in this branch for its comparison with the wave flags off and on. Physical TalkBack, a real phone handoff and live provider pickup remain unverified. Final hosted checks and the owner’s walkthrough follow the integration of both lower stacks.
+The OS-L93 comparison ran with the OS-L88 capture in this branch and the wave flags off and on. It used the demo account, synthetic fixtures and Chromium. Physical TalkBack, a real phone handoff and live provider pickup remain unverified. Final hosted checks and the owner’s walkthrough follow the integration of both lower stacks.

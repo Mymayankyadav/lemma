@@ -58,7 +58,7 @@ function localRows(intent: SearchIntent, moneyRows: readonly SearchRow[], option
   rows.push(...moneyRows);
   if (intent.kind === 'text' && !intent.privateMoney && options.onDevicePaths &&
       (general || scope === 'study')) {
-    const needle = query.trim().normalize('NFC').toLocaleLowerCase();
+    const needle = query.trim().normalize('NFC').toLocaleLowerCase().replace(/^open\s+(?=\S)/, '');
     for (const path of options.onDevicePaths) {
       if (path.system || path.deletion || path.status === 'archived' || !path.slug || ['.','..'].includes(path.slug) ||
           /[/\\]/.test(path.slug) || !path.title.normalize('NFC').toLocaleLowerCase().includes(needle)) continue;

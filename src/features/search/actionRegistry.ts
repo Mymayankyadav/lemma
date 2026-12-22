@@ -1,3 +1,4 @@
+import {LemmaError} from '../../data/api';
 import type {ProjectDetail, ProjectSummary} from '../../data/types';
 import {isFlagOn} from '../../flags';
 import {resolveSearchIntent} from './engine';
@@ -89,7 +90,7 @@ export function matchAction(raw: string, options: SearchOptions): LocalIntent | 
 
 type Path = Pick<ProjectSummary,'id'|'slug'|'title'|'status'|'deletion'|'system'|'current'|'subject'>;
 export type StudyTarget = {
-  projectId: string; subjectId: string; title: string; slug: string; path: string;
+  projectId: string; subjectId: string | null; title: string; slug: string; path: string;
   checkpoint?: {id: string; code: string; title: string; to: string};
 };
 type Binding = {
@@ -104,6 +105,8 @@ type Resources = {
 };
 const same = (left: string, right: string) => left.normalize('NFC').toLowerCase() === right.normalize('NFC').toLowerCase();
 const safePart = (value: string) => !!value && value !== '.' && value !== '..' && !/[/\\\u0000-\u001f]/.test(value);
+/** The path list calls a missing subject 'unassigned'. The path itself has an empty one. */
+const subjectOf = (id: string) => id && id !== 'unassigned' ? id : null;
 const validMinutes = (n: number) => Number.isInteger(n) && n >= 1 && n <= 480;
 
 /** One instance per owner generation, request, query revision and scope. References are only
@@ -142,18 +145,19 @@ export function createActionRequest(intent: LocalIntent, binding: Binding, resou
     if (minutes !== undefined && !validMinutes(minutes)) return clarify('out_of_range');
     if (!candidateRef && choices.size > 1) return clarify('ambiguous_target', options());
     const ref = candidateRef ?? choices.keys().next().value;
-    if (!ref) return intent.kind === 'find' && !intent.explicit ? null : unavailable(navigator.onLine ? 'stale_target' : 'offline');
+    // No path has this name, so it is ordinary text and the search answers it.
+    if (!ref) return intent.kind === 'find' || navigator.onLine ? null : unavailable('offline');
     const found = choices.get(ref);
     if (!found) return unavailable('stale_target');
     const {path} = found;
     let detail: ProjectDetail;
     try { detail = await resources.read(path.slug); }
-    catch { return unavailable(navigator.onLine ? 'stale_target' : 'offline'); }
+    catch (error) { return unavailable(error instanceof LemmaError && error.code === 'not_found' ? 'stale_target' : 'offline'); }
     const p = detail.project;
     if (!current() || p.id !== path.id || p.slug !== path.slug || p.title !== path.title ||
-        p.subjectId !== path.subject.id || p.system || p.status === 'archived') return unavailable('stale_target');
+        subjectOf(p.subjectId) !== subjectOf(path.subject.id) || p.system || p.status === 'archived') return unavailable('stale_target');
     const pathRoute = '/p/' + encodeURIComponent(p.slug);
-    const target: StudyTarget = {projectId:p.id, subjectId:p.subjectId, title:p.title, slug:p.slug, path:pathRoute};
+    const target: StudyTarget = {projectId:p.id, subjectId:subjectOf(p.subjectId), title:p.title, slug:p.slug, path:pathRoute};
     const valid = detail.checkpoints.filter(cp => (!cp.planState || cp.planState === 'active') && safePart(cp.code));
     const candidates = ['now','revisit','next'].map(state => valid.filter(cp => cp.ui === state)).find(group => group.length) ?? [];
     if (candidates.length > 1 && !found.checkpoint) {
@@ -177,6 +181,8 @@ export function createActionRequest(intent: LocalIntent, binding: Binding, resou
     }
     return {schemaVersion:1, kind:'Navigate', destinationKind:cp ? 'checkpoint' : 'path', candidateRef:ref};
   }
+  /** The paths this card stands for. Every other match stays in the results. */
+  const projects = () => [...choices.values()].map(choice => choice.path.id);
   function target(ref: string) { return current() ? issued.get(ref) : undefined; }
   async function activate(id: unknown, ref: string) {
     if (!isActionId(id) || !['openPath','openCheckpoint','startFocus'].includes(id) ||
@@ -187,6 +193,6 @@ export function createActionRequest(intent: LocalIntent, binding: Binding, resou
     if (!fresh || (id !== 'openPath' && !fresh.checkpoint)) return null;
     return {target:fresh, invocationId, to:id === 'openPath' ? fresh.path : fresh.checkpoint!.to};
   }
-  return {invocationId, current, expiredCapture, resolve, target, activate};
+  return {invocationId, current, expiredCapture, resolve, target, projects, activate};
 }
 export type ActionRequest = ReturnType<typeof createActionRequest>;

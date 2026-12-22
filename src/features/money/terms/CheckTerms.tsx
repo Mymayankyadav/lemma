@@ -95,7 +95,8 @@ export function CheckTerms(props: TermsProps) {
     <div className="v7-card money-stack">
       {hidden ? <ShowAmounts>Show interest terms</ShowAmounts> : <Button onClick={() => setOpen(true)}>Check terms</Button>}
     </div>
-    {open && !hidden && <Sheet title="Check terms" open className="money-sheet" onClose={() => setOpen(false)}>
+    {/* The sheet stays while amounts are hidden, so leaving the app cannot empty the form. */}
+    {open && <Sheet title="Check terms" open className="money-sheet" onClose={() => setOpen(false)}>
       <TermsPanel {...props}/>
     </Sheet>}
   </MoneySection>;
@@ -118,6 +119,7 @@ function Source({ version, until }: { version: TermVersion; until?: string }) {
 }
 
 function TermsPanel({ snapshot, account, data }: TermsProps) {
+  const { hidden } = useMoneyPrivacy();
   const today = moneyViewDate(snapshot);
   const query = useQuery({ queryKey: ['money', ownerKey(snapshot), 'product-terms', account.id],
     queryFn: () => readTerms(snapshot.mode, account.id), retry: false });
@@ -129,7 +131,7 @@ function TermsPanel({ snapshot, account, data }: TermsProps) {
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   if (!saved && query.isPending) return <Skeleton/>;
-  if (!saved && query.isError) return <Banner kind="error" title="Terms unavailable" onRetry={() => void query.refetch()}/>;
+  if (!saved && query.isLoadingError) return <Banner kind="error" title="Terms unavailable" onRetry={() => void query.refetch()}/>;
   const versions = saved ?? query.data ?? [];
   const last = versions.at(-1);
   const input = estimateInput(account, snapshot, today, data, closed || null);
@@ -165,6 +167,7 @@ function TermsPanel({ snapshot, account, data }: TermsProps) {
     } finally { setBusy(false); sending.current = false; }
   }
   return <div className="money-stack">
+    {hidden ? <ShowAmounts>Show interest terms</ShowAmounts> : <>
     <h2 className="v7-card-title">{pending?.rule.product ?? last?.rule.product ?? 'Account terms'}</h2>
     <p className="v7-chip">{status}</p>
     {notice && <p role="status">{notice}</p>}
@@ -196,7 +199,8 @@ function TermsPanel({ snapshot, account, data }: TermsProps) {
       {estimate.credits.map((row, index) => <p key={index}>{moneyDate(row.on)} · {amount(row.amountMinor)}</p>)}
     </section>}
     <p className="money-meta"><Info aria-hidden="true"/> No account changes or income entries will be made.</p>
-    {pending && changed ? <>
+    </>}
+    {!hidden && pending && changed && <>
       <Source version={pending}/>
       <p>From {moneyDate(pending.rule.from)} · Only this account {account.mask && '••' + account.mask.slice(-2)}</p>
       <p>Estimated before {amount(estimate.estimatedMinor)} · after {amount(changed.estimatedMinor)}</p>
@@ -207,10 +211,13 @@ function TermsPanel({ snapshot, account, data }: TermsProps) {
         {review ? <Button variant="primary" disabled={busy} onClick={() => void approve()}>{busy ? 'Saving…' : 'Approve terms'}</Button> :
           <Button variant="primary" onClick={() => setReview(true)}>Review change</Button>}
       </div>
-    </> : editing ? <RuleEditor previous={last?.rule} account={account} today={today} cancel={() => setEditing(false)}
-      preview={(rule, text) => {
-        setPending(previewVersion(versions, account.id, rule, today)); setPassage(text); setReview(false); setError(''); setNotice('');
-      }}/> : <Button onClick={() => setEditing(true)}>{last ? 'Revise terms' : 'Add product terms'}</Button>}
+    </>}
+    {editing ? <div hidden={hidden || !!pending}>
+      <RuleEditor previous={last?.rule} account={account} today={today} cancel={() => setEditing(false)}
+        preview={(rule, text) => {
+          setPending(previewVersion(versions, account.id, rule, today)); setPassage(text); setReview(false); setError(''); setNotice('');
+        }}/>
+    </div> : !hidden && !pending && <Button onClick={() => setEditing(true)}>{last ? 'Revise terms' : 'Add product terms'}</Button>}
   </div>;
 }
 

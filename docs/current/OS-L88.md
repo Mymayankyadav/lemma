@@ -2,7 +2,7 @@
 
 ### Contract and implementation
 
-With `actionBar` on, an explicit note or task prefix opens an editable local draft. The type switch keeps every line. Typing and Enter do not save. While the draft is open Search suppresses providers and Ask. The last edited draft is held in memory for the current owner generation. Closing and reopening the same request restores its edits. An account change drops the draft. Reloading the app ends that in-memory recovery.
+With `actionBar` on, an explicit note or task prefix opens an editable local draft. The type switch keeps every line. Typing and Enter do not save. While the draft is open Search suppresses providers and Ask. The last edited draft is held in memory for the current owner generation. Closing and reopening the same request restores its edits. Search also lists every unsaved note and task under Unsaved, before anything is typed, with its files and a way to discard it. An account change drops the drafts. Reloading the app ends that in-memory recovery.
 
 Only `fileIntake` enables attachments. The shared capture adapter converts the selected references to Quick Capture files after the named save. The same file and capture identifiers survive a failed attempt. The original text and attachments remain in the sheet through a successful Undo. A task with a due date or unsupported attachment opens the existing editor with the text intact. Files remain in the bar until the owner explicitly chooses a compatible destination.
 
@@ -24,3 +24,22 @@ After the correction 148 tests passed across 13 Vitest files, including the two 
 ### Expired actions
 
 An unfinished note or task stays editable when the five-minute action expires. A stale Save explains why it cannot write. Review draft resolves a fresh request for the same owner, scope and query with the current attachments. Saving still requires an explicit second action. The old action never regains authority. The two clock tests reproduced the silent refusal and lost editor, then passed with separate review and Save and with an account change before review.
+
+### Unsaved drafts, Undo and long tasks
+
+An unsaved note could be reached again only by typing its first words
+exactly. A second draft replaced the first. Drafts are now kept in a list
+for the current owner session, in memory only, and an empty Search offers
+them. A selection of files that was not used comes back with them.
+
+After a failed Undo the note is read by its ID. If it is gone, the draft is
+editable again. If it is still there, the message is “Could not undo. Try
+again.” and Undo stays available. The text stays in the sheet in each case.
+
+A task with more than one line opens the full editor with every line. The
+line breaks become spaces because a task title has one line.
+
+The cases are in `tests/unit/search/action-capture.test.tsx`,
+`tests/unit/search/action-bar.test.tsx` and
+`tests/unit/quick-captures/undo-create.test.ts`. They fail without the
+change.

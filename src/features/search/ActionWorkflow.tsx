@@ -14,25 +14,26 @@ import type {NavigateLocal} from './ActionCard'
 
 import {routinesOn} from '../../workflows/routineFlags'
 import type {RoutineRequest} from './routineQuery'
-type Props={request:RoutineRequest;navigate:NavigateLocal;access?:RoutineAccess}
+type Props={request:RoutineRequest;navigate:NavigateLocal;access?:RoutineAccess;quiet?:boolean;found?:()=>void}
 const library='/life?section=workflows'
 const reasons=[noTask,changed,waiting,tabChanged,uncertain,chooseFile,'Connect a workspace',
   'Waiting for manager','Waiting for read access','Expired — choose again','Replaced — review again']
 const reason=(e:unknown)=>e instanceof Error && reasons.includes(e.message)?e.message:'Check the connection and review again.'
 
-export function ActionWorkflow(props:Props) {
+export function ActionWorkflow({found,...props}:Props) {
   const generation=useSyncExternalStore(onAccountChange,authGeneration,authGeneration)
+  const [shown,reveal]=useState(!props.quiet)
   if (!routinesOn()) return null
-  return <section className="bar-action-card v7-card" aria-label="Workflow">
+  return <section className="bar-action-card v7-card" aria-label="Workflow" hidden={!shown}>
     {props.request.kind==='cart'?<>
       <h2>Lemma can prepare a cart for you to review. What would you like?</h2>
       <p>Review the exact basket, total and recipient in Drive. Buying, paying and sending each need a separate decision.</p>
-    </>:authOwner()?<Saved key={generation} {...props} name={props.request.name}/>:<p>Sign in to find saved routines.</p>}
+    </>:authOwner()?<Saved key={generation} {...props} name={props.request.name} found={()=>{reveal(true);found?.()}}/>:<p>Sign in to find saved routines.</p>}
     <Button onClick={()=>props.navigate(library,'Workflows')}>Review in Workflows</Button>
   </section>
 }
 
-function Saved({name,navigate,access=routines}:Props&{name:string}) {
+function Saved({name,navigate,access=routines,found}:Props&{name:string}) {
   const [matches,show]=useState<SavedRoutine[]>()
   const [selected,pick]=useState<SavedRoutine>()
   const [issue,say]=useState('')
@@ -40,7 +41,15 @@ function Saved({name,navigate,access=routines}:Props&{name:string}) {
   const receipt=priorRun(authOwner()!)
   useEffect(()=>{
     let live=true
-    void savedRoutines(name,()=>live,access).then(rows=>{if(live)show(rows)}).catch(error=>{if(live)say(reason(error))})
+    void savedRoutines(name,()=>live,access).then(rows=>{
+      if (!live) return
+      show(rows)
+      if (rows.length) found?.()
+    }).catch(error=>{
+      if (!live) return
+      say(reason(error))
+      if (reason(error)!==noTask) found?.()
+    })
     return ()=>{live=false}
   },[name,access,refresh])
   if (selected) return <Checklist selected={selected} access={access} navigate={navigate}
