@@ -30,14 +30,40 @@ describe('one Study path for an intake draft', () => {
     expect(transfer.snapshot().rows.filter(r => r.state === 'added').map(r => r.format)).toEqual(['PDF','Markdown','TeX']);
   });
 
-  it('enforces the inclusive 50 MB boundary, empties, type and selection cap before reading', async () => {
+  it('enforces the inclusive 50 MB boundary, empties and type before reading, whatever the number of files', async () => {
     const {transfer} = setup([{...picked('ok.pdf'),size:MAX_SOURCE_FILE_BYTES},
       {...picked('big.md'),size:MAX_SOURCE_FILE_BYTES+1}, picked('empty.tex',''), picked('wrong.csv'), picked('extra.md'), picked('sixth.md')]);
-    expect(transfer.snapshot().rows.map(x => x.state)).toEqual(['waiting','excluded','excluded','excluded','waiting','excluded']);
+    expect(transfer.snapshot().rows.map(x => x.state)).toEqual(['waiting','excluded','excluded','excluded','waiting','waiting']);
+    expect(transfer.snapshot().rows.slice(1,4).map(x => x.message)).toEqual(
+      ['This file is over 50 MB','This file is empty','Choose a PDF, TeX or Markdown file']);
     const empty = setup([]);
     empty.transfer.rename('Study');
     await empty.transfer.submit(empty.port);
     expect(empty.port.create).not.toHaveBeenCalled();
+  });
+
+  it('takes more than five valid files and adds them all in order', async () => {
+    const names = Array.from({length: 7}, (_, i) => 'part-' + (i + 1) + '.md');
+    const {port, transfer} = setup([...Array.from({length: 5}, () => picked('photo.png','x','image/png')), ...names.map(name => picked(name))]);
+    expect(transfer.snapshot().rows.slice(5).map(x => x.state)).toEqual(Array(7).fill('waiting'));
+    await transfer.submit(port);
+    expect(port.add.mock.calls.map(([{file}]) => file.name)).toEqual(names);
+  });
+
+  it('adds and removes files until the path is made, and lets go of a removed file', async () => {
+    const release = vi.fn();
+    const {port, transfer} = setup([picked('photo.png','x','image/png'), {...picked('first.md'), release}]);
+    transfer.append([picked('second.tex')]);
+    transfer.remove(transfer.snapshot().rows[1].id);
+    expect(release).toHaveBeenCalledOnce();
+    expect(transfer.snapshot().rows.map(row => row.name)).toEqual(['photo.png','second.tex']);
+    port.add.mockRejectedValueOnce(new Error());
+    await transfer.submit(port);
+    transfer.append([picked('late.md')]);
+    transfer.remove(transfer.snapshot().rows[1].id);
+    expect(transfer.snapshot().rows.map(row => row.state)).toEqual(['excluded','failed']);
+    await transfer.submit(port, 1);
+    expect(port.add.mock.calls.map(([{file}]) => file.name)).toEqual(['second.tex','second.tex']);
   });
 
   it('checks empty and taken names before creating and accepts an edit', async () => {

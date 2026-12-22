@@ -224,6 +224,39 @@ describe('A live snapshot', () => {
     expect(widgetCard(s, 'bills', false, undefined, true, listed).value).toBe('2 scheduled');
     expect(widgetCard(live({ obligations: [{ ...bill, id: 'one', status: 'scheduled' }] }), 'bills', false).value).toBe('1 scheduled');
   });
+  it('takes off a hold that the 50 listed reservations leave out', () => {
+    const released = Array.from({ length: 50 }, (_, i) => ({ id: 'hold-' + i, version: 2, label: 'Reserved', amount_minor: 1_000,
+      due_on: '2026-12-01', status: 'released', decision_id: null }));
+    const held = { id: 'held', version: 1, label: 'Reserved', amountMinor: 40_000, dueOn: '2026-12-24', status: 'active', decisionId: null };
+    const s = live({ reservations: released, totals: { ...recorded.totals, holds: [held] } });
+    expect(weeklyCash(s, day, [], false)).toMatchObject({ spendable: 371_400, remaining: 371_400, holds: [{ amountMinor: 40_000 }] });
+    expect(widgetCard(s, 'available', false, weeklyCash(s, day, [], false)).value).toBe('₹3,714');
+    expect(trustedWorkspaceTotals(s, day, access, commitments).cash?.minor).toBe(371_400);
+    const cash = weeklyCash(live({ reservations: released, totals: undefined }), day, [], false);
+    expect(cash).toMatchObject({ spendable: null, remaining: null });
+    expect(widgetCard(s, 'available', false, cash)).toMatchObject({ value: 'Check inputs', missing: true });
+    expect(weeklyCash(live({ reservations: released.slice(1), totals: undefined }), day, [], false).remaining).toBe(411_400);
+  });
+  it('values every holding, and says when the list is shorter than the total', () => {
+    const priced = (id: string, kind: string) => ({ id, version: 1, account_id: 'broker', instrument_id: id, label: 'Fund ' + id, kind,
+      asset_class: 'equity', units: '1', price: '1000', value_minor: 100_000, cost_minor: 90_000, cost_known: true, grade: 'confirmed',
+      as_of: recorded.asOf, locked_until: kind === 'fd' ? '2026-12-25' : null });
+    const listed = Array.from({ length: 50 }, (_, i) => priced(String(i), 'mutual_fund'));
+    const portfolio = { holdings: 60, valueMinor: 6_000_000, costMinor: 5_400_000, asOf: recorded.asOf, stale: true };
+    const s = live({ holdings: listed, totals: { ...recorded.totals, portfolio, deposits: [priced('deposit', 'fd')] } });
+    expect(investments(s)).toMatchObject({ count: 60, market: 6_000_000, cost: 5_400_000, change: 600_000, stale: true });
+    expect(widgetCard(s, 'investments', false)).toMatchObject({ value: '₹60,000', stale: true });
+    expect(trustedWorkspaceTotals(s, day, access, commitments).portfolio).toMatchObject({ minor: 6_000_000, freshness: 'stale' });
+    expect(render(s, false, 'investments')).toContain('Showing 50 of 60 holdings.');
+    expect(render(s, false, 'investments')).not.toContain('role="img"');
+    expect(deposits(s, day, true)).toMatchObject({ principal: 2_590_000, available: 0, next: '2026-12-25' });
+    const older = live({ holdings: listed, totals: undefined });
+    expect(investments(older)).toMatchObject({ market: null, cost: null, change: null });
+    expect(widgetCard(older, 'investments', false)).toMatchObject({ value: 'Check inputs', missing: true });
+    expect(deposits(older, day, true)).toMatchObject({ principal: null, available: null, next: null });
+    expect(investments(live({ holdings: listed.slice(1), totals: undefined })).market).toBe(4_900_000);
+    expect(render(live({ holdings: listed.slice(1), totals: undefined }), false, 'investments')).not.toContain('Showing');
+  });
   it('keeps a fixed deposit as a deposit with its principal and terms', () => {
     const s = live();
     expect(s.accounts.map(row => row.kind)).toEqual(['bank', 'fd']);

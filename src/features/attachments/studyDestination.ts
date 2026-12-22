@@ -1,24 +1,21 @@
-import {authGeneration} from '../../data/authBoundary';
 import {isFlagOn} from '../../flags';
 import type {SharedReference} from '../../platform/bridge';
 import {bindShareSession} from '../../platform/share';
-import {PathTransfer, type StudySelection} from '../new-project/pathTransfer';
+import {PathTransfer, type StudySelection, type StudySource} from '../new-project/pathTransfer';
 
 export const studyIntakeOn = () => isFlagOn('fileIntake');
 
 /** File picker and the existing one-shot share handoff enter the same
  * destination. Selection refs from intake can pass StudySelection directly. */
-export function pickedStudySources(files: readonly File[], actions: Pick<StudySelection, 'back' | 'open'>, name?: string) {
-  const generation = authGeneration();
-  const sameSession = bindShareSession();
-  const current = () => generation === authGeneration() && sameSession();
-  return new PathTransfer({
-    ...actions, current,
-    sources: files.map(file => ({
-      name: file.name, size: file.size, type: file.type, current,
-      resolve: async () => current() ? file : null
-    }))
-  }, name);
+export function pickedStudySources(files: readonly File[], actions: Pick<StudySelection, 'back' | 'open'>, name?: string, release?: (file: File) => void) {
+  return new PathTransfer({...actions, current: bindShareSession(), sources: studySources(files, release)}, name);
+}
+export function studySources(files: readonly File[], release?: (file: File) => void): StudySource[] {
+  const current = bindShareSession();
+  return files.map(file => ({
+    name: file.name, size: file.size, type: file.type, current,
+    resolve: async () => current() ? file : null, release: () => release?.(file),
+  }));
 }
 
 /** OS-L94 owns native reads and acknowledgements. The destination reuses

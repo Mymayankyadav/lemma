@@ -76,6 +76,11 @@ Revoke ends read access before the next read. A later read needs a new
 binding and a new Drive grant. The app shows `Access removed` only after the
 server confirms.
 
+A file input ends with its run, or when the file is replaced, in the same way
+as Revoke. A paused run keeps its input, and so does a file that another open
+input uses. The same file without the tick waits until the owner allows it. A
+Drive grant given afterwards is enough.
+
 The task's workflow library lists the inputs that still count under `Open
 file inputs`, and a run's page under `Files for this run`, each with Revoke.
 With the features off the run page loads that list only when the owner taps
@@ -83,7 +88,9 @@ With the features off the run page loads that list only when the owner taps
 
 `workflow_input_access` and `drive_file_read` were replaced with the same
 signatures and grants in `20261224014000_os_l105_input_access.sql`.
-`tests/mcp/sql/os-l105-input-access.mjs` passed 61 checks.
+`20261224020000_os_l106_input_access.sql` replaced `drive_file_read` and
+`workflow_input_bind` in the same way.
+`tests/mcp/sql/os-l105-input-access.mjs` passed 174 checks.
 
 ### Checks
 

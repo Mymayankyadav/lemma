@@ -31,5 +31,7 @@ no subject, and a linked timer starts without one.
 
 That sentence now appears only when the path is gone or changed. A failed
 read says “This needs a connection.” Words that name no path are ordinary
-text and get no card. `tests/unit/search/action-bar.test.tsx` builds its
+text and get no card. A path without a checkpoint says “This path has no
+checkpoint yet”, and one whose checkpoints are all closed says “This path has
+no active checkpoint”. Both offer Open path. `tests/unit/search/action-bar.test.tsx` builds its
 paths with the live row mappers.

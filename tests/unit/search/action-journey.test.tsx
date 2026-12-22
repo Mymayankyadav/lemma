@@ -23,7 +23,7 @@ import {blankPlan} from '../../../src/features/workflows/outline';
 const remote=vi.hoisted(()=>({owner:'92000000-0000-4000-8000-000000000001',rpc:vi.fn(),index:vi.fn(),project:vi.fn(),paths:[] as unknown[],money:undefined as unknown}));
 vi.mock('../../../src/data/money/session',()=>({getMoneyOwnerSession:async()=>({
   owner:remote.owner,sessionId:'session',assertCurrent:()=>undefined,client:{rpc:remote.rpc},
-})}));
+}),moneySessionKey:()=>null}));
 vi.mock('../../../src/data/search/searchEverything',()=>({searchEverything:remote.index}));
 vi.mock('../../../src/data',async original=>({
   ...await original<typeof import('../../../src/data')>(),

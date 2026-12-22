@@ -4,6 +4,23 @@
  "goals": [],
  "payees": [],
  "series": [],
+ "totals": {
+  "holds": [],
+  "repaid": [
+   {
+    "accountId": "00000000-0000-4000-8000-000000000009",
+    "amountMinor": 0
+   }
+  ],
+  "deposits": [],
+  "portfolio": {
+   "asOf": null,
+   "stale": false,
+   "holdings": 0,
+   "costMinor": null,
+   "valueMinor": null
+  }
+ },
  "entries": [
   {
    "id": "00000000-0000-4000-8000-000000000001",

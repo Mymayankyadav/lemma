@@ -9,6 +9,7 @@ import {readCaptureCounts} from '../../data/ai-inbox';
 import {authGeneration,onAccountChange} from '../../data/authBoundary';
 import {captureSettingsOwner,settingsOwnerClient} from '../../features/settings/v8/settingsOwnerWrite';
 import {useToast} from '../../ui/Toast';
+import {recentSessionForMountedView} from '../../ui/v7/recentScope';
 import {captureFiles} from '../../features/attachments/adapters/capture';
 import {AttachmentRow,useIntake} from '../../features/attachments/AttachmentRow';
 import {propose,forgetIntake,webInputs} from '../../data/attachments/intake';
@@ -26,7 +27,7 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice,dra
  const notify=useToast();
  const editor=useRef<HTMLTextAreaElement>(null);
  const intakeEnabled=isFlagOn('fileIntake');
- const {draft,state:selection}=useIntake(intakeEnabled,draftId);
+ const {draft,state:selection}=useIntake(intakeEnabled,draftId,QUICK_CAPTURE_FILE_LIMIT);
  const proposal=propose(selection.items,'capture');
  const [body,setBody]=useState(initialBody??''),[files,setFiles]=useState<Draft[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -79,7 +80,7 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice,dra
   event.target.value='';
   if(!chosen.length)return;
   setError('');setId(quickCaptureId());
-  if(intakeEnabled){draft.add(webInputs(chosen),undefined,QUICK_CAPTURE_FILE_LIMIT);return;}
+  if(intakeEnabled){draft.add(webInputs(chosen));return;}
   const made=chosen.map(file=>({id:quickCaptureId(),file,name:quickCaptureName(file.name,file.type),
    preview:file.type.startsWith('image/')&&typeof URL.createObjectURL==='function'?URL.createObjectURL(file):null}));
   setFiles(current=>{
@@ -96,16 +97,16 @@ export default function QuickCaptureSheet({onClose,initialBody,captureNotice,dra
  async function save(){
   if(busy||reason)return;
   setBusy(true);setError('');
-  const snapshot={id,body,files};
+  const snapshot={id,body,files},session=recentSessionForMountedView();
   try{
    const api=getQuickCaptureApi();
    if(intakeEnabled&&proposal.acceptedRefs.length){
     const selected=await captureFiles(draft,selection.revision,proposal.acceptedRefs);
     snapshot.files=selected.map(file=>({...file,preview:null}));
    }
-   if(generation!==authGeneration())return;
+   if(session!==recentSessionForMountedView())return;
    const made=await api.save(snapshot);
-   if(generation!==authGeneration())return;
+   if(session!==recentSessionForMountedView())return;
    // A caller-owned selection stays available in the parent for Undo.
    if(intakeEnabled&&!draftId)forgetIntake(draft);
    onSaved?.(made);

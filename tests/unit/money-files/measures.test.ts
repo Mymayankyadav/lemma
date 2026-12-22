@@ -230,6 +230,9 @@ it('uses trusted L99 cash, asset and maturity projections, with exact civil cove
     assetClass:'equity',units:'1',price:'84600',valueMinor:8_460_000,costMinor:8_000_000,grade:'confirmed',asOf:at} as const
   snapshot.holdings=[asset,{...asset,id:'deposit',kind:'fd',accountId:'fd',costMinor:2_500_000,
     valueMinor:2_500_000,lockedUntil:'2026-12-15'}]
+  // Entries of a live snapshot start with the month, so the server says what a deposit has repaid.
+  snapshot.totals={holds:[],deposits:[snapshot.holdings[1]],repaid:[{accountId:'fd',amountMinor:0}],
+    portfolio:{holdings:1,valueMinor:8_460_000,costMinor:8_000_000,asOf:at,stale:false}}
   const bill={id:'bill',version:1,accountId:'cash-account',amountMinor:950_000,dueOn:'2026-12-20',
     kind:'bill',label:'Rent',grade:'confirmed',status:'scheduled',autopay:true,seriesId:null} as const
   const state={owner:'first',binding:scope.binding,snapshot,today,zone:scope.zone,
@@ -247,6 +250,10 @@ it('uses trusted L99 cash, asset and maturity projections, with exact civil cove
   expect(await read('money.portfolio')).toMatchObject({value:8460000})
   expect(await read('money.unrealised')).toMatchObject({value:460000})
   expect(await read('money.maturity')).toMatchObject({value:0})
+  const {totals:complete}=snapshot
+  delete snapshot.totals
+  expect(await read('money.maturity')).toMatchObject({text:'Check inputs'})
+  snapshot.totals=complete
   expect(JSON.stringify(await read('money.available'))).not.toMatch(/Private bank|Rent|cash-account|0042|live:0/)
   state.commitments.incomplete=true
   expect(await read('money.available')).not.toHaveProperty('value')

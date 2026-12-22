@@ -12,18 +12,21 @@ export function LinkedFocus({request,candidate,minutes,target,navigate}:{
   const {entry,remember}=useActiveFocus();
   const [attempt,setAttempt]=useState<TimerResult>();
   const [status,setStatus]=useState('');
+  const [pathOnly,setPathOnly]=useState(false);
   const [busy,setBusy]=useState(false),lock=useRef(false);
   const existing=attempt?.kind==='existing'?attempt.record:!attempt?entry:null;
   const now=useNow(existing?1000:null);
   const cp=target.checkpoint!;
   async function refusal() {
     const result=await request.resolve(candidate);
+    setPathOnly(result?.kind==='Unavailable'&&result.safeAlternatives.includes('openPath'));
     return result?.kind==='Unavailable'?result.message:'That path was renamed or removed';
   }
   async function run(mode:'start'|'open'|'retry'|'path'|'check') {
     if(lock.current||!request.current())return;
     lock.current=true;setBusy(true);
     let running=attempt?.kind==='started';
+    setPathOnly(false);
     setStatus(mode==='start'?'Starting…':mode==='check'?'Checking the timer…':'');
     try {
       if(mode==='start'||mode==='check'){
@@ -75,6 +78,7 @@ export function LinkedFocus({request,candidate,minutes,target,navigate}:{
       </>:attempt?.kind==='uncertain'?
         <Button variant="primary" disabled={busy} onClick={()=>void run('check')}>Check timer</Button>:
         <>
+          {pathOnly&&<Button disabled={busy} onClick={()=>void run('path')}>Open path</Button>}
           <Button disabled={busy} onClick={()=>void run('open')}>Open only</Button>
           <Button variant="primary" disabled={busy} onClick={()=>void run('start')}>Start &amp; open</Button>
         </>}

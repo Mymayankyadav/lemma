@@ -27,8 +27,9 @@ export function selectedSources(input:Input,selection:Selection,current:()=>bool
       const row=data.accounts.find(value=>value.id===account.id)
       if(!matches(id,scope)||signal.aborted||!row||row.grade==='missing'||row.grade==='stale'||
         !row.movementsComplete||data.fromOn>scope.start_on||data.asOfOn!==today)return null
+      const dated=estimateInput(account,snapshot,today,data)
       const state={owner,binding,zone,currency:account.currency,version:account.version,asOf:Date.parse(row.asOf),
-        input:estimateInput(account,snapshot,today,data),history:[],creditsComplete:true}
+        input:dated,history:[],creditsComplete:dated.creditsComplete!==false}
       const source=termsSource({current:()=>current()?state:null,subscribe})
       const value=await source.read(id,scope,signal)
       return value&&value.revision===source.revision(id,scope)?{...value,revision:'selected'}:null

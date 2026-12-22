@@ -1,9 +1,9 @@
 import {getTaskApi,type TaskRecord} from '../../data/tasks';
 import {getQuickCaptureApi,type QuickCapture,type CaptureUndo} from '../../data/quick-captures';
 import {quickCaptureId} from '../../data/quick-captures/model';
-import {onAccountChange} from '../../data/authBoundary';
-import {retainForBack,type Intake} from '../../data/attachments/intake';
-import {recentSession} from '../../ui/v7/recentScope';
+import {authGeneration,onAccountChange} from '../../data/authBoundary';
+import {forgetIntake,Intake,intakeMounted,pinIntakes,retainForBack} from '../../data/attachments/intake';
+import {recentSession,recentSessionForMountedView} from '../../ui/v7/recentScope';
 import {captureFiles} from '../attachments/adapters/capture';
 
 type Kind='task'|'note';
@@ -14,38 +14,98 @@ export type Draft={
   saved?:Saved; pending?:Promise<Saved>;
   /** An Undo without a clear answer. The item may be gone, so this text is the only copy. */
   undoUnsure?:boolean;
+  /** Stays the same while one draft is edited. */
+  key:string;
+  /** The files of this draft. No other draft may take them. */
+  intake?:Intake;
+  /** 'field': the text is still the one in the search field. 'files': only files, beside a search. */
+  from?:'field'|'files';
+  /** The Search visit that saved it. Its receipt belongs to that visit. */
+  visit?:string;
 };
 
 // Keep edited drafts for this owner generation, newest first. Never serialize them.
 let kept:readonly Draft[]=[];
-let keptSelection:string|undefined;
-onAccountChange(()=>{kept=[];keptSelection=undefined;});
+function keep(next:readonly Draft[]) {
+  kept=next;
+  pinIntakes(kept.flatMap(draft=>draft.intake??[]));
+}
+// The first confirmation of the restored owner keeps their drafts.
+onAccountChange(()=>keep(authGeneration()>1?[]:kept.filter(draft=>draft.session===recentSessionForMountedView())));
+const files=(intake?:Intake)=>intake?.current()?intake.get():undefined;
+const hasFiles=(intake?:Intake)=>!!files(intake)?.items.length;
+export const fileCount=(draft:Draft)=>files(draft.intake)?.items.length||draft.refs.length;
+const settled=(draft:Draft)=>!!draft.saved&&!draft.undoUnsure;
 export const unsavedDrafts=(session:string)=>kept.filter(draft=>draft.session===session&&
-  (draft.undoUnsure||!draft.saved&&(!!draft.text.trim()||!!draft.refs.length)));
-/** The files beside an unsaved draft stay with it when Search closes. */
-export function keepSelection(session:string,intake:Intake) {
-  keptSelection=undefined;
-  if(!intake.get().items.length||!unsavedDrafts(session).length)return;
-  retainForBack(intake);keptSelection=intake.draftId;
+  // Files that the Money lock cleared leave a notice, so their draft stays until it is opened.
+  (draft.undoUnsure||!draft.saved&&(!!draft.text.trim()||hasFiles(draft.intake)||!!draft.refs.length&&!!files(draft.intake)?.notice)));
+type Request={session:string;query:string;intake?:Intake;visit?:string};
+/** The kept draft of this request. A draft with files is only reached through its own selection. */
+export function keptDraft({session,query,intake,visit}:Request) {
+  const same=kept.filter(draft=>draft.session===session&&draft.query===query&&(!settled(draft)||draft.visit===visit));
+  return same.find(draft=>draft.intake===intake)??(hasFiles(intake)?undefined:same.find(draft=>!hasFiles(draft.intake)));
 }
-export const selectionFor=(session:string)=>unsavedDrafts(session).length?keptSelection:undefined;
-export function freshDraft(session:string,query:string,kind:Kind,text:string,refs:readonly string[]):Draft {
-  return {session,query,kind,text,id:quickCaptureId(),refs,fileIds:refs.map(()=>quickCaptureId()),uncertain:false};
+export function freshDraft({session,query,intake,visit}:Request,kind:Kind,text:string,refs:readonly string[],previous?:Draft):Draft {
+  return {session,query,intake,visit,kind,text,id:quickCaptureId(),refs,fileIds:refs.map(()=>quickCaptureId()),uncertain:false,
+    key:previous?.key??quickCaptureId()};
 }
-export function restoreDraft(session:string,query:string,kind:Kind,text:string,refs:readonly string[]) {
-  const previous=kept.find(draft=>draft.session===session&&draft.query===query);
+export function restoreDraft(session:string,query:string,kind:Kind,text:string,refs:readonly string[],intake?:Intake,visit?:string) {
+  const request={session,query,intake,visit},previous=keptDraft(request);
   if(previous && (previous.pending || previous.saved || sameRefs(previous,refs)))return previous;
-  return freshDraft(session,query,previous?.kind??kind,previous?.text??text,refs);
+  return freshDraft(request,previous?.kind??kind,previous?.text??text,refs,previous);
 }
 export function sameRefs(draft:Draft,refs:readonly string[]) {
   return draft.refs.length===refs.length&&refs.every((ref,index)=>draft.refs[index]===ref);
 }
 export function retainDraft(draft:Draft) {
-  if(draft.session!==recentSession())return;
+  if(draft.session!==recentSessionForMountedView())return;
   // Only the latest receipt can be shown again. Other unsaved text stays.
-  kept=[draft,...kept.filter(other=>other.query!==draft.query&&(!other.saved||other.undoUnsure))];
+  keep([draft,...kept.filter(other=>other.key!==draft.key&&!settled(other))]);
 }
-export function clearDraft(draft:Draft) {kept=kept.filter(other=>other!==draft);}
+export function clearDraft(draft:Draft) {keep(kept.filter(other=>other.key!==draft.key));}
+export function discardDraft(draft:Draft) {
+  clearDraft(draft);
+  if(draft.intake&&!intakeMounted(draft.intake))forgetIntake(draft.intake);
+}
+/** Done. A task takes no files. A note owns only the selection used for its receipt. */
+export function finishDraft(draft:Draft) {
+  if(draft.saved?.kind==='note'&&draft.intake?.current()){
+    for(const item of draft.intake.get().items)if(draft.refs.includes(item.ref))draft.intake.remove(item.ref);
+  }
+  clearDraft(draft);
+}
+/** The bar shows this draft again, with its own files. */
+export function openDraft(draft:Draft) {
+  if(!draft.intake?.current())draft.intake=new Intake();
+  retainForBack(draft.intake);
+  if(draft.from)clearDraft(draft);else keep([...kept]);
+  return draft.intake;
+}
+/** The request leaves the bar, because Search closes or shows another one. Its text and files stay together.
+ * Returns whether the selection now belongs to a kept draft. */
+export function leaveDraft(request:Request&{capture?:{kind:Kind;text:string};closing?:boolean;away?:boolean;handed?:boolean}) {
+  const {intake,capture,closing,away,handed}=request,items=files(intake)?.items??[],refs=items.map(item=>item.ref);
+  const shown=capture&&keptDraft(request);
+  if(shown&&settled(shown)){
+    if(!away)finishDraft(shown);
+  }else if(shown){
+    const next=shown.pending||shown.saved||sameRefs(shown,refs)?shown:
+      {...freshDraft(request,shown.kind,shown.text,refs,shown),from:shown.from};
+    next.intake=intake;
+    keep(kept.map(draft=>draft===shown?next:draft));
+  }else if(capture&&closing&&(capture.text.trim()||refs.length)){
+    retainDraft({...freshDraft(request,capture.kind,capture.text,refs),from:'field'});
+  }
+  const held=()=>!!intake&&kept.some(draft=>draft.intake===intake);
+  if(closing&&!handed&&!held()&&hasFiles(intake))retainDraft({...freshDraft({...request,query:capture?'':request.query},'note','',refs),from:'files'});
+  return held();
+}
+/** The bar still has, or has again, a request that was typed in the field. It goes on there. */
+export function continueDraft({session,query,intake}:Request) {
+  const draft=kept.find(item=>item.from&&item.session===session&&
+    (intake&&item.intake===intake||item.query===query&&!hasFiles(item.intake)&&!hasFiles(intake)));
+  if(draft)clearDraft(draft);
+}
 function assertOwner(draft:Draft) {
   if(draft.session!==recentSession())throw Error('The account changed.');
 }

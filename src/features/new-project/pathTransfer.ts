@@ -17,6 +17,7 @@ export interface StudySelection {
 
 type Path = Pick<Project, 'id' | 'slug'>;
 type Row = {
+  id: number;
   name: string;
   size: number;
   format: string;
@@ -44,16 +45,20 @@ export async function fingerprint(file: File): Promise<string> {
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
 }
 
-function prepare(source: StudySource, index: number): Row {
+function prepare(source: StudySource): Omit<Row, 'id'> {
   const {name, size, type} = source;
   const format = isPdfFile(source) ? 'PDF' : textKind(source) === 'tex' ? 'TeX' : 'Markdown';
   const reason = !source.current() ? 'Pick again'
     : /^image\//i.test(type) ? 'Images cannot be study sources'
     : !isSourceFile(source) ? 'Choose a PDF, TeX or Markdown file'
     : size <= 0 ? 'This file is empty'
-    : size > MAX_SOURCE_FILE_BYTES ? 'This file is over 50 MB'
-    : index >= 5 ? 'Choose up to five files' : null;
+    : size > MAX_SOURCE_FILE_BYTES ? 'This file is over 50 MB' : null;
   return {name, size, format, state: reason ? 'excluded' : 'waiting', message: reason ?? 'Waiting'};
+}
+
+function suggestedName(rows: readonly Row[]) {
+  const first = rows.find(row => row.state === 'waiting');
+  return first?.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 100) ?? '';
 }
 
 export function pathNameError(value: string): string | undefined {
@@ -75,11 +80,14 @@ function uploadLabel(progress: IngestProgress) {
 export class PathTransfer {
   private value: Snapshot;
   private listeners = new Set<() => void>();
+  // One source per row, in the same order.
+  private sources: StudySource[];
+  private nextId = 0;
+  private prepare = (source: StudySource): Row => ({id: ++this.nextId, ...prepare(source)});
   constructor(readonly selection: StudySelection, initialName = '') {
-    const rows = selection.sources.map(prepare);
-    const first = rows.find(row => row.state === 'waiting');
-    const name = initialName || first?.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 100) || '';
-    this.value = {name, rows, path: null, busy: false, checking: false};
+    this.sources = [...selection.sources];
+    const rows = this.sources.map(this.prepare);
+    this.value = {name: initialName || suggestedName(rows), rows, path: null, busy: false, checking: false};
   }
   snapshot = () => this.value;
   subscribe = (notify: () => void) => {
@@ -103,13 +111,28 @@ export class PathTransfer {
   private row(index: number, state: Row['state'], message: string, digest?: string) {
     const current = this.value.rows[index];
     if (current.state === state && current.message === message && digest === current.digest) return;
-    if (state === 'added' || state === 'excluded') this.selection.sources[index].release?.();
+    if (state === 'added' || state === 'excluded') this.sources[index].release?.();
     const rows = this.value.rows.slice();
     rows[index] = {...current, state, message, digest};
     this.update({rows});
   }
+  /** The name and the list of files can change until the path is being made. */
+  editable = () => !this.value.path && !this.value.busy && !this.value.checking;
   rename(name: string) {
-    if (!this.value.path && !this.value.busy && !this.value.checking) this.update({name, error: undefined});
+    if (this.editable()) this.update({name, error: undefined});
+  }
+  append(sources: readonly StudySource[]) {
+    if (!this.editable() || !this.selection.current()) return;
+    const rows = [...this.value.rows, ...sources.map(this.prepare)];
+    this.sources.push(...sources);
+    this.update({rows, name: this.value.name || suggestedName(rows)});
+  }
+  remove(id: number) {
+    const index = this.value.rows.findIndex(row => row.id === id);
+    if (index < 0 || !this.editable() || !this.selection.current()) return;
+    const [source] = this.sources.splice(index, 1);
+    this.update({rows: this.value.rows.filter(row => row.id !== id)});
+    source.release?.();
   }
 
   private async create(port: Port): Promise<Path | null> {
@@ -141,7 +164,7 @@ export class PathTransfer {
   }
 
   private async upload(port: Port, path: Path, index: number) {
-    const source = this.selection.sources[index];
+    const source = this.sources[index];
     const valid = () => this.selection.current() && source.current();
     let digest = this.value.rows[index].digest;
     const alreadySaved = async () => {
@@ -180,7 +203,7 @@ export class PathTransfer {
     if (retry === undefined) {
       if (path) return;
       for (const [index, row] of rows.entries()) {
-        if (row.state === 'waiting' && !this.selection.sources[index].current())
+        if (row.state === 'waiting' && !this.sources[index].current())
           this.row(index, 'excluded', 'Pick again');
       }
       if (!this.value.checking && !this.value.rows.some(row => row.state === 'waiting')) return;

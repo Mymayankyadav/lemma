@@ -6,6 +6,8 @@ export interface MoneyAccrualAccount {
   grade: EvidenceGrade; movementsComplete: boolean;
   movements: { on: string; amountMinor: number }[];
   posted: { on: string; amountMinor: number; source: string }[];
+  /** Every interest credit while movementsComplete. The list above stops at 100. */
+  credits?: { on: string; amountMinor: number }[];
   terms: { id: string; version: number; annualRate: number; compounding: 'simple' | 'annual' | 'quarterly' | 'monthly';
     dayCount: 'actual_365' | 'actual_366' | 'actual_actual'; startedOn: string; maturityOn: string; principalMinor: number } | null;
   epfPassbook: { asOfOn: string; grade: EvidenceGrade; months: { month: string; employeeClosingMinor: number; employerClosingMinor: number; epsMinor?: number }[] } | null;
@@ -49,6 +51,7 @@ function accrualAccount(value: Row): MoneyAccrualAccount {
     grade: grade(value.grade), movementsComplete: value.movementsComplete === true,
     movements: rows(value.movements).map(row => ({ on: civilDate(String(row.on)), amountMinor: minor(row.amountMinor) })),
     posted: rows(value.posted).map(row => ({ on: civilDate(String(row.on)), amountMinor: minor(row.amountMinor), source: String(row.source ?? 'Recorded interest') })),
+    credits: Array.isArray(value.credits) ? rows(value.credits).map(row => ({ on: civilDate(String(row.on)), amountMinor: minor(row.amountMinor) })) : undefined,
     terms: terms.id ? {
       id: String(terms.id), version: Number(terms.version), annualRate: rate(terms.annualRate), principalMinor: minor(terms.principalMinor),
       compounding: compounding.find(item => item === terms.compounding) ?? 'simple',

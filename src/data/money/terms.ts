@@ -1,10 +1,11 @@
 import { addDays, dayNumber, moneyAdd } from '../../../supabase/functions/_shared/money/stats.ts';
-import { datedEstimate, validRule, type EstimateInput, type ProductRule, type TermVersion } from '../../../supabase/functions/_shared/money/term-versions.ts';
+import { datedEstimate, termsOn, validRule, type EstimateInput, type ProductRule, type TermVersion } from '../../../supabase/functions/_shared/money/term-versions.ts';
 import { authGeneration, onAccountChange } from '../authBoundary';
 import { getDemoProfile } from '../mode';
 import type { MoneyAccrualInputs } from './accrual-inputs';
 import type { Account, MoneySnapshot } from './contract';
 import { getMoneyOwnerSession } from './session';
+import { snapshotRows } from './workspace-projections';
 export { datedEstimate, validRule };
 export type { EstimateInput, ProductRule, TermVersion };
 
@@ -31,40 +32,64 @@ export function estimateInput(account: Account, snapshot: MoneySnapshot, asOf: s
   const covered = !!(data && source && source.movementsComplete && data.asOfOn === asOf && source.grade !== 'missing' &&
     source.grade !== 'stale' && source.balanceMinor !== null &&
     source.movements.reduce((balance, row) => moneyAdd(balance, row.amountMinor), source.openingMinor) === source.balanceMinor);
-  const first = covered ? data!.fromOn : asOf;
+  const deposit = account.kind === 'fd' || account.kind === 'rd';
+  // A deposit is estimated from its first day. A day without a known principal is named, never left out in silence.
+  const began = deposit ? [source?.openedOn, source?.terms?.startedOn].filter(on => on && on <= asOf).sort()[0] : null;
+  const first = began ? [began, addDays(asOf, -5499)].sort()[1] : covered ? data!.fromOn : asOf;
   const byDay = new Map<string, number>();
   if (covered) for (const row of source!.movements) byDay.set(row.on, moneyAdd(byDay.get(row.on) ?? 0, row.amountMinor));
   const days: EstimateInput['days'] = [];
-  let closing = source?.openingMinor ?? 0;
+  let closing = covered ? source!.movements.filter(row => row.on < first).reduce((balance, row) => moneyAdd(balance, row.amountMinor), source!.openingMinor) : 0;
   const observed = new Date(account.asOf);
   const observationOn = !Number.isNaN(observed.getTime()) ? new Intl.DateTimeFormat('sv-SE', {
     timeZone: snapshot.settings.timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(observed) : null;
+  // Instalments add to a recurring deposit, so only its ledger knows the principal of a day.
+  const recorded = account.kind === 'rd' ? null : source?.terms;
+  // The ledger is sent from this day. Earlier movements and credits exist but are not known here.
+  const sentFrom = source?.openedOn && source.openedOn < data!.fromOn ? data!.fromOn : '';
   const totalDays = dayNumber(asOf) - dayNumber(first) + 1;
   if (totalDays < 1 || totalDays > 5500 || !Number.isSafeInteger(totalDays)) throw RangeError('Unknown interval');
   for (let offset = 0; offset < totalDays; offset++) {
     const on = addDays(first, offset);
     if (covered) closing = moneyAdd(closing, byDay.get(on) ?? 0);
-    if (source?.openedOn && on < source.openedOn) continue;
-    const known = observationOn === on && ['confirmed', 'derived'].includes(account.grade);
-    const principal = source?.terms;
-    days.push({ on, closingMinor: covered ? closing : known ? account.balanceMinor : null,
-      principalMinor: principal && principal.startedOn <= on && on <= principal.maturityOn ? principal.principalMinor :
-        known && account.kind === 'fd' ? account.balanceMinor : null });
+    const opened = !source?.openedOn || on >= source.openedOn;
+    if (!opened && !deposit) continue;
+    const known = observationOn === on && ['confirmed', 'derived'].includes(account.grade) && (!deposit || !!source);
+    const ledger = covered && opened && on >= sentFrom ? closing : known ? account.balanceMinor : null;
+    days.push({ on, closingMinor: ledger,
+      principalMinor: recorded && recorded.startedOn <= on && on <= recorded.maturityOn ? on >= sentFrom ? recorded.principalMinor : null :
+        deposit && (known || !recorded || on < recorded.startedOn) ? ledger : null });
   }
-  const credits = source?.posted.map(({ on, amountMinor }) => ({ on, amountMinor })) ??
+  const credits = (source?.credits ?? source?.posted)?.map(({ on, amountMinor }) => ({ on, amountMinor })) ??
     snapshot.entries.filter(row => row.accountId === account.id && row.status === 'posted' && row.kind === 'income' &&
       /\binterest\b/i.test(row.merchantText)).map(row => ({ on: row.valueOn, amountMinor: row.amountMinor }));
-  return { accountId: account.id, asOf, closedOn, days, credits };
+  // The ledger lists the first 100 interest credits, and every one while its movements are complete.
+  const creditsComplete = snapshot.mode !== 'live' || (source ? source.posted.length < 100 || !!source.credits && source.movementsComplete
+    : snapshot.entries.length < snapshotRows);
+  return { accountId: account.id, asOf, closedOn, days, credits, creditsComplete };
 }
 
-export function previewVersion(versions: TermVersion[], accountId: string, rule: ProductRule, asOf: string) {
+const sourceName = (rule: ProductRule) => [rule.issuer, rule.product].map(name => name.trim().replace(/\s+/g, ' ').toLowerCase()).join('/');
+const overlapping = (versions: TermVersion[], accountId: string, rule: ProductRule) => versions.filter(v => v.accountId === accountId &&
+  (!rule.until || v.rule.from <= rule.until) && (!v.rule.until || v.rule.until >= rule.from));
+/** Terms from another issuer or product that would still apply beside this rule. Only the owner can say whether it replaces them. */
+export function otherSources(versions: TermVersion[], accountId: string, rule: ProductRule) {
+  const prior = overlapping(versions, accountId, rule);
+  const next: TermVersion = { id: '', accountId, revision: 0, approvedAt: '',
+    rule: { ...rule, replaces: prior.filter(v => sourceName(v.rule) === sourceName(rule)).map(v => v.id) } };
+  const changes = [rule.from, ...prior.flatMap(v => [v.rule.from, ...v.rule.until ? [addDays(v.rule.until, 1)] : []])]
+    .filter(on => on >= rule.from && (!rule.until || on <= rule.until));
+  return prior.filter(v => sourceName(v.rule) !== sourceName(rule) && changes.some(on => termsOn([...prior, next], on).includes(v)));
+}
+/** A renewal replaces its own source. Terms from another source stay beside it unless the owner says this one replaces them. */
+export function previewVersion(versions: TermVersion[], accountId: string, rule: ProductRule, asOf: string, replaceOthers = false) {
   if (!validRule(rule) || rule.retrievedOn > asOf) throw RangeError('Check product and source dates');
-  const prior = versions.filter(v => v.accountId === accountId);
-  const latest = prior.at(-1);
-  const proposed = { ...rule, replaces: prior.filter(v => (!rule.until || v.rule.from <= rule.until) &&
-    (!v.rule.until || v.rule.until >= rule.from)).map(v => v.id) };
-  if (latest && Object.entries(latest.rule).every(([key, value]) =>
+  const latest = versions.filter(v => v.accountId === accountId).at(-1);
+  const others = replaceOthers ? otherSources(versions, accountId, rule) : [];
+  const proposed = { ...rule, replaces: overlapping(versions, accountId, rule)
+    .filter(v => sourceName(v.rule) === sourceName(rule) || others.includes(v)).map(v => v.id) };
+  if (latest && !others.length && Object.entries(latest.rule).every(([key, value]) =>
     key === 'replaces' || (key === 'slabs' ? latest.rule.slabs.length === rule.slabs.length &&
       latest.rule.slabs.every((s, i) => s.lowerMinor === rule.slabs[i].lowerMinor && s.ratePpm === rule.slabs[i].ratePpm)
       : value === rule[key as keyof ProductRule]))) throw Error('Already recorded');

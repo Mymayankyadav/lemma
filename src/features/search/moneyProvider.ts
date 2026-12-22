@@ -1,6 +1,6 @@
 import { moneySearchItems } from '../../app/v7/moneySearch';
 import { matchTitle, type SearchItem } from '../../app/v7/searchModel';
-import type { Entry, MoneySnapshot } from '../../data/money/contract';
+import type { Entry, MoneySnapshot, Obligation } from '../../data/money/contract';
 import { merchantLookupName } from '../../data/money/value';
 import { localWallParts } from '../time-log/local-time';
 import { hiddenAmount, maskMoney, moneyDate, moneyText, parseRupees } from '../money/format';
@@ -8,7 +8,8 @@ import { formatCivilDay } from './dates';
 import { parseMoneyIntent, type MoneyIntent } from './moneyIntent';
 import type { MoneySearchAccess, SearchRow } from './types';
 
-const SNAPSHOT_ENTRY_LIMIT = 50;
+/** A live snapshot lists at most this many entries, and as many bills. */
+export const SNAPSHOT_ROW_LIMIT = 50;
 const fold = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 
 function moneyRow(id: string, title: string, to: string, options: {
@@ -70,7 +71,7 @@ function activityRows(intent: Extract<MoneyIntent, { kind: 'activity' }>, snapsh
     return !filter || fold(row.merchantText).includes(fold(filter.text)) ? [{ row, amount: Math.abs(row.amountMinor) }] : [];
   });
   const amount = matched.reduce((sum, row) => sum + row.amount, 0);
-  const partial = snapshot.mode === 'live' && snapshot.entries.length >= SNAPSHOT_ENTRY_LIMIT && !snapshot.entries.some(row => row.valueOn < period.fromOn);
+  const partial = snapshot.mode === 'live' && snapshot.entries.length >= SNAPSHOT_ROW_LIMIT && !snapshot.entries.some(row => row.valueOn < period.fromOn);
   const noun = flow === 'expense' ? 'spent' : 'received';
   const label = category ? ` on ${category.label}` : filter ? ` ${flow === 'expense' ? 'at' : 'from'} ${filter.text}` : '';
   const count = `${matched.length} ${matched.length === 1 ? 'entry' : 'entries'}`;
@@ -85,7 +86,8 @@ function activityRows(intent: Extract<MoneyIntent, { kind: 'activity' }>, snapsh
     ...matched.map(({ row, amount: contribution }) => entryRow(row, hidden, contribution))];
 }
 
-function moneyAnswer(intent: MoneyIntent, snapshot: MoneySnapshot, today: string, hidden: boolean, query: string): SearchRow[] {
+function moneyAnswer(intent: MoneyIntent, snapshot: MoneySnapshot, today: string, hidden: boolean, query: string,
+  complete?: readonly Obligation[]): SearchRow[] {
   switch (intent.kind) {
     case 'activity': return activityRows(intent, snapshot, hidden);
     case 'afford': return [askMoney(query, hidden, intent)];
@@ -102,10 +104,12 @@ function moneyAnswer(intent: MoneyIntent, snapshot: MoneySnapshot, today: string
       return [moneyRow('answer', `Safe to spend · ${amountLabel(amount, hidden)}`, '/money/forecast', { intent: true, trailing: 'Open in Money' })];
     }
     case 'bills': {
-      const bills = snapshot.obligations.filter(bill => bill.status === 'scheduled' && bill.kind !== 'income' && bill.dueOn >= today)
+      const bills = (complete ?? snapshot.obligations).filter(bill => bill.status === 'scheduled' && bill.kind !== 'income' && bill.dueOn >= today)
         .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
       const first = bills[0];
-      return [moneyRow('answer', first ? `${safeLabel(first.label, hidden)} · ${amountLabel(first.amountMinor, hidden)}` : 'No upcoming bills',
+      const partial = !complete && snapshot.mode === 'live' && snapshot.obligations.length >= SNAPSHOT_ROW_LIMIT;
+      return [moneyRow('answer', first ? `${safeLabel(first.label, hidden)} · ${amountLabel(first.amountMinor, hidden)}`
+        : `No upcoming bills${partial ? ' in the available snapshot' : ''}`,
         '/money/bills', { intent: true, subtitle: first ? `Next due ${formatCivilDay(first.dueOn)}` : undefined, trailing: 'Open in Money' }),
       ...bills.slice(1).map(bill => moneyRow(`bill:${bill.id}`, safeLabel(bill.label, hidden), '/money/bills', {
         subtitle: `${amountLabel(bill.amountMinor, hidden)} · ${moneyDate(bill.dueOn, true)}`,
@@ -138,7 +142,7 @@ export function moneyProvider(query: string, access: MoneySearchAccess | undefin
     const add = (id: string, title: string, to: string, parent: string): SearchItem =>
       ({id: `money:${id}`, group: 'Money', title, to, parent});
     items.push(...snapshot.envelopes.map(row => add(`budget:${row.id}`, row.label, '/money/budgets', 'Budget')),
-      ...snapshot.obligations.filter(row => row.status === 'scheduled' && row.kind !== 'income')
+      ...(access.bills ?? snapshot.obligations).filter(row => row.status === 'scheduled' && row.kind !== 'income')
         .map(row => add(`bill:${row.id}`, row.label, '/money/bills', `${amountLabel(row.amountMinor, false)} · Bill`)),
       ...snapshot.wishlist.filter(row => row.status !== 'dropped').map(row => add(`wishlist:${row.id}`, row.title, '/money/wishlist', `${amountLabel(row.amountMinor, false)} · Wishlist`)),
       ...(snapshot.payees ?? []).map(row => add(`payee:${row.id}`, row.label, '/money/spend', 'Saved payee')));
@@ -161,7 +165,7 @@ export function moneyProvider(query: string, access: MoneySearchAccess | undefin
   if (!snapshot || !privateMoney) return { rows: localRows, privateMatch };
   const today = localWallParts(snapshot.asOf, snapshot.settings.timeZone).day;
   const intent = parseMoneyIntent(query, today);
-  const answers = intent ? moneyAnswer(intent, snapshot, today, hidden, query) : [];
+  const answers = intent ? moneyAnswer(intent, snapshot, today, hidden, query, access.bills) : [];
   if (answers.length) return { rows: [...answers, ...localRows], privateMatch };
   return { rows: localRows.length ? localRows : [askMoney(query, hidden)], privateMatch };
 }
