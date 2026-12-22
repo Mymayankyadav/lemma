@@ -43,6 +43,8 @@
   padding-block: var(--v7-space-2);
   background: var(--v7-role-surface-page);
 }
+/* Above the floating navigation, not behind it. */
+html[data-v8][data-v12] .mw-home .mw-dock { inset-block-end: var(--dock-safe-area, var(--v7-space-2)); }
 .mw-home :is(.mw-grid, .mw-edits, .mw-preview) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
