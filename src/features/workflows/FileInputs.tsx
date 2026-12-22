@@ -3,14 +3,14 @@ import {clearReview,subscribeReview,workflowReview,type FileReview} from '../../
 import type {PlanPort, PlanRevision} from '../../contracts';
 import {fileInputStore, type FileOptions, type InputContext} from '../../data/workflows/fileInputs';
 import {fileAliases, fileIssue, type FileChoice, type InputBinding} from '../../workflows/fileInput';
-import {Button} from '../../ui/v7/Controls';
+import {FileText, FolderOpen} from 'lucide-react';
+import {Act, RoundIcon, time as when} from './Look';
 import {revokeFailed} from './OpenInputs';
 
 type Choice = File | FileChoice;
 type Props = {context: InputContext; plan: PlanRevision; preview: boolean; invalidate: () => void};
 const kind = (selection: Choice) => 'mime' in selection ? selection.mime : selection.type;
 const issue = (port: PlanPort, source: Choice) => fileIssue(port, {mime:kind(source),size:source.size});
-const when = (value: string) => new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
 
 export function FileInputs({context, plan, preview, invalidate}: Props) {
   const store = useMemo(() => fileInputStore(context.task),[context.task]);
@@ -124,9 +124,9 @@ export function FileInputs({context, plan, preview, invalidate}: Props) {
     }
   }
   const conflict = chosen.current && !chosen.current.current()?'Pick again':source && port && issue(port,source);
-  return <fieldset disabled={busy} aria-label="Task files">
+  return <fieldset disabled={busy} aria-label="Task files" className="wf-form wf-files">
     <legend>Files for this run</legend>
-    <p>Preview and simulation read no file bytes.</p>
+    <p className="wf-support">Preview and simulation read no file bytes.</p>
     <input hidden ref={file} type="file" accept="application/pdf,text/plain,image/jpeg,image/png,image/webp" onChange={event => {
       const files = Array.from(event.currentTarget.files ?? []);
       event.currentTarget.value = '';
@@ -137,31 +137,33 @@ export function FileInputs({context, plan, preview, invalidate}: Props) {
       const row = rows.find(r => r.port === input.name);
       const compatible = fileAliases(input,plan.resources);
       const supported = input.value_type === 'document' || input.value_type === 'capture';
-      return <section key={index} aria-label={input.name + ' task input'}>
-        <h4>{input.name} · {input.value_type} · Required</h4>
-        {!supported ? <p>This input does not accept files.</p> : !compatible.length ?
-          <p>Add a file resource with a matching port.</p> : <div className="workflow-fields">
-          {row && <span>{row.name} · v{row.number} · {row.alias} · {row.state}</span>}
-          <Button size="large" onClick={() => begin(input,true)} disabled={!options.manager}>
-            {row || source && portName===input.name ? 'Change file' : 'Attach'}</Button>
-          <Button size="large" onClick={() => begin(input,false)}>Choose task file</Button>
-          {shared?.files.map((file,i)=><Button size="large" key={i} disabled={!!issue(input,file)||!options.manager}
+      return <section key={index} aria-label={input.name + ' task input'} className="wf-file">
+        <div className="wf-row"><RoundIcon icon={row ? FileText : FolderOpen}/><span className="wf-copy">
+          <strong>{input.name} · {input.value_type} · Required</strong>
+          {row && <span><b>{row.name}</b> · v{row.number} · {row.alias} · {row.state}</span>}
+          {row && <span>{row.reader} · until {when(row.expires)}</span>}
+          {!supported ? <span>This input does not accept files.</span> : !compatible.length &&
+            <span>Add a file resource with a matching port.</span>}</span></div>
+        {supported && compatible.length > 0 && <div className="workflow-fields">
+          <Act look="soft" onClick={() => begin(input,true)} disabled={!options.manager}>
+            {row || source && portName===input.name ? 'Change file' : 'Attach'}</Act>
+          <Act onClick={() => begin(input,false)}>Choose task file</Act>
+          {shared?.files.map((file,i)=><Act key={i} disabled={!!issue(input,file)||!options.manager}
             onClick={()=>{if(!source) changePort(input);pick(file,shared);}}>
-            Use {file.name} {issue(input,file)}</Button>)}
-          {row && <Button size="large" onClick={() => void save(row)}>Revoke</Button>}
+            Use {file.name} {issue(input,file)}</Act>)}
+          {row && <Act look="outline" onClick={() => void save(row)}>Revoke</Act>}
         </div>}
-        {row && <p>{row.reader} · until {when(row.expires)}</p>}
       </section>;
     })}
-    {!options.manager && <p>A workspace manager is needed to admit a new file.</p>}
-    {choosing && port && <fieldset><legend>Choose task file</legend>
-      {!options.files.length && <p>No task files available.</p>}
-      {options.files.map(item => <Button key={item.ref} disabled={!!issue(port,item)} onClick={() => pick(item)}>
-        {item.name} · v{item.version} {issue(port,item)}</Button>)}
-      <Button onClick={reset}>Back</Button>
+    {!options.manager && <p className="wf-support">A workspace manager is needed to admit a new file.</p>}
+    {choosing && port && <fieldset className="wf-form"><legend>Choose task file</legend>
+      {!options.files.length && <p className="wf-support">No task files available.</p>}
+      {options.files.map(item => <Act key={item.ref} icon={FileText} disabled={!!issue(port,item)} onClick={() => pick(item)}>
+        {item.name} · v{item.version} {issue(port,item)}</Act>)}
+      <Act look="quiet" onClick={reset}>Back</Act>
     </fieldset>}
-    {source && port && until && <fieldset><legend>Review access</legend>
-      <p>{source.name} · {context.title}</p>
+    {source && port && until && <fieldset className="wf-form"><legend>Review access</legend>
+      <div className="wf-row"><RoundIcon icon={FileText}/><span className="wf-copy"><strong>{source.name} · {context.title}</strong></span></div>
       <label>Input<select value={port.name} onChange={event => {
         const input = plan.input_schema.find(p => p.name === event.currentTarget.value);
         if (input) changePort(input);
@@ -172,24 +174,24 @@ export function FileInputs({context, plan, preview, invalidate}: Props) {
       <label>Resource alias<select value={alias} onChange={event => {selectAlias(event.currentTarget.value); allow(false); request.current='';}}>
         {aliases.map(r => <option key={r.alias} value={r.alias}>{r.alias}</option>)}
       </select></label>
-      <p>This run only. The routine keeps the input name and asks for a fresh file next time.</p>
-      <h4>Admit to {context.title}</h4>
-      <p>{'admitted' in source && source.admitted
+      <h4 className="wf-strong">Admit to {context.title}</h4>
+      <p className="wf-support">{'admitted' in source && source.admitted
         ? source.manager+' admitted this version until '+when(until)+'.'
         : options.manager+' reviews admission. The offer expires in 15 minutes or when the task ends, whichever comes first.'}</p>
-      <label><input type="checkbox" checked={read} onChange={event => {allow(event.target.checked); request.current='';}}/>
-        Allow {reader} to read this file for this run</label>
-      <p>{read ? 'Reading still needs current Drive access and ends by '+when(until)+'.' :
+      <label className="wf-check"><input type="checkbox" checked={read} onChange={event => {allow(event.target.checked); request.current='';}}/>
+        <span>Allow {reader} to read this file for this run</span></label>
+      <p className="wf-support">{read ? 'Reading still needs current Drive access and ends by '+when(until)+'.' :
         'The run will pause and ask before the first read.'}</p>
-      {conflict && <p role="alert">{conflict}</p>}
-      <div className="workflow-fields">
-        <Button size="large" onClick={reset}>Back</Button>
-        <Button variant="primary" size="large" disabled={!!conflict || !aliases.length} onClick={() => void save()}>
+      <p className="wf-note" data-tone="soft">This run only. The routine keeps the input name and asks for a fresh file next time.</p>
+      {conflict && <p role="alert" className="wf-note" data-tone="warn">{conflict}</p>}
+      <div className="wf-actions">
+        <Act onClick={reset}>Back</Act>
+        <Act look="main" disabled={!!conflict || !aliases.length} onClick={() => void save()}>
           {busy ? 'Saving…' : 'admitted' in source && source.admitted ? 'Bind input' : 'Ask the manager'}
-        </Button>
+        </Act>
       </div>
     </fieldset>}
-    {message && <p role="status">{message}</p>}
-    <Button size="large" onClick={() => reload(n => n + 1)}>Check access</Button>
+    {message && <p role="status" className="wf-note" data-tone="grey">{message}</p>}
+    <Act look="quiet" onClick={() => reload(n => n + 1)}>Check access</Act>
   </fieldset>;
 }

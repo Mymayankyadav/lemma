@@ -5,6 +5,7 @@ import {eligible, phonePlan, startByName, startOnPhone, type PhoneContext} from 
 import {isFlagOn} from '../../flags'
 import {listWorkflowHosts, type HostStatus} from '../../workflows/hosts'
 import type {Values} from '../../workflows/interpreter'
+import {Act, time} from './Look'
 import {title} from './outline'
 
 export function RunByName({task, plan, busy}: {task: string; plan: PlanRevision; busy: boolean}) {
@@ -51,14 +52,14 @@ export function RunByName({task, plan, busy}: {task: string; plan: PlanRevision;
     } finally { submitting.current = false; wait(false); seat(null); list([]); choose(''); show(false) }
   }
   if (!isFlagOn('workflows')) return null
-  if (!hostsEnabled && !phoneSupported) return <p>This plan needs a verified workspace. Phone execution is unavailable.</p>
+  if (!hostsEnabled && !phoneSupported) return <p className="wf-support wf-wide">This plan needs a verified workspace. Phone execution is unavailable.</p>
   const name = title(plan.plan_id) + ' v' + plan.revision
   const missing = plan.input_schema.some(p => !Object.hasOwn(inputs,p.name) || inputs[p.name] == null ||
     String(inputs[p.name]).trim() === '')
   return <>
-    {!open && <button type="button" disabled={busy || working} onClick={prepare}>Run {name}</button>}
-    {message && <p role="status">{message}</p>}
-    {open && <fieldset disabled={busy || working}>
+    {!open && <Act look="soft" disabled={busy || working} onClick={prepare}>Run<span className="wf-hidden"> {name}</span></Act>}
+    {message && <p role="status" className="wf-note wf-wide" data-tone="grey">{message}</p>}
+    {open && <fieldset className="wf-form wf-wide" disabled={busy || working}>
       <legend>Run {name} once</legend>
       <label>Run on<select value={binding} onChange={e => { choose(e.target.value); enter({}) }}>
         <option value="">Select a destination</option>
@@ -68,14 +69,13 @@ export function RunByName({task, plan, busy}: {task: string; plan: PlanRevision;
         </option>)}
       </select></label>
       {binding === 'phone' && phone ? <>
-        <p>Send these inputs to the selected Drive session. Choose this run on the phone within five minutes,
-          before the run deadline or session expiry at {new Date(phone.expires_at).toLocaleString()}.</p>
-        {plan.permitted_operations.includes('write') && <p>Enter the offered version reference for the document.
+        <p className="wf-support">Send these inputs to the selected Drive session. Choose this run on the phone within five minutes,
+          before the run deadline or session expiry at {time(phone.expires_at)}.</p>
+        {plan.permitted_operations.includes('write') && <p className="wf-support">Enter the offered version reference for the document.
           Drive checks the current destination version. Each write needs approval on the phone and separate
           admission by the workspace manager.</p>}
       </> :
-        binding && <p>Inputs stay on this device for up to five minutes.</p>}
-      <p>Use approved references for documents and tables. Never enter passwords or keys.</p>
+        binding && <p className="wf-support">Inputs stay on this device for up to five minutes.</p>}
       {plan.input_schema.map(p => {
         const value = inputs[p.name]
         const update = (v: Values[string]) => enter({...inputs,[p.name]: v})
@@ -88,10 +88,13 @@ export function RunByName({task, plan, busy}: {task: string; plan: PlanRevision;
               e.target.value === '' ? null : e.target.valueAsNumber : e.target.value)}/>}
         </label>
       })}
-      <p>Effects · {plan.permitted_operations.join(', ') || 'None'}. Every destination needs a current grant.
-        Each write needs a new decision on the staged version.</p>
-      <button type="button" disabled={missing || !binding} onClick={start}>{binding === 'phone' ? 'Send to selected phone' : 'Start once'}</button>
-      <button type="button" onClick={() => { show(false); enter({}); list([]); seat(null); choose(''); say('') }}>Cancel start</button>
+      <div className="wf-note" data-tone="soft"><p>Use approved references for documents and tables. Never enter passwords or keys.</p>
+        <p>Effects · {plan.permitted_operations.join(', ') || 'None'}. Every destination needs a current grant.
+        Each write needs a new decision on the staged version.</p></div>
+      <div className="wf-actions">
+        <Act look="plain" onClick={() => { show(false); enter({}); list([]); seat(null); choose(''); say('') }}>Cancel start</Act>
+        <Act look="main" disabled={missing || !binding} onClick={start}>{binding === 'phone' ? 'Send to selected phone' : 'Start once'}</Act>
+      </div>
     </fieldset>}
   </>
 }

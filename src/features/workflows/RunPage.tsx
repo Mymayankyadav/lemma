@@ -1,5 +1,6 @@
-import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react'
+import {useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode} from 'react'
 import {Link,useNavigate} from 'react-router'
+import {ChevronLeft, ChevronRight, FileText, Globe, Pause, Play, RefreshCw, Square, Timer} from 'lucide-react'
 import {StatusBadge} from '../../ui/v7/Status'
 import {Banner} from '../../ui/v7/components'
 import {routinesOn} from '../../workflows/routineFlags'
@@ -17,12 +18,16 @@ import {
 import {isFlagOn} from '../../flags'
 import {title} from './outline'
 import {Decision, Repairs} from './RunReview'
-import {RunFacts, time} from './RunFacts'
-import './runs.css'
+import {Act, Copy, RoundIcon, time} from './Look'
+import {RunFacts} from './RunFacts'
 
 type Props = {target: Destination; store: RunStore; phone?: Phone}
 
-export function RunList({task, store}: {task: string; store: RunStore}) {
+export type LibraryView = 'active' | 'routines' | 'history'
+/** One poll for every view of the task's runs. `children` stand between the open runs and the last result. */
+export function RunList({task, store, view = 'active', children}: {
+  task: string; store: RunStore; view?: LibraryView; children?: ReactNode
+}) {
   const [runs, render] = useState<RunProjection[]>()
   const [error, unavailable] = useState(false)
   useEffect(() => {
@@ -42,14 +47,54 @@ export function RunList({task, store}: {task: string; store: RunStore}) {
     document.addEventListener('visibilitychange', refresh)
     return () => { active = false; clearInterval(id); document.removeEventListener('visibilitychange', refresh) }
   }, [store])
-  return <section aria-label="Runs">
-    <h2>Runs</h2>
-    {error ? <p role="status">Run status unavailable.</p> : !runs ? <p role="status">Loading runs…</p> :
-      !runs.length ? <p>No runs yet.</p> : <ul>{runs.map(run => <li key={run.run_id}>
-        <Link to={runPath(task, run.run_id)}>{title(run.plan_id)} · v{run.revision} · {title(run.state)}</Link>
-        {stale(run) ? ' · Stale' : run.next_wake && ' · Next eligible ' + time(run.next_wake)}
-      </li>)}</ul>}
-  </section>
+  const review = (run: RunProjection) => !terminal(run.state) &&
+    (stale(run) || unresolved(run) || run.state === 'needs_owner' || run.state === 'paused')
+  const needs = runs?.filter(review) ?? [], going = runs?.filter(run => !terminal(run.state) && !review(run)) ?? []
+  const ended = runs?.filter(run => terminal(run.state)) ?? []
+  const last = ended.reduce<RunProjection | undefined>((best, run) => !best || at(run) > at(best) ? run : best, undefined)
+  const paused = needs.every(run => run.state === 'paused' && !stale(run))
+  const ends = (run: RunProjection) => <RunLink key={run.run_id} task={task} run={run} icon={run.state === 'done' ? FileText : Square}/>
+  return <>
+    <section aria-label="Runs" className="wf-group" hidden={view !== 'active'}>
+      {needs.length > 0 ? <div className="wf-head"><h2 className="wf-title">Needs you</h2>
+        <span className="wf-pill" data-tone="warn">{needs.length} {paused ? 'paused' : 'to review'}</span></div> :
+        <h2 className={going.length ? 'wf-title' : 'wf-section'}>Runs</h2>}
+      {error ? <p role="status" className="wf-support">Run status unavailable.</p> : !runs ? <p role="status" className="wf-support">Loading runs…</p> :
+        !runs.length && <p className="wf-support">No runs yet.</p>}
+      {needs.map(run => <article key={run.run_id} className="wf-card">
+        <div className="wf-head"><h3 className="wf-strong wf-cap">{title(run.plan_id)}</h3>
+          {!!at(run) && <time className="wf-support" dateTime={new Date(at(run)).toISOString()}>{time(new Date(at(run)).toISOString())}</time>}</div>
+        <p className="wf-support">{stale(run) ? 'Stale run. Recheck the task and current device permissions.' :
+          unresolved(run) ? 'An issued operation is unresolved. Check the destination before continuing.' :
+          run.state === 'needs_owner' ? 'Review the next decision on your phone.' :
+          'Paused at ' + title(run.node_id) + (run.next_wake ? '. Next eligible ' + time(run.next_wake) : '') + '.'}</p>
+        <Link className="wf-act wf-act-soft" to={runPath(task, run.run_id)}
+          aria-label={'Review ' + title(run.plan_id) + ' v' + run.revision}>Review</Link>
+      </article>)}
+      {going.length > 0 && needs.length > 0 && <h3 className="wf-section">Running</h3>}
+      {going.length > 0 && <ul className="wf-rows">{going.map(run => <RunLink key={run.run_id} task={task} run={run} icon={Timer}/>)}</ul>}
+    </section>
+    {children}
+    {last && <section aria-label="Last result" className="wf-group" hidden={view !== 'active'}>
+      <h2 className="wf-eyebrow">Last result</h2><ul className="wf-rows" data-bare="">{ends(last)}</ul>
+    </section>}
+    <section aria-label="Finished runs" className="wf-group" hidden={view !== 'history'}>
+      <h2 className="wf-title">Finished runs</h2>
+      {error ? <p role="status" className="wf-support">Run status unavailable.</p> : !ended.length ?
+        <p className="wf-support">No finished run for this task yet.</p> : <ul className="wf-rows">{ended.map(ends)}</ul>}
+    </section>
+  </>
+}
+
+/** When the run last changed, 0 when it recorded nothing yet. */
+const at = (run: RunProjection) => Date.parse(run.events.at(-1)?.at ?? '') || 0
+
+function RunLink({task, run, icon}: {task: string; run: RunProjection; icon: typeof Timer}) {
+  return <li><Link className="wf-row" to={runPath(task, run.run_id)}><RoundIcon icon={icon}/>
+    <Copy name={<span className="wf-cap">{title(run.plan_id)}</span>} detail={<>
+      v{run.revision} · {title(run.state)}{terminal(run.state) ? !!at(run) && ' · ' + time(new Date(at(run)).toISOString()) :
+        run.next_wake && ' · Next eligible ' + time(run.next_wake)}</>}/>
+    <ChevronRight className="wf-arrow" aria-hidden="true"/></Link></li>
 }
 
 type Snapshot = {run: RunProjection; plan?: PlanRevision; drive?: DriveOffer; inputs?: ReviewedInputs}
@@ -215,60 +260,65 @@ function OwnerRun({target, store, phone = enrolledPhone}: Props) {
     display.state==='paused' || display.state==='pending' ? 'Paused' : 'Running'
   const inputHold = run?.state==='paused' && !standardResume(snapshot?.plan) && !snapshot?.inputs
   const controls = run && stop === 'idle' && !terminal(run.state) && !stale(run) && enabled
+  const facts = enabled && run && !stale(run)
   return <section aria-label="Workflow run" className="workflow-library workflow-run">
-    <Link to="/life?section=workflows">Back to workflows</Link>
-    {display && <>
-      <StatusBadge tone={label==='Finished'?'success':label==='Needs review'?'warning':'info'}>{label}</StatusBadge>
-      {unresolved(display)?<p role="status">Checking what happened…</p>:
-        display.state==='pending'?<p>Waiting for your phone</p>:
-        display.state==='paused' && !inputHold && !display.can_resume?<p>Paused — open Drive to continue</p>:
-        display.state==='needs_owner'?<p>Review the next decision on your phone.</p>:null}
-    </>}
-    <div className="workflow-fields">
-      {display && (terminal(display.state) || stop!=='idle') && <button type="button" disabled>Stop</button>}
-      {stop === 'sending' && <p role="status">Stop pending. Waiting for confirmation.</p>}
-      {stop === 'pending' && <>
-        <p role="alert">Stop pending. No confirmation yet. Reconnect and retry Stop.</p>
-        <button type="button" onClick={stopRun}>Retry Stop</button>
-      </>}
-      {stop === 'confirmed' && <p role="status">Stop acknowledged. Check the final state below.</p>}
-      {stop === 'idle' && (!run || !terminal(run.state)) && <button type="button" onClick={stopRun}>Stop</button>}
-      {controls && snapshot?.inputs && !recheck && !changing &&
-        <p>Required inputs verified · {snapshot.inputs.rows.map(row=>row.port).join(', ')}</p>}
-      {changing ? <p role="status">Checking run state…</p> : controls &&
-        (run.state !== 'paused' ? <button type="button" onClick={() => pause(true)}>Pause</button> :
-          inputHold || recheck ? <>
-            <button type="button" disabled>Resume</button>
-            {inputHold && <p role="status">{snapshot?.plan?'The required file could not be verified.':'The saved plan is unavailable.'} This run stays paused. Stop is still available. {snapshot?.plan && 'For a replacement, review and approve the new file version in a new run.'}</p>}
-          </> :
-          run.owner_paused && run.can_resume && !unresolved(run) ?
-            <button type="button" onClick={() => pause(false)}>Resume</button> :
-            <p>Resolve any outstanding effect and recheck the device before resuming.</p>)}
-      {display && controls && snapshot?.drive && !changing &&
-        <button type="button" onClick={handoff}>Open Drive</button>}
-      <button type="button" onClick={async()=>{
+    <div className="wf-top">
+      <Link className="wf-back" to="/life?section=workflows"><ChevronLeft aria-hidden="true"/>Back to workflows</Link>
+      <Act look="quiet" icon={RefreshCw} onClick={async()=>{
         await refresh()
         if (current() && last.current && !document.hidden) {hold(false);explain('')}
-      }}>Refresh</button>
+      }}>Refresh</Act>
     </div>
-    {error && <p role="alert">{error}</p>}
-    {hint && <p role="status">{hint}</p>}
-    {!run && !error && <p role="status">Checking live run…</p>}
-    {!enabled ? <p>Workflows are off. Stop is still available for active runs.</p> : run &&
-      (stale(run) ? <>
-        <p role="status">Stale run. Recheck the task and current device permissions.</p>
-        {unresolved(run) && <p role="alert">An issued operation remains unresolved. Check the destination before retrying.</p>}
-      </> : <>
-        <RunFacts run={run} plan={snapshot.plan}/>
-        {snapshot.plan && stop === 'idle' && !changing && <div key={[run.generation, run.epoch, run.version].join('/')}>
-          <Decision store={store} run={run} phone={phone} target={target} active={active}/>
-          <Repairs store={store} run={run} active={active}/>
-        </div>}
-      </>)}
+    {(display || facts) && <header className="wf-group">
+      <div className="wf-head">
+        {facts && <div className="wf-named"><h2 className="wf-title wf-cap">{title(run.plan_id)}</h2>
+          <span className="wf-support">v{run.revision}</span></div>}
+        {display ? <StatusBadge tone={label==='Finished'?'success':label==='Needs review'||display.state==='paused'?'warning':'info'}>{label}</StatusBadge> :
+          run && <span className="wf-pill wf-cap">{title(run.state)}</span>}
+      </div>
+      {display && (unresolved(display)?<p role="status" className="wf-lead">Checking what happened…</p>:
+        display.state==='pending'?<p className="wf-lead">Waiting for your phone</p>:
+        display.state==='paused' && !inputHold && !display.can_resume?<p className="wf-lead">Paused — open Drive to continue</p>:
+        display.state==='needs_owner'?<p className="wf-lead">Review the next decision on your phone.</p>:null)}
+    </header>}
+    {stop === 'sending' && <p role="status" className="wf-note" data-tone="warn">Stop pending. Waiting for confirmation.</p>}
+    {stop === 'pending' && <p role="alert" className="wf-note" data-tone="warn">Stop pending. No confirmation yet. Reconnect and retry Stop.</p>}
+    {stop === 'confirmed' && <p role="status" className="wf-note" data-tone="grey">Stop acknowledged. Check the final state below.</p>}
+    {error && <p role="alert" className="wf-note" data-tone="warn">{error}</p>}
+    {hint && <p role="status" className="wf-note" data-tone="grey">{hint}</p>}
+    {!run && !error && <p role="status" className="wf-support">Checking live run…</p>}
     {display && display.state==='done' && !unresolved(display) &&
       <Banner tone="good" action="Done" onAction={()=>void navigate('/life?section=workflows')}>
         Run finished. Confirmed outputs · {display.effects.filter(e=>e.result_ref).length}
       </Banner>}
+    {!enabled ? <p className="wf-note" data-tone="grey">Workflows are off. Stop is still available for active runs.</p> : run &&
+      (stale(run) ? <>
+        <p role="status" className="wf-note" data-tone="grey">Stale run. Recheck the task and current device permissions.</p>
+        {unresolved(run) && <p role="alert" className="wf-note" data-tone="warn">An issued operation remains unresolved. Check the destination before retrying.</p>}
+      </> : <>
+        <RunFacts run={run} plan={snapshot.plan}/>
+        {snapshot.plan && stop === 'idle' && !changing && <div className="wf-group" key={[run.generation, run.epoch, run.version].join('/')}>
+          <Decision store={store} run={run} phone={phone} target={target} active={active}/>
+          <Repairs store={store} run={run} active={active}/>
+        </div>}
+      </>)}
+    {controls && snapshot?.inputs && !recheck && !changing &&
+      <p className="wf-support">Required inputs verified · {snapshot.inputs.rows.map(row=>row.port).join(', ')}</p>}
+    {inputHold && controls && !changing && <p role="status" className="wf-note" data-tone="grey">{snapshot?.plan?'The required file could not be verified.':'The saved plan is unavailable.'} This run stays paused. Stop is still available. {snapshot?.plan && 'For a replacement, review and approve the new file version in a new run.'}</p>}
+    {controls && !changing && run.state === 'paused' && !inputHold && !recheck && !(run.owner_paused && run.can_resume && !unresolved(run)) &&
+      <p className="wf-support">Resolve any outstanding effect and recheck the device before resuming.</p>}
+    <div className="wf-actions" data-dock={run && terminal(run.state) ? undefined : ''}>
+      {changing ? <p role="status">Checking run state…</p> : controls &&
+        (run.state !== 'paused' ? <Act look="soft" icon={Pause} onClick={() => pause(true)}>Pause</Act> :
+          inputHold || recheck ? <Act look="soft" icon={Play} disabled>Resume</Act> :
+          run.owner_paused && run.can_resume && !unresolved(run) &&
+            <Act look="soft" icon={Play} onClick={() => pause(false)}>Resume</Act>)}
+      {display && (terminal(display.state) || stop!=='idle') && <Act look="outline" icon={Square} disabled>Stop</Act>}
+      {stop === 'pending' && <Act look="outline" icon={Square} onClick={stopRun}>Retry Stop</Act>}
+      {stop === 'idle' && (!run || !terminal(run.state)) && <Act look="outline" icon={Square} onClick={stopRun}>Stop</Act>}
+      {display && controls && snapshot?.drive && !changing &&
+        <Act look="main" icon={Globe} onClick={handoff}>Open Drive</Act>}
+    </div>
   </section>
 }
 

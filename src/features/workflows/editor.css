@@ -1,41 +1,310 @@
-.workflow-library {
-  color: var(--text-primary);
-  background: var(--bg-card);
-  border: var(--card-border);
-  border-radius: var(--r-slab);
-  padding: var(--pad);
+/* Workflows: the library, the editor and one run. Colours come from the v12 table, with the older roles as a fallback
+   when that look is off. In another colour theme or in high contrast green and amber are the app's own status colours. */
+:is(.workflow-library, .wf-files) {
+  --wf-card: var(--v12-surface, var(--bg-card));
+  --wf-page: var(--v12-page, var(--bg-page));
+  --wf-ink: var(--v12-text, var(--text-primary));
+  --wf-muted: var(--v12-muted, var(--text-secondary));
+  --wf-line: var(--v12-hairline, var(--border));
+  --wf-control: var(--v12-control-border, var(--control-edge));
+  --wf-grey: var(--v12-sunken, var(--bg-hover));
+  --wf-accent: var(--v12-accent, var(--accent));
+  --wf-on-accent: var(--v12-on-accent, var(--on-accent));
+  --wf-soft: var(--v12-accent-soft, var(--accent-subtle));
+  --wf-soft-ink: var(--v12-accent-ink, var(--accent-hover));
+  --wf-good: var(--v12-good, var(--v7-role-status-success));
+  --wf-good-soft: var(--v12-good-soft, var(--v7-role-status-success-subtle));
+  --wf-warn: var(--v12-warn, var(--v7-role-status-warning));
+  --wf-warn-soft: var(--v12-warn-soft, var(--v7-role-status-warning-subtle));
+  --wf-focus: var(--v12-focus, var(--accent));
+  --wf-serif: var(--v12-font-display, var(--font-display));
+  --wf-mono: var(--v12-font-mono, var(--font-num));
+  color: var(--wf-ink);
+  font-size: 16px;
   line-height: 1.5;
   overflow-wrap: anywhere;
   min-inline-size: 0;
 }
-.workflow-library :is(h2, h3, p, ul, ol, details, label, fieldset) { margin-block: .7em; }
-.workflow-library :is(fieldset, .workflow-row) {
-  min-inline-size: 0;
-  padding: .6em;
-  border: 1px solid var(--border);
-  border-radius: var(--r-ctl);
+html[data-contrast="high"] :is(.workflow-library, .wf-files) { --wf-soft-ink: var(--text-primary); }
+.workflow-library { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+:is(.workflow-library, .wf-files) :is(h2, h3, h4, p, ul, ol, dl, dd, pre) { margin: 0; }
+:where(.workflow-library, .wf-files) :where(ul, ol, dl, dd) { padding: 0; list-style: none; }
+:is(.workflow-library, .wf-files) [hidden] { display: none; }
+.workflow-library > section, .workflow-library > section > fieldset, .wf-group, .wf-fold-body, .wf-step-body {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-inline-size: 0;
 }
-.workflow-library [data-invalid] { border-color: var(--error); }
-.workflow-library [role=alert] { color: var(--error); }
-.workflow-library :is(label, input:not([type=checkbox]), select) { display: block; }
-.workflow-library :is(input:not([type=checkbox]), select, summary, button) {
-  font: inherit;
-  color: inherit;
-  background: var(--bg-hover);
-  border: 1px solid var(--border);
-  border-radius: var(--r-ctl);
-  padding: .45em .6em;
-  min-block-size: var(--ctl);
-  max-inline-size: 100%;
-  white-space: normal;
+.wf-group { gap: 12px; }
+.wf-bare { margin: 0; padding: 0; border: 0; }
+:is(.workflow-library, .wf-files) .wf-hidden {
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
-.workflow-library :is(input:not([type=checkbox]), select) { inline-size: 100%; }
-.workflow-library :is(input, select, summary, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.workflow-library :is(summary, button) { cursor: pointer; }
-.workflow-library button:disabled { cursor: default; color: var(--text-muted); }
-.workflow-library .workflow-add { margin-block: .4em; color: var(--accent); }
-.workflow-library .workflow-fields { display: flex; flex-wrap: wrap; gap: .5em; align-items: center; }
-.workflow-library .workflow-fields > label { flex: 1 1 9em; min-inline-size: 0; }
-.workflow-library .workflow-outline { list-style-position: inside; padding-inline-start: .35em; }
-.workflow-library .workflow-outline fieldset { padding-inline: clamp(.1em, 1vw, .6em); }
-.workflow-library li > button { margin: .35em; }
+
+/* Words. */
+.wf-title { color: var(--wf-ink); font: 500 32px/1.12 var(--wf-serif); letter-spacing: -.025em; }
+.wf-title[data-small] { font-size: 26px; }
+.wf-section { font-size: 18px; font-weight: 650; line-height: 24px; letter-spacing: -.015em; }
+.wf-strong { font-size: 16px; font-weight: 650; line-height: 22px; }
+.wf-lead { color: var(--wf-muted); font-size: 16px; line-height: 24px; }
+.wf-support { color: var(--wf-muted); font-size: 14px; font-weight: 400; line-height: 20px; }
+.wf-eyebrow { color: var(--wf-muted); font: 400 13px/18px var(--wf-mono); letter-spacing: .08em; text-transform: uppercase; }
+.wf-clock { font-family: var(--wf-mono); }
+.wf-cap { display: inline-block; }
+.wf-cap::first-letter, .workflow-fields > label::first-letter { text-transform: uppercase; }
+.wf-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.wf-head > :first-child { flex: 0 1 auto; min-inline-size: 0; }
+
+/* Cards, and rows in a card with a thin line between them. */
+.wf-card, .wf-rows, .wf-form {
+  box-sizing: border-box; min-inline-size: 0; border: 1px solid var(--wf-line); border-radius: 20px; background: var(--wf-card);
+}
+.wf-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; }
+.wf-rows { display: grid; grid-template-columns: minmax(0, 1fr); padding-inline: 16px; }
+.wf-rows > * { min-inline-size: 0; }
+.wf-rows[data-bare] { padding-inline: 0; border: 0; background: transparent; }
+.wf-row {
+  display: flex; align-items: center; gap: 12px; box-sizing: border-box; inline-size: 100%; min-inline-size: 0; min-block-size: 56px;
+  margin: 0; padding: 8px 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; text-decoration: none;
+}
+.wf-card > .wf-row, .wf-file > .wf-row { min-block-size: 40px; padding: 0; }
+.wf-rows > * + * { border-block-start: 1px solid var(--wf-line); }
+:is(a, button).wf-row { cursor: pointer; }
+/* A row with its own button puts the button below when the text needs the width (large text). */
+li.wf-row:not(.wf-item) { flex-wrap: wrap; }
+.wf-copy { display: grid; flex: 1 1 8rem; gap: 1px; min-inline-size: 0; }
+.wf-copy > strong { font-size: 16px; font-weight: 650; line-height: 22px; }
+.wf-copy > :first-child:not(strong) { font-size: 16px; line-height: 22px; }
+.wf-copy > :not(:first-child) { color: var(--wf-muted); font-size: 14px; line-height: 20px; }
+.wf-value { color: var(--wf-soft-ink); font-weight: 650; text-align: end; }
+.wf-arrow { flex: none; inline-size: 18px; block-size: 18px; color: var(--wf-ink); }
+.wf-icon {
+  display: grid; flex: none; place-items: center; inline-size: 40px; block-size: 40px; border-radius: 50%;
+  background: var(--wf-soft); color: var(--wf-soft-ink);
+}
+.wf-icon svg { inline-size: 20px; block-size: 20px; }
+.wf-item { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; padding-block: 12px; }
+.wf-item > .wf-wide { grid-column: 1 / -1; }
+.wf-item > .wf-form { margin-block-start: 4px; padding: 16px 0 0; border: 0; border-block-start: 1px solid var(--wf-line); border-radius: 0; background: transparent; }
+.wf-more-actions { display: flex; flex-wrap: wrap; grid-column: 2 / -1; gap: 0 16px; }
+.wf-item > .wf-more-actions { margin-block-start: -8px; }
+.wf-facts { display: grid; }
+.wf-facts > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; padding-block: 12px; }
+.wf-facts > div + div { border-block-start: 1px solid var(--wf-line); }
+.wf-facts > div:first-child { padding-block-start: 0; }
+.wf-facts > div:last-child { padding-block-end: 0; }
+.wf-facts dd { flex: 1 1 5.5rem; min-inline-size: 0; text-align: end; }
+.wf-card.wf-facts { gap: 0; }
+.wf-lines { display: grid; gap: 8px; }
+
+/* A pill for a state, a soft block for a sentence that must not be missed. */
+.wf-pill, .workflow-library .v7-badge {
+  display: inline-flex; flex: none; align-items: center; gap: 6px; box-sizing: border-box; min-block-size: 30px; padding: 4px 11px; border-radius: 999px;
+  background: var(--wf-grey); color: var(--wf-muted); font-size: 14px; font-weight: 650; line-height: 20px;
+}
+.wf-pill.wf-cap { display: inline-block; }
+.wf-pill[data-tone="warn"], .workflow-library .v7-badge.v7-tone-warning { --v7-tone-bg: var(--wf-warn-soft); background: var(--wf-warn-soft); color: var(--wf-warn); }
+.wf-pill[data-tone="good"], .workflow-library .v7-badge.v7-tone-success { --v7-tone-bg: var(--wf-good-soft); background: var(--wf-good-soft); color: var(--wf-good); }
+.workflow-library .v7-badge.v7-tone-info { --v7-tone-bg: var(--wf-grey); }
+:is(.workflow-library, .wf-files) .wf-note { display: grid; gap: 4px; padding: 14px 16px; border-radius: 14px; background: var(--wf-soft); color: var(--wf-soft-ink); font-size: 15px; line-height: 22px; }
+p.wf-note { display: block; }
+:is(.workflow-library, .wf-files) .wf-note[data-tone="grey"] { background: var(--wf-grey); color: var(--wf-ink); }
+:is(.workflow-library, .wf-files) .wf-note[data-tone="good"] { background: var(--wf-good-soft); color: var(--wf-good); }
+:is(.workflow-library, .wf-files) .wf-note[data-tone="warn"] { background: var(--wf-warn-soft); color: var(--wf-warn); }
+.workflow-library .v7-feedback-banner.v7-tone-success { gap: 4px 12px; padding: 14px 16px; border-radius: 14px; background: var(--wf-good-soft); color: var(--wf-good); }
+.workflow-library .v7-feedback-banner.v7-tone-success > :is(svg, p) { color: inherit; }
+.workflow-library .v7-feedback-banner.v7-tone-success > p { flex: 1 1 10rem; }
+.workflow-library .v7-feedback-banner.v7-tone-success > button { color: var(--wf-good); }
+
+/* Buttons: pills 52 high. One filled button on a screen; soft, outlined and plain beside it; quiet ones are text only. */
+:is(.workflow-library, .wf-files) .wf-act {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-inline-size: 44px; min-block-size: 52px; max-inline-size: 100%;
+  margin: 0; padding: 8px 20px; border: 1.5px solid var(--wf-line); border-radius: 999px; background: var(--wf-card); color: var(--wf-ink);
+  font-size: 16px; font-weight: 650; line-height: 22px; text-align: center; text-decoration: none; white-space: normal; overflow-wrap: break-word;
+}
+:is(.workflow-library, .wf-files) .wf-act svg { flex: none; inline-size: 18px; block-size: 18px; }
+:is(.workflow-library, .wf-files) .wf-act .v7-button-progress:empty { display: none; }
+:is(.workflow-library, .wf-files) .wf-act-main { border-color: transparent; background: var(--wf-accent); color: var(--wf-on-accent); }
+:is(.workflow-library, .wf-files) .wf-act-soft { border-color: transparent; background: var(--wf-soft); color: var(--wf-soft-ink); }
+:is(.workflow-library, .wf-files) .wf-act-outline { border-color: var(--wf-soft-ink); color: var(--wf-soft-ink); }
+:is(.workflow-library, .wf-files) .wf-act-quiet { justify-self: start; min-block-size: 44px; padding: 8px 0; border: 0; background: transparent; color: var(--wf-soft-ink); font-size: 15px; }
+:is(.workflow-library, .wf-files) .wf-row .wf-act:not(.wf-act-quiet) { flex: 0 1 auto; min-block-size: 48px; padding-inline: 18px; }
+:is(.workflow-library, .wf-files) .wf-head > .wf-act-quiet { margin-block: -8px; }
+:is(.workflow-library, .wf-files) .wf-act:disabled { border-color: var(--wf-line); background: transparent; color: var(--wf-muted); opacity: .75; }
+:is(.workflow-library, .wf-files) .wf-act-quiet:disabled { border: 0; }
+@media (hover: hover) {
+  :is(.workflow-library, .wf-files) .wf-act:not(:disabled):hover { filter: brightness(.96); }
+  :is(.workflow-library, .wf-files) .wf-act-quiet:not(:disabled, .wf-chip):hover { text-decoration: underline; text-underline-offset: 3px; }
+}
+.workflow-library .wf-act.wf-chip { min-block-size: 44px; padding: 6px 14px; border-radius: 999px; background: var(--wf-grey); color: var(--wf-muted); }
+.wf-slot {
+  display: grid; flex: none; place-items: center; inline-size: 48px; block-size: 48px; margin: 0; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--wf-muted); cursor: pointer;
+}
+.wf-slot svg { inline-size: 20px; block-size: 20px; }
+.wf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+/* Two of the same width, or one below the other when a label needs more than half. */
+:is(.workflow-library, .wf-files) .wf-actions > * { flex: 1 1 auto; min-inline-size: calc(50% - 6px); }
+
+/* One margin of 20 on a phone: the panel around this page adds its own to the shell's. */
+@media (max-width: 599px) { .life-data-panel > .workflow-library { margin: -12px -12px 0; } }
+
+/* The last action row stays in reach above the navigation, over a fade so text never runs into it. In a sheet it is simply the last row. */
+@media (min-height: 560px) {
+  .life-data-panel > .workflow-library .wf-actions[data-dock] {
+    position: sticky; z-index: calc(var(--v7-z-base) + 1); inset-block-end: var(--wf-dock, calc(var(--dock-safe-area, 96px) - 8px)); padding-block: 12px 4px;
+    background: linear-gradient(to top, var(--wf-page) 78%, transparent);
+  }
+  /* Nothing shows through between the action row and the navigation. */
+  .life-data-panel > .workflow-library .wf-actions[data-dock]::after {
+    content: ""; position: absolute; inset: 100% 0 auto; block-size: calc(var(--wf-under, var(--dock-safe-area, 96px)) - 8px); background: var(--wf-page); pointer-events: none;
+  }
+}
+@media (min-width: 900px) { .workflow-library { --wf-dock: 0px; --wf-under: 8px; } }
+.life-data-panel > .workflow-library :is(a, button, input, select, summary) { scroll-margin-block: 72px calc(var(--dock-safe-area, 96px) + 84px); }
+
+/* The task the page works for: its whole name, with the real select over it. */
+.wf-task { display: flex; align-items: center; gap: 4px; }
+.workflow-library .wf-choice {
+  position: relative; display: grid; flex: 1 1 auto; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; box-sizing: border-box;
+  min-inline-size: 0; min-block-size: 56px; margin: 0; padding: 8px 16px; border: 1px solid var(--wf-line); border-radius: 16px; background: var(--wf-card);
+}
+.wf-choice > span { color: var(--wf-muted); font-size: 13px; font-weight: 400; line-height: 18px; }
+.wf-choice > strong { grid-row: 2; color: var(--wf-soft-ink); font-size: 16px; font-weight: 650; line-height: 22px; }
+.wf-choice > svg { grid-area: 1 / 2 / span 2; inline-size: 20px; block-size: 20px; color: var(--wf-ink); }
+.workflow-library .wf-choice > select { position: absolute; inset: 0; box-sizing: border-box; inline-size: 100%; max-inline-size: none; block-size: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.wf-choice:focus-within { outline: 2px solid var(--wf-focus); outline-offset: 2px; }
+/* While a draft is open the task is one quiet line, so the steps start near the top. */
+.workflow-library .wf-task[data-quiet] { margin-block: -12px -14px; }
+.workflow-library .wf-task[data-quiet] > .wf-choice { display: flex; flex-wrap: wrap; gap: 0 10px; min-block-size: 44px; padding: 4px 28px 4px 0; border-color: transparent; background: transparent; }
+.wf-task[data-quiet] > .wf-choice > strong { flex: 1 1 7em; font-size: 15px; line-height: 20px; }
+.wf-task[data-quiet] > .wf-choice > svg { position: absolute; inset-block-start: calc(50% - 10px); inset-inline-end: 0; }
+.workflow-library:has(> .wf-task[data-quiet]) { gap: 12px; }
+
+.wf-tabs { display: flex; gap: 24px; border-block-end: 1px solid var(--wf-line); }
+.wf-tabs > button { min-block-size: 44px; padding: 0; border: 0; border-block-end: 2.5px solid transparent; background: transparent; color: var(--wf-muted); font: inherit; cursor: pointer; }
+.wf-tabs > [aria-current] { border-block-end-color: var(--wf-accent); color: var(--wf-soft-ink); font-weight: 650; }
+html[data-v8][data-v12] .workflow-library .wf-tabs[data-v12-tabs] { padding-inline: 0; }
+
+.wf-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; margin-block: -12px -4px; }
+.workflow-library .wf-back {
+  display: inline-flex; align-items: center; gap: 4px; min-block-size: 44px; color: var(--wf-soft-ink); font-size: 15px; font-weight: 650; text-decoration: none;
+}
+.wf-back svg { inline-size: 18px; block-size: 18px; margin-inline-start: -4px; }
+
+/* Steps, joined by a line. */
+.wf-dot {
+  display: grid; flex: none; place-items: center; box-sizing: border-box; inline-size: 30px; block-size: 30px; border-radius: 50%;
+  background: var(--wf-grey); color: var(--wf-ink); font-size: 14px; line-height: 1;
+}
+.wf-dot svg { inline-size: 16px; block-size: 16px; }
+.wf-steps { display: grid; }
+.wf-steps > li { position: relative; display: flex; align-items: flex-start; gap: 14px; padding-block-end: 20px; }
+.wf-steps > li:last-child { padding-block-end: 0; }
+.wf-steps > li:not(:last-child)::before { content: ""; position: absolute; inset: 30px auto 0 14px; inline-size: 2px; background: var(--wf-line); }
+.wf-steps .wf-copy { padding-block-start: 4px; }
+[data-state="done"] > .wf-dot { background: var(--wf-good-soft); color: var(--wf-good); }
+[data-state="current"] > .wf-dot { background: var(--wf-accent); color: var(--wf-on-accent); }
+[data-state="ended"] > .wf-dot { background: var(--wf-warn-soft); color: var(--wf-warn); }
+.wf-more { margin-block: -8px; }
+.wf-more > summary { display: inline-flex; align-items: center; min-block-size: 44px; color: var(--wf-soft-ink); font-weight: 650; cursor: pointer; }
+.wf-more > .wf-steps > li:last-child { padding-block-end: 28px; }
+
+/* Rows that open in place. */
+:is(.workflow-library, .wf-files) summary { list-style: none; cursor: pointer; }
+:is(.workflow-library, .wf-files) summary::-webkit-details-marker { display: none; }
+.wf-fold > summary, .wf-change summary { display: flex; align-items: center; gap: 12px; min-block-size: 56px; padding-block: 8px; box-sizing: border-box; }
+.wf-change summary { min-block-size: 44px; padding-block: 0; }
+.wf-change > .wf-eyebrow { margin-block: 6px -8px; }
+.wf-change summary > span { flex: 1 1 auto; font-weight: 650; }
+.wf-change > [data-next] summary { color: var(--wf-soft-ink); }
+.wf-change { display: grid; gap: 4px; padding-block: 14px; }
+.wf-arrow { transition: rotate 120ms; }
+details[open] > summary > .wf-arrow { rotate: 90deg; }
+.wf-fold-body { padding-block: 4px 16px; }
+@media (prefers-reduced-motion: reduce) { .wf-arrow { transition: none; } }
+html[data-motion="reduced"] .wf-arrow { transition: none; }
+
+/* The step list in the editor. */
+.wf-plan { padding: 16px 16px 16px 14px; }
+.workflow-outline { display: grid; min-inline-size: 0; }
+.workflow-outline > li { position: relative; min-inline-size: 0; }
+.workflow-outline > li:not(:last-child)::before { content: ""; position: absolute; inset: 20px auto -20px 14px; inline-size: 2px; background: var(--wf-line); }
+.workflow-row { position: relative; min-inline-size: 0; }
+.workflow-row > details > summary { display: flex; align-items: flex-start; gap: 14px; min-block-size: 48px; padding-block: 2px; box-sizing: border-box; }
+.workflow-row > details > summary > .wf-dot { position: relative; margin-block-start: 1px; }
+.workflow-row > details > summary > .wf-copy { padding-block-start: 4px; }
+.workflow-row > details > summary > .wf-arrow { margin-block-start: 7px; }
+.workflow-row > details[open] > summary > .wf-dot, .workflow-row > details > summary:focus-visible > .wf-dot { background: var(--wf-accent); color: var(--wf-on-accent); }
+.workflow-row[data-invalid] > details > summary > .wf-dot { background: var(--wf-warn-soft); color: var(--wf-warn); box-shadow: 0 0 0 1.5px var(--wf-warn); }
+.wf-step-body { gap: 12px; margin: 8px 0 12px; padding: 14px; border-radius: 14px; background: var(--wf-page); }
+.wf-nest { min-inline-size: 0; margin: 4px 0 8px 44px; padding: 0; border: 0; }
+.wf-nest > legend { color: var(--wf-muted); font: 400 13px/18px var(--wf-mono); letter-spacing: .08em; text-transform: uppercase; }
+.wf-insert {
+  position: relative; display: grid; place-items: center; inline-size: 48px; block-size: 48px; margin: -9px 0 -9px -9px; padding: 0; border: 0;
+  background: transparent; color: var(--wf-muted); cursor: pointer;
+}
+.wf-insert svg {
+  box-sizing: border-box; inline-size: 22px; block-size: 22px; padding: 3px; border: 1.5px solid var(--wf-line); border-radius: 50%; background: var(--wf-card); stroke-width: 2.5;
+}
+@media (hover: hover) { .wf-insert:hover svg { border-color: var(--wf-soft-ink); color: var(--wf-soft-ink); } }
+.workflow-library .workflow-add { position: relative; inline-size: 100%; margin-block: 8px 12px; }
+.workflow-library .wf-nest .workflow-add { inline-size: auto; min-block-size: 44px; margin-block: 0; padding: 8px 20px 8px 0; border: 0; background: transparent; color: var(--wf-soft-ink); }
+
+/* Forms. */
+.wf-form { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin: 0; padding: 16px; }
+.wf-form > legend:not(.wf-hidden) { float: inline-start; inline-size: 100%; padding: 0; font-size: 16px; font-weight: 650; line-height: 22px; }
+:is(.wf-fold-body, .wf-form, .wf-step-body) .wf-form { padding: 14px 0 0; border: 0; border-block-start: 1px solid var(--wf-line); border-radius: 0; background: transparent; }
+.wf-fold-body > .wf-form:first-child { padding-block-start: 0; border: 0; }
+.wf-kinds { margin-block: 8px; }
+.wf-kinds > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 8px; }
+.wf-kinds .wf-act { padding-inline: 12px; }
+.wf-step-body fieldset:not(.wf-form) { display: grid; gap: 12px; min-inline-size: 0; margin: 0; padding: 12px 0 0; border: 0; border-block-start: 1px solid var(--wf-line); }
+.wf-step-body fieldset:not(.wf-form) > legend { padding: 0; font-weight: 650; }
+:is(.workflow-library, .wf-files) label { display: block; min-inline-size: 0; font-size: 14px; font-weight: 600; line-height: 20px; }
+:is(.workflow-library, .wf-files) :is(input:not([type=checkbox]), select) {
+  display: block; box-sizing: border-box; inline-size: 100%; max-inline-size: 100%; min-block-size: 48px; margin-block-start: 6px; padding: 8px 14px;
+  border: 1px solid var(--wf-control); border-radius: 12px; background-color: var(--wf-card); color: var(--wf-ink); font-size: 16px; font-weight: 400; line-height: 24px;
+}
+:is(.workflow-library, .wf-files) select { text-overflow: ellipsis; }
+.wf-named { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-inline-size: 0; }
+/* The naming rule lies over the next line while the field has the focus, so nothing below it moves. It stands in the flow
+   while the name breaks the rule. Screen readers get it with the field at any time. */
+.wf-name { position: relative; display: grid; gap: 6px; }
+.wf-name:not([data-wrong]) > .wf-support {
+  position: absolute; z-index: calc(var(--v7-z-base) + 1); inset: calc(100% + 4px) 0 auto; padding: 8px 14px; border: 1px solid var(--wf-line); border-radius: 14px;
+  background: var(--wf-card); pointer-events: none;
+}
+.wf-name:not([data-wrong], :focus-within) > .wf-support { inline-size: 1px; block-size: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.workflow-library .wf-name input { min-block-size: 52px; margin-block-start: 2px; font: 500 26px/1.2 var(--wf-serif); letter-spacing: -.02em; }
+:is(.workflow-library, .wf-files) .wf-check, :is(.workflow-library, .wf-files) label:has(> input[type=checkbox]) { display: flex; align-items: center; gap: 12px; min-block-size: 48px; font-size: 16px; font-weight: 400; line-height: 22px; }
+:is(.workflow-library, .wf-files) input[type=checkbox] { flex: none; inline-size: 24px; block-size: 24px; margin: 0; accent-color: var(--wf-accent); }
+.workflow-fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; min-inline-size: 0; }
+.workflow-fields > * { min-inline-size: 0; }
+.workflow-fields > :is(label, .workflow-fields) { flex: 1 1 9rem; }
+.wf-tools { gap: 0 20px; border-block-start: 1px solid var(--wf-line); padding-block-start: 4px; }
+.wf-file { display: grid; gap: 12px; }
+.wf-file > .workflow-fields > .wf-act { flex: 1 1 auto; }
+.wf-file + .wf-file { padding-block-start: 14px; border-block-start: 1px solid var(--wf-line); }
+
+.workflow-run > section:not([class]) { gap: 8px; box-sizing: border-box; padding: 16px; border: 1px solid var(--wf-line); border-radius: 20px; background: var(--wf-card); }
+.workflow-run > button:not([class]), .workflow-run > section:not([class]) > button:not([class]) {
+  justify-self: start; min-block-size: 44px; padding: 0; border: 0; background: transparent; color: var(--wf-soft-ink); font: inherit; font-weight: 650; cursor: pointer;
+}
+.workflow-run table { table-layout: fixed; inline-size: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
+.workflow-run caption { color: var(--wf-muted); text-align: start; }
+.workflow-run :is(th, td) { padding-block: 10px; border-block-end: 1px solid var(--wf-line); text-align: start; }
+.workflow-run :is(th, td).wf-cap { display: table-cell; }
+.workflow-run tr:last-child > :is(td, tbody th) { border-block-end: 0; }
+.workflow-run pre { color: var(--wf-ink); white-space: pre-wrap; font: 400 13px/20px var(--wf-mono); overflow-wrap: anywhere; }
+:is(.workflow-library, .wf-files) [role=alert]:not(.wf-note) { color: var(--error); }
+:is(.workflow-library, .wf-files) :is(a, input, select, summary, button):focus-visible { outline: 2px solid var(--wf-focus); outline-offset: 2px; }
+
+/* A wide window: the last actions keep their own width, at the end of the row. */
+@media (min-width: 600px) { .wf-card > .wf-act { justify-self: start; min-inline-size: 12rem; } }
+@media (min-width: 900px) {
+  .workflow-library .wf-actions[data-dock] > * { flex: 0 1 14rem; min-inline-size: 0; }
+  .wf-actions[data-dock] { justify-content: flex-end; }
+}
+@media (forced-colors: active) {
+  :is(.wf-dot, .wf-icon, .wf-pill, .wf-note, .wf-insert svg, .wf-act) { border: 1px solid ButtonText; }
+  .wf-choice > select { opacity: 1; }
+}

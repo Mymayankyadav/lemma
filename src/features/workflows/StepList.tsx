@@ -1,18 +1,21 @@
 import {useState} from 'react'
+import {ChevronRight, Plus} from 'lucide-react'
 import type {PlanBlock, PlanNode, PlanRevision} from '../../contracts'
 import {children, newStep, replaceRows, stepNames, type Change, type Step} from './outline'
+import {Act, stepDetail, stepTitle} from './Look'
 import {StepEditor} from './StepEditor'
 
 type Issue = {row: string; message: string}
 type Props = {plan: PlanRevision; block: PlanBlock; change: Change; issue?: Issue; parent?: PlanNode}
 
-function Insert({label, add}: {label: string; add: (kind: Step) => void}) {
+function Insert({label, add, small = false}: {label: string; add: (kind: Step) => void; small?: boolean}) {
   const [open, show] = useState(false)
-  return open ? <fieldset><legend>{label}</legend>
-    <div className="workflow-fields">{(Object.keys(stepNames) as Step[]).map(kind =>
-      <button type="button" key={kind} onClick={() => { show(false); add(kind) }}>{stepNames[kind]}</button>)}
-      <button type="button" onClick={() => show(false)}>Cancel insertion</button></div>
-  </fieldset> : <button type="button" className="workflow-add" aria-label={label} onClick={() => show(true)}>+ Add step</button>
+  return open ? <fieldset className="wf-form wf-kinds"><legend>{label}</legend>
+    <div>{(Object.keys(stepNames) as Step[]).map(kind =>
+      <Act key={kind} onClick={() => { show(false); add(kind) }}>{stepNames[kind]}</Act>)}</div>
+    <Act look="quiet" onClick={() => show(false)}>Cancel insertion</Act>
+  </fieldset> : small ? <button type="button" className="wf-insert" aria-label={label} title={label} onClick={() => show(true)}><Plus aria-hidden="true"/></button> :
+    <Act className="workflow-add" icon={Plus} aria-label={label} onClick={() => show(true)}>Add step</Act>
 }
 
 export function Outline({plan, block, change, issue, parent}: Props) {
@@ -43,11 +46,11 @@ export function Outline({plan, block, change, issue, parent}: Props) {
   return <ol className="workflow-outline" aria-label={parent ? 'Nested steps' : 'Steps'}>
     {nodes.map((node, index) => {
       const id = node.node_id
-      const name = node.kind === 'start' ? 'Start' : stepNames[node.kind]
+      const kind = node.kind === 'start' ? 'Start' : stepNames[node.kind]
       const movable = index >= first && index <= last
       const issueHere = issue?.row === id
       return <li key={id}>
-        {index >= first && <Insert label={'Insert before ' + id} add={kind => update(index, 0, newStep(kind, plan, node))}/>}
+        {index >= first && <Insert small={!!parent || index <= last} label={'Insert before ' + id} add={kind => update(index, 0, newStep(kind, plan, node))}/>}
         <div className="workflow-row" id={'step-' + id} data-invalid={issueHere || undefined}>
           <details>
             <summary aria-keyshortcuts={movable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
@@ -56,20 +59,25 @@ export function Outline({plan, block, change, issue, parent}: Props) {
                 event.preventDefault()
                 const to = index + (event.key === 'ArrowUp' ? -1 : 1)
                 if (to >= first && to <= last) move(index, to)
-              }}>{name} · {id}</summary>
-            <StepEditor node={node} plan={plan} set={value => update(index, 1, value)}/>
+              }}><span className="wf-dot" aria-hidden="true">{index + 1}</span>
+              <span className="wf-copy"><strong className="wf-cap">{stepTitle(node)}</strong><span className="wf-cap">{stepDetail(node, plan)}</span></span>
+              <ChevronRight className="wf-arrow" aria-hidden="true"/></summary>
+            <div className="wf-step-body">
+              <p className="wf-support">{kind} · {id}</p>
+              <StepEditor node={node} plan={plan} set={value => update(index, 1, value)}/>
+              {movable && <div className="workflow-fields wf-tools">
+                {index > first && <Act look="quiet" aria-label={'Move up ' + id} onClick={() => move(index, index - 1)}>Move up</Act>}
+                {index < last && <Act look="quiet" aria-label={'Move down ' + id} onClick={() => move(index, index + 1)}>Move down</Act>}
+                {index > first && children(nodes[index - 1]).map((child, j) =>
+                  <Act look="quiet" key={j} aria-label={'Move ' + id + ' into ' + nodes[index - 1].node_id + ' ' + (j + 1)}
+                    onClick={() => nest(index, child)}>Move into {nodes[index - 1].kind === 'repeat' ? 'repeat' : j ? 'otherwise' : 'if'}</Act>)}
+                <Act look="quiet" aria-label={'Remove ' + id} onClick={() => update(index, 1)}>Remove</Act>
+              </div>}
+            </div>
           </details>
-          {issueHere && <p role="alert">{issue.message}</p>}
-          {movable && <div className="workflow-fields">
-            {index > first && <button type="button" aria-label={'Move up ' + id} onClick={() => move(index, index - 1)}>Move up</button>}
-            {index < last && <button type="button" aria-label={'Move down ' + id} onClick={() => move(index, index + 1)}>Move down</button>}
-            {index > first && children(nodes[index - 1]).map((child, j) =>
-              <button key={j} type="button" aria-label={'Move ' + id + ' into ' + nodes[index - 1].node_id + ' ' + (j + 1)}
-                onClick={() => nest(index, child)}>Move into {nodes[index - 1].kind === 'repeat' ? 'repeat' : j ? 'otherwise' : 'if'}</button>)}
-            <button type="button" aria-label={'Remove ' + id} onClick={() => update(index, 1)}>Remove</button>
-          </div>}
+          {issueHere && <p role="alert" className="wf-note" data-tone="warn">{issue.message}</p>}
           {children(node).map((child, j) =>
-            <fieldset key={j}><legend>{node.kind === 'repeat' ? 'Repeat body' : j ? 'Otherwise' : 'If true'}</legend>
+            <fieldset key={j} className="wf-nest"><legend>{node.kind === 'repeat' ? 'Repeat body' : j ? 'Otherwise' : 'If true'}</legend>
               <Outline plan={plan} block={child} parent={node} issue={issue} change={change}/>
             </fieldset>)}
         </div>

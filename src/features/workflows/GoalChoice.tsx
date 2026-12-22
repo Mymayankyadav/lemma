@@ -26,7 +26,7 @@ export function GoalChoice({plan,change}: {plan: PlanRevision; change: Change}) 
     return () => { live = false }
   },[])
   const input = goalTrigger(plan)
-  if (!isFlagOn('habitGoals') || !input) return <p>Choose a goal resource and enable Goals to link a start.</p>
+  if (!isFlagOn('habitGoals') || !input) return <p className="wf-support">Choose a goal resource and enable Goals to link a start.</p>
   const index = options.findIndex(({rule}) => identifies(input,rule))
   return <>
     <label>Start from goal<select value={index >= 0 ? index : ''} onChange={event => {
@@ -37,7 +37,7 @@ export function GoalChoice({plan,change}: {plan: PlanRevision; change: Change}) 
       <option value="">Choose a goal revision</option>
       {options.map(({name,rule},i) => <option key={rule.id} value={i}>{name} · v{rule.version}</option>)}
     </select></label>
-    <p>{reason || 'Only a live period closing can start this workflow. Correcting past periods starts nothing.'}</p>
-    {plan.input_schema.length > 0 && <p role="status">Remove manual inputs before publishing an automatic start.</p>}
+    <p className="wf-support">{reason || 'Only a live period closing can start this workflow. Correcting past periods starts nothing.'}</p>
+    {plan.input_schema.length > 0 && <p role="status" className="wf-note" data-tone="warn">Remove manual inputs before publishing an automatic start.</p>}
   </>
 }
