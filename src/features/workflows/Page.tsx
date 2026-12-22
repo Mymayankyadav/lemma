@@ -30,6 +30,6 @@ export default function Page() {
     return target ? <OwnerRuns task={target.task} target={target}/> :
       <p role="alert">Invalid run link. Open the run from your workflow library.</p>
   }
-  return <WorkflowLibrary discover={listWorkflowTasks} 
+  return <WorkflowLibrary discover={listWorkflowTasks}
     runs={(task, view, routines) => <OwnerRuns task={task} view={view}>{routines}</OwnerRuns>}/>
 }
