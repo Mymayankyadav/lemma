@@ -85,3 +85,36 @@ it('rejects a malformed operation identifier before writing or contacting the se
   expect(liveClient).not.toHaveBeenCalled();
   expect(await demo.listStudyEntries({start,end})).toEqual([]);
 });
+
+it('does not mark readback, transport or malformed reply failures as rejected writes',async()=>{
+  const rpc=vi.fn()
+    .mockResolvedValueOnce({data:{status:'ok',changed:[{id:'saved',version:1}]},error:null})
+    .mockRejectedValueOnce(Object.assign(Error('Failed to fetch'),{code:'not_found'}))
+    .mockResolvedValueOnce({data:null,error:{code:'',message:'Invalid network response'}})
+    .mockResolvedValueOnce({data:{status:'ok',changed:[]},error:null});
+  const eq=vi.fn(()=>({maybeSingle:async()=>({data:null,error:null})}));
+  vi.mocked(liveClient).mockReturnValue({rpc,from:()=>({select:()=>({eq})})} as never);
+  const api=createLiveStudyApi();
+  for(const code of ['not_found','not_found','invalid','invalid']){
+    const save=api.createManualStudyEntry(input);
+    await expect(save).rejects.toMatchObject({code});
+    await expect(save).rejects.not.toHaveProperty('writeRejected');
+  }
+  expect(eq).toHaveBeenCalledOnce();
+});
+
+it('marks preflight failures and definitive rejections only for explicit manual operation IDs',async()=>{
+  const rpc=vi.fn()
+    .mockResolvedValueOnce({data:{status:'conflict'},error:null})
+    .mockResolvedValueOnce({data:null,error:{code:'23503',message:'Subject not found'}})
+    .mockResolvedValueOnce({data:{status:'conflict'},error:null});
+  vi.mocked(liveClient).mockReturnValue({rpc} as never);
+  const live=createLiveStudyApi();
+  for(const api of [live,createDemoStudyApi(true)]){
+    await expect(api.createManualStudyEntry({...input,intent:' '})).rejects.toMatchObject({code:'invalid',writeRejected:true});
+    await expect(api.createManualStudyEntry({...input,operationId:undefined,intent:' '})).rejects.not.toHaveProperty('writeRejected');
+  }
+  await expect(live.createManualStudyEntry(input)).rejects.toMatchObject({code:'conflict',writeRejected:true});
+  await expect(live.createManualStudyEntry(input)).rejects.toMatchObject({code:'not_found',writeRejected:true});
+  await expect(live.createManualStudyEntry({...input,operationId:undefined})).rejects.not.toHaveProperty('writeRejected');
+});
