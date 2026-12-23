@@ -6,6 +6,11 @@ export const QUICK_CAPTURE_FILE_BYTES=25*1024*1024;
 export const QUICK_CAPTURE_BUCKET='quick-captures';
 const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
+export function validateStatusChange(id:string,version:number,operationId:string,dismissed:boolean){
+ if(!UUID.test(id)||!UUID.test(operationId)||!Number.isInteger(version)||version<1||version>=2147483647||typeof dismissed!=='boolean')
+  throw new QuickCaptureError('invalid','Invalid quick capture change.');
+}
+
 export function quickCaptureId():string{
  if(globalThis.crypto?.randomUUID)return globalThis.crypto.randomUUID();
  const bytes=globalThis.crypto.getRandomValues(new Uint8Array(16));
