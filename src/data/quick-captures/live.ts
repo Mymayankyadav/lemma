@@ -1,4 +1,5 @@
 // N303: owner-RLS quick captures. Files go to Storage first, then one owner-bound RPC records the capture.
+import {liveNotePage} from '../notePaging';
 import {authOwner} from '../authBoundary';
 import {QuickCaptureError,type QuickCapture,type QuickCaptureApi} from './contract';
 import {QUICK_CAPTURE_BUCKET,quickCaptureFromRow,validateDraft} from './model';
@@ -39,6 +40,7 @@ export function createLiveQuickCaptureApi():QuickCaptureApi{
    if(error)throw failed('Could not load quick captures.');
    return {items:(data??[]).map(row=>quickCaptureFromRow(row as Record<string,unknown>)),total:count??(data?.length??0)};
   },
+  listOpenPage(query){return liveNotePage('quick_captures',quickCaptureFromRow,query);},
   async read(id){
    const user=owner(),db=await client();
    const {data,error}=await db.from('quick_captures').select('*').eq('user_id',user).eq('id',id).maybeSingle();

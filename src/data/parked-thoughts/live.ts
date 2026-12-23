@@ -1,4 +1,5 @@
 // N58.2.3 owner-RLS parked-thought adapter. No direct browser DML.
+import {liveNotePage} from '../notePaging';
 import type {NewTask,TaskDue,TaskRecord} from '../tasks/contract';
 import {ThoughtError,type NewThought,type ThoughtApi,type ParkedThought,
  type ThoughtPatch,type ThoughtQuery,type ThoughtStatus} from './contract';
@@ -200,6 +201,7 @@ export function createLiveThoughtApi():ThoughtApi{
   }
  }
  const api:ThoughtApi={mode:'live',
+  listRecentThoughts(query){return liveNotePage('parked_thoughts',thought,query);},
   async listThoughts(q:ThoughtQuery={}){
    const opts=normalizedQuery(q);
    if(!opts.statuses.length)return {items:[],total:0,nextCursor:null};
