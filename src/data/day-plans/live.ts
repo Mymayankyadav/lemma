@@ -305,6 +305,24 @@ export function createLiveDayPlanApi():DayPlanApi{
     tomorrow_first_task_id:value.tomorrowFirstTaskId,ritual:value.ritual,
    }});
   },
+  async setIntention(key,expected,aim){
+   if(typeof aim!=='string'||!aim.trim()||Array.from(aim).length>200)
+    return fail('invalid','Choose an aim of up to 200 letters.');
+   const target={id:id(key)},expectedVersion=version(expected);
+   const p={schemaVersion:1,operationId:secureId(),resource:'day_plans',operation:'intention',
+    target,expectedVersion,patch:{intention:aim}};
+   const c=await client();
+   const {data,error}=await c.rpc('day_intention_command',{p});
+   if(error)throw errorOf(error);
+   if(data?.status==='conflict')return fail('conflict','The day plan changed.');
+   if(data?.status!=='ok'||!data.plan||!Number.isSafeInteger(data.actionNo)||data.actionNo<1)
+    return unavailable('Missing intention receipt');
+   const changed=record(data.plan);
+   if(changed.id!==target.id||changed.version!==expectedVersion+1||
+     changed.status==='closed'||changed.intention!==aim)
+    return unavailable('Invalid intention receipt');
+   return {record:changed,actionNo:data.actionNo};
+  },
   async setRestDay(key,expected,value){
    if(value!==null&&typeof value!=='boolean')return fail('invalid','Choose an open day.');
    const target={id:id(key)},expectedVersion=version(expected);

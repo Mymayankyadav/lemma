@@ -71,6 +71,7 @@ export function daySentence(facts: DayFacts, projection: DayThings, now = facts.
     return when(next) + '. Then the ' + (minute >= 1020 ? 'evening' : 'day') + ' is free.';
   }
   if (within) return examText;
+  if (facts.intention) return 'For today: '+low(facts.intention)+(/[.?!]$/.test(facts.intention)?'':'.');
   if (start) return start;
   return projection.done ? 'Everything is done. The rest of the day is yours.' : '';
 }

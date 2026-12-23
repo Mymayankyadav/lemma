@@ -62,6 +62,9 @@ export interface DayPlanApi {
  createPlan(input:NewDayPlan):Promise<StudyReceipt<DayPlanRecord>>;
  /** Demo equivalent of journal Undo for the initially empty rest draft. */
  removeDemoRestDraft?(id:string,expectedVersion:number):Promise<void>;
+ /** Changes only the aim. Existing placements, ritual and plan status stay intact. */
+ setIntention?(id:string,expectedVersion:number,aim:string):Promise<StudyReceipt<DayPlanRecord>>;
+ restoreDemoIntention?(id:string,expectedVersion:number,prior:string|null):Promise<void>;
  /** Changes this flag only. Null removes the optional ritual key. */
  setRestDay?(id:string,expectedVersion:number,value:boolean|null):Promise<StudyReceipt<DayPlanRecord>>;
  updatePlan(id:string,expectedVersion:number,patch:DayPlanPatch):Promise<StudyReceipt<DayPlanRecord>>;
