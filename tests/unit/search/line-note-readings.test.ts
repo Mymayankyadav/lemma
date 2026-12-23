@@ -34,4 +34,12 @@ describe('notes open readings, never tasks',()=>{
     state.open.mockReturnValue(false);expect(openNotesReading('todo: Try later')).toBe(false);
     const show=vi.fn();registerNotesReading(show,()=>true)();expect(show).not.toHaveBeenCalled();
   });
+  it('forgets pending text when its notebook closes or the account changes',async()=>{
+    const {registerNotesReading,openNotesReading,clearPendingNotesReading}=await import('../../../src/features/search/line/noteReadings');
+    const show=vi.fn();openNotesReading('todo: A private note');clearPendingNotesReading('owner-a');
+    registerNotesReading(show,()=>true)();expect(show).not.toHaveBeenCalled();
+    openNotesReading('todo: Another private note');
+    const {publishAuth}=await import('../../../src/data/authBoundary');publishAuth({id:'a-new-owner'});
+    registerNotesReading(show,()=>true)();expect(show).not.toHaveBeenCalled();
+  });
 });

@@ -111,6 +111,15 @@ it('uses the full user-edited card, including reverse type, kind and tags, with 
   expect((await api.getCard(saved.noteNo)).note.status).toBe('deleted');
   expect(await getQuickCaptureApi().read!(source.sourceId)).toEqual(source.capture);
 });
+it('accepts the same thought instant after the detail API normalizes its raw fractional timestamp',async()=>{
+  const api=new DemoAdapter(),source=await thought();
+  vi.spyOn(adapters,'getApi').mockReturnValue(api);
+  vi.spyOn(getThoughtApi(),'getThought').mockResolvedValue({...source.thought!,createdAt:'2026-12-23T10:00:00.002Z'});
+  const saved=await cardFromNote({...source,createdAt:'2026-12-23T10:00:00.002001+00:00'},card());
+  expect((await api.getCard(saved.noteNo)).note.front).toBe('Which map is open?');
+  await saved.undo();
+  expect((await api.getCard(saved.noteNo)).note.status).toBe('deleted');
+});
 it('blocks a concurrent change between card preflight and status write in the demo adapter',async()=>{
   const api=new DemoAdapter(),source=await note();
   vi.spyOn(adapters,'getApi').mockReturnValue(api);

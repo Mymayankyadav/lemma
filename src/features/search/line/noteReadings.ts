@@ -1,8 +1,11 @@
 import {recentSession} from '../../../ui/v7/recentScope';
 import {openBar} from '../../../app/line/barText';
+import {onAccountChange} from '../../../data/authBoundary';
 
 let opened:{session:string;show:(text:string)=>void}|undefined;
 let pending:{session:string;text:string}|undefined;
+onAccountChange(()=>{pending=undefined;});
+export function clearPendingNotesReading(session:string){if(pending?.session===session)pending=undefined;}
 export const NOTES_CHANGED='lemma:kept-notes-changed';
 export function notesChanged(){window.dispatchEvent(new Event(NOTES_CHANGED));}
 /** The bar owns pasted readings. A notebook asks to open them, never to run them. */

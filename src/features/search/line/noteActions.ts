@@ -15,7 +15,8 @@ async function verifySource(note:KeptNote,current:()=>void) {
   const source=note.kind==='thought'?await getThoughtApi().getThought(note.sourceId):
     await getQuickCaptureApi().read?.(note.sourceId);
   current();
-  if(source?.version!==note.version || source.status!=='open' || source.createdAt!==note.createdAt ||
+  const sameCreated=source&&(note.kind==='thought'?Date.parse(source.createdAt)===Date.parse(note.createdAt):source.createdAt===note.createdAt);
+  if(source?.version!==note.version || source.status!=='open' || !sameCreated ||
     ('text' in source ? source.text : source.body)!==note.text) throw Error('This note changed. Open it again.');
 }
 
