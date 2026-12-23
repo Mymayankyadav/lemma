@@ -1,23 +1,101 @@
-import {useEffect, useRef, useState} from 'react';
-import {Bar, Button, Row, Sheet, type BarProps} from '../../ui/line';
+import {useState, useSyncExternalStore} from 'react';
+import {authGeneration, authOwner, onAccountChange} from '../../data/authBoundary';
+import {getMode} from '../../data/mode';
+import {useLineFrameRequest} from './frameState';
+import {useDoneCard} from './doneCard';
+import {type BarAssistant} from '../../ui/line/Bar';
+import {useEffect,useRef} from 'react';
+import {useLocation} from 'react-router';
+import {Bar,Button,type BarProps} from '../../ui/line';
+import type {Calls,Place} from '../../data/line/calls';
+import {linePlaceFor} from './places';
+import {useCall,useConnection} from './useCall';
+import {Who,appName} from './Who';
+import './call.css';
 
-type Props = Pick<BarProps, 'placeholder'|'end'|'assistant'|'asking'|'aside'> & {subject?:string};
-
-/** Only the new task and report pages compose an assistant prompt. Ordinary
- * fields continue to open Search. A draft cannot start or approve a task. */
-export default function BarHost({subject,...props}: Props) {
-  const search = (opener: HTMLElement) => window.dispatchEvent(new CustomEvent('v7:search', {detail: opener}));
-  return subject ? <DraftBar key={subject} {...props} subject={subject}/> :
-    <Bar {...props} onMark={event => search(event.currentTarget)} onOpen={event => search(event.currentTarget)}/>;
+// Ask the phone for the active session first. A synced row may belong to a different device.
+async function currentAssistant(generation: number) {
+  const {platformPort} = await import('../../platform/port');
+  if (!platformPort.life.supports('browserSessions')) return;
+  const local = await platformPort.life.browserSessions();
+  if (!local.ok || authGeneration() !== generation) return;
+  const sessions = local.sessions.filter(session => session.state === 'active' && Date.parse(session.endsAt) > Date.now());
+  if (sessions.length !== 1) return;
+  const [{id, endsAt}] = sessions;
+  const {liveClient} = await import('../../data/live/client');
+  if (authGeneration() !== generation) return;
+  const client = liveClient();
+  const {data: session, error} = await client.from('life_browser_sessions').select('device_id')
+    .eq('id', id).eq('state', 'active').maybeSingle();
+  if (error || !session?.device_id || authGeneration() !== generation) return;
+  const answer = await client.rpc('life_browser_assistant', {p_session: id, p_device: session.device_id});
+  const name = answer.data;
+  if (!answer.error && (name === 'claude' || name === 'chatgpt' || name === 'other')) {
+    return {name: name as BarAssistant, expires: Date.parse(endsAt), generation};
+  }
 }
 
+function useAssistant(call: BarProps['call']) {
+  const generation = useSyncExternalStore(onAccountChange, authGeneration);
+  const [joined, setJoined] = useState<Awaited<ReturnType<typeof currentAssistant>>>();
+  useEffect(() => {
+    if (getMode() !== 'live' || !authOwner()) return;
+    let epoch = 0, expiry: number | undefined;
+    const refresh = () => {
+      const read = ++epoch;
+      window.clearTimeout(expiry);
+      setJoined(undefined);
+      if (document.hidden) return;
+      void currentAssistant(generation).then(answer => {
+        if (read !== epoch || !answer || answer.expires <= Date.now() || authGeneration() !== generation) return;
+        setJoined(answer);
+        expiry = window.setTimeout(() => setJoined(undefined), answer.expires - Date.now());
+      }).catch(() => { /* No verified session means no disc. */ });
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('line:assistant-change', refresh);
+    return () => {
+      ++epoch;
+      window.clearTimeout(expiry);
+      document.removeEventListener('visibilitychange', refresh);
+      document.removeEventListener('line:assistant-change', refresh);
+    };
+  }, [generation, call?.state]);
+  return joined?.generation === generation ? joined.name : undefined;
+}
+
+type Props=Pick<BarProps,'placeholder'|'end'|'assistant'|'asking'|'aside'> & {subject?:string;web?:boolean};
 export function startPrompt(words:string) {
   document.dispatchEvent(new CustomEvent('line:draft',{detail:words}));
 }
 
-function DraftBar({subject,...props}: Props) {
+export function lineRole(path:string,search:string,web?:boolean):Place {
+  const section=new URLSearchParams(search).get('section');
+  if (web) return 'web';
+  if (section==='workflows'||/^\/life\/workflows?(\/|$)/.test(path)) return 'routine';
+  if (section==='widgets'||/^\/life\/widgets?(\/|$)/.test(path)) return 'widget';
+  return (['today','tutor','life','web'] as const)[linePlaceFor(path)]??'today';
+}
+
+export default function BarHost(props:Props) {
+  const {key,port}=useConnection();
+  return <DraftBar key={key} {...props} port={port}/>;
+}
+
+/** One frame, one connection. Changing page changes the grant for the current
+ * turn. Holding the mark offers a choice without sending or starting anything. */
+function DraftBar({subject,web,port,...props}:Props & {port?:Calls}) {
   const field=useRef<HTMLTextAreaElement>(null);
-  const [text,setText]=useState(''), [open,setOpen]=useState(false), [status,say]=useState('');
+  const {pathname,search}=useLocation();
+  const place=lineRole(pathname,search,web);
+  const line=useCall(port,place);
+  const {text,setText,call,waiting,joined,hold,send,changing,sheet}=line;
+  const editing=!!subject||!!joined||!!text||waiting;
+  const prompt=[subject,text.trim()].filter(Boolean).join('\n\n');
+  const reply=call.line?.place===place?call.line.reply:undefined;
+  const queued=!!call.busy && call.line && !call.line.taken;
+  const stable=joined && call.line && !call.line.taken && call.line.words===prompt;
   useEffect(()=>{
     function draft(event:Event) {
       const words=(event as CustomEvent<string>).detail;
@@ -27,21 +105,33 @@ function DraftBar({subject,...props}: Props) {
     }
     document.addEventListener('line:draft',draft);
     return ()=>document.removeEventListener('line:draft',draft);
-  },[]);
-  const prompt=[subject,text.trim()].filter(Boolean).join('\n\n');
-  async function copy() {
-    try { await navigator.clipboard.writeText(prompt); say('Prompt copied'); }
-    catch { say('Select the words above to copy them.'); }
-  }
-  const choose=()=>{say('');setOpen(true);};
+  },[setText]);
+  const searchFor=(opener:HTMLElement)=>window.dispatchEvent(new CustomEvent('v7:search',{detail:opener}));
+  const status=waiting?'Waiting for '+appName(line.expected):queued?'After this step':
+    call.status==='nobody'?'Not here yet':line.notice;
+  const assistant=port?joined:props.assistant;
+  const frame = useLineFrameRequest();
+  const card = useDoneCard();
+  const connected = useAssistant(call.status === 'waiting' || call.status === 'joined' || call.status === 'nobody'
+    ? {state: call.status, name: appName(joined ?? line.expected), onCancel: line.cancel} : undefined);
+  const presence: BarProps['call'] = waiting || call.status === 'nobody' || joined
+    ? {state: waiting ? 'waiting' : joined ? 'joined' : 'nobody', name: appName(joined ?? line.expected), onCancel: () => void line.cancel()}
+    : frame.call;
+  const attention=waiting||queued;
+  const submit=()=>{if (joined) void send(prompt);else hold();};
   return <>
-    <Bar {...props} text={text} inputRef={field} onText={setText} markLabel="Who should answer?"
-      onMark={choose} onSubmit={choose} action={{label:'Copy prompt'}}/>
-    {open && <Sheet open title="Who should answer?" onClose={()=>setOpen(false)}>
-      <p className="ln-prompt-text">{prompt}</p>
-      {['Claude app','Codex','Another app'].map(app=><Row key={app} icon={app==='Another app'?'more':'chat'} title={app}
-        sub="You paste it there" end={<Button kind="outline" small aria-label={'Copy prompt for '+app} onClick={()=>void copy()}>Copy prompt</Button>}/>)}
-      {status && <p role="status">{status}</p>}
-    </Sheet>}
+    <Bar {...props} assistant={assistant} asking={port?!!joined:props.asking} waiting={waiting} queued={!!queued}
+      ownPage connected={connected} call={presence} live={frame.live} stop={frame.stop || attention}
+      card={card} onUndo={card?.undo} onChange={card?.change} fault={card?.fault} undoLabel={card?.undoLabel}
+      onHold={port?hold:undefined} onOpen={event=>searchFor(event.currentTarget)}
+      onMark={event=>editing?hold():searchFor(event.currentTarget)}
+      markLabel={editing?'Who should answer?':'Search'} text={editing?text:undefined} inputRef={field}
+      onText={setText} onSubmit={submit} placeholder={waiting&&!text?status:props.placeholder}
+      action={{label:joined?'Send':'Copy prompt',state:changing?'busy':waiting||queued||stable?'off':'ready'}}
+      end={attention?<Button small kind="outline" disabled={changing} onClick={()=>void line.cancel()}>{waiting?'Cancel':'Stop'}</Button>:props.end}
+      list={reply?.text && <div role="status" className="ln-call-answer">{reply.text}
+        {reply.steps && <ol>{reply.steps.map((step,i)=><li key={i}>{step}</li>)}</ol>}</div>}
+      result={status && !sheet && (!waiting||text)?{title:status}:undefined}/>
+    <Who line={line} prompt={prompt} enabled={!!port}/>
   </>;
 }

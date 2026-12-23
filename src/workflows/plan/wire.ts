@@ -82,6 +82,8 @@ export function decodeWire(data: unknown): PlanRevision {
       })
       if (rule.uniqueItems) requirePlan(new Set(copy).size === copy.length, path, 'Duplicate item')
       return Object.freeze(copy)
+    } else if (rule.type === 'boolean') {
+      requirePlan(typeof value === 'boolean', path, 'Expected a boolean')
     } else if (rule.type === 'integer') {
       requirePlan(typeof value === 'number' && Number.isInteger(value)
         && value >= rule.minimum! && value <= rule.maximum!, path, 'Integer outside bounds')

@@ -28,7 +28,7 @@ export function RunFacts({run, plan}: {run: RunProjection; plan?: PlanRevision})
   const current = plan && rows(plan.root).find(node => node.node_id === run.node_id)
   const alias = current && 'alias' in current ? current.alias : undefined
   const resource = alias && plan?.resources.find(item => item.alias === alias)
-  const needs = resource && ['tab', 'file'].includes(resource.kind) ? 'Visible phone and current target permission' :
+  const needs = resource && ['tab', 'file', 'tab_group'].includes(resource.kind) ? 'Visible phone and current target permission' :
     resource && resource.kind === 'agent' ? 'Approved workspace and available agent' :
     run.state === 'needs_owner' ? 'Enrolled phone and owner signature' : 'Current grants at the next step'
   const name = (id: string) => {

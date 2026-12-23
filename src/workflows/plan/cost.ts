@@ -48,6 +48,8 @@ function visit(node: PlanNode): Paths {
       }
       return { next: fixed ? next : max(step, next), ended }
     }
+    // Reserve the full group, even on an early match or a missing page.
+    case 'group': step.reads += 5; break
     case 'observe':
       step.read_retries = node.retries
       step.steps += node.retries

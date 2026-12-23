@@ -3,6 +3,23 @@ import {readFileSync,writeFileSync} from 'node:fs';
 // Extract just the timings used by the frame. Never bundle the design notes.
 const {motions,curves} = JSON.parse(readFileSync(new URL('./motion.json',import.meta.url),'utf8'));
 const source = {
+  'day.start':'k.a',
+  'day.next':'k.w',
+  'day.minute':'min',
+  'day.done':'k.a',
+  'list.tick':'r.a',
+  'list.untick':'r.a',
+  'sheet.up':'sheet.h',
+  'sheet.down':'sheet.h',
+  'bar.done':'dn.y',
+  'bar.undo':'dn.y',
+  'say':'msg.h',
+  'unsay':'msg.h',
+  'bar.type':'ln',
+  'bar.ell':'l.draw',
+  'sign.comes':'l.disc',
+  'sign.switch':'who.*',
+  'sign.goes':'l.disc',
   'button.put':'bar.*','button.back':'bar.*','bar.open':'op','bar.close':'op',
 };
 const rows = Object.fromEntries(Object.entries(source).map(([key,part])=>{

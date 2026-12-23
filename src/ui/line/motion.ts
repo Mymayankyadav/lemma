@@ -55,3 +55,8 @@ export function moveBar(bar: HTMLElement, side: 'left'|'right', width: number) {
     }});
   if (!frame) frame=requestAnimationFrame(tick);
 }
+/** CSS animation shorthand for a named part. The caller supplies the keyframes, never a clock. */
+export function partMotion(name: keyof typeof motionTable, keyframes: string) {
+  const {start, ms, points} = motionTable[name];
+  return keyframes + ' ' + ms + 'ms cubic-bezier(' + points.join(',') + ') ' + start + 'ms both';
+}

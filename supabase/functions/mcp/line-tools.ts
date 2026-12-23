@@ -1,3 +1,4 @@
+import {exchangeLine,lineSessionTool} from './line-session.ts';
 import type {InputSchema, JsonObject} from './life-schema.ts';
 import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
 import {lifeCallerArgs, lifeRpc, type LifeDatabase} from './life-gateway.ts';
@@ -6,6 +7,7 @@ import {driveRef} from './drive/refs.ts';
 
 const ref: InputSchema = {type:'string',pattern:'^[A-Za-z0-9_-]{8,96}$'};
 export const lineTools = {
+  line:lineSessionTool,
   point: {
     description: 'Point to a Lemma destination. Only the owner can open it.',
     inputSchema: {type:'object',additionalProperties:false,required:['button'],
@@ -25,6 +27,7 @@ export const isLineTool = (name: string): name is LineTool => Object.hasOwn(line
 
 export async function callLine(db: LifeDatabase, caller: OAuthCaller, key: string, tool: LineTool,
   args: JsonObject, signal: AbortSignal): Promise<LifeCallResult> {
+  if (tool === 'line') return exchangeLine(db,caller,key,args,signal);
   if (tool === 'point') {
     const result = await lifeRpc(db,'life_line_point',{...lifeCallerArgs(caller),p_request_key:key,p_button:args.button},signal);
     return result.ok === true ? {value:{pointed:true}} : {code:'denied'};

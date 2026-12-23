@@ -1,5 +1,6 @@
 // N23: tab-scoped demo tasks. All writes are optimistic and persisted before returning.
 import { LemmaError } from '../api';
+import { taskDetails, taskFilterKey, validTaskParts } from './contract';
 import type {
   NewTask, TaskApi, TaskDue, TaskLinks, TaskPatch, TaskPriority, TaskQuery,
   TaskRecord, TaskStatus,
@@ -112,6 +113,7 @@ function readStorage(): Snapshot | null {
       typeof task.updatedAt === 'string' && Number.isFinite(Date.parse(task.updatedAt)) &&
       (task.completedAt === null || typeof task.completedAt === 'string' && Number.isFinite(Date.parse(task.completedAt))) &&
       (task.status === 'completed') === (task.completedAt !== null) &&
+      (task.parts === undefined || validTaskParts(task.parts)) &&
       !!due(task.due))) return null;
     if (new Set(snapshot.tasks.map(t => t.id)).size !== snapshot.tasks.length) return null;
     return snapshot;
@@ -152,16 +154,16 @@ function cursorDecode(raw: string, statuses: string): Cursor {
     return c;
   } catch { return fail('invalid', 'Invalid task cursor'); }
 }
-function settings(query: TaskQuery): {status: TaskStatus[]; limit: number; anchor: Cursor | null} {
+function settings(query: TaskQuery) {
   const limit = query.limit ?? 20;
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) fail('invalid', 'Task page size must be 1–50');
   const status = query.status === undefined ? STATUS.slice(0, 2) : query.status;
   if (!Array.isArray(status) || !status.every(s => STATUS.includes(s)))
     fail('invalid', 'Invalid task status filter');
   const selected = STATUS.filter(s => status.includes(s)); // deterministic despite duplicate or reordered filters
-  const signature = selected.join(',');
+  const signature = taskFilterKey(selected, query.completedSince);
   const anchor = query.cursor == null ? null : cursorDecode(query.cursor, signature);
-  return {status:selected,limit,anchor};
+  return {status:selected,limit,anchor,signature};
 }
 function version(record: TaskRecord, expected: number): void {
   if (!Number.isSafeInteger(expected) || expected !== record.version)
@@ -179,15 +181,17 @@ export function createDemoTaskApi(): TaskApi {
   return {
     mode: 'demo',
     async listTasks(query = {}) {
-      const {status,limit,anchor} = settings(query);
-      const all = current().tasks.filter(t => status.includes(t.status))
+      const {status,limit,anchor,signature} = settings(query);
+      const since = query.completedSince === undefined ? null : Date.parse(query.completedSince);
+      const all = current().tasks.filter(t => status.includes(t.status) &&
+        (since === null || t.completedAt !== null && Date.parse(t.completedAt) >= since))
         .sort((a, b) => compare(order(a), order(b)));
       const start = anchor ? all.findIndex(task => compare(order(task), anchor.key) > 0) : 0;
       const page = (anchor && start === -1 ? [] : all.slice(start, start + limit));
       const end = (anchor && start === -1 ? all.length : start + page.length);
       return {items:clone(page), total:all.length,
         nextCursor: end < all.length && page.length ?
-          cursorEncode({v:1,statuses:status.join(','),key:order(page[page.length-1])}) : null};
+            cursorEncode({v:1,statuses:signature,key:order(page[page.length-1])}) : null};
     },
     async getTask(id) {
       return clone(current().tasks.find(task => task.id === id) ?? null);
@@ -243,6 +247,16 @@ export function createDemoTaskApi(): TaskApi {
       if (typeof updated.body !== 'string' || !PRIORITY.includes(updated.priority))
         fail('invalid', 'Invalid task body or priority');
       validLinks(updated);
+      save(before.map(task => task.id === id ? updated : task));
+      return receipt(updated);
+    },
+    async updateTaskExtra(id, expectedVersion, patch) {
+      const before = current().tasks;
+      const original = before.find(task => task.id === id);
+      if (!original) return fail('not_found', 'Task not found');
+      version(original, expectedVersion);
+      const updated = {...original, ...taskDetails(patch), version: original.version + 1,
+        updatedAt: new Date(Math.max(Date.now(), Date.parse(original.updatedAt))).toISOString()};
       save(before.map(task => task.id === id ? updated : task));
       return receipt(updated);
     },
