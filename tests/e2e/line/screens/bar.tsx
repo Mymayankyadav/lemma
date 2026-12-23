@@ -204,3 +204,45 @@ screens['25']=function FileProblems(){
     {ref:'4',name:'board.jpg',detail:'A photo',kind:'picture'},
   ]} good={2} act={noop} close={noop} leave={noop} go={noop}/>;
 };
+
+import wayCases from '../../../fixtures/line/ways.test.json';
+import {findWays,type Way} from '../../../../src/app/line/ways';
+import {Ways,wayChoices} from '../../../../src/features/search/line/Ways';
+import {slashWords} from '../../../../src/actions/examples';
+const wayScreens:Record<string,string>={
+  'way-all':'/','way-tablet':'/','way-start':'','way-short':'/li','way-in':'/tutor/',
+  'way-320':'/tutor/','way-none':'/kettel','way-long':'/diff','way-big':'/li',
+};
+const waySample:Way[]=[...wayCases.table,
+  {path:'/tutor/differential-geometry-of-curves-and-surfaces/cards',name:'Cards',to:'/p/dg?tab=cards',sign:'cards'}];
+const tutorSample:Way[]=waySample.filter(row=>!['/p/dg','/tutor/रैखिक-बीजगणित','/review'].includes(row.to)&&
+  row.path!=='/tutor/रैखिक-बीजगणित');
+tutorSample.push(
+  {path:'/tutor/plans',name:'Plans',to:'/projects',sign:'list'},
+  {path:'/tutor/review',name:'Review',to:'/review',sign:'redo'},
+  {path:'/tutor/exam',name:'Exam',to:'/p/linear-algebra-1?tab=exam',sign:'flag'},
+  {path:'/tutor/practice',name:'Practice',to:'/practice',sign:'pencil'},
+  {path:'/tutor/pads',name:'Pads',to:'/pad',sign:'tablet'},
+  {path:'/tutor/sessions',name:'Sessions',to:'/log',sign:'clock'});
+function WaySample({id}:{id:string}){
+  const wide=id==='way-tablet';
+  useLineFrame({bar:false,places:false});
+  const [value,update]=useState<BarText>({...blank,text:wayScreens[id],open:true});
+  const table=id==='way-in'||id==='way-320'?tutorSample:id==='way-big'?
+    waySample.filter(row=>row.path!=='/web/reading-list'):waySample;
+  const found=findWays(table,value.text,slashWords);
+  const write=(text:string)=>update(v=>({...v,text}));
+  const panel=found?<Ways view={wayChoices(table,value.text,found)} write={write} pick={noop}/>:
+    <Idle facts={idle} suggestions={suggestions} pulled={false} pick={noop} write={write} all={noop} go={()=>write('/')}/>;
+  return <>
+    <div data-behind={wide?undefined:''}><DayOne/></div>
+    {wide&&<div className="ln-frame" data-page="today"><div className="ln-frame-foot">
+      <Bar ownPage onMark={noop} onOpen={noop} onAttach={noop}/><Places places={LINE_PLACES} current={0}/>
+    </div></div>}
+    <div className="ln-frame" data-page="today"><div className="ln-frame-foot">
+      <BarSurface page="/" frame={{ownPage:true,onMark:noop,onAttach:noop}} value={value} update={update}
+        panel={panel} ask={noop} label="Places" submit={noop} button={found?.opens?'Open':''} say={noop}/>
+    </div></div>
+  </>;
+}
+for(const id of Object.keys(wayScreens))screens[id]=()=> <WaySample id={id}/>;

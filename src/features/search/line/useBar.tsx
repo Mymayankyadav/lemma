@@ -449,6 +449,7 @@ export interface BarSurfaceProps extends LineInput {
   selection?:{start:number;end:number};
   say?:BarProps['onSay'];
   move?:(direction:number)=>void;
+  nextPlace?:()=>void;
   submit:()=>void;
 }
 // Adjacent amounts and names can be closer than one fingertip. Keep the
@@ -467,7 +468,7 @@ function nearestWord(event:MouseEvent<HTMLDivElement>) {
   }
   if (nearest!==event.target) { event.stopPropagation(); nearest.click(); }
 }
-export function BarSurface({page,value,frame,update,ask,label,panel,button,disabled,allowEnter,submit,move,say,selection}:BarSurfaceProps) {
+export function BarSurface({page,value,frame,update,ask,label,panel,button,disabled,allowEnter,submit,move,nextPlace,say,selection}:BarSurfaceProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const voice=useSay(field,page,value.text,say);
   const next = useRef<LineSource>('typed');
@@ -489,7 +490,7 @@ export function BarSurface({page,value,frame,update,ask,label,panel,button,disab
     wasOpen.current = value.open;
   },[value.open]);
   const [atEnd,setAtEnd] = useState(true);
-  const bar = <div className="ln-write-input" data-caret={atEnd || undefined} onClickCapture={nearestWord}
+  const bar = <div className="ln-write-input" data-no-action={!button||undefined} data-caret={atEnd || undefined} onClickCapture={nearestWord}
     onSelectCapture={() => {
       const node = field.current;
       setAtEnd(!!node && node.selectionStart===node.value.length && node.selectionEnd===node.value.length);
@@ -508,6 +509,9 @@ export function BarSurface({page,value,frame,update,ask,label,panel,button,disab
     }}
     onKeyDownCapture={event => {
       if (event.target!==field.current || event.nativeEvent.isComposing || event.shiftKey) return;
+      if (event.key==='ArrowRight'&&nextPlace&&field.current?.selectionStart===value.text.length) {
+        event.preventDefault();nextPlace();return;
+      }
       if (event.key==='ArrowUp' || event.key==='ArrowDown') {
         event.preventDefault();
         move?.(event.key==='ArrowUp'?-1:1);
@@ -515,6 +519,7 @@ export function BarSurface({page,value,frame,update,ask,label,panel,button,disab
       if (event.key!=='Enter') return;
       event.preventDefault();
       event.stopPropagation();
+      if (!button)return;
       if (allowEnter && !disabled) submit();
       else {
         void import('../../../ui/v7/haptics').then(({haptic}) => haptic('warning'));
