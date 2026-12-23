@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {captureNote,mergeKeptNotes,noteAge,thoughtNote,type KeptNote} from '../../../src/features/search/line/keptNotes';
+import {captureNote,mergeKeptNotes,noteAge,noteTitle,thoughtNote,type KeptNote} from '../../../src/features/search/line/keptNotes';
 import {looksLikeTask,suggestedNotes} from '../../../src/features/search/line/words';
 import type {ParkedThought} from '../../../src/data/parked-thoughts/contract';
 import type {QuickCapture} from '../../../src/data/quick-captures/contract';
@@ -47,4 +47,11 @@ it('merges fractional server timestamps and demo timestamps by their actual inst
     detail:'A note',sign:'spark',version:1};
   expect(mergeKeptNotes([row],[{...row,id:'a',createdAt:'2026-12-23T15:30:00.000123+05:30',title:'Later'}])
     .map(note=>note.title)).toEqual(['Later','Earlier']);
+});
+
+it('uses whole opening words for a list name while keeping the complete reading',()=>{
+  const text='One two three four five six seven eight nine ten eleven twelve thirteen fourteen.\nAnother paragraph.';
+  expect(noteTitle(text)).toBe('One two three four five six seven eight nine ten eleven twelve');
+  const capture:QuickCapture={id:'one',body:text,attachments:[],status:'open',outcome:null,resolvedAt:null,version:1,createdAt:'2026-12-23T10:00:00Z'};
+  expect(captureNote(capture,new Date(capture.createdAt),'UTC').text).toBe(text);
 });
