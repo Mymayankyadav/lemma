@@ -83,14 +83,19 @@ export function createPlacesSync(context:Context){
 let bridge:LemmaNativePlugin|undefined;
 let ready=()=>false;
 export const PLACES_READY='lemma:places-ready';
+export function nativePlacesAvailable():boolean{
+  try{
+    const capability=platformPort.discover();
+    return capability.kind==='legacy-android'&&capability.methods.includes('placesSet')&&platformPort.life.supports('browserWay');
+  }catch{return false;}
+}
 export function placesSessionReady():boolean{return getMode()==='live'&&!!authOwner()&&ready();}
 export function announcePlacesReady(){if(typeof window!=='undefined')window.dispatchEvent(new Event(PLACES_READY));void flushPlaces();}
 const sync=createPlacesSync({
   session:()=>getMode()==='live'&&authOwner()?recentSession():null,
   enabled:lineOn,ready:()=>ready(),
   available:()=>{
-    try{return !!bridge?.placesSet&&platformPort.discover().methods.includes('placesSet')&&platformPort.life.supports('browserWay');}
-    catch{return false;}
+    return !!bridge?.placesSet&&nativePlacesAvailable();
   },
   send:async items=>{if(!bridge?.placesSet)throw Error('Places are unavailable.');await bridge.placesSet({items});},
 });

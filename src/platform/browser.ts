@@ -6,7 +6,7 @@ import {browserPeekCapabilitySnapshot, canObserveBrowserPeekState, platformPort,
 import type {NativeBrowserSite,NativeBrowserWayPage} from './bridge';
 import {lineOn} from '../ui/line/flag';
 import {recentSession} from '../ui/v7/recentScope';
-import {placesSessionReady} from './places';
+import {nativePlacesAvailable,placesSessionReady} from './places';
 
 export {canObserveBrowserPeekState} from './port';
 
@@ -186,8 +186,7 @@ export async function openBrowserSearchSettings(): Promise<void> {
 /** A partial or old host keeps only the ordinary Web place. */
 export function browserWayAvailable():boolean{
   if(!lineOn()||!placesSessionReady())return false;
-  try{return platformPort.discover().methods.includes('placesSet')&&platformPort.life.supports('browserWay');}
-  catch{return false;}
+  return nativePlacesAvailable();
 }
 export async function browserWaySites():Promise<readonly NativeBrowserSite[]>{
   if(!browserWayAvailable())return [];

@@ -107,7 +107,7 @@ describe('the advertised Personal browser way',()=>{
   it('opens only a named browser list and preserves explicit host refusals',async()=>{
     const {send}=host();send.mockResolvedValueOnce({ok:true}).mockResolvedValueOnce({ok:false,error:'unsupported'});
     expect(await openBrowserWay('history')).toBe('opened');expect(await openBrowserWay('downloads')).toBe('unsupported');
-    expect(await platformPort.life.browserWay({action:'open',page:'private'} as NativeBrowserWayInput)).toEqual({ok:false,error:'invalid_request'});
+    expect(await platformPort.life.browserWay({action:'open',page:'private'} as unknown as NativeBrowserWayInput)).toEqual({ok:false,error:'invalid_request'});
     expect(send.mock.calls).toEqual([['LemmaLife','browserWay',{action:'open',page:'history'}],['LemmaLife','browserWay',{action:'open',page:'downloads'}]]);
   });
   it('discards a returned list or acknowledgement after the owner changes',async()=>{
