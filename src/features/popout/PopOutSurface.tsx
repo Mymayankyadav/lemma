@@ -1,6 +1,8 @@
 import {createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {PictureInPicture2} from 'lucide-react';
+import {lineOn} from '../../ui/line/flag';
+import {Icon} from '../../ui/line/Icon';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {isNative} from '../../platform/native';
 import {canPopOut, openPopOut, popOutEnabled, watchOpenBeside} from './browser';
@@ -115,7 +117,8 @@ function Surface({title, page, pageEvents, opener, children, enabled, host}: Pro
     pending.current = true;
     setBlocked(false);
     setOpening(true);
-    const child = await openPopOut(window);
+    const size = lineOn() ? title==='Tutor' ? {width:640,height:752} : {width:430,height:700} : undefined;
+    const child = await openPopOut(window,size);
     if (attempt !== request.current) {child?.close(); return;}
     pending.current = false;
     setOpening(false);
@@ -192,7 +195,9 @@ function Surface({title, page, pageEvents, opener, children, enabled, host}: Pro
     <template ref={anchor}/>
     {popup && <div className="lemma-popout-notice">
       <p>{title} is open in another window.</p>
-      <button ref={returnButton} type="button" className="v7-button v7-secondary" onClick={popIn}>Pop in</button>
+      <button ref={returnButton} type="button" className="v7-button v7-secondary" onClick={popIn}>
+        {lineOn()?'Back into one window':'Pop in'}
+      </button>
     </div>}
     {createPortal(<PopupContext.Provider value={popup ? {window: popup.window, popIn} : null}>
       {children({button, floating: !!popup})}
@@ -204,7 +209,10 @@ function Surface({title, page, pageEvents, opener, children, enabled, host}: Pro
     {/* The toolbar and view use sibling portal targets so the shell handles a click once. */}
     {popup && createPortal(<>
       <strong>{title}</strong>
-      <button ref={popupButton} type="button" className="v7-button v7-secondary" onClick={popIn}>Pop in</button>
+      {lineOn() ? <>
+        <button ref={popupButton} type="button" aria-label="Back into one window" onClick={popIn}><Icon name="collapse"/></button>
+        {title!=='Tutor' && <button type="button" aria-label="Close" onClick={popIn}><Icon name="close"/></button>}
+      </>:<button ref={popupButton} type="button" className="v7-button v7-secondary" onClick={popIn}>Pop in</button>}
     </>, popup.toolbar)}
   </>;
 }

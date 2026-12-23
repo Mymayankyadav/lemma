@@ -13,13 +13,13 @@ const SIGNS = [
 
 /** OS-L109 · the places row under the bar. The current place has a ringed dot, more weight and `aria-current`. Where the
  *  four words no longer fit (large text), each place shows its sign and keeps its word for a screen reader. */
-export function Places({places, current}: {places: readonly Place[]; current: number}) {
+export function Places({places, current, putAway = false, point = -1}: {places: readonly Place[]; current: number; putAway?: boolean; point?: number}) {
   return <nav className="ln-places" data-part="places" aria-label="Places">
-    {places.map(({to, label, count, onClick}, i) => <Link key={label} to={to} className="ln-place" data-part="place" aria-current={i === current ? 'page' : undefined}
+    {places.map(({to, label, count, onClick}, i) => <Link key={label} to={to} className="ln-place" data-part="place" data-point={i === point || undefined} data-away={i === 3 && putAway || undefined} aria-current={i === current ? 'page' : undefined}
       aria-label={count ? `${label}, ${count} due` : undefined} onClick={onClick}>
       <svg className="ln-place-dot" data-part="place-dot" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
         {i === current && <circle className="ln-place-ring" cx="8" cy="8" r="6.6" fill="none" strokeWidth="2"/>}
-        <circle className="ln-place-core" cx="8" cy="8" r="2.6"/>
+        <circle className="ln-place-core" cx="8" cy="8" r={i === 3 && putAway ? 4.5 : 2.6}/>
       </svg>
       <svg className="ln-place-sign" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{SIGNS[i]}</svg>
       <span className="ln-place-words">{label}</span></Link>)}

@@ -1,4 +1,5 @@
 import type {ResearchPhase, ResearchRun, ResearchSource, ResearchState, ResearchStopReason} from '../../contracts';
+import {lineOn} from '../../ui/line/flag';
 import {chatLink} from '../../lib/chat';
 
 export type ResearchRunRow = Pick<ResearchRun, 'question' | 'sub_questions' | 'depth' | 'budget' | 'state'> & {
@@ -7,11 +8,16 @@ export type ResearchRunRow = Pick<ResearchRun, 'question' | 'sub_questions' | 'd
   pages_used: number;
   stop_reason: ResearchStopReason | null;
   reader_ref: string | null;
+  report_md?: string | null;
   created_at: string;
   updated_at: string;
   deadline_at: string;
 };
-export type ResearchSourceRow = Pick<ResearchSource, 'title' | 'url' | 'used_for' | 'status'> & {id: string};
+export type ResearchSourceRow = Pick<ResearchSource, 'title' | 'url' | 'used_for' | 'status'> & {
+  id: string;
+  fetched_at?: string | null;
+  finding?: {line:string;confidence:'agree'|'own_page'|'differs'|'did_not_open'};
+};
 export type ResearchDetail = {run: ResearchRunRow; sources: ResearchSourceRow[]};
 export type ResearchControl = 'pause' | 'resume' | 'stop' | 'delete';
 
@@ -20,6 +26,10 @@ export const researchDepths = {
   standard: {label: 'Standard', pages: 30, minutes: 15},
   deep: {label: 'Deep', pages: 80, minutes: 45},
 } as const satisfies {[Depth in ResearchRun['depth']]: Extract<ResearchRun, {depth: Depth}>['budget'] & {label: string}};
+
+export function depthLabel(depth: ResearchRunRow['depth']) {
+  return lineOn() && depth==='standard' ? 'Normal' : researchDepths[depth].label;
+}
 
 const phases: Record<ResearchPhase, string> = {
   planning: 'Planning', reading: 'Reading', checking: 'Checking', writing: 'Writing',

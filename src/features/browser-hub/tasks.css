@@ -1,0 +1,17 @@
+.ln-task-note,.ln-task-group:not([data-state="active"],[data-state="paused"]) { padding-inline:20px; }
+.ln-task-search { display:flex; gap:4px; align-items:center; padding:calc(44px + env(safe-area-inset-top,0px)) 20px 10px 8px; }
+.ln-task-search input { min-width:0; flex:1; height:48px; font:inherit; color:inherit; background:var(--ln-tint); border:0; border-radius:24px; padding-inline:16px; }
+.ln-task-empty { padding:clamp(40px,12.5dvh,106px) 24px 32px; display:flex; flex-direction:column; align-items:flex-start; }
+.ln-task-empty h2 { margin:36px 0 8px; font:640 1.875rem/1.14 var(--ln-app); letter-spacing:-.02em; }
+.ln-task-empty p { margin:0 0 22px; font:500 1.125rem/1.34 var(--ln-app); color:var(--ln-quiet); }
+.ln-task-empty .ln-button { min-block-size:48px; padding-inline:17px; margin-bottom:10px; text-align:left; }
+.ln-task-group h2 { margin:12px 0 0; font:660 1.125rem/1.28 var(--ln-app); }
+.ln-task-group+.ln-task-group[data-state="closed"] h2 { margin-top:6px; }
+.ln-task-row { width:100%; min-height:66px; display:flex; align-items:center; gap:14px; text-align:left; border:0; padding:8px 0; background:transparent; color:var(--ln-quiet); cursor:pointer; font-size:1rem; }
+.ln-task-row strong { display:block; color:var(--ln-words); font-size:1.125rem; line-height:1.28; font-weight:650; overflow-wrap:anywhere; }
+.ln-task-group[data-state="closed"] .ln-task-row { min-height:74px; }
+.ln-task-row+.ln-task-row { border-top:1px solid var(--ln-line); }
+.ln-task-clock { flex:none; display:grid; place-items:center; width:44px; height:44px; border-radius:50%; background:var(--ln-tint); color:var(--ln-words); }
+.ln-task-group:is([data-state="active"],[data-state="paused"]) .ln-task-row { min-height:78px; flex-direction:column; align-items:start; gap:3px; padding:15px 20px; background:var(--ln-marigold); color:var(--ln-on-gold); }
+.ln-task-group[data-state="paused"] .ln-task-row { background:var(--ln-hibiscus); color:var(--ln-white); min-height:81px; }
+.ln-task-group:is([data-state="active"],[data-state="paused"]) .ln-task-row strong { font-size:1.375rem; line-height:1.23; color:inherit; }

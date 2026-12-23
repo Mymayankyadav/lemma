@@ -62,3 +62,10 @@ html[data-line][data-ln-scene="night"] :is(body, .v7-shell) { background: var(--
   html[data-line] .ln-frame .ln-place-dot { display: none; }
   html[data-line] .ln-session { inset-inline: auto 28px; max-inline-size: 420px; }
 }
+
+html[data-line] .ln-place[data-away] .ln-place-core { fill: var(--ln-words); }
+html[data-line] .ln-place[data-point] { outline: 2.5px solid var(--ln-loop-dot); outline-offset: -3px; border-radius: 24px; }
+html[data-line] .ln-prompt-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+@media (max-width: 320px) {
+  html[data-line] .ln-frame .ln-bar[data-open][data-typed] .ln-bar-slot[data-size="key"] { inline-size: 48px; }
+}

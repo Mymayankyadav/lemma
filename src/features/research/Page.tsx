@@ -8,7 +8,7 @@ import {recentSession} from '../../ui/v7/recentScope';
 import {readerEnabled} from '../reader/library/entry';
 import {readResearchRuns} from './api';
 import {researchEnabled, researchHref, researchId} from './links';
-import {researchDepths, runPhase} from './model';
+import {depthLabel, runPhase} from './model';
 import {ResearchRunView} from './Run';
 import {StartResearch} from './StartResearch';
 import './research.css';
@@ -38,7 +38,7 @@ function RunList({scope}: {scope: readonly unknown[]}) {
       {runs.map(run => <li key={run.id}>
         <Link className="research-card research-run-row" to={researchHref({runId: run.id})}>
           <strong>{run.question}</strong>
-          <span>{runPhase(run)} · {researchDepths[run.depth].label} · {run.pages_used} of {run.budget.pages} pages</span>
+          <span>{runPhase(run)} · {depthLabel(run.depth)} · {run.pages_used} of {run.budget.pages} pages</span>
           <time dateTime={run.created_at}>{researchDate.format(new Date(run.created_at))}</time>
         </Link>
       </li>)}

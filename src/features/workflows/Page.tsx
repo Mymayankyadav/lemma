@@ -1,4 +1,7 @@
 import {useMemo, useSyncExternalStore, type ReactNode} from 'react'
+import {lineOn} from '../../ui/line/flag'
+import {isFlagOn} from '../../flags'
+import {prefillRoutine} from './RoutineStarter'
 import {useLocation} from 'react-router'
 import {authGeneration, authOwner, onAccountChange} from '../../data/authBoundary'
 import {workflowStore} from '../../data/workflows'
@@ -30,6 +33,6 @@ export default function Page() {
     return target ? <OwnerRuns task={target.task} target={target}/> :
       <p role="alert">Invalid run link. Open the run from your workflow library.</p>
   }
-  return <WorkflowLibrary discover={listWorkflowTasks}
+  return <WorkflowLibrary starter={lineOn()&&isFlagOn('workflows')?prefillRoutine(search):undefined} discover={listWorkflowTasks}
     runs={(task, view, routines) => <OwnerRuns task={task} view={view}>{routines}</OwnerRuns>}/>
 }

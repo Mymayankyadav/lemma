@@ -76,3 +76,10 @@
   scroll-behavior: auto !important;
   transition-duration: 0.01ms !important;
 }
+
+html[data-line] .lemma-popout-window { background:var(--ln-ground); color:var(--ln-words); font-family:var(--ln-app); }
+html[data-line] .lemma-popout-bar { min-height:71px; box-sizing:border-box; padding:10px 8px 10px 24px; gap:0; background:var(--ln-ground); color:var(--ln-words); border-color:var(--ln-line); font-size:var(--ln-section-size); }
+html[data-line] .lemma-popout-window[data-view="Tutor"] .lemma-popout-bar { min-height:84px; padding-inline:26px 14px; color:var(--ln-white); background:var(--ln-neel); font-size:1.5rem; }
+html[data-line] .lemma-popout-bar strong { flex:1; overflow-wrap:anywhere; }
+html[data-line] .lemma-popout-bar button { display:grid; place-items:center; width:48px; height:48px; color:inherit; border:0; background:none; border-radius:50%; cursor:pointer; }
+html[data-line] .lemma-popout-window[data-view="Tutor"] .lemma-tutor { block-size:calc(100dvh - 84px); min-block-size:calc(100dvh - 84px); }

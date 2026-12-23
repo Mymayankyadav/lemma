@@ -1,22 +1,18 @@
 import {useEffect, useId, useRef, useState} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useNavigate} from 'react-router';
+import {lineOn} from '../../ui/line/flag';
+import {useSettings} from '../../data/hooks';
+import {sourceLink} from './report';
+import {Report} from './Report';
 import {LemmaError} from '../../data/api';
 import {Button} from '../../ui/v7/Controls';
 import {readerEnabled} from '../reader/library/entry';
 import {controlResearchRun, readResearchRun} from './api';
 import {researchHref} from './links';
-import {elapsedMinutes, researchDepths, runCanStop, runIsActive, runPhase, type ResearchControl, type ResearchSourceRow} from './model';
+import {elapsedMinutes, depthLabel, runCanStop, runIsActive, runPhase, type ResearchControl, type ResearchSourceRow} from './model';
 
 const researchPollMs = 8_000;
-
-function sourceLink(source: ResearchSourceRow) {
-  if (source.status !== 'read') return null;
-  try {
-    const url = new URL(source.url);
-    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
-  } catch { return null; }
-}
 
 function Sources({sources}: {sources: ResearchSourceRow[]}) {
   return <section className="research-stack" aria-labelledby="research-sources">
@@ -33,6 +29,11 @@ function Sources({sources}: {sources: ResearchSourceRow[]}) {
       })}
     </ul> : <p className="research-muted">No sources yet.</p>}
   </section>;
+}
+
+function LineReport(props:Omit<Parameters<typeof Report>[0],'zone'>) {
+  const settings=useSettings();
+  return <Report {...props} zone={settings.data?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC'}/>;
 }
 
 export function ResearchRunView({id, scope}: {id: string; scope: readonly unknown[]}) {
@@ -80,12 +81,16 @@ export function ResearchRunView({id, scope}: {id: string; scope: readonly unknow
   </div>;
   if (!run) return <p role="status">This research run is unavailable.</p>;
 
+  if (lineOn() && run.report_md && run.reader_ref && !runCanStop(run)) {
+    return <LineReport key={run.id} question={run.question} reader={run.reader_ref} markdown={run.report_md} sources={query.data?.sources??[]}/>;
+  }
+
   return <article className="research-stack" aria-labelledby="research-question">
     <header className="research-card">
       <h2 id="research-question" ref={heading} tabIndex={-1}>{run.question}</h2>
       <dl className="research-budget">
         <div><dt>Phase</dt><dd role="status">{runPhase(run, now)}</dd></div>
-        <div><dt>Depth</dt><dd>{researchDepths[run.depth].label}</dd></div>
+        <div><dt>Depth</dt><dd>{depthLabel(run.depth)}</dd></div>
         <div><dt>Page budget</dt><dd>{run.pages_used} of {run.budget.pages} pages</dd></div>
         <div><dt>Time budget</dt><dd>{elapsedMinutes(run, now)} of {run.budget.minutes} min</dd></div>
       </dl>

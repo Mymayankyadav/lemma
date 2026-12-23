@@ -1,0 +1,49 @@
+{
+  "motions": {
+    "button.put": {
+      "parts": [
+        {
+          "part": "bar.*",
+          "start": 80,
+          "ms": 240,
+          "curve": "go"
+        }
+      ]
+    },
+    "button.back": {
+      "parts": [
+        {
+          "part": "bar.*",
+          "start": 0,
+          "ms": 260,
+          "curve": "go"
+        }
+      ]
+    },
+    "bar.open": {
+      "parts": [
+        {
+          "part": "op",
+          "start": 0,
+          "ms": 220,
+          "curve": "go"
+        }
+      ]
+    },
+    "bar.close": {
+      "parts": [
+        {
+          "part": "op",
+          "start": 0,
+          "ms": 200,
+          "curve": "go"
+        }
+      ]
+    }
+  },
+  "curves": {
+    "go": {
+      "css": "cubic-bezier(0.3,0,0.1,1)"
+    }
+  }
+}
