@@ -1,0 +1,113 @@
+import {LinePage} from '../../../app/line/Page';
+import {useMinWidth} from '../../../app/v7/useMinWidth';
+import {Button, Check, Field, Icon, IconButton, KolamLine, NotOpened} from '../../../ui/line';
+import {clock, dateOf} from '../../../ui/line/words';
+import {localMinute} from '../v7/todayModel';
+import type {DayActions} from './actions';
+import {bigDetail, dayRows, sessionText, weekday} from './dayRows';
+import {daySentence} from './daySentence';
+import {countWords, dayThings, itemEnd, itemTitle, type DayFacts} from './dayThings';
+import {WeekMinutes} from './WeekMinutes';
+import './today.css';
+
+export type TodayProps = {facts: DayFacts; actions: DayActions};
+
+function Loading() {
+  return <div className="ln-day-skeleton" aria-hidden="true">
+    <div><span/><span/><i/></div>
+    {[122,140,108].map(size => <div key={size}><span/><span style={{width:size}}/></div>)}
+  </div>;
+}
+
+function Notice({facts, actions}: TodayProps) {
+  const {offline, failed} = facts;
+  if (offline) {
+    const count = offline.waiting;
+    return <Field colour="sea" className="ln-day-band"><div>
+      <strong>You’re offline</strong>
+      <span>Your day as of {clock(offline.savedAt, facts)}.{count > 0 && (' ' + count + (count === 1 ? ' line waits.' : ' lines wait.'))}</span>
+    </div>{count > 0 && <Button small kind="gold" onClick={() => actions.go('/?view=lines&filter=offline')}>See them</Button>}</Field>;
+  }
+  if (failed) return <section className="ln-day-band ln-day-error">
+    <div><strong>The {failed} didn’t come</strong><span>The rest is here. Nothing is lost.</span></div>
+    <Button small onClick={actions.retry}>Try again</Button>
+  </section>;
+  return null;
+}
+
+export function TodayView({facts, actions}: TodayProps) {
+  const tablet = useMinWidth(900), narrow = !useMinWidth(360);
+  const {now, zone, loading, waiting, cards, update, closed} = facts;
+  const date = dateOf(now, zone), minute = localMinute(new Date(now), zone);
+  const projection = dayThings(facts);
+  const label = countWords(projection, closed);
+  const sentence = daySentence(facts, projection);
+  const rows = dayRows(facts, projection, tablet);
+  const {big, parcel, supply} = rows;
+  const list = () => actions.go('/?view=list');
+  const colour = minute < 720 ? 'lotus' : 'marigold-field';
+  const settings = update ? 'Settings. A new version is ready' : 'Settings';
+  if (facts.unavailable) return <LinePage label="Today"><NotOpened title="Your day didn’t open"
+    text="Try again when you’re online." onRetry={actions.retry}/></LinePage>;
+
+  return <LinePage label="Today" className="ln-day">
+    <Field colour={colour} className="ln-day-sky">
+      <header>
+        <button type="button" className="ln-day-date" onClick={() => actions.go('/calendar?view=day&date=' + date)}>
+          {weekday(date, narrow)} {Number(date.slice(-2))}{!tablet && <Icon name="next" size={20}/>}
+        </button>
+        {!loading && !waiting && <button type="button" className="ln-day-count" onClick={list}>{label}</button>}
+        <div className="ln-day-settings" data-update={update || undefined}>
+          <IconButton label={settings} icon="tune" size={24} onClick={() => actions.go('/settings')}/>
+        </div>
+      </header>
+      <button type="button" className="ln-day-art" aria-label={loading ? 'Today is loading' : label + '. See them as a list'}
+        onClick={list} disabled={loading}>
+        {(projection.total > 0 || loading) && <KolamLine total={loading ? 13 : Math.min(60, projection.total)}
+          done={loading ? 0 : closed ? projection.total : projection.done} now={!loading && !closed && !!projection.now}
+          label={loading ? 'Today is loading' : projection.done + ' of ' + projection.total + ' things done'}
+          unit={tablet && projection.total < 18 ? 66 : undefined} width={tablet ? 440 : 300} height={tablet ? 400 : 236}/>}
+      </button>
+      {loading ? <div className="ln-day-loading" aria-hidden="true"><i/><i/><i/></div> :
+        <h1 aria-live="polite" aria-atomic="true" data-reading-anchor="" tabIndex={-1}>{sentence}</h1>}
+    </Field>
+    <div className="ln-day-body">
+      {loading ? <Loading/> : <>
+        <Notice facts={facts} actions={actions}/>
+        {big && <section className="ln-day-main">
+          <button type="button" onClick={() => actions.go(big.open)}>
+            <strong>{big.title}</strong><span>{bigDetail(big, facts)}</span>
+          </button>
+          <button type="button" aria-label={'Start ' + big.title} onClick={() => actions.start(big)}><Icon name="play" size={28}/></button>
+        </section>}
+        {rows.cards && cards && <Field colour="tint" className="ln-day-cards">
+          <div>{sessionText(cards, facts)}{facts.offline && <small>You can answer when you’re back.</small>}</div>
+          <Button small onClick={actions.keep} disabled={!!facts.offline}>Keep all</Button>
+          <Button small kind="outline" onClick={() => actions.go('/proposals?session=' + encodeURIComponent(cards.session))} disabled={!!facts.offline}>Look</Button>
+        </Field>}
+        {(parcel || supply) && <div className="ln-day-tiles">
+          {[parcel, supply].map(tile => tile && <button type="button" key={tile.thing.key} onClick={() => actions.go(tile.thing.open)}
+            className="ln-field" data-colour={tile.thing.kind === 'parcel' ? 'sea' : 'lotus'}>
+            <strong>{tile.title}</strong><span>{tile.second}</span>
+          </button>)}
+        </div>}
+        {tablet && facts.week && <WeekMinutes week={facts.week} subjects={facts.subjects}/>}
+        {waiting || facts.failed ? <div className="ln-day-remaining">
+          {rows.remaining.map(item => <div key={item.key}>
+            <Check round checked={false} label={itemTitle(item)} onChange={() => actions.tick(item)}/>
+            <button type="button" onClick={() => actions.go(item.open)}>{itemTitle(item)}</button>
+            <span>{itemEnd(item, facts)}</span>
+          </div>)}
+          {waiting && <Button small kind="outline" onClick={actions.retry}>Try again</Button>}
+        </div> : <div className="ln-day-rows">
+          {rows.rows.map(row => <button type="button" key={row.key} onClick={() => actions.go(row.href)}>
+            <strong>{row.start}</strong><span>{row.title}</span><small>{row.end}</small>
+          </button>)}
+        </div>}
+        {minute >= 1020 && !closed && <div className="ln-day-close">
+          <Button kind={minute >= 1200 ? 'gold' : 'outline'} onClick={() => actions.go('/today/close')}>Close the day</Button>
+        </div>}
+      </>}
+    </div>
+  </LinePage>;
+}
