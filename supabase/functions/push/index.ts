@@ -45,10 +45,13 @@ function noticeDatabase(): NoticeDb {
         return result.error?.code === 'PGRST202' ? admin.rpc('exam_notice_facts', {p_user:userId,p_now:nowIso}) : result;
       };
       const [facts,holds]=await Promise.all([factsRpc(),admin.from('notify_holds').select('scope,until').eq('user_id',userId).gt('until',nowIso)]);
-      return {...(ok(facts)??{}),holds:Object.fromEntries((ok(holds)??[]).map((hold:{scope:string;until:string})=>[hold.scope,hold.until]))} as NoticeFacts;
+      // Older databases may not have the page inbox during rollout.
+      const pageFacts = await admin.rpc('page_notice_facts', {p_user: userId});
+      return {...(ok(facts)??{}), pages:pageFacts.error ? undefined : pageFacts.data,holds:Object.fromEntries((ok(holds)??[]).map((hold:{scope:string;until:string})=>[hold.scope,hold.until]))} as NoticeFacts;
     },
     prefs: async userId => ((ok(await admin.from('settings').select('notify').eq('user_id', userId).maybeSingle()) as {notify?: Record<string, unknown>} | null)?.notify ?? {}) as NoticePrefs,
     queue: async (userId, rows) => (ok(await admin.rpc('notify_queue', {p_user: userId, p_rows: rows})) ?? 0) as number,
+    claimPage: async (userId, sendId) => ok(await admin.rpc('page_notice_claim', {p_user: userId, p_send: sendId})),
     claim: async (userId, limit) => {
       const args = {p_user:userId,p_limit:limit};
       const result = await admin.rpc('money_claim_notices', args);
