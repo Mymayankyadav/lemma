@@ -1,4 +1,5 @@
 // N303: owner-RLS quick captures. Files go to Storage first, then one owner-bound RPC records the capture.
+import {openCapturePage} from './page';
 import {authOwner} from '../authBoundary';
 import {QuickCaptureError,type QuickCapture,type QuickCaptureApi} from './contract';
 import {QUICK_CAPTURE_BUCKET,quickCaptureFromRow,validateDraft} from './model';
@@ -38,6 +39,34 @@ export function createLiveQuickCaptureApi():QuickCaptureApi{
     .order('created_at',{ascending:false}).limit(Math.max(1,Math.min(50,limit)));
    if(error)throw failed('Could not load quick captures.');
    return {items:(data??[]).map(row=>quickCaptureFromRow(row as Record<string,unknown>)),total:count??(data?.length??0)};
+  },
+  async listOpenPage(query){
+   const user=owner();
+   const {getMoneyOwnerSession}=await import('../money/session');
+   const session=await getMoneyOwnerSession();
+   if(session.owner!==user||!session.sessionId)throw failed('The signed-in account changed.');
+   session.assertCurrent();
+   const {size,text,after,next}=openCapturePage([user,session.generation,session.sessionId].join('/'),query);
+   function rows(head=false){
+    const base=session.client.from('quick_captures').select('*',{count:'exact',head}).eq('user_id',user).eq('status','open');
+    // PostgreSQL's literal prefix quotes the entire string, including %, *, parentheses and backslashes.
+    return text?base.regexIMatch('body','***='+text):base;
+   }
+   const page=rows();
+   if(after)page.or('created_at.lt.'+after.createdAt+',and(created_at.eq.'+after.createdAt+',id.lt.'+after.id+')');
+   const result=await page.order('created_at',{ascending:false}).order('id',{ascending:false}).limit(size);
+   session.assertCurrent();
+   if(result.error||!result.data||result.count===null)throw failed('Could not load quick captures.');
+   const items=result.data.map(row=>{
+    if(row.user_id!==user||row.status!=='open')throw failed('Could not load quick captures.');
+    return quickCaptureFromRow(row);
+   });
+   const nextCursor=next(items,result.count);
+   if(!after)return {items,total:result.count,nextCursor};
+   const total=await rows(true);
+   session.assertCurrent();
+   if(total.error||total.count===null)throw failed('Could not count quick captures.');
+   return {items,total:total.count,nextCursor};
   },
   async read(id){
    const user=owner(),db=await client();

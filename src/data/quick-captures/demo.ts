@@ -1,5 +1,6 @@
 // N303: tab-local quick captures for the demo. File bytes are not kept; only their names, types and sizes.
 import type {QuickCapture,QuickCaptureApi} from './contract';
+import {newestFirst,openCapturePage} from './page';
 import {validateDraft} from './model';
 
 const KEY='lemma.v7.demo.quick-captures.v1';
@@ -26,6 +27,14 @@ export function createDemoQuickCaptureApi():QuickCaptureApi{
   async listOpen(limit=5){
    const open=read().filter(item=>item.status==='open');
    return {items:open.slice(0,limit).map(item=>structuredClone(item)),total:open.length};
+  },
+  async listOpenPage(query){
+   const {size,text,after,next}=openCapturePage('demo',query);
+   const term=text.toLowerCase();
+   const open=read().filter(item=>item.status==='open'&&item.body.toLowerCase().includes(term)).sort(newestFirst);
+   const remaining=after?open.filter(item=>newestFirst(item,after)>0):open;
+   const items=remaining.slice(0,size);
+   return {items,total:open.length,nextCursor:next(items,remaining.length)};
   },
   async read(id){return read().find(item=>item.id===id)??null;},
   async undoCreate(receipt){
