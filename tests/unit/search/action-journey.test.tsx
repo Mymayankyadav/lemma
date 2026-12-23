@@ -133,12 +133,12 @@ describe.each([false,true])('with the wave 13 flags on: %s',on=>{
   it('sends no private phrase to the owner index, a workspace or a log',async()=>{
     remote.money=buildMoneyPersona();hosts=bindings;
     const logs=(['log','info','warn','error','debug'] as const).map(level=>vi.spyOn(console,level).mockImplementation(()=>undefined));
-    const secrets=['can I afford 7319 headphones','last paid to Quillfeather','balance in Quillfeather','/log 7319 Quillfeather'];
-    if(on)secrets.push('note Quillfeather 7319','task Quillfeather 7319','Quillfeather balance widget');
+    const secrets=['can I afford 731904 headphones','last paid to Quillfeather','balance in Quillfeather','/log 731904 Quillfeather'];
+    if(on)secrets.push('note Quillfeather 731904','task Quillfeather 731904','Quillfeather balance widget');
     for(const query of secrets){await ask(query);await key({key:'Enter',ctrlKey:true});}
     const gone=JSON.stringify([sent,remote.index.mock.calls,network.mock.calls,opened.mock.calls,logs.flatMap(log=>log.mock.calls),
       location.href,history.state,{...localStorage},{...sessionStorage}]);
-    expect(gone).not.toMatch(/Quillfeather|7319/);expect(called(writes)).toEqual([]);
+    expect(gone).not.toMatch(/Quillfeather|731904/);expect(called(writes)).toEqual([]);
   });
   it('opens the same path from the same words',async()=>{
     remote.index.mockResolvedValue([{kind:'project',ref_id:'p',title:'Topology',snippet:'',url:'/p/topology',host:null,score:.9}]);
