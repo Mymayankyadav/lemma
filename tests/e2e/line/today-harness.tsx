@@ -4,6 +4,7 @@ import {createRoot} from 'react-dom/client';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {MemoryRouter} from 'react-router';
 import LineFrame from '../../../src/app/line/Frame';
+import {Icon} from '../../../src/ui/line';
 import {LinePage} from '../../../src/app/line/Page';
 import {PageHead} from '../../../src/ui/line';
 import '../../../src/ui/v7/components.css';
@@ -68,7 +69,9 @@ const show: Harness['show'] = (id, {night = false} = {}) => {
   host.dataset.screen = id;
   const View = fixture.view;
   flushSync(() => root.render(<QueryClientProvider client={client}>
-    <MemoryRouter initialEntries={[fixture.path]}><View/><LineFrame/></MemoryRouter>
+    <MemoryRouter initialEntries={[fixture.path]}><View/><LineFrame capture={
+      <button type="button" className="ln-bar-clip" aria-label="Add a photo or file" data-part="bar-clip"><Icon name="clip"/></button>
+    }/></MemoryRouter>
   </QueryClientProvider>));
   window.scrollTo(0, 0);
   return true;
