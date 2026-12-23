@@ -1,3 +1,4 @@
+import {restSentence} from '../../../src/features/home/line/restDay';
 import {expect, it} from 'vitest';
 import {dayThings, type DayFacts} from '../../../src/features/home/line/dayThings';
 import {daySentence} from '../../../src/features/home/line/daySentence';
@@ -46,3 +47,11 @@ const examples: [Partial<DayFacts>, string][] = [
   [{items:[],exam:undefined}, ''],
 ];
 it.each(examples)('chooses the first matching sentence (%#)', (facts, expected) => expect(sentence(facts)).toBe(expected));
+
+it('names only the cards for a nearby exam, using their review estimate',()=>{
+  const cards={...defaults,items:[dayItems[3]],examCards:11,examMinutes:6};
+  expect(restSentence({...cards,exam:undefined})).toBe('Reviews can wait until tomorrow. It costs you almost nothing.');
+  expect(restSentence({...cards,exam:{date:'2026-12-25',subject:'Analysis'}})).toBe('Eleven cards are for the exam. Six minutes are enough.');
+  expect(restSentence({...cards,items:[]})).toBe('Nothing is waiting either.');
+  expect(sentence({behind:2,tooMuch:true})).toBe('Two steps are behind. These three catch up, the rest can move.');
+});

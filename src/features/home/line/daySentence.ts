@@ -50,7 +50,12 @@ export function daySentence(facts: DayFacts, projection: DayThings, now = facts.
     if (within) return 'A new day. The exam is ' + examWhen + (event ? ', ' + low(event) : '') + '.';
     return 'A new day.' + (event ? ' ' + event + '.' : '');
   }
-  if (facts.tooMuch) return open.length + ' is too many. These three matter, the rest can move.';
+  if (facts.tooMuch) {
+    if (facts.behind && open.length<=15) return initial(words(facts.behind))+
+      (facts.behind===1?' step is':' steps are')+' behind. These three catch up, the rest can move.';
+    const total=projection.total>15?projection.total:open.length;
+    return total + ' is too many. These three matter, the rest can move.';
+  }
   if (justDone && now >= justDone.at && now - justDone.at < 600000) {
     const prefix = justDone.title + ' is done. ';
     if (!first) return prefix + 'That was the last one.';
