@@ -4,6 +4,7 @@ import {MemoryRouter,useLocation} from 'react-router';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {LineBar} from '../../../src/features/search/line/useBar';
+import {openNotesReading} from '../../../src/features/search/line/noteReadings';
 import {blank,registerBar,type BarText} from '../../../src/app/line/barText';
 import {done,useDoneCard} from '../../../src/app/line/doneCard';
 import {lines} from '../../../src/data/line/lines';
@@ -81,7 +82,7 @@ const replace=(text:string)=>click(()=>{
     input.value.slice(0,input.selectionStart)+text+input.value.slice(input.selectionEnd));
   input.dispatchEvent(new Event('input',{bubbles:true}));
 });
-async function renderBar(text=line,source:BarText['source']='typed') {
+async function renderBar(text=line,source:BarText['source']='typed',page='/') {
   function View() {
     const [value,update]=useState({...blank,text,source,open:true,touched:true});
     const {pathname}=useLocation();
@@ -91,7 +92,7 @@ async function renderBar(text=line,source:BarText['source']='typed') {
       frame={{onMark:ask,connected:'claude',card,onUndo:card?.undo,onChange:card?.change,undoLabel:card?.undoLabel}}/></>;
   }
   await act(async()=>root.render(<QueryClientProvider client={client}>
-    <MemoryRouter><View/></MemoryRouter></QueryClientProvider>));
+    <MemoryRouter initialEntries={[page]}><View/></MemoryRouter></QueryClientProvider>));
   expect(submit().disabled).toBe(true);
   await clock(120);
 }
@@ -273,4 +274,20 @@ it('moves the end time with the minute and offers a real calendar preview before
   expect(save).not.toHaveBeenCalled();
   await click(()=>submit().click());
   expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({title:'Focus',kind:'study'}));
+});
+
+it('opens notebook suggestions as editable pasted steps without saving them on Enter',async()=>{
+  const save=vi.spyOn(actions.taskAdd,'run');
+  await renderBar('note check the outline','typed','/more/notebook');
+  const text='todo: Ask the librarian\ntodo: Read the last chapter';
+  await click(()=>expect(openNotesReading(text)).toBe(true));
+  await clock(120);
+  expect(field().value).toBe(text);
+  expect(host.textContent).toContain('Two steps from your text');
+  expect(host.textContent).toContain('Nothing runs before you say yes.');
+  expect(host.querySelectorAll('[aria-label="Leave this one out"]')).toHaveLength(2);
+  await click(enter);
+  expect(save).not.toHaveBeenCalled();
+  expect(ask).not.toHaveBeenCalled();
+  expect(field().value).toBe(text);
 });

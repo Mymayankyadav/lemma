@@ -27,6 +27,7 @@ import {actions,type Reading} from '../../../actions';
 import {asksForUndo,readLastChange} from '../../../actions/undoLast';
 import {examples} from '../../../actions/examples';
 import {useLeft} from './left';
+import {registerNotesReading} from './noteReadings';
 import {useWaitingPanel} from './WaitingPanel';
 import {moneyQuestion} from '../../../actions/questions';
 import {useSay} from './Say';
@@ -183,6 +184,13 @@ function PageBar(input:LineInput) {
   const intake=useIntake(withFiles);
   const {draft,state}=intake;
   const shown=useRef('');
+  useLayoutEffect(()=>{
+    if(page.split('?')[0]!=='/more/notebook'||frame.tone==='private')return;
+    const session=recentSession();
+    return registerNotesReading(text=>{
+      if(session===recentSession())update({...blank,text,source:'pasted',open:true,touched:true});
+    },text=>value.open&&value.text===text&&value.source==='shared');
+  },[page,frame.tone,update,value.open,value.text,value.source]);
   useEffect(()=>{
     if (!withFiles||!draft.current()) return;
     const selection=state.items.map(item=>item.ref).join(',');

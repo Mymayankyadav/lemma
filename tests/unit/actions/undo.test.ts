@@ -392,3 +392,19 @@ it('records a manual balance as evidence alone, after explicit confirmation, wit
   expect(after.entries).toEqual(before.entries);
   expect(after.evidence.length).toBe(before.evidence.length+1);
 });
+
+for(const action of ['note','thought'] as const)it('refreshes the notebook on '+action+' save and reversal',async()=>{
+  const {known}=await setup(false,action);
+  const {NOTES_CHANGED}=await import('../../../src/features/search/line/noteReadings');
+  const changed=vi.fn();
+  window.addEventListener(NOTES_CHANGED,changed);
+  try {
+    const part=read(cases[action],{page:'/more/notebook',clock:now,zone,source:'typed',known}).parts[0];
+    const receipt=await run(part,{getLocation:()=>'/more/notebook',navigate:vi.fn(),zone,now:()=>now,confirmed:true});
+    expect(changed).toHaveBeenCalledOnce();
+    await receipt.undo!();
+    expect(changed).toHaveBeenCalledTimes(2);
+  }finally{
+    window.removeEventListener(NOTES_CHANGED,changed);
+  }
+});
