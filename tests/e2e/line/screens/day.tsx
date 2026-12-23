@@ -86,12 +86,12 @@ function WithPage({paused=false}:{paused?:boolean}) {
         height:27px; border-radius:8px; box-sizing:border-box; background:var(--ln-ground); border:2.5px solid var(--ln-outline); color:var(--ln-words); display:grid; place-items:center; }
       .ln-fixture-seat[data-paused] { width:110px; background:var(--ln-claude); }
       .ln-fixture-seat[data-paused] span { background:var(--ln-field-button-light); color:var(--ln-on-gold); }
-      .ln-fixture-seat[data-paused] b { left:40px; top:-8px; height:26px; width:26px; border:0; border-radius:50%; background:var(--ln-field-button); }
-      .ln-fixture-seat[data-paused] b:before { content:''; position:absolute; top:8px; left:10px; border-inline:2px solid var(--ln-claude);
+      .ln-fixture-seat[data-paused] b { left:40px; top:-8px; height:26px; width:26px; border:2.5px solid var(--ln-claude-rim); border-radius:50%; background:var(--ln-field-button); }
+      .ln-fixture-seat[data-paused] b:before { content:''; position:absolute; top:6px; left:8px; border-inline:2px solid var(--ln-claude);
         width:2px; box-sizing:content-box; height:10px; }
-      .ln-fixture-seat button + button { width:48px; height:48px; margin-inline:-2px; }
+      .ln-fixture-seat button + button { width:48px; height:48px; margin-inline:-4px 0; }
       .ln-fixture-seat i { display:grid; place-items:center; width:44px; height:44px; background:var(--ln-field-button); border-radius:50%; }
-      .ln-fixture-seat i:before { content:''; width:14px; height:14px; background:var(--ln-claude); border-radius:3px; }
+      .ln-fixture-seat i:before { content:''; width:14px; height:14px; background:var(--ln-claude); border-radius:2px; }
       `}</style>
     </div>}
   </>;

@@ -305,6 +305,23 @@ export function createLiveDayPlanApi():DayPlanApi{
     tomorrow_first_task_id:value.tomorrowFirstTaskId,ritual:value.ritual,
    }});
   },
+  async setRestDay(key,expected,value){
+   if(value!==null&&typeof value!=='boolean')return fail('invalid','Choose an open day.');
+   const target={id:id(key)},expectedVersion=version(expected);
+   const p={schemaVersion:1,operationId:secureId(),resource:'day_plans',operation:'rest',
+    target,expectedVersion,patch:{restDay:value}};
+   const c=await client();
+   const {data,error}=await c.rpc('day_rest_command',{p});
+   if(error)throw errorOf(error);
+   if(data?.status==='conflict')return fail('conflict','The day plan changed.');
+   if(data?.status!=='ok'||!data.plan||!Number.isSafeInteger(data.actionNo)||data.actionNo<1)
+    return unavailable('Missing rest-day receipt');
+   const changed=record(data.plan);
+   if(changed.id!==target.id||changed.version!==expectedVersion+1||
+     changed.status==='closed'||changed.ritual.restDay!==(value??undefined))
+    return unavailable('Invalid rest-day receipt');
+   return {record:changed,actionNo:data.actionNo};
+  },
   async updatePlan(key,expected,patch:DayPlanPatch){
    version(expected);
    const plan=await getPlan(key);

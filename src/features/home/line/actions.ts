@@ -15,6 +15,9 @@ export type DayActions = {
   tick: (thing: Thing) => void;
   keep: () => void;
   retry: () => void;
+  defer?: (item: Thing, tomorrow: boolean) => void;
+  move?: (items: readonly Thing[]) => void;
+  old?: (action: 'look'|'clear'|'dismiss') => void;
   thought?: (item: DayItem, tomorrow: boolean) => void;
   reopen?: () => void;
   yesterday?: (bring: boolean) => void;
@@ -72,6 +75,7 @@ export type TickPort = {
   open: (href: string) => void;
   refresh: () => void;
   set: (item: Thing, complete: boolean) => void;
+  hold?: (item: Thing, index: number) => () => void;
   write: (item: Thing) => Promise<Undo>;
   announce?: (card: DoneCard) => void;
 };
@@ -107,11 +111,12 @@ export function makeTicks(port: TickPort) {
       if (!current()) return;
       const day = port.read();
       const complete = item.state !== 'done';
+      const release = port.hold?.(item,day.things.findIndex(t=>t.key === item.key));
       port.set(item, complete);
       port.refresh();
       announce({title:item.title + (complete ? ', done' : ', open again'),
         detail:(day.done + (complete ? 1 : -1)) + ' of ' + day.total + ' today',
-        onUndo:() => { if (current()) void untick(item, reverse); }});
+        onGone:release, onUndo:() => { release?.(); if (current()) void untick(item, reverse); }});
     } catch { if (current()) fail(); }
     finally { pending.delete(item.key); }
   }

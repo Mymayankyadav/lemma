@@ -68,6 +68,16 @@ export type DayFacts = {
   unavailable?: boolean;
   update?: boolean;
   tooMuch?: boolean;
+  capacity?: number;
+  windowLeft?: number;
+  examStep?: string;
+  examCards?: number;
+  examMinutes?: number;
+  bedtime?: string;
+  behind?: number;
+  rest?: boolean;
+  firstStep?: string;
+  held?: {item:Thing;index:number};
   yesterdayOpen?: boolean;
   openThoughts?: readonly DayItem[];
   targets?: readonly {key: string; label: string; value: number; max: number}[];

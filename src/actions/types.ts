@@ -134,6 +134,8 @@ export interface Done {
   detail?: string;
   actionNo?: number | null;
   undo: (() => Promise<void>) | null;
+  /** A combined change must refuse stale restores before undoing any part. */
+  preflight?: () => Promise<void>;
   /** A timed Money receipt becomes an Open link at this absolute deadline. */
   undoUntil?: number;
   open?: () => void;

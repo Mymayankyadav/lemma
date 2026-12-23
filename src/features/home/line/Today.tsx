@@ -70,12 +70,12 @@ export function TodayView({facts, actions}: TodayProps) {
           <IconButton label={settings} icon="tune" size={24} onClick={() => actions.go('/settings')}/>
         </div>
       </header>
-      <button type="button" className="ln-day-art" aria-label={loading || waiting ? 'Today is loading' : label + '. See them as a list'}
+      <button type="button" className="ln-day-art" aria-label={loading || waiting ? 'Today is loading' : (closed ? 'All ' + projection.total + ' done' : label) + '. See them as a list'}
         onClick={list} disabled={loading}>
         {(projection.total > 0 || loading) && <KolamLine total={loading ? 13 : Math.min(60, projection.total)}
-          done={loading || waiting ? 0 : closed ? projection.total : projection.done} now={!loading && !waiting && !closed && !thoughts && !!projection.now}
+          done={loading || waiting ? 0 : closed ? projection.total : projection.done} now={!loading && !waiting && !closed && (thoughts || !!projection.now)}
           label={loading || waiting ? 'Today is loading' : projection.done + ' of ' + projection.total + ' things done'}
-          unit={tablet && projection.total < 18 ? 66 : undefined} width={tablet ? 440 : 300}
+          unit={tablet && projection.total < 18 ? 66 : night && projection.total <= 13 ? 40 : undefined} width={tablet ? 440 : 300}
           part={facts.timer && timerProgress(facts.timer)?.part} height={tablet ? 400 : night ? 230 : 236}/>}
       </button>
       {loading ? <div className="ln-day-loading" aria-hidden="true"><i/><i/><i/></div> :
