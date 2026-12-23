@@ -28,9 +28,9 @@ it('creates a missing live plan, reverses its capacity, then undoes the exact cr
   rpc.mockImplementation(async(name,{p,p_user,p_no})=>{
     if(name==='day_plans_command'){
       expect(p.operation).toBe('create');
-      expect(p.patch.ritual).toEqual({restDay:true});
+      expect(p.patch.ritual).toEqual({restDay:true,v7RitualOnly:true});
       header={id,plan_date:day,time_zone:zone,intention:'',capacity_minutes:0,availability:{sources:[]},
-        status:'draft',closed_at:null,tomorrow_first_task_id:null,ritual:{restDay:true},version:1,
+        status:'draft',closed_at:null,tomorrow_first_task_id:null,ritual:{restDay:true,v7RitualOnly:true},version:1,
         created_at:'2026-12-24T09:00:00Z',updated_at:'2026-12-24T09:10:00Z'};
       return {data:{status:'ok',actionNo:22,changed:[{resource:'day_plans',id,version:1}]}};
     }
@@ -48,7 +48,7 @@ it('creates a missing live plan, reverses its capacity, then undoes the exact cr
   });
   try {
     const applied=await performTodayLimit(0,{clock:day+'T12:30:00Z',zone});
-    expect(header).toMatchObject({ritual:{restDay:true}});
+    expect(header).toMatchObject({ritual:{restDay:true,v7RitualOnly:true}});
     await applied.undo();
     expect(header).toBeNull();
     expect(rpc.mock.calls.map(call=>call[0])).toEqual(['day_plans_command','adaptive_facts_command','adaptive_facts_command','undo_action']);
