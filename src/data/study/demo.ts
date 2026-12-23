@@ -443,12 +443,18 @@ export function createDemoStudyApi(firstUse = getDemoProfile() === 'first-use'):
         updatedAt: new Date().toISOString(), version: entry.version + 1 });
     },
     async createManualStudyEntry(input: NewManualStudyEntry) {
-      if (!input || typeof input.intent !== 'string' || !input.intent.trim())
-        fail('invalid', 'Manual entry requires an intent');
-      checkCorrection(input);
-      const intervals = correctedIntervals(input.intervals);
-      const {operationId}=input;
-      if(operationId!==undefined&&!validStudyOperation(operationId))fail('invalid','Invalid operation identifier');
+      const operationId=input?.operationId;
+      let intervals:StudyInterval[];
+      try{
+        if (!input || typeof input.intent !== 'string' || !input.intent.trim())
+          fail('invalid', 'Manual entry requires an intent');
+        if(operationId!==undefined&&!validStudyOperation(operationId))fail('invalid','Invalid operation identifier');
+        checkCorrection(input);
+        intervals=correctedIntervals(input.intervals);
+      }catch(error){
+        if(operationId!==undefined&&error instanceof LemmaError)Object.assign(error,{writeRejected:true});
+        throw error;
+      }
       // Mirror study_command's exact request check without comparing generated
       // interval IDs or overwriting a correction made after the first save.
       const key=operationId?.toLowerCase();
@@ -459,7 +465,8 @@ export function createDemoStudyApi(firstUse = getDemoProfile() === 'first-use'):
       }):'';
       const saved=key?snapshot.manualReceipts?.[key]:undefined;
       if(saved){
-        if(saved.request!==request)fail('conflict','Operation identifier already used for a different entry');
+        if(saved.request!==request)throw Object.assign(
+          new LemmaError('conflict','Operation identifier already used for a different entry'),{writeRejected:true});
         const entry=entryById(saved.entryId);
         ensureSaved(entry);
         return asReceipt(entry);
