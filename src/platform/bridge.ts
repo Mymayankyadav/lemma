@@ -183,6 +183,8 @@ export interface NativeMoneyIntakeStatus {
 export type NativeMoneyIntakeSource = 'sms' | 'notification';
 
 export interface LemmaNativePlugin {
+  /** No automatic navigation while spoken feedback is active or unknown. */
+  screenReaderStatus?(): Promise<{enabled:boolean}>;
   setSession(session: NativeSession): Promise<void>;
   clearSession(): Promise<void>;
 

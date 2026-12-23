@@ -7,6 +7,7 @@ import {isNative} from './native';
 // Keep this closed to the existing typed bridge surface. Capacitor also exports
 // inherited housekeeping methods, which are not Core capabilities.
 const coreMethods = {
+  screenReaderStatus: true,
   setSession: true,
   clearSession: true,
   timerUpdate: true,

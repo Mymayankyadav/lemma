@@ -40,6 +40,36 @@ export const motionTable = {
       1
     ]
   },
+  "close.on": {
+    "start": 0,
+    "ms": 260,
+    "points": [
+      0.45,
+      0,
+      0.15,
+      1
+    ]
+  },
+  "close.day": {
+    "start": 0,
+    "ms": 360,
+    "points": [
+      0.3,
+      0,
+      0.1,
+      1
+    ]
+  },
+  "close.night": {
+    "start": 60,
+    "ms": 320,
+    "points": [
+      0.45,
+      0,
+      0.15,
+      1
+    ]
+  },
   "list.tick": {
     "start": 0,
     "ms": 180,
@@ -213,6 +243,56 @@ export const motionTable = {
   "bar.close": {
     "start": 0,
     "ms": 200,
+    "points": [
+      0.3,
+      0,
+      0.1,
+      1
+    ]
+  },
+  "close.day:k.g": {
+    "start": 60,
+    "ms": 420,
+    "points": [
+      0.3,
+      0,
+      0.1,
+      1
+    ]
+  },
+  "close.day:big.o": {
+    "start": 320,
+    "ms": 180,
+    "points": [
+      0,
+      0,
+      1,
+      1
+    ]
+  },
+  "close.day:run": {
+    "start": 420,
+    "ms": 1100,
+    "points": [
+      0.45,
+      0,
+      0.15,
+      1
+    ]
+  },
+  "close.night:big.o": {
+    "start": 0,
+    "ms": 90,
+    "points": [
+      0,
+      0,
+      1,
+      1
+    ]
+  },
+  "close.night:k.g": {
+    "start": 0,
+    "ms": 380,
     "points": [
       0.3,
       0,
