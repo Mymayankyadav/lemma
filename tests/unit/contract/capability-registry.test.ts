@@ -5,6 +5,7 @@ import {lifeCapabilities,lifeCapabilityExtensions} from '../../fixtures/life/cap
 import {goalCapabilities} from '../habits/capability-registry';
 import {widgetCapabilities} from '../widgets/capability-registry';
 import {tutorCapabilities} from '../tutor/capability-registry';
+import {lineCapabilities} from '../line/capability-registry';
 
 type Classification='owner-editable'|'command-managed'|'derived'|'credential';
 type ColumnRecord={
@@ -177,7 +178,7 @@ function inventoryDocs():Map<string,Inventory>{
     expect(typeof parsed.columns).toBe('object');
     docs.set(parsed.table,parsed as Inventory);
   }
-  for(const inventory of [...readerCapabilities,...lifeCapabilities,...goalCapabilities,...widgetCapabilities,...tutorCapabilities]){
+  for(const inventory of [...readerCapabilities,...lifeCapabilities,...goalCapabilities,...widgetCapabilities,...tutorCapabilities,...lineCapabilities]){
     expect(docs.has(inventory.table)).toBe(false);
     expect(inventory.version).toBe(1);
     docs.set(inventory.table,inventory);
