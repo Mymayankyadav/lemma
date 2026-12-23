@@ -72,6 +72,7 @@ export type DayFacts = {
   windowLeft?: number;
   examStep?: string;
   examCards?: number;
+  examMinutes?: number;
   bedtime?: string;
   behind?: number;
   rest?: boolean;

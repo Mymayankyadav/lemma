@@ -124,7 +124,8 @@ html[data-line] .ln-day { font-family: var(--ln-app); font-size: 1.125rem; line-
 .ln-day-band[data-colour="hibiscus"] .ln-button { background: var(--ln-field-button-light); color: var(--ln-on-gold); }
 .ln-day-band[data-colour="marigold"] .ln-button { color: var(--ln-button-words); }
 .ln-day-thoughts { margin: 0 20px; }
-.ln-day-thoughts article { padding: 13px 0 12px; }
+.ln-day-thoughts article { padding: 12px 0; border-block-start: 1px solid var(--ln-line); }
+.ln-day-thoughts + .ln-day-close { padding-block-start: 12px; border-block-start: 1px solid var(--ln-line); }
 .ln-day-thoughts strong { display: block; font: 620 1.1875rem/1.26316 var(--ln-app); }
 .ln-day-thoughts article > div { display: flex; align-items: center; gap: 6px; margin-block-start: 2px; }
 .ln-day-thoughts article > div > span { flex: 1; margin-inline-end: -6px; font: 400 1rem/1.5 var(--ln-app); color: var(--ln-quiet); }
