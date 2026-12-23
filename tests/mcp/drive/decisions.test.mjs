@@ -197,3 +197,17 @@ test('session lifecycle rejects caller fields, wrong generations and non-session
     }
   }
 });
+
+test('a signed helper file revocation can withdraw one read on the exact version only',async()=>{
+  const domain='drive-participant-v1';
+  const scope={resource:'file',access:'read',resource_ref:'file_fixture_1',file_version:1};
+  const body={...ownerBody(domain,'revoke_file_read'),scope};
+  const packet=signed(body);
+  assert.deepEqual(await verifyOwnerStatement(domain,packet),body);
+  assert.equal(await verifyOwnerStatement(domain,{...packet,json:JSON.stringify({...body,
+    scope:{...scope,file_version:2}})}),null);
+  for (const invalid of [{...scope,access:'upload'},{...scope,file_version:0},{...scope,other:'all'},
+    {resource:'site',access:'read_page',resource_ref:uuid(),site:'https://example.org'}]) {
+    assert.equal(await verifyOwnerStatement(domain,signed({...body,scope:invalid})),null);
+  }
+});

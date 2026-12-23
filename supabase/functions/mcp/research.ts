@@ -28,7 +28,7 @@ export async function recordResearchDenial(db: LifeDatabase, caller: OAuthCaller
 }
 
 const researchRpc = (db: LifeDatabase, caller: OAuthCaller, key: string|null, operation: ResearchOp, args: JsonObject,
-  signal: AbortSignal) => lifeRpc(db,'life_research_mcp',{
+  signal: AbortSignal) => lifeRpc(db,operation === 'add_source' && args.finding ? 'life_research_finding' : 'life_research_mcp',{
   ...lifeCallerArgs(caller),p_request_key:key,p_operation:operation,p_args:args,
 },signal);
 
@@ -136,7 +136,7 @@ async function addResearchSource(db: LifeDatabase, caller: OAuthCaller, key: str
   // The locked serving RPC invalidates late reads after Pause, Stop or the deadline.
   // Even when the client disconnects, retire the reserved page and its audit key.
   const releaseSignal = signal.aborted ? AbortSignal.timeout(1_000) : signal;
-  return researchResult(await researchRpc(db,caller,key,'add_source',{...reservation,...completion},releaseSignal),skip);
+  return researchResult(await researchRpc(db,caller,key,'add_source',{...reservation,...completion,...(data.finding !== undefined ? {finding:data.finding} : {})},releaseSignal),skip);
 }
 
 export async function callResearch(db: LifeDatabase, caller: OAuthCaller, key: string, args: JsonObject, signal: AbortSignal,

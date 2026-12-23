@@ -63,7 +63,7 @@ export interface TickOptions {
  signal?:AbortSignal;
 }
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const KINDS=new Set<ReminderKind>(['due','deadline','behind','resume','tutor','digest','plan','rhythm','page']);
+const KINDS=new Set<ReminderKind>(['due','deadline','behind','resume','tutor','digest','plan','rhythm']);
 const safeCount=(value:unknown,max:number):value is number=>
  typeof value==='number'&&Number.isSafeInteger(value)&&value>=0&&value<=max;
 const bound=(value:number|undefined,fallback:number,max:number)=>

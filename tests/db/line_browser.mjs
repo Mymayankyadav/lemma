@@ -1,3 +1,4 @@
+import {checkGuide} from './line_guide.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID as uuid} from 'node:crypto';
 import {openReaderDb} from '../mcp/sql/fixtures/reader.mjs';
@@ -46,6 +47,16 @@ try {
     [owner,phone,client,mode]);
   const watch = await browser('watch'), drive = await browser('drive');
   const assistant = (id, device = phone) => value('select public.life_browser_assistant($1,$2) as value',[id,device]);
+  assert.equal(await app(owner,() => assistant(watch)),'other');
+  await q(`insert into auth.oauth_authorizations(authorization_id,user_id,client_id,status,redirect_uri,created_at,expires_at)
+    values ($1,$2,$3,'approved','https://external.example/callback',now(),now()+interval '5 minutes')`,[uuid(),owner,oauth]);
+  const redirect = address => q('update auth.oauth_authorizations set redirect_uri=$2 where client_id=$1',[oauth,address]);
+  for (const [address,expected] of [['https://external.example/callback','other'],['https://chatgpt.com/callback','chatgpt'],
+    ['https://localhost.example/callback','other'],['https://localhost@bad.example','other'],
+    ['http://localhost:4567/callback','claude'],['http://[::1]:4000/','claude'],['http://127.0.0.1/callback','claude']]) {
+    await redirect(address);
+    assert.equal(await app(owner,() => assistant(watch)),expected);
+  }
   assert.equal(await app(owner,() => assistant(watch)),'claude');
   assert.equal(await app(owner,() => assistant(drive,tablet)),null);
   assert.equal(await app(other,() => assistant(watch)),null);
@@ -86,20 +97,46 @@ try {
     ($1,$2,repeat('a',25)),($1,'test-tablet',repeat('b',25))`,[owner,deviceKey]);
   const facts = () => service(() => value('select public.page_notice_facts($1) as value',[owner]));
   const claim = user => value('select public.page_notice_claim($1,$2) as value',[user,pending]);
-  assert.equal((await facts()).pending,pending);
+  assert.equal((await facts()).pending,String(pending));
   await assert.rejects(app(owner,() => claim(owner)),{code:'42501'});
   assert.equal(await service(() => claim(other)),null);
   await q(`insert into public.notify_holds(user_id,scope,"until") values ($1,'page',now()+interval '1 hour')`,[owner]);
   assert.equal(await service(() => claim(owner)),null);
   await q('delete from public.notify_holds where user_id=$1',[owner]);
   const notice = await service(() => claim(owner));
-  assert.equal(notice.id,pending);
+  assert.equal(notice.id,String(pending));
   assert.equal(notice.token,'b'.repeat(25));
   assert.equal('address' in notice,false);
   assert.equal(await service(() => claim(owner)),null);
   assert.equal((await facts()).history.length,1);
   assert.equal(await app(owner,() => open(pending)),url);
   assert.equal((await facts()).history.length,1);
+
+  const minute = () => service(()=>q('select * from public.page_notice_pending()'));
+  const first = await app(owner,()=>send(url)), secondSend = await app(owner,()=>send(url));
+  const ids = [String(first),String(secondSend)];
+  await assert.rejects(app(owner,()=>q('select * from public.page_notice_pending()')),{code:'42501'});
+  for (const settings of [{enabled:false},{enabled:true,mode:'off'},{enabled:true,kinds:{page:false}}]) {
+    await q('update public.settings set notify=$2 where user_id=$1',[owner,settings]);
+    assert.deepEqual(await minute(),[]);
+    assert.equal(await service(()=>value('select public.page_notice_claim($1,$2) as value',[owner,first])),null);
+  }
+  const quiet = {start:'22:00',end:'07:00'};
+  await q('update public.settings set notify=$2 where user_id=$1',[owner,{enabled:true,mode:'daily',quiet}]);
+  for (const scope of ['all','page','page:'+first]) {
+    await q(`insert into public.notify_holds(user_id,scope,"until") values ($1,$2,now()+interval '1 hour')`,[owner,scope]);
+    assert.equal((await minute()).length,scope==='page:'+first?1:0);
+    assert.equal(await service(()=>value('select public.page_notice_claim($1,$2) as value',[owner,first])),null);
+    await q('delete from public.notify_holds where user_id=$1',[owner]);
+  }
+  assert.deepEqual(await minute(),ids.map(send_id=>({owner_id:owner,send_id})));
+  for (const id of ids) {
+    const page = await service(()=>value('select public.page_notice_claim($1,$2) as value',[owner,id]));
+    assert.equal(page.id,id);
+    assert.deepEqual(page.quiet,quiet);
+    assert.equal('address' in page,false);
+  }
+  assert.deepEqual(await minute(),[]);
 
   await q(`insert into public.checkpoints(user_id,project_id,title,code,position,objective,criterion,steps,current_step)
     values ($1,$2,'One two three four five six seven eight nine ten eleven twelve thirteen','CP1',1,
@@ -130,6 +167,7 @@ try {
   assert.deepEqual(await app(owner,() => read(uuid())),[{id:pointer,button:'web'}]);
   assert.deepEqual(await app(owner,() => read(pointer)),[]);
 
+  await checkGuide({value,q,owner,client,actor,grant,service,browser,app});
   await checkDrive();
   await checkFindings();
   for (const table of ['public.page_sends','lemma_life.page_send_times','public.life_research_findings',

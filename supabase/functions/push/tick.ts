@@ -3,7 +3,6 @@ import {ActionTokenError,signActionToken,verifyActionToken} from '../notify/acti
 import {sendWebPush,type DeliveryRequest,type DeliveryResult} from '../notify/delivery.ts';
 import type {RuleResult} from '../notify/rules.ts';
 import type {VapidKeys} from '../_shared/webpush.ts';
-import {pageNotice,type PageNotice} from '../notify/page.ts';
 import type {Sender} from './fcm.ts';
 import {noticePlan,type ActionSpec,type Display,type NoticeFacts,type NoticePrefs} from './notice.ts';
 
@@ -19,7 +18,6 @@ export interface NoticeDb {
   facts(userId: string, nowIso: string): Promise<NoticeFacts>;
   prefs(userId: string): Promise<NoticePrefs>;
   queue(userId: string, rows: {kind: string; key: string; title: string; body: string; url: string; facts: {actions: ActionSpec[]}}[]): Promise<number>;
-  claimPage?(userId: string, sendId: string): Promise<(PageNotice & {token: string}) | null>;
   claim(userId: string, limit: number): Promise<NoticeRow[]>;
   record(userId: string, id: number, reason: 'sent' | 'no_device' | 'push_error'): Promise<void>;
   tokens(userId: string): Promise<{id: string; token: string}[]>;
@@ -82,7 +80,6 @@ export async function sendRow(db: NoticeDb, sender: Sender, userId: string, row:
 
 export function createNoticeAdapters(db: NoticeDb, sender: Sender, options: NoticeOptions = {}): TickAdapters {
   // What each owner's candidates would say, kept between load and queue of the same tick.
-  const selectedPage = new Map<string, string>();
   const display = new Map<string, Map<string, Display>>();
   return {
     listEnabledOwners: () => db.owners(200),
@@ -93,11 +90,6 @@ export function createNoticeAdapters(db: NoticeDb, sender: Sender, options: Noti
       return {candidates: plan.candidates, context: plan.context};
     },
     async queue(userId, decisions: readonly RuleResult[]) {
-      const page = decisions.find(d => d.status === 'send' && d.candidate.kind === 'page');
-      if (page && db.claimPage) {
-        selectedPage.set(userId, page.candidate.key.slice('page:'.length));
-        return 1;
-      }
       const shown = display.get(userId) ?? new Map<string, Display>();
       // Only a decision to send is queued: a skipped or deferred key must stay free for a later tick.
       const rows = decisions.filter(decision => decision.status === 'send').flatMap(decision => {
@@ -108,20 +100,6 @@ export function createNoticeAdapters(db: NoticeDb, sender: Sender, options: Noti
     },
     async deliver(userId, maxSends, signal) {
       const rows = await db.claim(userId, maxSends);
-      const id = selectedPage.get(userId);
-      if (id && db.claimPage && !rows.length && maxSends > 0 && !signal.aborted) {
-        selectedPage.delete(userId);
-        const page = await db.claimPage(userId, id);
-        if (page && page.id === id && !signal.aborted) {
-          const now = options.now?.() ?? Date.now();
-          const remaining = Math.floor((Date.parse(page.created_at) + 86_400_000 - now) / 1000);
-          if (remaining > 0 && remaining <= 86_400) {
-            const result = await sender.send(page.token, pageNotice(userId, page),
-              {collapseKey: 'page-' + id, ttlSeconds: remaining});
-            return {attempted: 1, sent: Number(result === 'sent'), failed: Number(result !== 'sent')};
-          }
-        }
-      }
       let sent = 0, failed = 0;
       for (const row of rows) {
         if (signal.aborted) {await db.record(userId, row.id, 'push_error'); failed++; continue;}

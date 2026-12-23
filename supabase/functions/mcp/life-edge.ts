@@ -1,3 +1,4 @@
+import {callLine,isLineTool} from './line-tools.ts';
 import {admitWidget,proposeWidget,widgetDenial} from './widget-proposal.ts';
 import {isWorkflowTool} from './workflow-input.ts';
 import {admitWorkflow,callWorkflow,recordWorkflowDenial} from './workflow-hosts.ts';
@@ -73,6 +74,10 @@ export async function serveLifeEdge(req: Request): Promise<Response> {
       const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
       return !error && data?.flags?.researchRuns === true;
     },
+    async lineEnabled(caller,signal) {
+      const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
+      return !error && data?.flags?.lineLook === true;
+    },
     async aiIntakeEnabled(caller,signal) {
       const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
       return !error && data?.flags?.aiIntake === true;
@@ -92,6 +97,7 @@ export async function serveLifeEdge(req: Request): Promise<Response> {
     task: (caller,key,op,id,signal) => op === 'cancel' ? lookupCancel(db,caller,key,id,signal,true) :
       lookupStatus(db,caller,key,id,signal,op === 'get' ? 'task_get' : 'task_update'),
     async call(caller,key,tool,args,signal) {
+      if (isLineTool(tool)) return callLine(db,caller,key,tool,args,signal);
       if (tool==='widget.propose') return proposeWidget(db,caller,key,args,signal);
       if (isWorkflowTool(tool)) return callWorkflow(db,caller,key,tool,args,signal);
       if (isDriveTool(tool)) return callDrive(db,caller,key,tool,args,signal);

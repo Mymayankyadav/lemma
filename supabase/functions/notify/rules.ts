@@ -1,5 +1,5 @@
 /** NOTIF-3b: pure server-side notification rules; no IO, credentials or DB access. */
-export type ReminderKind='due'|'deadline'|'behind'|'resume'|'tutor'|'digest'|'plan'|'rhythm'|'page'
+export type ReminderKind='due'|'deadline'|'behind'|'resume'|'tutor'|'digest'|'plan'|'rhythm'
 export type Frequency='as-happens'|'daily'|'weekly'|'off'
 export interface ReminderCandidate {
  kind:ReminderKind; key:string; dueAt?:number; condition?:boolean; enabled?:boolean
@@ -31,7 +31,7 @@ export type RuleResult={
 }
 const MIN=60_000,HOUR=60*MIN,DAY=24*HOUR
 const priority:Record<ReminderKind,number>={
- tutor:0,deadline:1,due:2,resume:3,behind:4,plan:5,rhythm:6,digest:7,page:8
+ tutor:0,deadline:1,due:2,resume:3,behind:4,plan:5,rhythm:6,digest:7
 }
 const parseClock=(value:string):number=>{
  if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))throw Error('Invalid quiet-hour clock')

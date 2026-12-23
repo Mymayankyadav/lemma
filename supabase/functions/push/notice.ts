@@ -13,7 +13,6 @@ export interface NoticeFacts {
   exams?:{id:string;title:string;slug:string;startsAt:string;zone:string;minutes?:number|null}[];
   money?:{key:string;reason:'bill'|'reserve'|'wishlist'|'statement'|'monthly';dueAt:string}[];
   holds?:Record<string,string>;
-  pages?: {pending: string | null; history: string[]};
   tz?: string; today?: string; studiedToday?: boolean; lastStudyAt?: string | null; live?: boolean; quietDays?: number;
   due?: {count?: number; backlog?: number; minutes?: number};
   tomorrow?: Checkpoint[];
@@ -80,26 +79,12 @@ export function noticePlan(facts: NoticeFacts, prefs: NoticePrefs, now: number):
     sendsToday: Math.max(0, Math.min(1000, Math.floor(history.sentToday ?? 0))), lastSendAt: ms(history.lastSentAt),
     lastActiveAt: ms(facts.lastStudyAt), liveSession: facts.live === true, rhythmEnabled: kinds.rhythm === true, behindSentToday: sentToday('behind:'),
   };
-  for (const at of facts.pages?.history ?? []) {
-    const sent = ms(at);
-    if (sent === undefined) continue;
-    if (localDate(sent, zone) === today) context.sendsToday++;
-    context.lastSendAt = Math.max(sent, context.lastSendAt ?? 0);
-  }
   if (context.lastSendAt === undefined) delete context.lastSendAt;
   const candidates: ReminderCandidate[] = [], display = new Map<string, Display>();
   const add = (candidate: ReminderCandidate, shown: Display) => {
     const held=['all',candidate.kind,candidate.key].some(scope=>(ms(facts.holds?.[scope])??0)>now);
     if(held)return;candidates.push(candidate);display.set(candidate.key,shown);
   };
-  const page = facts.pages?.pending;
-  if (prefs.enabled === true && kinds.page !== false && page && /^[1-9][0-9]{0,18}$/.test(page)) {
-    const key = 'page:' + page;
-    if (!['all', 'page', key].some(scope => (ms(facts.holds?.[scope]) ?? 0) > now)) {
-      // The title and target token are resolved only by the atomic claim.
-      candidates.push({kind: 'page', key});
-    }
-  }
   const dueAt = zonedInstant(today, studyTime, zone);
   const withSent = (candidate: ReminderCandidate, key: string): ReminderCandidate => {const at = sentOn(key); if (at !== undefined) candidate.lastSentAt = at; return candidate;};
 

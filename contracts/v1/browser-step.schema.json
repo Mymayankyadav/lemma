@@ -15,6 +15,9 @@
         },
         "rule_ref": {
           "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "progress": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepProgress"
         }
       },
       "additionalProperties": false,
@@ -40,6 +43,9 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 300
+        },
+        "progress": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepProgress"
         }
       },
       "additionalProperties": false,
@@ -64,6 +70,9 @@
         },
         "option_ref": {
           "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "progress": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepProgress"
         }
       },
       "additionalProperties": false,
@@ -85,6 +94,9 @@
         },
         "rule_ref": {
           "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "progress": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepProgress"
         }
       },
       "additionalProperties": false,
@@ -112,6 +124,9 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 3
+        },
+        "progress": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepProgress"
         }
       },
       "additionalProperties": false,
