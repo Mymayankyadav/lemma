@@ -5,6 +5,12 @@ import {done} from '../../../app/line/doneCard';
 import {focusClock, useActiveFocus, useNow} from '../../../app/v7/focus';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
 import {authGeneration, authOwner, authSignedOut, onAccountChange} from '../../../data/authBoundary';
+import {getDayPlanApi} from '../../../data/day-plans';
+import {shiftDay} from '../../calendar/model';
+import {looseEnds, nextDay} from '../../ritual/v7/closeModel';
+import {localMinute} from '../v7/todayModel';
+import {finishYesterday, sendThought} from './leftOver';
+import {weekday} from './dayRows';
 import {useHome, useProposals, useSettings} from '../../../data/hooks';
 import {placesOf} from '../../../data/life/calendarDetails';
 import {lifeTodayRows} from '../../../data/life/today';
@@ -110,6 +116,8 @@ export function useDayFacts() {
   const now = useNow(entry ? 1000 : 30000);
   const zone = workspace?.zone ?? settings.data?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const day = workspace?.day ?? localDay(zone, new Date(now));
+  const minute = localMinute(new Date(now),zone);
+  const previousDay = shiftDay(day,-1), tomorrow = nextDay(day);
   const key = ['home','line-day',mode,profile,generation,day,zone];
   const dayQuery = useTodayDay(day,zone,canLoad && !compact);
   const data = compact ? workspace : dayQuery.data;
@@ -152,6 +160,13 @@ export function useDayFacts() {
   }});
   const thoughts = useQuery({...options,queryKey:[...key,'thoughts'],queryFn:() =>
     getThoughtApi().listThoughts({status:['open','converted','dismissed'],limit:50})});
+  const previous = useQuery({...options, enabled:ready && minute < 720,queryKey:[...key,'yesterday'],queryFn:async() => {
+    const [plan,blocks] = await Promise.all([readDayPlan(previousDay),
+      getStudyApi().listCalendarBlocks(dayBounds(previousDay,zone))]);
+    return {plan,blocks};
+  }});
+  const following = useQuery({...options,enabled:ready && (minute >= 1020 || minute < 240 || !!data?.closed),
+    queryKey:[...key,'tomorrow'], queryFn:() => getStudyApi().listCalendarBlocks(dayBounds(tomorrow,zone))});
   const proposals = useProposals();
   const decisions = useInboxDecisions({onUndo:()=>{},onSettled:()=>{void proposals.refetch();}},done);
   const pending = (proposals.data ?? []).filter(item => !decisions.held.has(item.id));
@@ -221,14 +236,17 @@ export function useDayFacts() {
   }
   if (plan.data?.status === 'committed' || plan.data?.status === 'closed') items.push({
     kind:'plan',key:'plan',title:'Plan the day',doneAt:plan.data.createdAt});
-  const timed = entry && focusClock(entry,now);
+  const clockValue = entry && focusClock(entry,now);
+  const timed = clockValue?.mode === 'remaining' && clockValue.seconds <= 0 ? undefined : clockValue;
   const activeKey = entry?.calendarBlockId ? 'block:' + entry.calendarBlockId : 'focus';
-  if (entry && !items.some(item => item.key === activeKey)) items.push({kind:'block', key:activeKey, title:entry.intent,
+  if (timed && entry && !items.some(item => item.key === activeKey)) items.push({kind:'block', key:activeKey, title:entry.intent,
     study:true, tick:false, href:'/focus'});
+  const [stopped,stop] = useState<string>();
+  const [stopError,stopFailed] = useState<string>();
   const [changes,patch] = useState<Record<string,{complete:boolean;item:DayItem;time:number}>>({});
   const [last,setLast] = useState<DayFacts['justDone']>();
   const identity = JSON.stringify(key);
-  useEffect(() => { patch({}); setLast(undefined); }, [identity]);
+  useEffect(() => { patch({}); setLast(undefined); stop(undefined); stopFailed(undefined); }, [identity]);
   for (const {item,complete,time} of Object.values(changes)) {
     const index = items.findIndex(i => i.key === item.key);
     if (index < 0 && !complete) continue;
@@ -239,10 +257,26 @@ export function useDayFacts() {
   const upcoming = items.filter(item=>item.kind === 'task' && item.due && item.due > day && !item.doneAt)
     .sort((a,b) => a.due!.localeCompare(b.due!))[0];
   const future = tasks.find(task=>task.id === upcoming?.id);
+  const old = previous.data;
+  const ends = minute < 720 && old && (old.plan || old.blocks.length) && old.plan?.status !== 'closed' ?
+    looseEnds({date:previousDay,zone,blocks:old.blocks,tasks,thoughts:(thoughts.data?.items ?? []).filter(
+      thought=>thought.status === 'open' && dateOf(thought.createdAt,zone) === previousDay)}) : [];
+  const missed: DayItem[] = ends.map(end=>({kind:end.kind, id:end.id,key:end.kind + ':' + end.id,title:end.title}));
+  const tomorrowItems: DayItem[] = (following.data ?? []).filter(block => block.status === 'planned')
+    .sort((a,b)=>a.startsAt.localeCompare(b.startsAt)).map(block=>({
+      kind:'block', key:'block:' + block.id, title:block.title, at:block.startsAt, until:block.endsAt,
+      minutes:Math.round((Date.parse(block.endsAt) - Date.parse(block.startsAt))/60000),
+      href:'/calendar?view=day&date=' + tomorrow + '&block=' + encodeURIComponent(block.id),
+    }));
+  const chosenTask = tasks.find(task=>task.id === plan.data?.tomorrowFirstTaskId);
+  if (chosenTask) tomorrowItems.push({...taskThing(chosenTask,zone),href:'/?view=thing&kind=task&id=' + encodeURIComponent(chosenTask.id)});
+  const currentPlan = minute < 240 && old?.plan?.status === 'closed' && !data?.closed ? old.plan : plan.data;
+  const closedAt = currentPlan?.closedAt;
+  const afterClose = closedAt && tasks.some(task => task.createdAt > closedAt && dueDay(task,zone) === day);
   const question = needs.find(row => row.kind === 'approval');
   const drive = needs.find(row => row.kind === 'drive');
-  const facts: DayFacts = {items,zone,now,clock24h:settings.data?.clock24h,openThoughts,
-    closed:data?.closed,logged:data?.logged,update:update !== null,hidden:money?.hidden, moneyLocked:locked,
+  const facts: DayFacts = {items,zone,now,missed,yesterdayOpen:!!missed.length,tomorrow:tomorrowItems,clock24h:settings.data?.clock24h,openThoughts,
+    closed:!afterClose && !!(data?.closed || currentPlan?.status === 'closed'),logged:data?.logged,update:update !== null,hidden:money?.hidden, moneyLocked:locked,
     blurAmounts:money?.blurAmounts && !amountsRevealed, justDone:last,
     loading:phase === 'loading', unavailable:status === 'error' && !home.data && !data,
     waiting:phase === 'waiting' ? (data ? 'tasks' : 'calendar') : undefined,
@@ -262,7 +296,7 @@ export function useDayFacts() {
       answered:data?.answered ?? 0,reviewsDue:due,practiceDone:practice.done,practiceDue:practice.due.length}),
     question:question && {title:question.title,reason:question.detail ?? '',count:needs.filter(r => r.kind === 'approval').length + pending.length,
       href:'/proposals?view=approval-rules'},
-    reading:drive && {name:settings.data?.connectorLastClient === 'chatgpt' ? 'ChatGPT' : 'Claude',progress:drive.title},
+    reading:drive && stopped !== drive.item.id ? {name:settings.data?.connectorLastClient === 'chatgpt' ? 'ChatGPT' : 'Claude',progress:stopError === drive.item.id ? 'It didn’t stop. Try again.' : drive.title} : undefined,
   };
 
   const retry = () => {
@@ -293,9 +327,36 @@ export function useDayFacts() {
     } catch { if (current()) { done({title:'This changed on another device.',fault:true}); retry(); } }
     finally { busy.current = false; }
   }
+  async function mutate(write:()=>Promise<(() => Promise<void>)|void>, title:string) {
+    if (busy.current) return;
+    const current = todayActionScope();
+    busy.current = true;
+    const failure = () => { if (current()) {retry();done({title:'This changed on another device.',fault:true});} };
+    try {
+      const undo = await write();
+      if (current()) {
+        retry();
+        done({title,onUndo:undo ? () => { if (current()) void undo().then(retry,failure); } : undefined});
+      }
+    } catch { failure(); }
+    finally { busy.current=false; }
+  }
   const actions: DayActions = {go, retry, start, tick:ticks.tick,
     keep:()=>{ if (online || demo) decisions.decide(pile,'approve'); },
-    stop:()=>{ if (drive) void stopTodayDrive(drive.item).then(retry, () => done({title:'It didn’t stop. Try again.',fault:true})); },
+    thought:(item,tomorrow)=>void mutate(()=>sendThought(item,tomorrow,now,zone),tomorrow ? 'Goes to tomorrow' : 'Dropped'),
+    reopen:()=>{ if (currentPlan) void mutate(async()=>{await getDayPlanApi().reopenPlan(currentPlan.id,currentPlan.version);},
+      weekday(currentPlan.planDate) + ' is open again'); },
+    yesterday:bring=>{ if (old) void mutate(()=>finishYesterday({date:previousDay,plan:old.plan,ends,zone,blocks,now},bring),
+      bring ? 'Brought to today' : 'Let go'); },
+    stop:()=>{
+      if (!drive) return;
+      const current = todayActionScope();
+      stop(drive.item.id);
+      void stopTodayDrive(drive.item).then(()=>{if(current()) retry();},()=> {
+        if (!current()) return;
+        stop(undefined);stopFailed(drive.item.id);
+      });
+    },
     toggle:async()=>{
       if (!entry || busy.current) return;
       busy.current = true;
