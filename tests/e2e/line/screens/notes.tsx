@@ -14,3 +14,4 @@ export function KeptNotesExample(){
   return <NotesList rows={rows} suggestions={rows.slice(0,2)} back={noop} search={noop} open={noop} menu={noop}
     makeTasks={noop} leave={noop}/>;
 }
+export const screens={'34':{view:KeptNotesExample,path:'/more/notebook'}};

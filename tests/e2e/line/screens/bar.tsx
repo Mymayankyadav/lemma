@@ -167,9 +167,6 @@ function answerFrame(initial:boolean):ComponentType {
 screens['22']=answerFrame(false);
 screens['23']=answerFrame(true);
 
-import {KeptNotesExample} from './notes';
-screens['34']=KeptNotesExample;
-
 import {Say} from '../../../../src/features/search/line/Say';
 screens['26']=function Speech() {
   useLineFrame({bar:false,places:false});

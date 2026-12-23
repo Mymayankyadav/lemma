@@ -41,3 +41,10 @@ it('uses calendar days in the chosen zone across midnight and daylight-saving ch
   expect(noteAge('2026-12-23T18:29:00Z',new Date('2026-12-23T18:31:00Z'),'Asia/Kolkata')).toBe('yesterday');
   expect(noteAge('2026-11-01T04:30:00Z',new Date('2026-11-02T05:30:00Z'),'America/New_York')).toBe('yesterday');
 });
+
+it('merges fractional server timestamps and demo timestamps by their actual instants',()=>{
+  const row:KeptNote={id:'z',sourceId:'z',kind:'note',title:'Earlier',text:'Earlier',createdAt:'2026-12-23T10:00:00.000Z',
+    detail:'A note',sign:'spark',version:1};
+  expect(mergeKeptNotes([row],[{...row,id:'a',createdAt:'2026-12-23T15:30:00.000123+05:30',title:'Later'}])
+    .map(note=>note.title)).toEqual(['Later','Earlier']);
+});
