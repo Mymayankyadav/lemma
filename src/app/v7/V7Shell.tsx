@@ -628,6 +628,10 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
     if(event.isComposing||event.defaultPrevented||hasOpenLayer())return;
     event.preventDefault();window.dispatchEvent(new Event('v7:capture'));return;
    }
+   if(!immersive&&lineOn()&&event.key==='/'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&
+     !event.isComposing&&!event.defaultPrevented&&!hasOpenLayer()&&openBar('/')){
+    event.preventDefault();return;
+   }
    if(!keyboardWide)return;
    if(event.ctrlKey||event.metaKey||event.altKey)return;
    if(event.key==='?'){event.preventDefault();setShortcuts(true);}
@@ -727,7 +731,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   {/* OS-L48 mounts the mini-browser chip and bubble here. The empty slot takes no layout space. */}
   {v8&&<div className="v8-shell-mini-browser-slot"/>}
   <Sheet open={shortcuts} onClose={()=>setShortcuts(false)} title="Keyboard shortcuts" footer={<Button variant="primary" onClick={()=>setShortcuts(false)}>Done</Button>}>
-   <dl className="v7-shortcuts">{[['⌘ / Ctrl K','Search'],['N','Capture'],['1–'+destinations.length,'Switch destinations'],['F','Start or return to focus'],['Space','Pause focus / reveal answer'],['1–4','Grade an answer'],['U','Undo last answer'],['Esc','Close the top layer'],['?','Show shortcuts']].map(([key,label])=><div key={key}><dt><kbd>{key}</kbd></dt><dd>{label}</dd></div>)}</dl>
+   <dl className="v7-shortcuts">{[['⌘ / Ctrl K','Search'],...(line?[[ '/', 'Go to a place' ]]:[]),['N','Capture'],['1–'+destinations.length,'Switch destinations'],['F','Start or return to focus'],['Space','Pause focus / reveal answer'],['1–4','Grade an answer'],['U','Undo last answer'],['Esc','Close the top layer'],['?','Show shortcuts']].map(([key,label])=><div key={key}><dt><kbd>{key}</kbd></dt><dd>{label}</dd></div>)}</dl>
   </Sheet>
  </div>
  {v8&&/^\/(?:life|money)(?:\/|$)/.test(location.pathname)&&<PageTabEdges shell={shell}/>}

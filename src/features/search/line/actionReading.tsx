@@ -121,7 +121,7 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
       }
       const result=await runAll(todo,{
         getLocation:()=>live()?page:'',zone:context.zone,current:currentOwner,navigate,openAddress:openPage,
-        text:line,private:money||frame.tone==='private',confirmed:true,deleteConfirmed,online,
+        text:line,private:line.startsWith('/')||money||frame.tone==='private',confirmed:true,deleteConfirmed,online,
         queue:online||frame.tone==='private'?undefined:waitForLine({page,zone:context.zone,at:Date.now(),line,
           studyEntryId:context.known.timer?.id,current:currentOwner,moneyLocked:()=>!!locked(),navigate}),
         get moneyLocked(){return !!locked();},moneyHidden:hidden,
@@ -137,7 +137,7 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
         } else clear();
       }
       for(const part of todo.slice(0,result.done.length)){
-        if(online&&(part.action==='note'||part.action==='thought')&&part.values.text)
+        if(online&&!line.startsWith('/')&&(part.action==='note'||part.action==='thought')&&part.values.text)
           void rememberBarLine(part.values.text,'note',{session,private:frame.tone==='private',money});
       }
       showReceipt(target,result,session,to=>void navigate(to));

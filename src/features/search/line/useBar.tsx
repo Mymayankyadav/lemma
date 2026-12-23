@@ -56,6 +56,8 @@ import {describePart,readForBar,type PreviewInput} from './readingWords';
 import {Row as ReadingRow} from '../../../ui/line';
 import {Found} from './Found';
 import {Idle} from './Idle';
+import {Ways} from './Ways';
+import {useWays} from './useWays';
 import {Sum,copyNumber} from './Sum';
 
 const places = [{title:'Calendar',to:'/calendar'},{title:'Tasks',to:'/tasks'},{title:'Settings',to:'/settings'},
@@ -277,7 +279,13 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
   const request = areaOf(value.text,area);
   const {facts,context,options,destinations} = useFacts(input,request.scope);
   const session = options.session;
-  const reading = useMemo(() => readForBar(value.text,context),[context,value.text]);
+  const canGo=frame.tone!=='private'&&!frame.asking&&!frame.assistant;
+  const writePath=(text:string)=>update(v=>({...v,text,scope:undefined,source:'shared',touched:true,pulled:false,open:true}));
+  const ways=useWays(value.text,value.open&&canGo,writePath,clear);
+  const inWays=!!ways;
+  const reading=useMemo<Reading>(()=>inWays?
+    {kind:'unread',line:value.text,parts:[],offers:[],rest:value.text,source:value.source}:
+    readForBar(value.text,context),[context,value.text,value.source,inWays]);
   const lead = reading.parts[0];
   const path = useMemo(() => readPath(reading,options),[reading,options]);
   const write = (text:string) => update(v => ({...v,text,source:'shared',touched:true,pulled:false,open:true}));
@@ -295,7 +303,7 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
   const searchOptions = useMemo(() => privateMoney ? {...options,privateMoneyHint:true} : options,[options,privateMoney]);
   const sensitive = looksLikeBrowserSearchSecret(query);
   const inNotes=/^\s*find in notes:\s*([\s\S]*)$/i.exec(value.text)?.[1].trim();
-  const eligible = inNotes===undefined && value.open && !sensitive && !value.text.startsWith('/') && (reading.kind==='find'||!!path && !privateMoney);
+  const eligible = !inWays && inNotes===undefined && value.open && !sensitive && !value.text.startsWith('/') && (reading.kind==='find'||!!path && !privateMoney);
   const found = useFind(eligible ? query : '',searchOptions,privateMoney ? undefined : path);
   const model:FoundModel = {query,scope:request.scope,hits:found.hits,failed:found.failed,loading:found.loading,
     privateMoney:!!privateMoney || sensitive || options.deferExternal,web:!privateMoney && ['all','web'].includes(request.scope),
@@ -383,14 +391,14 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
     } finally { pending.current=false;if (alive.current) setBusy(false); }
   };
   const pageReading = usePageReading({reading,context,session,clear,
-    visible:value.open && !sensitive && !privateMoney});
+    visible:value.open && !inWays && !sensitive && !privateMoney});
   const localAnswer=useAnswer({input:{...input,ask},session,lead,context,clear,alternative:pageReading.alternative,
     visible:value.open && !sensitive && !pageReading.bar && reading.parts.length===1 && !reading.rest.trim()});
   const primary = inNotes===undefined && !eligible && !!lead && !answer && !sensitive && (!privateMoney || ledger)
     && (action?.class!=='runs' || action.undo==='tested' || lead.choices.length>0 || reading.parts.length>1);
   const readingUI=useActionReading({input:{...input,ask},session,reading,context,money:ledger,clear,openPage,
     enabled:value.open && primary && !pageReading.bar,alternative:pageReading.alternative});
-  const panel = waiting.panel ?? (idle ? <Idle facts={facts} pulled={value.pulled} suggestions={examples(context)} pick={pick} write={write}
+  const panel = waiting.panel ?? (idle ? <Idle facts={facts} pulled={value.pulled} suggestions={examples(context)} pick={pick} write={write} go={canGo?()=>writePath('/'):undefined}
       all={() => {clear(); void navigate('/?view=understands');}}/> :
     answer ? <Sum query={value.text} answer={answer} write={write}/> :
       <Found model={model} pulled={value.pulled} pick={pick} selected={selected} filter={updateArea}/>);
@@ -410,6 +418,11 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
       update(v => ({...v,source:'said'}));
     },() => {}).finally(()=>{speech.current=false;});
   } : undefined;
+  if(ways)return <BarSurface {...input} label="Places" ask={()=>{}} say={say}
+    button={ways.canOpen?'Open':''} disabled={ways.busy||!ways.canOpen}
+    allowEnter={value.source!=='said'&&value.source!=='pasted'&&ways.canOpen}
+    nextPlace={ways.nextPlace} move={ways.move} submit={ways.submit}
+    panel={<Ways view={ways.view} pick={ways.pick} write={writePath} active={ways.active} ready={ways.ready}/>}/>;
   if(inNotes!==undefined){
     const allowed=!!inNotes&&!sensitive&&!privateMoney&&frame.tone!=='private';
     const searchNotes=()=>{
