@@ -1,11 +1,28 @@
-import {parsedAction,type KnownNames,type ReadInput,type RunContext} from './types';
+import {parsedAction,type ReadInput,type RunContext} from './types';
 import {clock} from '../ui/line/words';
+import {getMode,getDemoProfile} from '../data/mode';
 
 export interface LastChange {id:number; title:string; at:string; onDevice:boolean; money?:boolean}
 export interface UndoLastValues {change:LastChange|null|undefined}
 const day=24*60*60*1000;
 const nothing='Nothing to undo';
 const stale='Your last change is different. Read the line again.';
+
+type DemoReceipt={change:LastChange;profile:string;undo:()=>Promise<void>;redo:()=>Promise<void>};
+let lastDemo:DemoReceipt|undefined,sequence=0;
+
+/** Demo has no server journal. Keep only a reversible, stable-id create in
+ * memory and forget it on a later account write or direct Undo. */
+export function rememberDemoChange(action:string,title:string,c:RunContext,undo:(()=>Promise<void>)|null,
+  redo:()=>Promise<void>) {
+  if(getMode()!=='demo' || action==='undoLast') return;
+  lastDemo=undefined;
+  const id=--sequence;
+  if(!undo || c.private || c.online===false || !['note','taskAdd','taskEvery'].includes(action)) return;
+  const change={id,title,at:(c.now?.() ?? new Date()).toISOString(),onDevice:true};
+  lastDemo={change,profile:getDemoProfile(),undo,redo};
+  return ()=>{if(lastDemo?.change.id===id) lastDemo=undefined;};
+}
 
 export function asksForUndo(line:string) {
   return /^(?:(?:please )?undo(?: (?:it|that|this|(?:(?:my|the) )?last (?:action|change)))?(?: please)?|take (?:it|that) back|take back (?:my|the) last change|(?:ise |pichla kaam )?undo karo|pichla badlav hata do)$/i.test(line.trim());
@@ -20,8 +37,11 @@ const recent=(at:string,now:Date)=>Date.parse(at)>now.getTime()-day && Date.pars
 /** Look up only this owner's still-current app writes. The journal has no
  * device id, so require a matching local receipt to skip the extra question. */
 export async function readLastChange(now=new Date()):Promise<LastChange|null> {
-  const [{getMode},{authGeneration,authOwner}]=await Promise.all([import('../data/mode'),import('../data/authBoundary')]);
-  if(getMode()!=='live') return null;
+  if(getMode()==='demo') {
+    if(!lastDemo || lastDemo.profile!==getDemoProfile() || !recent(lastDemo.change.at,now)) return null;
+    return {...lastDemo.change};
+  }
+  const {authGeneration,authOwner}=await import('../data/authBoundary');
   const generation=authGeneration(),user=authOwner();
   if(!user) return null;
   const current=()=>getMode()==='live' && generation===authGeneration() && user===authOwner();
@@ -81,7 +101,7 @@ export const undoLast=parsedAction<UndoLastValues>({
   class:'one-yes',undo:'tested',offline:'needs',leaves:'account',
   parse(line,c) {
     if(!asksForUndo(line)) return null;
-    const {lastChange:change}=c.known as KnownNames & {lastChange?:LastChange|null};
+    const {lastChange:change}=c.known;
     return {values:{change},asks:change===undefined?['change']:[]};
   },
   button:v=>v.change?'Undo':'Close',tells:v=>v.change?.title ?? nothing,touches:v=>v.change?'action:'+v.change.id:null,
@@ -95,6 +115,18 @@ export const undoLast=parsedAction<UndoLastValues>({
   async run({change},c) {
     if(change===null) return {message:nothing,undo:null};
     if(!change || allowed(change,c) || !await verify(change,c)) throw Error(stale);
+    if(getMode()==='demo') {
+      const local=lastDemo;
+      if(!local || local.change.id!==change.id) throw Error(stale);
+      await local.undo();
+      c.assertCurrent();
+      return {message:'Taken back',undo:async()=>{
+        c.assertCurrent();
+        if(sequence!==change.id || getMode()!=='demo' || getDemoProfile()!==local.profile) throw Error(stale);
+        await local.redo();
+        c.assertCurrent();
+      }};
+    }
     const actionNo=await undo(change.id,change,c);
     return {message:'Taken back',actionNo,undo:async()=>{await undo(actionNo,change,c);}};
   },
