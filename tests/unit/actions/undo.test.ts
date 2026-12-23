@@ -14,6 +14,9 @@ import * as tasks from '../../../src/data/tasks';
 import * as study from '../../../src/data/study';
 import * as thoughts from '../../../src/data/parked-thoughts';
 import * as dates from '../../../src/data/deadlines';
+import * as plans from '../../../src/data/day-plans';
+import {readCapacityOverrides} from '../../../src/data/adaptive/capacity-override';
+import {readDayPlan} from '../../../src/features/home/readDayPlan';
 import * as notes from '../../../src/data/quick-captures';
 import * as money from '../../../src/data/money/api';
 import * as presets from '../../../src/data/presets';
@@ -26,6 +29,7 @@ import {moneyScreenFixture} from '../../fixtures/os-f6-money';
 const cases = {
   taskAdd:'task buy fruit tomorrow',taskDone:'graph paper done',taskMove:'graph paper to friday',taskRemove:'delete task graph paper',
   blockAdd:'dentist friday at 4',blockMove:'seminar to 9',blockRemove:'cancel seminar',deadlineAdd:'assignment due Monday',
+  todayLimit:'I only have two hours',takeTodayOff:'Take today off',
   note:'note a useful idea',thought:'later: look up the definition',quietUntil:'quiet for two hours',
   timerStart:'25 min',timerPause:'pause',timerResume:'go on',timeStudied:'studied 40 min yesterday',
   spend:'chai 40 cash',income:'got 2000 from dad',billPaid:'electricity paid',buy:'buy milk',
@@ -42,6 +46,7 @@ beforeEach(() => {
   vi.setSystemTime(now);
 });
 afterEach(() => {
+  plans.setDayPlanApiForTests(null);
   vi.useRealTimers();
   vi.restoreAllMocks();
   history.replaceState({},'',previous);
@@ -82,7 +87,7 @@ function mockLive(snapshot: ReturnType<typeof moneyScreenFixture>) {
   const t = records(), b = records(), n = records(), p = records(), d = records(), e = records();
   let cancelled: object|undefined;
   const task = {
-    mode:'live',listTasks:async () => ({items:t.all()}),getTask:t.get,
+    mode:'live',listTasks:async () => ({items:t.all(),total:t.all().length,nextCursor:null}),getTask:t.get,
     createTask: (v:object) => t.create({status:'open',...v}),deleteTask:t.remove,updateTask:t.update,
     restoreDeletedTask:async (v:object) => (await t.create(v)).record,
   };
@@ -115,6 +120,19 @@ function mockLive(snapshot: ReturnType<typeof moneyScreenFixture>) {
     } else throw Error('Unsupported money command');
     return {status:'applied',operationId:cmd.operationId,changed:[{id,resource:cmd.resource,version:1}],actionNo:1};
   }};
+  const dayPlans=records(),capacities=records();
+  const days={
+    mode:'live',getPlan:dayPlans.get,
+    listPlans:async()=>({items:dayPlans.all(),total:dayPlans.all().length,nextCursor:null}),
+    createPlan:(input:object)=>dayPlans.create({status:'draft',ritual:{},...input}),
+    setRestDay:async(id:string,expected:number,value:boolean|null)=>{
+      const plan=await dayPlans.get(id);
+      const ritual={...plan?.ritual as Record<string,unknown>};
+      if (value===null) delete ritual.restDay; else ritual.restDay=value;
+      return dayPlans.update(id,expected,{ritual});
+    },
+  };
+  vi.spyOn(plans,'getDayPlanApi').mockReturnValue(days as unknown as plans.DayPlanApi);
   vi.spyOn(mode,'getMode').mockReturnValue('live');
   vi.spyOn(tasks,'getTaskApi').mockReturnValue(task as unknown as tasks.TaskApi);
   vi.spyOn(study,'getStudyApi').mockReturnValue(session as unknown as study.StudyApi);
@@ -125,8 +143,19 @@ function mockLive(snapshot: ReturnType<typeof moneyScreenFixture>) {
   vi.spyOn(presets,'getPresetApi').mockReturnValue(preset as unknown as presets.PresetApi);
   vi.spyOn(helpers,'owner').mockResolvedValue('owner');
   const db = {
-    from:() => db,select:() => db,eq:() => db,maybeSingle:async () => ({data:null,error:null}),
-    rpc:async (name:string,query:{p?:{patch:{until:string}}}) => {
+    from:(table:string) => table!=='capacity_overrides' ? db : {select:()=>({
+      eq:(_field:string,date:string)=>({maybeSingle:async()=>({error:null,data:capacities.all().find(row=>row.on_date===date)??null})}),
+      gte:(_field:string,from:string)=>({lte:async(_key:string,to:string)=>({error:null,
+        data:capacities.all().filter(row=>typeof row.on_date==='string' && row.on_date>=from && row.on_date<=to)})}),
+    })},
+    select:() => db,eq:() => db,maybeSingle:async () => ({data:null,error:null}),
+    rpc:async (name:string,query:{p?:{operation:string;target:{id:string};expectedVersion:number;patch:{until:string}}}) => {
+      if (name==='adaptive_facts_command') {
+        const {operation,target:{id},expectedVersion,patch}=query.p!;
+        const receipt=operation==='create' ? await capacities.create({id,...patch}) :
+          operation==='delete' ? await capacities.remove(id,expectedVersion) : await capacities.update(id,expectedVersion,patch);
+        return {data:{status:'ok',changed:[{id,version:receipt.record.version+(operation==='delete'?1:0)}]},error:null};
+      }
       if (name === 'notify_command') sessionStorage.setItem('hold',query.p!.patch.until);
       else if (name === 'undo_action') sessionStorage.removeItem('hold');
       else throw Error('Unknown operation');
@@ -167,6 +196,10 @@ async function setup(mock:boolean,action:string) {
     vi.spyOn(presets,'getPresetApi').mockReturnValue(createDemoPresetApi());
     vi.spyOn(money,'getMoneyApi').mockReturnValue(createDemoMoneyApi({storage:{getItem:() => JSON.stringify({state:snapshot}),setItem:() => {}}}));
   }
+  const checkingDay=action==='todayLimit' || action==='takeTodayOff';
+  const today='2026-12-23';
+  if (checkingDay) await plans.getDayPlanApi().createPlan({planDate:today,timeZone:zone,
+    ritual:{morning:'already planned'},intention:'Study topology'});
   const studyApi = study.getStudyApi(), tasksApi = tasks.getTaskApi();
   const {record:task} = await tasksApi.createTask({title:'Graph paper',due:{kind:'date',date:'2026-12-24'}});
   const {record:block} = await studyApi.createCalendarBlock({title:'Seminar',startsAt:'2026-12-25T14:30:00Z',endsAt:'2026-12-25T15:30:00Z',timeZone:zone,kind:'busy'});
@@ -186,7 +219,9 @@ async function setup(mock:boolean,action:string) {
   /** Compare every owner-visible field touched by the command, excluding versions, tombstones and journal metadata. */
   const state = async () => {
     const ledger = await money.getMoneyApi().snapshot();
+    const plan=checkingDay ? await readDayPlan(today) : null;
     return {
+      day:plan && [plan.id,plan.status,plan.intention,plan.ritual,await readCapacityOverrides(today,today)],
       tasks:(await tasksApi.listTasks()).items.map(t => [t.id,t.title,t.status,t.due]),
       blocks:(await studyApi.listCalendarBlocks(range)).map(b => [b.id,b.title,b.startsAt,b.endsAt,b.timeZone]),
       deadlines:(await dates.getDeadlineApi().listDeadlines()).items.map(d => [d.title,d.due]),

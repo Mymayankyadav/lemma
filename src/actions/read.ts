@@ -169,7 +169,7 @@ function candidate(action: Action, text: string, c: ReadContext): Part | null {
     assumed:made.assumed ?? [], start:0,end:text.length} as Part;
 }
 
-const areaOrder: readonly Action[] = ['searchWeb','searchLemma','note','thought','quietMinute','quietUntil','timerPause','timerResume',
+const areaOrder: readonly Action[] = ['searchWeb','searchLemma','note','thought','takeTodayOff','todayLimit','quietMinute','quietUntil','timerPause','timerResume',
   'timerStop','quiz','teach','review','billPaid','buy','spend','income','timeStudied','timerStart','taskRemove','blockRemove','taskDone',
   'taskMove','blockMove','deadlineAdd','taskAdd','blockAdd','open'];
 function one(raw: string, c: ReadContext, from: number): Part | null {

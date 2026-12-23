@@ -9,6 +9,7 @@ export function readTodayLimit(line:string,input:Clock):number|null {
   const text=line.trim().replace(/[.!]$/,'').trim().toLowerCase().replace(/\s+/g,' ');
   const request=text.replace(/^please,? /,'').replace(/,? please$/,'');
   if (/^(?:take today off|take the day off today|make today a rest day|(?:mark|set) today as a rest day)$/.test(request)) return 0;
+  if (/^aaj (?:rest day (?:rakho|karo)|chhutti (?:lo|rakho))$/.test(request)) return 0;
   const limit=/^i (?:only )?have (.+?)(?: today)?$/.exec(request) ?? /^(.+?) is all$/.exec(request);
   if (limit) {
     const span=readLength(limit[1]);

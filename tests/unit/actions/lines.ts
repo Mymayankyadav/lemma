@@ -64,6 +64,9 @@ export const lines = {
   review: phrases(['review _','/review _','review my _','review the _','review _ karo'],paths),
   quietMinute: [...phrases(['_quiet minute','_a quiet minute','_one quiet minute'],['','start ','take ','open ','show me ','please ']).slice(0,16),
     'ek quiet minute','start ek quiet minute','take ek quiet minute','please ek quiet minute'],
+  todayLimit: phrases(['I only have _ hours','I have _ minutes today','_ hours is all','I have _ hours today','I only have _ ghante'],['one','two','three','four']),
+  takeTodayOff: [...phrases(['_','please _','_ please'],['take today off','take the day off today','make today a rest day','mark today as a rest day','set today as a rest day']),
+    'please, take today off','aaj rest day rakho','aaj rest day karo','aaj chhutti lo','aaj chhutti rakho'],
   quietUntil: phrases(['quiet for _ hours','quiet till _','quiet until _ pm','quiet for _ minutes','quiet for _ ghante'],['one','two','three','four']),
 } satisfies Record<Action,string[]>;
 

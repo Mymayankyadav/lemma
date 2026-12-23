@@ -1,6 +1,7 @@
 import {lines, type WrittenLine} from '../data/line/lines';
 import {recentSession} from '../ui/v7/recentScope';
 import {actions, type Part, type Reading} from './index';
+import {includeRestChange} from './today';
 import {CONFIDENT} from './read';
 import type {ActionContext, Check, Done, RunContext, Stop} from './types';
 
@@ -9,6 +10,7 @@ export interface Result {
   detail: string;
   undo: (() => Promise<void>) | null;
   change: (() => Promise<void>) | null;
+  preflight?: () => Promise<void>;
   undoUntil?: number;
   open?: () => void;
   actionNo: number | null;
@@ -76,6 +78,8 @@ async function perform(part: Part, ctx: RunContext): Promise<Result> {
     if (!check.ok) throw new ActionStopped(check.why,check.says);
     checkPermission(part,ctx);
     done = await spec.run(part.values as never,ctx);
+    ctx.assertCurrent();
+    done = await includeRestChange(done,part,ctx);
   }
   ctx.assertCurrent();
   let undone = false;
@@ -85,7 +89,13 @@ async function perform(part: Part, ctx: RunContext): Promise<Result> {
     if (spec.area === 'money' && ctx.moneyLocked !== false) throw new ActionStopped('locked','Money is locked');
     if (undone) return;
     if (done.undoUntil !== undefined && Date.now() >= done.undoUntil) throw new ActionStopped('changed','Open this in Money.');
-    await (undoing ??= done.undo!().catch(error => { undoing = undefined; throw error; }));
+    await (undoing ??= (async () => {
+      if (done.preflight) {
+        await done.preflight();
+        ctx.assertCurrent();
+      }
+      await done.undo!();
+    })().catch(error => { undoing = undefined; throw error; }));
     undone = true;
     ctx.assertCurrent();
   } : null;
@@ -94,7 +104,7 @@ async function perform(part: Part, ctx: RunContext): Promise<Result> {
     if (spec.area === 'money' && ctx.moneyLocked !== false) throw new ActionStopped('locked','Money is locked');
     done.open!();
   } : undefined;
-  return {title:done.message,detail:done.detail ?? check.note ?? '',undo,change:undo,open,undoUntil:done.undoUntil,
+  return {title:done.message,detail:done.detail ?? check.note ?? '',undo,change:undo,open,preflight:done.preflight,undoUntil:done.undoUntil,
     actionNo:done.actionNo ?? null,id:ctx.operationId,found:done.found};
 }
 
@@ -162,6 +172,7 @@ export async function runAll(parts: readonly Part[], context: ActionContext): Pr
     if (done.some(item => item.undoUntil !== undefined && Date.now() >= item.undoUntil)) {
       throw new ActionStopped('changed','Open this in Money.');
     }
+    if (done.length>1) for (const result of done) await result.preflight?.();
     for (let i = done.length-1; i >= 0; --i) await done[i].undo!();
   } : null;
   return {done,stopped,undo,recorded};
