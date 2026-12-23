@@ -1,3 +1,5 @@
+import {taskEveryWords} from '../../../actions/taskEvery';
+import {tasksLateWords} from '../../../actions/tasksLate';
 import {actions,type Part,type Reading} from '../../../actions';
 import {reminderTime} from '../../../actions/tasks';
 import {read} from '../../../actions/read';
@@ -175,6 +177,10 @@ export function describePart(part:Part,input:PreviewInput,compact=false):PartWor
       if (!(span>0 && span<=7*86_400_000)) return {tone:'tint',title:'Up to seven days at a time.',button:'Be quiet',disabled:true};
       return {tone:'tint',title:'Quiet until '+when(input,until!),detail:'Lemma’s own notices wait. Your other apps go on.',button:'Be quiet'};
     }
+    case 'taskEvery':
+      return {tone:'mint',...taskEveryWords(part.values,input),disabled:!!part.values.at};
+    case 'tasksLate':
+      return {tone:'mint',...tasksLateWords(part.values,input)};
     case 'taskAdd': {
       const {date,time,title,minutes}=part.values;
       const at=localTime(input,date,time);
