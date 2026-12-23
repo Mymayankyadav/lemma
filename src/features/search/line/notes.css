@@ -14,3 +14,11 @@
 .ln-kept-suggestions > div { display:flex; flex-wrap:wrap; gap:10px; margin-top:10px; }
 .ln-kept-suggestions .ln-button { padding-inline:22px; }
 .ln-kept-more { padding:18px 20px; }
+.ln-note-reading { padding:8px 4px 24px; overflow-wrap:anywhere; }
+.ln-note-reading > p { margin:0; white-space:pre-wrap; font:400 1.125rem/1.5 var(--ln-app); }
+.ln-note-file { margin:20px 0 0; }
+.ln-note-file img { display:block; max-width:100%; height:auto; border-radius:var(--ln-corner,16px); }
+.ln-note-file a { display:inline-flex; min-height:48px; align-items:center; color:var(--ln-words); }
+.ln-note-task label { display:grid; gap:10px; padding-block:12px; }
+.ln-note-task textarea { width:100%; box-sizing:border-box; min-height:96px; padding:12px; border:1px solid var(--ln-line);
+  border-radius:16px; background:var(--ln-ground); color:var(--ln-words); font:400 1.125rem/1.4 var(--ln-app); }
