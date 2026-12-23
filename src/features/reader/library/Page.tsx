@@ -6,6 +6,7 @@ import { retryLazy } from '../../../app/lazyModule';
 import { useSurfaceBeta } from '../../../app/surfaceBeta';
 import { getApi } from '../../../data';
 import { authGeneration, authOwner, onAccountChange } from '../../../data/authBoundary';
+import { subscribeDeviceSession } from '../../../data/deviceSession';
 import { useProjects } from '../../../data/hooks';
 import { getMode } from '../../../data/mode';
 import { isFlagOn } from '../../../flags';
@@ -15,6 +16,7 @@ import { isResearchReport, researchEnabled, researchHref } from '../../research/
 import { AddBook, type AddRequest } from './AddBook';
 import { BookPreparation, BookRows } from './BookRows';
 import { libraryKey } from './claudePreparation';
+import { takeLibraryStage } from './lineImport';
 import { addToLibrary, lastPath, loadLibrary, prepareExisting, rememberPath } from './data';
 import { readerEnabled } from './entry';
 import { libraryBooks, preparationStamp, type LibraryBook } from './model';
@@ -43,7 +45,9 @@ function ReaderLibrary({ generation }: { generation: number }) {
   const mode = getMode(), owner = authOwner();
   const router = useContext(UNSAFE_DataRouterContext)?.router;
   const routerState = useContext(UNSAFE_DataRouterStateContext);
-  const locationKey = useLocation().key;
+  const location = useLocation(), locationKey = location.key;
+  const lineImportEnabled = isFlagOn('lineLook') && isFlagOn('fileIntake');
+  const lineBook = lineImportEnabled && typeof location.state?.lineBook === 'string' ? location.state.lineBook : null;
   const [params, setParams] = useSearchParams();
   const requested = params.get('book');
   const client = useQueryClient();
@@ -63,6 +67,25 @@ function ReaderLibrary({ generation }: { generation: number }) {
   const preparation = active ?? books.find(book => book.preparation.next !== null && book.preparation.explained + book.preparation.crash > 0);
   const [job, setJob] = useState<LibraryJob | null>(null);
   const [importEntry, setImportEntry] = useState<ImportEntry | null>(null);
+  const claimedLine = useRef<string | null>(null);
+  useEffect(() => {
+    if (!lineBook) {
+      claimedLine.current = null;
+      setImportEntry(entry => entry?.lineKey ? null : entry);
+      return;
+    }
+    if (claimedLine.current === lineBook) return;
+    claimedLine.current = lineBook;
+    const staged = takeLibraryStage(lineBook);
+    setImportEntry(staged ? {mode:'file',lineKey:lineBook,...staged} :
+      {mode:'file',lineKey:lineBook,problem:'Pick this file again.'});
+  }, [lineBook]);
+  useEffect(() => {
+    if (!importEntry?.current) return;
+    return subscribeDeviceSession(() => {
+      if (!importEntry.current?.()) setImportEntry(null);
+    });
+  }, [importEntry]);
   const [attempt, setAttempt] = useState(0);
   const [showSearch, setShowSearch] = useState(false);
   const [search, setSearch] = useState('');
@@ -165,11 +188,12 @@ function ReaderLibrary({ generation }: { generation: number }) {
   const report = researchOn && active && isResearchReport(active.source.filename) ? active.source : null;
   const manageHref = report ? `/p/${encodeURIComponent(report.path.slug)}?${new URLSearchParams({tab: 'sources', source: report.id})}` : undefined;
   const retry = retrySource && bookJob ? () => void run(update => prepareExisting(retrySource, update), bookJob.title, undefined, retrySource) : undefined;
-  if (v8) return <SnackbarProvider><V8Library books={books} recent={recent} active={active} selectedBook={selectedBook}
+  if (v8 || lineImportEnabled && importEntry?.lineKey) return <SnackbarProvider><V8Library books={books} recent={recent} active={active} selectedBook={selectedBook}
     bookJob={bookJob} importJob={importJob} loading={library.isPending} offline={library.isPaused} error={library.isError}
     unavailable={!!requested && library.isSuccess && !active} owner={mode === 'live' ? owner : null} signedIn={mode === 'live'} paths={pathOptions}
     onRetry={() => void library.refetch()} onRetryBook={retry} onAdd={setImportEntry}
-    importSheet={importEntry && <V8AddBook entry={importEntry} paths={pathOptions} preferredPath={lastPath()}
+    importSheet={importEntry && <V8AddBook key={importEntry.lineKey ?? 'library'} entry={importEntry} paths={pathOptions}
+      preferredPath={pathOptions.find(path => path.slug === importEntry.pathSlug)?.id ?? lastPath()}
       pathsLoading={paths.isPending} pathsError={paths.isError} onRetryPaths={() => void paths.refetch()}
       busy={job?.kind === 'busy'} onAdd={add} onClose={() => {
         setImportEntry(null);
