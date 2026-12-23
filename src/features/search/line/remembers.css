@@ -13,4 +13,4 @@
 .ln-memory .ln-memory-fixed { border-block-start: 1px solid var(--ln-line); min-block-size: 66px; cursor: default; opacity: 1; }
 .ln-memory-buttons { display: flex; gap: 10px; margin-block-start: 10px; }
 .ln-memory-buttons .ln-button { padding-inline: 10px; min-inline-size: 0; font-size: 1.125rem; line-height: 1.3125rem; }
-.ln-memory-buttons .ln-button:last-child { border-color: var(--ln-hibiscus); color: var(--ln-hibiscus); }
+.ln-memory-buttons .ln-button:last-child { border-color: var(--ln-alarm-edge); color: var(--ln-alarm-words); }
