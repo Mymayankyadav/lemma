@@ -217,6 +217,10 @@ export interface LemmaNativePlugin {
   shareAck(options: {paths: string[]} | {id: string; session: string; paths?: string[];
     references?: {transientRef: string; disposition: 'consumed' | 'discarded'}[]}): Promise<void>;
   shareTake(options?: ShareTakeOptions): Promise<{items: SharedItem[]}>;
+  /** Available only when the phone has an installed English voice that works offline. */
+  speakAvailable?(): Promise<{available: boolean}>;
+  speak?(options:{text:string}): Promise<void>;
+  speakStop?(): Promise<void>;
   voiceAvailable(): Promise<{available: boolean}>;
   voiceRecognise(options: {prompt: string}): Promise<{text: string | null}>;
   shortcutsSet(options: {items: {id: string; label: string; route: string}[]}): Promise<void>;

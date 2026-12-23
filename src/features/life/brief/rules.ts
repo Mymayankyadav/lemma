@@ -45,6 +45,12 @@ export function briefRules(facts: Facts) {
   const sleep = facts.period === 'morning'
     ? measured.filter(day => day.day < today && day.sleep !== null).slice(-1)
     : daily.filter(day => day.sleep !== null);
+  const lastNight = metrics.get(shiftDay(today, -1))?.sleep;
+  const before = Array.from({length: 7}, (_, i) => metrics.get(shiftDay(today, -2 - i))?.sleep)
+    .filter((minutes): minutes is number => minutes != null && Number.isFinite(minutes)).sort((a, b) => a - b);
+  const middle = Math.floor(before.length / 2);
+  const usualSleep = facts.period === 'morning' && lastNight != null && before.length >= 5
+    ? Math.round((before[middle] + before[before.length - 1 - middle]) / 2) : null;
   const averageSleep = sleep.length ? Math.round(sleep.reduce((total, day) => total + (day.sleep ?? 0), 0) / sleep.length) : null;
   const averageStudyOnSleepDays = sleep.length ? Math.round(sleep.reduce((total, day) => total + day.study, 0) / sleep.length) : null;
   const screenFirst = facts.period === 'morning' ? shiftDay(today, -1) : first;
@@ -71,7 +77,7 @@ export function briefRules(facts: Facts) {
   return {
     period: facts.period, first, today, daily, logged: daily.reduce((sum, day) => sum + day.study, 0),
     due: Math.max(0, facts.due),
-    averageSleep, averageStudyOnSleepDays, sleepDays: sleep.length, sleepThrough: sleep.at(-1)?.day ?? null, comparison, calendar, deliveries,
+    usualSleep, averageSleep, averageStudyOnSleepDays, sleepDays: sleep.length, sleepThrough: sleep.at(-1)?.day ?? null, comparison, calendar, deliveries,
     // Date-only rows already passed the civil-day range check. Their stored time is a placeholder.
     events: facts.period === 'morning' ? events.filter(row => row.schedule_precision === 'unknown' ||
       row.schedule_precision === 'date' || Date.parse(row.occurred_at) >= current) : events,
