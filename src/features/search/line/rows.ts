@@ -95,7 +95,7 @@ export function choices(model:FoundModel,pulled:boolean) {
   const note:Row = {id:'note',title:'Keep it as a note',icon:'pencil',button:'Keep note'};
   if (empty && !privateMoney) rows.push(note);
   if (assistant && !privateMoney) rows.push({id:'ask',icon:'assistant',warm:true,title:'Ask '+assistant+' about “'+query+'”',button:'Ask'});
-  if (model.web && !privateMoney) rows.push({id:'web',icon:'globe',title:empty?'Search the web for “'+query+'”':'Search the web',button:'Search'});
+  if (model.web && !privateMoney) rows.push({id:'web',icon:'search',title:empty?'Search the web for “'+query+'”':'Search the web',button:'Search'});
   if (model.loading || model.failed) rows.push({id:'provider',icon:model.failed?'reload':'book',
     title:model.failed?'Your books didn’t answer':'Still looking in your books',button:model.failed?'Try again':undefined});
   if (first) {

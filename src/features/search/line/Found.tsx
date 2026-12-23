@@ -1,17 +1,30 @@
+import {Icon} from '../../../ui/line';
 import {RowButton} from './Panel';
 import {areas,choices,type Area,type FoundModel,type Row} from './rows';
 
 function Position({at,total}:{at:number;total:number}) {
-  const width = 110, gap = Math.min(26,78/Math.max(total-1,1)), r = gap*.4;
-  const x = (i:number) => (width-(total-1)*gap)/2+i*gap;
-  return <svg width={width} height="40" viewBox="0 0 110 40" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
-    {Array.from({length:total},(_,i) => {
-      const cx = x(i);
-      if (i>=at-1) return <circle key={i} cx={cx} cy="20" r={r} strokeDasharray={i===at-1?'4 3':undefined} opacity={i>=at?.5:1}/>;
-      if (i%2) return null;
-      if (i===at-2) return <circle key={i} cx={cx} cy="20" r={r}/>;
-      const mid = cx+gap/2, right=cx+gap;
-      return <path key={i} d={`M${mid} 20 C${cx} ${20-2*r} ${cx-r} ${20-r} ${cx-r} 20 S${cx} ${20+2*r} ${mid} 20 S${right+r} ${20-2*r} ${right+r} 20 S${right} ${20+2*r} ${mid} 20`}/>;
+  const count = Math.max(1,Math.min(total,20));
+  const gap = Math.min(26,78/Math.max(1,count-1));
+  const radius = gap*.4;
+  const x = (i:number) => (110-(count-1)*gap)/2+i*gap;
+  const now = Math.ceil(at*count/total);
+  return <svg width="110" height="40" viewBox="0 0 110 40" aria-hidden="true">
+    {Array.from({length:count},(_,i) => {
+      const cx = x(i), current = i===now-1, finished = i<now-1;
+      return <g key={i}>
+        {finished && i%2===0 && (i+1===now-1 ?
+          <circle cx={cx} cy="20" r={radius} fill="none" stroke="currentColor" strokeWidth={radius*.31}/> :
+          <path fill="none" stroke="currentColor" strokeWidth={radius*.31} strokeLinejoin="round"
+            d={[-1,1].map(side => {
+              const middle=cx+gap/2, center=middle+side*gap/2, outer=center+side*radius;
+              const knee=middle+side*radius*.406, bend=center-side*radius*.5;
+              return `M${middle} 20 C${knee} ${20-radius*.54} ${bend} ${20-radius} ${center} ${20-radius} `+
+                `C${center+side*radius*.5} ${20-radius} ${outer} ${20-radius*.5} ${outer} 20 `+
+                `S${center+side*radius*.5} ${20+radius} ${center} ${20+radius} `+
+                `S${knee} ${20+radius*.54} ${middle} 20`;
+            }).join(' ')}/>)}
+        <circle cx={cx} cy="20" r={Math.min(current?5.7:3,radius*.65)} fill={current||finished?'var(--ln-marigold)':'var(--ln-neel-pale)'} opacity={current||finished?1:.86}/>
+      </g>;
     })}
   </svg>;
 }
@@ -29,6 +42,6 @@ export function Found({model,pulled,pick,selected,filter}:{model:FoundModel;pull
       {top.step && <Position {...top.step}/>}
     </button>}
     {pulled && <div className="ln-write-scopes">{(Object.keys(areas) as Area[]).map(area =>
-      <button type="button" key={area} aria-pressed={model.scope===area} onClick={() => filter(area)}>{areas[area]}</button>)}</div>}
+      <button type="button" key={area} aria-pressed={model.scope===area} onClick={() => filter(area)}>{model.scope===area && <Icon name="check" size={19}/>}{areas[area]}</button>)}</div>}
   </>;
 }

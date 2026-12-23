@@ -18,6 +18,10 @@ function labelMatch(text:string,label:string) {
 function readEntry(text:string,c:ReadContext,income:boolean) {
   const {money,accounts = [],shops = []} = c.known;
   if (!money?.enabled) return null;
+  if (!income && /^\/log$/i.test(text)) {
+    if (money.locked) return {values:{},asks:['unlock']};
+    return {values:{what:'',date:c.today,account:accounts.length===1 ? accounts[0]:undefined},assumed:['date']};
+  }
   const incoming = /\b(?:got|income|received|salary|mila|mile|refund)\b/i.test(text);
   if (income !== incoming || /^(?:note|later|find|google|task|search|buy)\b/i.test(text)) return null;
   const day = readDay(text,c,undefined,'past');

@@ -16,6 +16,7 @@ const source = {
   'say':'msg.h',
   'unsay':'msg.h',
   'bar.type':'ln',
+  'word':'*',
   'bar.ell':'l.draw',
   'sign.comes':'l.disc',
   'sign.switch':'who.*',

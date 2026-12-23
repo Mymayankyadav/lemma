@@ -1,4 +1,4 @@
-import {useLayoutEffect,useRef,type ReactNode} from 'react';
+import {useLayoutEffect,useRef,type CSSProperties,type ReactNode} from 'react';
 import {Icon,LineMark} from '../../../ui/line';
 import {partMotion} from '../../../ui/line/motion';
 import {registerLayer,topLayerElement} from '../../../ui/v7/layers';
@@ -59,7 +59,11 @@ export function Panel({label,pulled,close,pull,children,field}:Props) {
   return <div className="ln-writing" data-pulled={pulled || undefined} ref={root}>
     <div aria-hidden="true" className="ln-writing-shade" onMouseDown={event => event.preventDefault()} onClick={close}/>
     <div role="group" aria-label={label} className="ln-writing-panel"
-      style={{animation:partMotion('bar.open','ln-writing-in')}}
+      style={{
+        animation:partMotion('bar.open','ln-writing-in'),
+        '--ln-write-type':partMotion('bar.type','ln-writing-type'),
+        '--ln-write-word':partMotion('word','ln-writing-word'),
+      } as CSSProperties}
       onMouseDown={event => {
         const target = event.target as HTMLElement;
         if (!target.closest('input,textarea,.ln-bar')) event.preventDefault();
@@ -84,7 +88,11 @@ export function RowButton({row,onPick,active,detail=false}:{row:Row;onPick:(row:
   return <button type="button" className="ln-write-row" data-active={active||undefined}
     onClick={() => onPick(row)} disabled={row.id==='provider' && !row.button}>
     <span className="ln-write-sign" data-warm={row.warm||undefined}>
-      {row.icon==='assistant' ? <LineMark size={26}/> : <Icon name={row.icon} size={23}/>}
+      {row.id==='provider' && !row.button ? <svg width="34" height="12" viewBox="0 0 34 12" aria-hidden="true">
+        <path d="M0 6H5" stroke="currentColor" strokeLinecap="round" strokeWidth="2.2"/>
+        <circle cx="8" cy="6" r="2.8" fill="var(--ln-loop-dot)"/>
+        {[18,28].map(x => <circle cx={x} key={x} cy="6" r="2.2" fill="var(--ln-switch-off)"/>)}
+      </svg> : row.icon==='assistant' ? <LineMark size={26}/> : <Icon name={row.icon} size={23}/>}
     </span>
     <span><strong>{row.title}</strong>{detail && row.detail && <small>{row.detail}</small>}</span>
     {row.end && <small>{row.end}</small>}
