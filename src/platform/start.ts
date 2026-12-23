@@ -161,6 +161,7 @@ async function scheduleReminders(): Promise<void> {
         from: zonedParts(from, zone).date, through: zonedParts(from + 7 * 86400000, zone).date, limit: 10,
       })]);
       extra = {chosen, phone: {methods, ...support},
+        morning: readDevicePref('morningLines', {on: true, at: '07:30', short: false, ring: false}),
         restDays: plans.items.filter(plan => plan.ritual.restDay === true).map(plan => plan.planDate),
       };
     }
