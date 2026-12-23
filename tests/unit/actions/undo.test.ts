@@ -27,6 +27,7 @@ import * as pending from '../../../src/features/money/pendingMoneyChanges';
 import {moneyScreenFixture} from '../../fixtures/os-f6-money';
 
 const cases = {
+  taskEvery:'every sunday, call home',tasksLate:'move the late ones',
   taskAdd:'task buy fruit tomorrow',taskDone:'graph paper done',taskMove:'graph paper to friday',taskRemove:'delete task graph paper',
   blockAdd:'dentist friday at 4',blockMove:'seminar to 9',blockRemove:'cancel seminar',deadlineAdd:'assignment due Monday',
   todayLimit:'I only have two hours',takeTodayOff:'Take today off',
@@ -155,6 +156,7 @@ function mockLive(snapshot: ReturnType<typeof moneyScreenFixture>) {
   vi.spyOn(money,'getMoneyApi').mockReturnValue(cash as unknown as ReturnType<typeof money.getMoneyApi>);
   vi.spyOn(presets,'getPresetApi').mockReturnValue(preset as unknown as presets.PresetApi);
   vi.spyOn(helpers,'owner').mockResolvedValue('owner');
+  let repeating:{id:string;version:number}|undefined;
   const db = {
     from:(table:string) => table!=='capacity_overrides' ? db : {select:()=>({
       eq:(_field:string,date:string)=>({maybeSingle:async()=>({error:null,data:capacities.all().find(row=>row.on_date===date)??null})}),
@@ -162,7 +164,18 @@ function mockLive(snapshot: ReturnType<typeof moneyScreenFixture>) {
         data:capacities.all().filter(row=>typeof row.on_date==='string' && row.on_date>=from && row.on_date<=to)})}),
     })},
     select:() => db,eq:() => db,maybeSingle:async () => ({data:null,error:null}),
-    rpc:async (name:string,query:{p?:{operation:string;target:{id:string};expectedVersion:number;patch:{until:string}}}) => {
+    rpc:async (name:string,query:{p_no?:number;p?:{operationId:string;operation:string;target:{id:string};expectedVersion:number;patch:{until:string;title?:string;start_date?:string}}}) => {
+      if(name==='task_series_command'){
+        const {operationId,patch}=query.p!;
+        expect(patch).toMatchObject({title:'Call home',start_date:'2026-12-27'});
+        repeating=(await t.create({title:patch.title,status:'backlog',due:{kind:'date',date:patch.start_date},seriesId:operationId})).record;
+        return {data:{status:'ok',actionNo:2,operationId,changed:[{id:operationId}]},error:null};
+      }
+      if(name==='undo_action'&&query.p_no===2&&repeating){
+        await t.remove(repeating.id,repeating.version);
+        repeating=undefined;
+        return {data:{status:'ok'},error:null};
+      }
       if (name==='adaptive_facts_command') {
         const {operation,target:{id},expectedVersion,patch}=query.p!;
         const receipt=operation==='create' ? await capacities.create({id,...patch}) :
@@ -214,7 +227,8 @@ async function setup(mock:boolean,action:string) {
   if (checkingDay) await plans.getDayPlanApi().createPlan({planDate:today,timeZone:zone,
     ritual:{morning:'already planned'},intention:action==='todayAim'?'':'Study topology'});
   const studyApi = study.getStudyApi(), tasksApi = tasks.getTaskApi();
-  const {record:task} = await tasksApi.createTask({title:'Graph paper',due:{kind:'date',date:'2026-12-24'}});
+  const due=action==='tasksLate'?'2026-12-22':'2026-12-24';
+  const {record:task} = await tasksApi.createTask({title:'Graph paper',due:{kind:'date',date:due}});
   const {record:block} = await studyApi.createCalendarBlock({title:'Seminar',startsAt:'2026-12-25T14:30:00Z',endsAt:'2026-12-25T15:30:00Z',timeZone:zone,kind:'busy'});
   if (action === 'timerPause' || action === 'timerResume') {
     vi.setSystemTime(now.getTime()-60_000);
@@ -225,7 +239,7 @@ async function setup(mock:boolean,action:string) {
   }
   const active = await studyApi.activeStudyEntry();
   const known:KnownNames = {
-    tasks:[{id:task.id,title:task.title,version:task.version,due:'2026-12-24'}],blocks:[block],
+    tasks:[{id:task.id,title:task.title,version:task.version,due}],blocks:[block],
     money:{enabled:true,locked:false,supplies:true},accounts:[account],bills:[bill],supplies:[supply],
     timer:active ? {id:active.id,version:active.version,status:active.status==='running'?'running':'paused',title:active.intent} : null,
   };

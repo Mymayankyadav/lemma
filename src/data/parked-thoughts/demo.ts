@@ -147,9 +147,14 @@ export function createDemoThoughtApi():ThoughtApi{
   },
   async createThought(input:NewThought){
    const n=validateNewThought(input);
+   const prior=n.operationId&&current().thoughts.find(row=>row.id===n.operationId);
+   if(prior){
+    if(prior.text!==n.text||prior.studyEntryId!==(n.studyEntryId??null))fail('conflict','The parked thought has changed');
+    return receipt(prior);
+   }
    const now=new Date().toISOString();
    const row:ParkedThought={
-    id:newId(),text:n.text,studyEntryId:n.studyEntryId??null,
+    id:n.operationId??newId(),text:n.text,studyEntryId:n.studyEntryId??null,
     status:'open',destinationKind:null,destinationId:null,resolvedAt:null,
     version:1,createdAt:now,updatedAt:now,
    };

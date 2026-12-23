@@ -47,9 +47,12 @@ export const thought = defineAction<TextValues>({
   },
   async run(values, context) {
     const [{getThoughtApi}, {getStudyApi}] = await Promise.all([import('../data/parked-thoughts'), import('../data/study')]);
-    const active = await getStudyApi().activeStudyEntry().catch(() => null);
+    const active = context.waited ? null : await getStudyApi().activeStudyEntry().catch(() => null);
     context.assertCurrent();
-    const api = getThoughtApi(), {record,actionNo} = await api.createThought({studyEntryId: active?.id ?? null, text: values.text});
+    const api = getThoughtApi(), {record,actionNo} = await api.createThought({
+      studyEntryId: context.waited?.studyEntryId ?? active?.id ?? null, text: values.text,
+      ...(context.waited&&{operationId:context.operationId}),
+    });
     return {actionNo, message: 'Kept for later', undo: async () => {await api.deleteThought(record.id, record.version);}};
   },
 });

@@ -19,6 +19,7 @@ export interface KnownBill {id: string; label: string; dueOn: string; amountMino
 export interface KnownSupply {id: string; label: string}
 export interface KnownPerson {id: string; name: string}
 export interface KnownNames {
+  lastChange?:import('./undoLast').LastChange|null;
   money?: {enabled:boolean; locked:boolean; supplies?:boolean; usualAccount?:string; hidden?:boolean};
   timer?: {id:string; version:number; status:'running'|'paused'; title:string} | null;
   paths?: readonly KnownPath[]; tasks?: readonly KnownTask[]; blocks?: readonly KnownBlock[]; goals?: readonly KnownGoal[];
@@ -128,6 +129,8 @@ export interface ActionContext {
   deleteConfirmed?: boolean;
   current?: () => boolean;
   operationId?: string;
+  /** Replay uses the original event time and study association, never a new running timer. */
+  waited?: {at:number;studyEntryId?:string|null};
   queue?: (part: import('./index').Part, id:string) => Promise<Done>;
   private?: boolean;
   text?: string;
