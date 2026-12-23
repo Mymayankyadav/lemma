@@ -1,6 +1,7 @@
 import {actions,type Part,type Reading} from '../../../actions';
 import {read} from '../../../actions/read';
 import {pathPlace} from '../../../actions/open';
+import {briefLengthTitle} from '../../../actions/morning';
 import {limitTitle} from '../../../actions/today';
 import {mayEnter} from '../../../actions/run';
 import type {Choice,KnownBlock,Mark,PathValue,PlaceValue,ReadInput} from '../../../actions/types';
@@ -154,6 +155,11 @@ export function describePart(part:Part,input:PreviewInput,compact=false):PartWor
     case 'timerStop':
       return {tone:'brick',title:input.timerSeconds==null ? '' : minutesText(input.timerSeconds),
         detail:part.values.timer?.title,button:part.action==='timerPause'?'Pause':part.action==='timerResume'?'Go on':'Stop'};
+    case 'morningLength':
+      return {tone:'tint',title:briefLengthTitle(!!part.values.short),button:'Set it'};
+    case 'todayAim':
+      return {tone:'tint',title:'For today: '+part.values.text,button:'Set it',
+        ...(part.asks.length ? {disabled:true,warning:'Choose an aim of up to 200 letters.'} : {})};
     case 'todayLimit':
       return {tone:'tint',title:part.values.minutes ? limitTitle(part.values.minutes) : 'How long?',button:'Set it'};
     case 'takeTodayOff':
