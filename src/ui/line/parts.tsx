@@ -69,7 +69,7 @@ export function Check({checked, label, onChange, disabled, round, half, colour}:
   disabled?: boolean; round?: boolean; half?: boolean; colour?: 'neel' | 'brick' | 'sea' | 'quiet'}) {
   return <button type="button" role="checkbox" className="ln-check" data-colour={colour} aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}>
     {round ? <svg className="ln-check-dot" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
-      {checked ? <><circle className="ln-check-done" cx="15" cy="15" r="13"/><path d="m9 15.5 4 4 8-8.5" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/></>
+      {checked ? <><circle className="ln-check-done" cx="15" cy="15" r="13"/><path className="ln-check-tick" d="m9 15.5 4 4 8-8.5" fill="none" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/></>
         : half ? <><circle cx="15" cy="15" r="11.5" fill="none" stroke="currentColor" strokeWidth="2.8"/><path d="M15 3.5a11.5 11.5 0 0 0 0 23z" fill="currentColor"/></>
         : <><circle cx="15" cy="15" r="11.5" fill="none" stroke="currentColor" strokeWidth="2.8" strokeDasharray="2 5.2" strokeLinecap="round"/><circle cx="15" cy="15" r="3.5" fill="currentColor"/></>}
     </svg> : <span className="ln-check-box" aria-hidden="true">{checked && <Icon name="check" size={20} stroke={2.6}/>}</span>}
