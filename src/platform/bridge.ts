@@ -123,7 +123,13 @@ export interface PendingTimerAction {
   ownerId?:string;
 }
 
+/** Pending Done from a task reminder. The native queue is bound to its owner. */
+export interface PendingReminderAction {id: string; taskId: string; version: number; at: number}
+
 export interface NativeReminder {
+  kind?: 'chosen';
+  taskId?: string;
+  version?: number;
   /** Stable id: re-sending the same id replaces the scheduled reminder. */
   id: string;
   channel: 'review' | 'calendar' | 'plan' | 'resume' | 'digest' | 'tutor';
@@ -189,6 +195,8 @@ export interface LemmaNativePlugin {
   requestNotifications(): Promise<{permission: PermissionWord}>;
   openNotificationSettings(options: {channel?: string}): Promise<void>;
   openExactAlarmSettings(): Promise<void>;
+  remindersPending?(): Promise<{actions: PendingReminderAction[]}>;
+  remindersAck?(options: {ids: string[]}): Promise<void>;
   remindersSet(options: {
     items: NativeReminder[];
     schedule?: NativeReminderPlan;

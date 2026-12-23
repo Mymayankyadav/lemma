@@ -6,7 +6,8 @@
  */
 import type {NotifyPrefs} from '../data/types';
 import type {CalendarBlockRecord} from '../data/study/contract';
-import type {NativeReminder, NativeReminderPlan} from './bridge';
+import type {TaskApi, TaskRecord} from '../data/tasks/contract';
+import type {LemmaNativePlugin, NativeReminder, NativeReminderPlan} from './bridge';
 
 const HORIZON_MS = 48 * 3600_000;
 /** AW4 (v7 UX audit r3, Owner decision E16): the reminder kinds this phone can deliver itself (`planReminders` reads
@@ -56,25 +57,46 @@ export interface ReminderInput {
   clock24h: boolean;
   /** N164: the server sends `due` over FCM to this phone, so it is not also scheduled here (no duplicate). */
   serverDue?: boolean;
+  chosen?: readonly Pick<TaskRecord, 'id' | 'title' | 'version' | 'status' | 'remindAt'>[];
+  restDays?: readonly string[];
 }
 
 function clockLabel(ms: number, zone: string, clock24h: boolean): string {
   return new Intl.DateTimeFormat('en-GB', {timeZone: zone, hour: clock24h ? '2-digit' : 'numeric', minute: '2-digit', hour12: !clock24h}).format(new Date(ms));
 }
 
+/** Quiet hours may end inside a skipped hour, or twice on a day with a fold.
+ * Start from the requested instant and choose the first non-quiet minute after it. */
+function afterQuiet(at: number, zone: string, quiet: NonNullable<ReminderInput['prefs']>['quiet']) {
+  if (!quiet || !inQuietHours(at, zone, quiet)) return at;
+  const remaining = (toMinutes(quiet.end) - zonedParts(at, zone).minutes + 1440) % 1440;
+  const minute = Math.floor(at / 60000) * 60000;
+  const likely = minute + remaining * 60000;
+  if (!inQuietHours(likely, zone, quiet) && inQuietHours(likely - 60000, zone, quiet)) return likely;
+  // Only an offset change across the interval needs the slower wall-clock check.
+  for (let next = minute + 60000; next <= minute + HORIZON_MS; next += 60000) {
+    if (!inQuietHours(next, zone, quiet)) return next;
+  }
+  return NaN;
+}
+
+const openTask = (task: Pick<TaskRecord, 'status'>) => task.status === 'backlog' || task.status === 'in_progress';
+
 /** Give Android the alternatives it can install if a candidate expires or a delivery fills its day. */
-export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, serverDue}: ReminderInput): {
+export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, serverDue, chosen, restDays}: ReminderInput): {
   items: NativeReminder[]; schedule: NativeReminderPlan;
 } {
   const schedule = {candidates: [] as NativeReminder[], maxPerDay: Math.max(1, Math.ceil(prefs?.maxPerDay ?? 5)), zone};
   if (!prefs?.enabled || prefs.mode === 'off') return {items: [], schedule};
   const quiet = prefs.quiet;
   const {candidates, maxPerDay} = schedule;
+  const rest = new Set(restDays);
+  const off = (at: number) => rest.size > 0 && rest.has(zonedParts(at, zone).date);
   if (prefs.kinds?.plan === true) {
     for (const block of blocks) {
       if (block.kind !== 'study' || block.status !== 'planned') continue;
       const at = Date.parse(block.startsAt), end = Date.parse(block.endsAt);
-      if (!(at > now) || at > now + HORIZON_MS || inQuietHours(at, zone, quiet)) continue;
+      if (!(at > now) || at > now + HORIZON_MS || off(at) || inQuietHours(at, zone, quiet)) continue;
       const minutes = Math.max(1, Math.round((end - at) / 60_000));
       candidates.push({
         id: 'block:' + block.id, channel: 'calendar', at, endsAt: end, route: '/?startBlock=' + encodeURIComponent(block.id),
@@ -93,7 +115,7 @@ export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, s
     const lastDay = addDays(lastBlockDay > firstDay ? lastBlockDay : firstDay, 1);
     for (let day = firstDay; day <= lastDay; day = addDays(day, 1)) {
       const at = zonedInstant(day, time, zone);
-      if (inQuietHours(at, zone, quiet)) continue;
+      if (rest.has(day) || inQuietHours(at, zone, quiet)) continue;
       candidates.unshift({
         id: 'due', channel: 'review', at, route: '/review',
         title: due === 1 ? '1 card due' : due + ' cards due',
@@ -103,11 +125,26 @@ export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, s
       });
     }
   }
+  for (const task of chosen ?? []) {
+    if (!openTask(task) || !task.remindAt) continue;
+    const requested = Date.parse(task.remindAt);
+    if (!Number.isFinite(requested) || off(requested)) continue;
+    const at = afterQuiet(requested, zone, quiet);
+    if (!(at > now) || off(at)) continue;
+    const route = '/?view=thing&kind=task&id=' + encodeURIComponent(task.id);
+    candidates.push({
+      id: 'chosen:' + task.id, kind: 'chosen', taskId: task.id, version: task.version,
+      channel: 'calendar', at, route, title: task.title,
+      body: 'You asked for this.', publicTitle: 'A reminder from Lemma',
+      actions: [{id: 'open', label: 'Open it', route}, {id: 'later', label: 'In an hour'}],
+    });
+  }
   candidates.sort((a, b) => a.at - b.at);
   // The preselected list also works with Android builds that only accept items.
   const perDay = new Map<string, number>();
   let dueScheduled = false;
   const items = candidates.filter(item => {
+    if (item.kind === 'chosen') return true;
     if (item.id === 'due' && dueScheduled) return false;
     const day = zonedParts(item.at, zone).date, count = perDay.get(day) ?? 0;
     if (count >= maxPerDay) return false;
@@ -120,4 +157,38 @@ export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, s
 
 export function planReminders(input: ReminderInput): NativeReminder[] {
   return planReminderSchedule(input).items;
+}
+
+/** Both methods must be advertised by the installed phone before offering Done. */
+export function canFinishReminder(methods: readonly string[]) {
+  return methods.includes('remindersPending') && methods.includes('remindersAck');
+}
+
+/** The Owner may have edited, completed or deleted this task while offline.
+ * A network failure or a session change leaves the native entry for the next resume. */
+export async function replayReminderActions(
+  native: Pick<LemmaNativePlugin, 'remindersPending' | 'remindersAck'>,
+  api: Pick<TaskApi, 'getTask' | 'updateTask'>,
+  current: () => boolean,
+) {
+  if (!native.remindersPending || !native.remindersAck || !current()) return;
+  const {actions} = await native.remindersPending();
+  if (!Array.isArray(actions) || !current()) return;
+  const seen = new Set<string>();
+  for (const action of actions) {
+    if (!current()) return;
+    if (!action || typeof action.id !== 'string' || !action.id || seen.has(action.id) ||
+        typeof action.taskId !== 'string' || !action.taskId || !Number.isSafeInteger(action.version) ||
+        action.version < 1 || !Number.isFinite(action.at)) continue;
+    seen.add(action.id);
+    const task = await api.getTask(action.taskId);
+    if (!current()) return;
+    if (task && (task.id !== action.taskId || task.version < action.version)) continue;
+    if (task && openTask(task)) {
+      const {record} = await api.updateTask(task.id, task.version, {status: 'completed'});
+      if (!current()) return;
+      if (record.id !== task.id || record.status !== 'completed') continue;
+    }
+    await native.remindersAck({ids: [action.id]});
+  }
 }

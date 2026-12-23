@@ -24,7 +24,8 @@ import {topLayerOwnsHistory} from '../ui/v7/layers';
 import {nativeTimerState, replayTimerActions} from './timer';
 import {createPushRegistrar, resetPushRegistration, serverDelivers, syncPushToken} from './push';
 import {whenRootPainted} from './splash';
-import {planReminderSchedule} from './reminders';
+import {canFinishReminder, planReminderSchedule, replayReminderActions, zonedParts, type ReminderInput} from './reminders';
+import {lineOn} from '../ui/line/flag';
 import {calendarEvents, SYNC_AHEAD_MS, SYNC_BACK_MS} from './calendar';
 import {MONEY_SHARE_RECEIVED, bindShareSession, holdCaptureText, holdMoneyShare, holdSharedSources, peekCaptureText, routeShare, sharedItems} from './share';
 import {isFlagOn} from '../flags';
@@ -117,15 +118,52 @@ async function replayActions(): Promise<void> {
   }
 }
 
+let reminderRequest = 0;
+let replayingReminders: {epoch: number; work: Promise<void>} | undefined;
+
+async function pendingReminders(epoch: number, current: () => boolean) {
+  if (replayingReminders?.epoch === epoch) return replayingReminders.work;
+  const work = import('../data/tasks').then(({getTaskApi}) => {
+    if (current()) return replayReminderActions(native, getTaskApi(), current);
+  }).catch(() => { /* Unacknowledged entries stay on the phone. */ });
+  replayingReminders = {epoch, work};
+  try { await work; } finally {
+    if (replayingReminders?.work === work) replayingReminders = undefined;
+  }
+}
+
+/** A task, its reminder, or the rest state changed while the phone was open. */
+export async function refreshChosenReminders(): Promise<void> {
+  if (native && lineOn()) await scheduleReminders();
+}
+
 async function scheduleReminders(): Promise<void> {
   const epoch=authGeneration();
   if (!nativeReady(epoch)) return;
+  const line = lineOn(), request = ++reminderRequest;
+  const mode = getMode(), profile = mode === 'demo' ? getDemoProfile() : undefined;
+  const binding = sessions?.ready();
+  const current = () => nativeReady(epoch) && getMode() === mode && lineOn() === line &&
+    (mode === 'demo' ? getDemoProfile() === profile : sessions?.ready() === binding && authOwner() === binding?.ownerId);
   try {
+    const supportsDone = line && mode === 'live' && !!binding?.ownerId && canFinishReminder(platformPort.discover().methods);
+    if (supportsDone) await pendingReminders(epoch, current);
+    if (line && (!current() || request !== reminderRequest)) return;
     const [settings, home] = await Promise.all([getApi().getSettings(), getApi().getHome()]);
     const zone = settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC', from = Date.now();
     const blocks = settings.notify?.kinds?.plan ? await getStudyApi().listCalendarBlocks({start: new Date(from).toISOString(), end: new Date(from + 49 * 3600_000).toISOString()}) : [];
     if(!nativeReady(epoch))return;
-    const input = {prefs: settings.notify, due: home.due, blocks, now: Date.now(), zone, clock24h: settings.clock24h ?? true, serverDue: serverDelivers()};
+    let extra: Partial<ReminderInput> = {};
+    if (line && settings.notify?.enabled && settings.notify.mode !== 'off') {
+      const [{readTasks}, {getDayPlanApi}] = await Promise.all([import('../features/planner/readTasks'), import('../data/day-plans')]);
+      if (!current() || request !== reminderRequest) return;
+      const [chosen, plans] = await Promise.all([readTasks(), getDayPlanApi().listPlans({
+        from: zonedParts(from, zone).date, through: zonedParts(from + 7 * 86400000, zone).date, limit: 10,
+      })]);
+      extra = {chosen, restDays: plans.items.filter(plan => plan.ritual.restDay === true).map(plan => plan.planDate)};
+    }
+    if (line && (!current() || request !== reminderRequest)) return;
+    const input = {...extra, prefs: settings.notify, due: home.due, blocks, now: Date.now(), zone, clock24h: settings.clock24h ?? true, serverDue: serverDelivers()};
     await native.remindersSet(planReminderSchedule(input));
     const shortcuts: {id: string; label: string; route: string}[] = [];
     // N157 (P7): Review is always here (it replaced the static Review), with its count when cards are due.
@@ -529,6 +567,7 @@ export async function startNative(): Promise<void> {
       return;
     }
     sessions?.retry();
+    void refreshChosenReminders();
     void replayActions();
     void syncPush();
     void takeShares();
@@ -547,7 +586,7 @@ export async function startNative(): Promise<void> {
     void drainMoneyIntake();
   });
   await native.addListener('moneyIntakeCoverage', () => {window.dispatchEvent(new Event(MONEY_INTAKE_CHANGED));});
-  window.addEventListener('online', () => {void drainMoneyIntake();});
+  window.addEventListener('online', () => {void drainMoneyIntake(); void refreshChosenReminders();});
   window.addEventListener(SURFACE_BETA_CHANGED, () => {void drainMoneyIntake();});
   void syncPush();
   window.addEventListener(FOCUS_CHANGED, () => {void syncTimer();});
