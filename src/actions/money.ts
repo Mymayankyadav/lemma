@@ -15,9 +15,13 @@ function labelMatch(text:string,label:string) {
   const i = (' '+text.toLowerCase()+' ').indexOf(' '+label.toLowerCase()+' ');
   return i < 0 ? null : {start:i,end:i+label.length};
 }
+// A partial debt or account report must not be interpreted as an expense.
+export function accountWords(text:string) {
+  return /\bowes?\b|\b(?:has|mein)\s+(?:₹\s*|rs\.?\s*|inr\s*)?\p{Nd}|\b(?:se|ko)\s+.*\b(?:lene|dene)\b/iu.test(text);
+}
 function readEntry(text:string,c:ReadContext,income:boolean) {
   const {money,accounts = [],shops = []} = c.known;
-  if (!money?.enabled) return null;
+  if (!money?.enabled || accountWords(text)) return null;
   if (!income && /^\/log$/i.test(text)) {
     if (money.locked) return {values:{},asks:['unlock']};
     return {values:{what:'',date:c.today,account:accounts.length===1 ? accounts[0]:undefined},assumed:['date']};

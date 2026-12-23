@@ -1,3 +1,4 @@
+import {debtWords,balanceWords} from '../../../actions/accounts';
 import {undoLastWords} from '../../../actions/undoLast';
 import {textSizeWords,dayNightWords} from '../../../actions/deviceLook';
 import {taskEveryWords} from '../../../actions/taskEvery';
@@ -22,6 +23,7 @@ type LocalEntry = Pick<Entry,'id'|'status'|'kind'|'merchantText'|'amountMinor'|'
 export type PreviewInput = ReadInput & {
   ledger?: {mode:'live'|'demo';entries:readonly LocalEntry[]};
   timerSeconds?: number;
+  historyError?: boolean;
   blurred?: boolean;
   clock24h?: boolean;
   progress?: Readonly<Record<string,{at:number;total:number;detail?:string}>>;
@@ -44,6 +46,12 @@ export interface PartWords {
  * next morning for an elapsed time, takes precedence. Keep the typed line intact. */
 export function readForBar(line:string,input:ReadInput):Reading {
   const reading = read(line,input);
+  if(input.page.split('?')[0]==='/more/notebook'&&reading.kind==='find'&&!reading.parts.length&&!reading.offers.length&&
+    line.trim()&&!/^find in notes:/i.test(line.trimStart())) {
+    const text=line.trim(),start=line.indexOf(text);
+    return {...reading,kind:'steps',rest:'',parts:[{action:'thought',values:{text},sure:1,
+      start,end:start+text.length,marks:[],assumed:[],choices:[],asks:[]}]};
+  }
   if (input.page.split('?')[0]!=='/' || new URLSearchParams(input.page.split('?')[1]).get('view')!=='list') return reading;
   const today = dateOf(input.clock,input.zone);
   return {...reading,parts:reading.parts.map(part => {
@@ -117,6 +125,11 @@ export function describePart(part:Part,input:PreviewInput,compact=false):PartWor
     return {tone:'tint',title:'Money is locked',button:'Unlock'};
   }
   switch (part.action) {
+    case 'balance':
+      return {tone:'lotus',...balanceWords(part.values,money?.hidden)};
+    case 'owes':
+      return {tone:'lotus',title:debtWords(part.values,money?.hidden),button:'Log it',
+        detail:part.values.account?.label??(part.values.kind==='receivable'?'Owed to me':'I owe')};
     case 'spend':
     case 'income': {
       const {what,amount,account,date}=part.values;
@@ -180,6 +193,7 @@ export function describePart(part:Part,input:PreviewInput,compact=false):PartWor
       return {tone:'tint',title:'Quiet until '+when(input,until!),detail:'Lemma’s own notices wait. Your other apps go on.',button:'Be quiet'};
     }
     case 'undoLast':
+      if(input.historyError)return {tone:'brick',title:'Could not check your last change.',button:'Undo',disabled:true};
       return {tone:'tint',...undoLastWords(part.values,input)};
     case 'textSize':
       return {tone:'tint',...textSizeWords(part.values,input)};
@@ -260,7 +274,11 @@ export interface ChangeMark extends Mark {index:number;label:string}
 
 export function preview(reading:Reading,input:PreviewInput,omitted:ReadonlySet<number>=new Set()) {
   const compact=reading.parts.length>1;
-  const rows=reading.parts.map((part,index)=>({part,index,omitted:omitted.has(index),...describePart(part,input,compact)}));
+  const rows=reading.parts.map((part,index)=>{
+    const words=describePart(part,input,compact);
+    if(part.action==='taskEvery'&&part.values.at)words.title=reading.line.slice(part.start,part.end);
+    return {part,index,omitted:omitted.has(index),...words};
+  });
   const active=rows.filter(row=>!row.omitted);
   const parts=active.map(row=>row.part);
   const marks:ChangeMark[]=active.flatMap(({part,index})=>part.marks.map(mark=>{

@@ -156,3 +156,70 @@ it('expands each group into individual lines, all of which the local reader unde
     }
   }finally{act(()=>root.unmount());host.remove();}
 });
+
+it('retains a whole timed series reading and never drops the hour on Enter',async()=>{
+  const {preview}=await import('../../../src/features/search/line/readingWords');
+  const {mayEnter}=await import('../../../src/actions/run');
+  const input={known,clock:at,zone:'Asia/Kolkata',source:'typed' as const,page:'/'};
+  const text='every Sunday, call home at 4';
+  const timed=read(text,input);
+  const state=preview(timed,input);
+  expect(state.rows[0].title).toBe(text);
+  expect(state.rows[0].detail).toContain('I can’t keep the time yet.');
+  expect(state.disabled).toBe(true);
+  expect(mayEnter(timed)).toBe(false);
+  expect(state.canEnter).toBe(false);
+  expect(preview(read('every Sunday, call home',input),input).canEnter).toBe(true);
+});
+
+it('disables Enter and asks about a change without a receipt on this device',async()=>{
+  const {preview}=await import('../../../src/features/search/line/readingWords');
+  const change={id:1,title:'Topology seminar moved',at:new Date(at).toISOString(),onDevice:false};
+  const input={known:{...known,lastChange:change},clock:at,zone:'UTC',source:'typed' as const,page:'/'};
+  const remote=preview(read('undo that',input),input);
+  expect(remote.canEnter).toBe(false);
+  expect(remote.rows[0].detail).toContain('Take it back?');
+  const local={...input,known:{...known,lastChange:{...change,onDevice:true}}};
+  expect(preview(read('undo that',local),local).canEnter).toBe(true);
+});
+
+it('keeps plain notebook prose as a thought without taking over a recognized action',async()=>{
+  const {readForBar}=await import('../../../src/features/search/line/readingWords');
+  const input={known,clock:at,zone:'Asia/Kolkata',source:'typed' as const,page:'/more/notebook?q=proof'};
+  expect(readForBar('A proof can use fewer words',input).parts[0]).toMatchObject({
+    action:'thought',values:{text:'A proof can use fewer words'},
+  });
+  expect(readForBar('25 min',input).parts[0].action).toBe('timerStart');
+  expect(readForBar('find in notes: proof',input).parts[0].action).toBe('searchLemma');
+  expect(readForBar('A proof can use fewer words',{...input,page:'/'}).parts).toEqual([]);
+});
+
+it('only offers local note search for the explicit notes prefix',async()=>{
+  const bar=ui();
+  try{
+    await bar.show('find in notes: proof & topology');
+    expect(bar.host.textContent).toContain('Search notes');
+    expect(bar.host.textContent).toContain('proof & topology');
+    expect(bar.host.textContent).not.toContain('Search the web');
+    expect(bar.host.textContent).not.toContain('Ask Claude');
+    await bar.click('Find');
+    expect(bar.ask).not.toHaveBeenCalled();
+  }finally{bar.close();}
+});
+
+it('reads a debt for a new person and shows the old and reported amount before a balance change',async()=>{
+  const {preview}=await import('../../../src/features/search/line/readingWords');
+  const accounts=[{id:'bank1',version:3,kind:'bank',label:'Bank',balanceMinor:115000}];
+  const input={clock:at,page:'/',source:'typed' as const,zone:'UTC',known:{...known,accounts}};
+  const debt=preview(read('arjun owes 400',input),input);
+  expect(debt.rows[0]).toMatchObject({title:'Arjun owes you ₹400',detail:'Owed to me'});
+  const text='bank has 22,720';
+  const bank=preview(read(text,input),input);
+  expect(bank.rows[0].title).toBe('Bank · ₹1,150 to ₹22,720');
+  expect(bank.rows[0].detail).toContain('This can’t be undone.');
+  expect(bank.canEnter).toBe(false);
+  const hidden={...input,known:{accounts,money:{enabled:true,locked:false,hidden:true}}};
+  const masked=preview(read(text,hidden),hidden);
+  expect(masked.rows[0].title).not.toMatch(/\d/);
+  expect(masked.disabled).toBe(true);
+});

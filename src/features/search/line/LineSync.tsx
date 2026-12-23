@@ -3,7 +3,7 @@ import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {useNavigate} from 'react-router';
 import {LINE_TIMER_CHANGED,watchLineTimerOwner} from '../../../platform/timer';
 import {announceFocusChange} from '../../../app/v7/focus';
-import {saveLocalTimers} from './timerReview';
+import {resumeSavedTimers} from './timerReview';
 import {sendLine} from '../../../actions/offline';
 import {subscribeDeviceSession} from '../../../data/deviceSession';
 import {listWaiting,OUTBOX_CHANGED,outboxOwner,replayWaiting,watchWaitingOwner,type Waiting} from '../../../data/outbox';
@@ -62,9 +62,9 @@ export default function LineSync() {
     const current=()=>mounted&&owner===visibleOwner()&&recentSession()===session;
     const run=async()=>{
       if (!current()) return;
-      const sync=await saveLocalTimers(open.current).catch(()=>null);
+      const saved=await resumeSavedTimers(open.current,current).catch(()=>false);
       if(!current())return;
-      if(sync?.saved)void client.invalidateQueries({queryKey:['study-entries']});
+      if(saved)void client.invalidateQueries({queryKey:['study-entries']});
       const sent=await replayWaiting(owner,sendLine);
       if (!sent||!current()) return;
       for (const name of [source,'home','tasks','calendar','study-entries','parked-thoughts','quick-captures'])

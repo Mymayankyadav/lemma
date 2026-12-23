@@ -1,4 +1,5 @@
 import {defineAction} from './types';
+import {notesChanged} from '../features/search/line/noteReadings';
 
 export interface TextValues {text: string}
 const needs = [{field: 'text' as const, slot: 'text' as const, ask: 'What should the note say?'}];
@@ -25,10 +26,12 @@ export const note = defineAction<TextValues>({
     context.assertCurrent();
     const api = getQuickCaptureApi(), saved = await api.save({id: context.operationId, body: values.text, files: []});
     context.invalidate?.(NOTE_KEYS);
+    notesChanged();
     return {message: 'Kept as a note', undo: async () => {
       if (!api.undoCreate) throw Error('Undo unavailable.');
       if (await api.undoCreate(saved) === 'changed') throw Error('This note has changed since. It was kept.');
       context.invalidate?.(NOTE_KEYS);
+      notesChanged();
     }};
   },
 });
@@ -53,6 +56,10 @@ export const thought = defineAction<TextValues>({
       studyEntryId: context.waited?.studyEntryId ?? active?.id ?? null, text: values.text,
       ...(context.waited&&{operationId:context.operationId}),
     });
-    return {actionNo, message: 'Kept for later', undo: async () => {await api.deleteThought(record.id, record.version);}};
+    notesChanged();
+    return {actionNo, message: 'Kept for later', undo: async () => {
+      await api.deleteThought(record.id, record.version);
+      notesChanged();
+    }};
   },
 });

@@ -8,6 +8,7 @@ export interface QuickCapture{
 /** A file chosen in the drawer, before it is uploaded. */
 export interface QuickCaptureDraftFile{id:string;file:Blob;name:string}
 export type CreateReceipt = Pick<QuickCapture,'id'|'version'|'createdAt'>;
+export type CaptureStatusReceipt=Pick<QuickCapture,'id'|'version'|'resolvedAt'>&{status:'open'|'dismissed'};
 export type CaptureUndo = 'removed'|'changed'|'cleanup';
 export type QuickCapturePageQuery=import('../notePaging').NotePageQuery;
 export type QuickCapturePage={items:QuickCapture[];total:number;nextCursor:string|null};
@@ -19,6 +20,10 @@ export interface QuickCaptureApi{
  listOpen(limit?:number):Promise<{items:QuickCapture[];total:number}>;
  /** Newest open notes by createdAt then id, both descending. The cursor belongs to one owner and search. */
  listOpenPage?(query?:QuickCapturePageQuery):Promise<QuickCapturePage>;
+ /** Keep the body and all file claims. Reopen uses exactly the version returned by dismissal. */
+ setDismissed?(id:string,expectedVersion:number,dismissed:boolean,operationId:string):Promise<CaptureStatusReceipt>;
+ /** On opening Notes, discard only dismissals older than thirty days. */
+ purgeDismissed?():Promise<number>;
  /** One capture in any state, or null once it is gone. */
  read?(id:string):Promise<QuickCapture|null>;
  /** Remove a capture and its files. Rejects if a file could not be removed yet; it stays pending for retryCleanup. */

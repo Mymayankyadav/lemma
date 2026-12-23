@@ -47,6 +47,13 @@ export function useLeft(input:LineInput,intake:ReturnType<typeof useIntake>,with
     return ()=>{live=false;};
   },[enabled,page,locked,owner,update]);
 
+  useEffect(()=>{
+    if(!enabled||!value.open||ready!==page)return;
+    let live=true;
+    void drafts.list(locked).then(items=>{if(live&&current())list(items);},()=>{});
+    return ()=>{live=false;};
+  },[enabled,value.open,ready,page,owner,locked]);
+
   const files=withFiles&&!!state.items.length&&draft.current();
   const record=():Draft=>({id,at:Date.now(),text:value.text,source:value.source,page,money,
     ...(files&&{files:state.items.map(item=>item.displayName),intakeId:draft.draftId})});

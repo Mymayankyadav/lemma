@@ -40,8 +40,8 @@ export function showReceipt(view:Preview,outcome:LineResult,session:string,openP
   const {done:results,undo}=outcome;
   const first=results[0];
   const parts=view.selected.parts.slice(0,results.length);
-  if (!first || parts.every(part=>actions[part.action].class==='runs')) return;
-  const money=parts.some(part=>actions[part.action].area==='money');
+  if (!first || parts.every(part=>actions[part.action].class==='runs'&&actions[part.action].undo==='none')) return;
+  const money=parts.some(part=>actions[part.action].area==='money'||part.action==='undoLast'&&part.values.change?.money);
   const active=()=>session===recentSession();
   if (!active() || money && moneyLocked()) return;
   const timed=results.filter(r=>r.undoUntil!==undefined).sort((a,b)=>a.undoUntil!-b.undoUntil!)[0];

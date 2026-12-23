@@ -4,4 +4,5 @@ import type {LinePages} from '../../../app/line/registry';
 export const pages: LinePages = {
   '/?view=understands':()=>import('./Understands'),
   '/?view=files':()=>import('./FilesNeedYou'),
+  '/more/notebook':()=>import('./NotesPage'),
 };

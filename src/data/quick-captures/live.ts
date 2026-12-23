@@ -2,7 +2,7 @@
 import {liveNotePage} from '../notePaging';
 import {authOwner} from '../authBoundary';
 import {QuickCaptureError,type QuickCapture,type QuickCaptureApi} from './contract';
-import {QUICK_CAPTURE_BUCKET,quickCaptureFromRow,validateDraft} from './model';
+import {QUICK_CAPTURE_BUCKET,quickCaptureFromRow,quickCaptureId,validateDraft,validateStatusChange} from './model';
 
 async function client(){return (await import('../live/client')).liveClient();}
 function owner():string{
@@ -11,6 +11,27 @@ function owner():string{
  return id;
 }
 const failed=(message:string)=>new QuickCaptureError('unavailable',message);
+
+async function statusSession(){
+ const user=owner();
+ const {getMoneyOwnerSession}=await import('../money/session');
+ const session=await getMoneyOwnerSession();
+ if(session.owner!==user||!session.sessionId)throw failed('The signed-in account changed.');
+ session.assertCurrent();
+ return session;
+}
+
+async function changeStatus(session:Awaited<ReturnType<typeof statusSession>>,id:string,expectedVersion:number,
+ change:'dismiss'|'reopen'|'purge',operationId:string){
+ session.assertCurrent();
+ const {data,error}=await session.client.rpc('quick_capture_status',{p:{
+  schemaVersion:1,resource:'quick_captures',operation:'status',operationId,target:{id},expectedVersion,patch:{change}
+ }});
+ session.assertCurrent();
+ if(change==='purge'&&error?.code==='P0002')return {status:'conflict'};
+ if(error||!data)throw failed('Could not change the note.');
+ return data;
+}
 
 export function createLiveQuickCaptureApi():QuickCaptureApi{
  return {
@@ -41,6 +62,42 @@ export function createLiveQuickCaptureApi():QuickCaptureApi{
    return {items:(data??[]).map(row=>quickCaptureFromRow(row as Record<string,unknown>)),total:count??(data?.length??0)};
   },
   listOpenPage(query){return liveNotePage('quick_captures',quickCaptureFromRow,query);},
+  async setDismissed(id,expectedVersion,dismissed,operationId){
+   validateStatusChange(id,expectedVersion,operationId,dismissed);
+   const session=await statusSession();
+   const reply=await changeStatus(session,id,expectedVersion,dismissed?'dismiss':'reopen',operationId);
+   const row=reply.record;
+   if(reply.status!=='ok'||row?.id!==id||row.version!==expectedVersion+1||row.status!==(dismissed?'dismissed':'open')||
+     (dismissed?typeof row.resolvedAt!=='string'||!Number.isFinite(Date.parse(row.resolvedAt)):row.resolvedAt!==null))
+    throw failed('The note has changed.');
+   return {id,version:row.version,status:row.status,resolvedAt:row.resolvedAt};
+  },
+  async purgeDismissed(){
+   const session=await statusSession(),db=session.client;
+   let removed=0;
+   // Oldest first. Only the server clock decides the cutoff. Stop at the first unexpired dismissal.
+   for(;;){
+    session.assertCurrent();
+    const {data,error}=await db.from('quick_captures').select('user_id,id,version')
+     .eq('user_id',session.owner).eq('status','dismissed').order('resolved_at',{ascending:true}).order('id',{ascending:true}).limit(50);
+    session.assertCurrent();
+    if(error||!data)throw failed('Could not check the removed notes.');
+    const before=removed;
+    for(const row of data){
+     if(row.user_id!==session.owner)throw failed('The signed-in account changed.');
+     const operationId=quickCaptureId();
+     validateStatusChange(row.id,row.version,operationId,false);
+     const reply=await changeStatus(session,row.id,row.version,'purge',operationId);
+     if(reply.status==='conflict')continue;
+     if(reply.status==='kept')return removed;
+     if(reply.status!=='ok'||reply.removed!==true)throw failed('Could not remove the expired note.');
+     removed++;
+     await removeFiles(db,session.owner,pendingKeys(reply.files,session.owner),session.assertCurrent);
+     session.assertCurrent();
+    }
+    if(data.length<50||before===removed)return removed;
+   }
+  },
   async read(id){
    const user=owner(),db=await client();
    const {data,error}=await db.from('quick_captures').select('*').eq('user_id',user).eq('id',id).maybeSingle();
@@ -84,9 +141,11 @@ export function pendingKeys(value:unknown,user:string):string[]{
 const FILE_ID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** Remove the files, then let the server forget the ones Storage no longer holds. Resolves to how many remain pending;
  *  rejects if Storage or the server reports an error, so the caller never reports a removal that did not happen. */
-async function removeFiles(db:Client,user:string,keys:string[]):Promise<number>{
+async function removeFiles(db:Client,user:string,keys:string[],assertCurrent?:()=>void):Promise<number>{
  if(!keys.length)return 0;
+ assertCurrent?.();
  const removal=await db.storage.from(QUICK_CAPTURE_BUCKET).remove(keys);
+ assertCurrent?.();
  if(removal.error)throw failed('Removed from the list, but its files could not be deleted yet. Lemma will try again.');
  if(authOwner()!==user)throw failed('The signed-in account changed.');
  const {data,error}=await db.rpc('quick_capture_files_removed',{p_file_ids:keys.map(key=>key.slice(user.length+1))});

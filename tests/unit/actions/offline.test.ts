@@ -94,3 +94,52 @@ it('never executes unapproved actions while draining and stops before writes on 
   expect(needsConnection(job('example.test').part)).toBe(true);
   expect(needsConnection(job('note new').part)).toBe(false);
 });
+
+for(const [text,kind,amountMinor] of [['arjun owes 400','receivable',40000],['i owe meera 150','payable',-15000]] as const)
+  it('stages a signed '+kind+' entry only in the protected Money queue',async()=>{
+    const money=await import('../../../src/features/money/pendingMoneyChanges');
+    const {canQueueMoneyCommand}=await import('../../../src/data/money/outbox');
+    const account={id:crypto.randomUUID(),kind,label:kind==='receivable'?'Owed to me':'I owe',version:3};
+    const part=read(text,{...input,known:{...input.known,accounts:[account]}}).parts[0];
+    expect(part.action).toBe('owes');
+    expect(needsConnection(part)).toBe(false);
+    const operationId=crypto.randomUUID(),deadline=Date.now()+5000;
+    const line=vi.spyOn(queue,'enqueueWaiting').mockResolvedValue();
+    const stage=vi.spyOn(money,'stageMoneyChange').mockImplementation(async value=>({
+      ...value,id:operationId,scope:'owner',deadline,status:'waiting',
+    }));
+    const cancel=vi.spyOn(money,'cancelPendingMoneyChange').mockResolvedValue(true);
+    const receipt=await run(part,{getLocation:()=>input.page,navigate:vi.fn(),zone:input.zone,online:false,
+      moneyLocked:false,private:true,operationId,queue:waitForLine(site(text))});
+    expect(stage).toHaveBeenCalledOnce();
+    const request=stage.mock.calls[0][0];
+    expect(request).toMatchObject({delivery:'outbox',kind:'capture'});
+    expect(request.commands).toHaveLength(1);
+    expect(request.commands[0]).toMatchObject({operationId,resource:'money_entries',operation:'create_manual',
+      patch:{amountMinor,accountId:account.id}});
+    expect(canQueueMoneyCommand(request.commands[0])).toBe(true);
+    expect(receipt.undoUntil).toBe(deadline);
+    await receipt.undo!();
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(operationId);
+    expect(line).not.toHaveBeenCalled();
+  });
+
+it('leaves first-account creation for a connection and never stages a reported balance',async()=>{
+  const money=await import('../../../src/features/money/pendingMoneyChanges');
+  const stage=vi.spyOn(money,'stageMoneyChange');
+  const enqueue=vi.spyOn(queue,'enqueueWaiting');
+  for(const text of ['arjun owes 400','cash has 800']) {
+    const {part}=job(text);
+    expect(needsConnection(part)).toBe(true);
+    await expect(run(part,{getLocation:()=>input.page,navigate:vi.fn(),zone:input.zone,online:false,
+      moneyLocked:false,confirmed:true,private:true,queue:waitForLine(site(text))})).rejects.toMatchObject({why:'offline'});
+  }
+  expect(stage).not.toHaveBeenCalled();
+  expect(enqueue).not.toHaveBeenCalled();
+});
+
+it('never charges an expense as a fallback for an incomplete debt or balance report',()=>{
+  for(const text of ['arjun owes 400 for tickets','i owe meera 150 cash','cash has 500 remaining','arjun se ₹400 lene']) {
+    expect(read(text,input).parts.map(part=>part.action)).not.toContain('spend');
+  }
+});

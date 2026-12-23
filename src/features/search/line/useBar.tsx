@@ -24,10 +24,13 @@ import {browserAvailable,looksLikeBrowserSearchSecret,openBrowser} from '../../.
 import {useReviewEstimate} from '../../review/v6/estimate';
 import {libraryBooks,type LibraryData} from '../../reader/library/model';
 import {actions,type Reading} from '../../../actions';
+import {asksForUndo,readLastChange} from '../../../actions/undoLast';
 import {examples} from '../../../actions/examples';
 import {useLeft} from './left';
+import {registerNotesReading} from './noteReadings';
 import {useWaitingPanel} from './WaitingPanel';
 import {moneyQuestion} from '../../../actions/questions';
+import {accountWords} from '../../../actions/money';
 import {useSay} from './Say';
 import {useIntake} from '../../attachments/AttachmentRow';
 import {addPicked,fileBarEnabled,nativePick,addLocal} from '../../../data/attachments/lineFiles';
@@ -44,7 +47,7 @@ import type {KnownNames,LineSource} from '../../../actions/types';
 import {resolveSearchIntent,startSearch,webSearchUrl} from '../engine';
 import {looksLikeMoneyQuery} from '../intent';
 import {browserSearchProviders} from '../browserProviders';
-import {rememberSearchRow,pinnedAnswers} from '../history';
+import {rememberBarLine,rememberSearchRow,pinnedAnswers} from '../history';
 import type {SearchOptions} from '../types';
 import {areaOf,carryOn,choices,mergeRows,results,type Area,type FoundModel,type IdleFacts,type Row} from './rows';
 import {Panel} from './Panel';
@@ -63,6 +66,9 @@ function useFacts(input:LineInput,scope:Area) {
   const {page,value} = input;
   const client = useQueryClient(), session = recentSession(), zone = ownerZone();
   const home = useHome().data;
+  const lookingBack=value.open&&input.frame.tone!=='private'&&asksForUndo(value.text);
+  const lastChangeQuery=useQuery({queryKey:['lastChange',session,authGeneration(),lookingBack],
+    queryFn:()=>readLastChange(),enabled:lookingBack,gcTime:0,retry:false,meta:{persist:false}});
   const due = home?.due ?? 0;
   const minutes = useReviewEstimate(due);
   const {entry} = useActiveFocus();
@@ -89,6 +95,7 @@ function useFacts(input:LineInput,scope:Area) {
       invest:isFlagOn('moneyInvest'),chat:isFlagOn('moneyChat')},
   }),[scope,session,home,enabled,locked,snapshot.data,snapshot.isFetching,loading,hidden,bills,supplies]);
   const known = useMemo<KnownNames>(() => ({
+    lastChange:lookingBack&&!lastChangeQuery.isFetching?lastChangeQuery.data:undefined,
     places,paths:home?.projects.filter(p => !p.deletion && !p.system && p.status!=='archived').map(p => ({
       id:p.id,slug:p.slug,title:p.title,subject:p.subject.name,subjectId:p.subject.id,
       steps:p.current ? [{title:p.current.title,code:p.current.code,now:true}] : [],
@@ -98,7 +105,7 @@ function useFacts(input:LineInput,scope:Area) {
     money:{enabled,locked,hidden,supplies},accounts:money?.accounts.filter(a => !a.archived),
     shops:money?.entries.map(e => e.merchantText).filter(Boolean),categories:money?.categories.map(c => ({id:c.id,label:c.label})),
     bills:money && (bills ?? money.obligations).filter(row => row.status==='scheduled'),supplies:supplies ? money?.supplies.filter(s => !s.archived):undefined,
-  }),[home,tasks,blocks,entry,zone,enabled,locked,hidden,supplies,money,bills]);
+  }),[home,tasks,blocks,entry,zone,enabled,locked,hidden,supplies,money,bills,lookingBack,lastChangeQuery.data,lastChangeQuery.isFetching]);
   const resume = home?.resume;
   const active = entry && focusClock(entry,Date.now());
   const context = useMemo<PreviewInput>(() => {
@@ -109,10 +116,10 @@ function useFacts(input:LineInput,scope:Area) {
       const same=resume?.projectSlug===p.slug && resume.checkpointCode===step.code;
       progress[p.slug+'/'+step.code]={at:step.step,total:step.stepsTotal,detail:same?resume.objective??undefined:undefined};
     }
-    return {page,known,clock:new Date(),zone,source:value.source,progress,
+    return {page,known,clock:new Date(),zone,source:value.source,progress,historyError:lookingBack&&lastChangeQuery.isError,
       timerSeconds:active?.seconds,clock24h:client.getQueryData<{clock24h?:boolean}>(['settings'])?.clock24h,
       blurred:money?.settings.blurAmounts,ledger:money&&!hidden?{mode:getMode(),entries:money.entries}:undefined};
-  },[page,known,zone,value.source,value.text,minute,home,resume,active?.seconds,client,money,hidden]);
+  },[page,known,zone,value.source,value.text,minute,home,resume,active?.seconds,client,money,hidden,lastChangeQuery.isError,lookingBack]);
   const facts:IdleFacts = {due,minutes:minutes ?? undefined,unfinished:0};
   if (entry && active) facts.timer = {id:'timer',icon:'clock',title:entry.intent||'Focus',
     detail:length(Math.ceil(active.seconds/60))+(active.mode==='remaining'?' left':'')};
@@ -178,6 +185,13 @@ function PageBar(input:LineInput) {
   const intake=useIntake(withFiles);
   const {draft,state}=intake;
   const shown=useRef('');
+  useLayoutEffect(()=>{
+    if(page.split('?')[0]!=='/more/notebook'||frame.tone==='private')return;
+    const session=recentSession();
+    return registerNotesReading(text=>{
+      if(session===recentSession())update({...blank,text,source:'pasted',open:true,touched:true});
+    },text=>value.open&&value.text===text&&value.source==='shared');
+  },[page,frame.tone,update,value.open,value.text,value.source]);
   useEffect(()=>{
     if (!withFiles||!draft.current()) return;
     const selection=state.items.map(item=>item.ref).join(',');
@@ -195,7 +209,7 @@ function PageBar(input:LineInput) {
     document.addEventListener('paste',paste);
     return ()=>document.removeEventListener('paste',paste);
   },[draft,withFiles,value.open]);
-  const money = value.scope==='money' || !!readAmount(value.text) || moneyQuestion(value.text) || looksLikeMoneyQuery(value.text) || /\b(?:cash|upi|paid|got)\b/i.test(value.text);
+  const money = value.scope==='money' || !!readAmount(value.text) || moneyQuestion(value.text) || looksLikeMoneyQuery(value.text) || /\b(?:cash|upi|paid|got|owes?)\b|\b(?:has|mein|ko|se)\s+(?:₹\s*|rs\.?\s*|inr\s*)?\d/i.test(value.text);
   const left=useLeft(input,intake,withFiles,locked,money);
   const {clear}=left;
   if (withFiles && draft.current()&&state.items.length>0 && value.open)
@@ -271,8 +285,8 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
   const intent = useMemo(() => resolveSearchIntent(query,options),[query,options]);
   const protectedTerms = useRef(new Set<string>());
   const key = query.trim().toLocaleLowerCase();
-  const ledger = reading.parts.some(part => actions[part.action].area==='money');
-  const privateMoney = intent.privateMoney || ledger || moneyQuestion(query) || !!readAmount(query) || protectedTerms.current.has(key);
+  const ledger = reading.parts.some(part => actions[part.action].area==='money'||part.action==='undoLast'&&part.values.change?.money);
+  const privateMoney = intent.privateMoney || ledger || accountWords(query) || moneyQuestion(query) || !!readAmount(query) || protectedTerms.current.has(key);
   useLayoutEffect(() => {
     if (ledger || intent.privateMoney && resolveSearchIntent(query,{...options,scope:'all'}).privateMoney) {
       protectedTerms.current.add(key);
@@ -280,11 +294,14 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
   },[ledger,intent.privateMoney,key,query,options]);
   const searchOptions = useMemo(() => privateMoney ? {...options,privateMoneyHint:true} : options,[options,privateMoney]);
   const sensitive = looksLikeBrowserSearchSecret(query);
-  const eligible = value.open && !sensitive && !value.text.startsWith('/') && (reading.kind==='find'||!!path && !privateMoney);
+  const inNotes=/^\s*find in notes:\s*([\s\S]*)$/i.exec(value.text)?.[1].trim();
+  const eligible = inNotes===undefined && value.open && !sensitive && !value.text.startsWith('/') && (reading.kind==='find'||!!path && !privateMoney);
   const found = useFind(eligible ? query : '',searchOptions,privateMoney ? undefined : path);
   const model:FoundModel = {query,scope:request.scope,hits:found.hits,failed:found.failed,loading:found.loading,
     privateMoney:!!privateMoney || sensitive || options.deferExternal,web:!privateMoney && ['all','web'].includes(request.scope),
     assistant:frame.connected==='claude'?'Claude':frame.connected==='chatgpt'?'ChatGPT':undefined};
+  const remember=(text:string,kind:'web'|'answer')=>rememberBarLine(text,kind,
+    {session,private:frame.tone==='private',money:!!model.privateMoney});
   const answer = !privateMoney && !sensitive ? reading.answer : undefined;
   const [selected,select] = useState<string>();
   const {rows,best} = choices(model,value.pulled);
@@ -323,9 +340,12 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
     try {
       const action = row.search?.action;
       if (!waiting.online&&(row.id==='web'||action?.type==='browser')) return;
-      if (row.id==='web' && model.web && !model.privateMoney) await openPage(webSearchUrl(query));
+      if (row.id==='web' && model.web && !model.privateMoney) {
+        await openPage(webSearchUrl(query));
+        void remember(query,'web');
+      }
       else if (action?.type==='navigate') {
-        if (row.search && !model.privateMoney) rememberSearchRow(row.search,session);
+        if (row.search && !model.privateMoney && frame.tone!=='private') rememberSearchRow(row.search,session);
         void navigate(action.to,{state:action.state});
       } else if (action?.type==='browser' && !model.privateMoney) await openPage(action.url);
       else if (action?.type==='copy') await navigator.clipboard.writeText(action.text);
@@ -340,7 +360,7 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
   };
   const action = lead && actions[lead.action];
   const direct = !eligible && !sensitive && !privateMoney && reading.parts.length===1 && !!lead && lead.action!=='sum' &&
-    action?.class==='runs' && !lead.asks.length && !lead.choices.length;
+    action?.class==='runs' && action.undo!=='tested' && !lead.asks.length && !lead.choices.length;
   const needsNet=!waiting.online&&(chosen?.id==='web'||chosen?.search?.action.type==='browser'||direct&&lead?.action==='searchWeb');
   const button = needsNet?'This needs a connection.':answer?'Copy':direct ? action!.button(lead!.values as never):reading.parts.length===2?'Do both':chosen?.button ?? 'Search';
   const submit = async () => {
@@ -353,6 +373,7 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
         const result = copyNumber(answer);
         await navigator.clipboard.writeText(result);
         if (alive.current) done({title:result+' copied'});
+        void remember(value.text,'answer');
       } else if (direct && lead) {
         await run(lead,{getLocation:()=>input.page,zone:context.zone,navigate,openAddress:openPage,current:()=>recentSession()===session});
       }
@@ -363,11 +384,11 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
   };
   const pageReading = usePageReading({reading,context,session,clear,
     visible:value.open && !sensitive && !privateMoney});
-  const localAnswer=useAnswer({input,session,lead,context,clear,alternative:pageReading.alternative,
+  const localAnswer=useAnswer({input:{...input,ask},session,lead,context,clear,alternative:pageReading.alternative,
     visible:value.open && !sensitive && !pageReading.bar && reading.parts.length===1 && !reading.rest.trim()});
-  const primary = !eligible && !!lead && !answer && !sensitive && (!privateMoney || ledger)
-    && (action?.class!=='runs' || lead.choices.length>0 || reading.parts.length>1);
-  const readingUI=useActionReading({input,session,reading,context,money:ledger,clear,openPage,
+  const primary = inNotes===undefined && !eligible && !!lead && !answer && !sensitive && (!privateMoney || ledger)
+    && (action?.class!=='runs' || action.undo==='tested' || lead.choices.length>0 || reading.parts.length>1);
+  const readingUI=useActionReading({input:{...input,ask},session,reading,context,money:ledger,clear,openPage,
     enabled:value.open && primary && !pageReading.bar,alternative:pageReading.alternative});
   const panel = waiting.panel ?? (idle ? <Idle facts={facts} pulled={value.pulled} suggestions={examples(context)} pick={pick} write={write}
       all={() => {clear(); void navigate('/?view=understands');}}/> :
@@ -389,6 +410,17 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
       update(v => ({...v,source:'said'}));
     },() => {}).finally(()=>{speech.current=false;});
   } : undefined;
+  if(inNotes!==undefined){
+    const allowed=!!inNotes&&!sensitive&&!privateMoney&&frame.tone!=='private';
+    const searchNotes=()=>{
+      if(!allowed||session!==recentSession())return;
+      clear();
+      void navigate('/more/notebook?q='+encodeURIComponent(inNotes));
+    };
+    return <BarSurface {...input} ask={()=>{}} say={say} label="Search notes" button="Find"
+      allowEnter={value.source==='typed'} disabled={!allowed} submit={searchNotes}
+      panel={<div className="ln-write-scroll"><ReadingRow title="Search notes" sub={inNotes}/></div>}/>;
+  }
   if (pageReading.bar) return <BarSurface {...input} {...pageReading.bar} say={say}/>;
   if (localAnswer?.dialog) return localAnswer.dialog;
   if (localAnswer?.bar) return <BarSurface {...input} {...localAnswer.bar} say={say}/>;

@@ -11,7 +11,7 @@ import {getMode} from '../../../data/mode';
 import {recentSession,recentStorageKey} from '../../../ui/v7/recentScope';
 import {Row} from '../../../ui/line';
 import {periodFor} from '../../progress-v6/model';
-import {pinAnswer,pinnedAnswers} from '../history';
+import {pinAnswer,pinnedAnswers,rememberBarLine} from '../history';
 import {Answer} from './Answer';
 import {freeAnswer,spendingAnswer,studyAnswer,type AnswerData} from './answers';
 import {availableRange} from './barPlanner';
@@ -99,6 +99,7 @@ export function useAnswer({input,session,lead,context,clear,visible,alternative}
       if (!live()) return;
       if (!data) throw Error('No complete answer');
       // A local amount is recalculated on render, never copied into state or history.
+      if(!money)void rememberBarLine(question.query,'answer',{session,private:input.frame.tone==='private',money});
       show({key,data:money?undefined:data});
     } catch {
       if (live()) done({title:'That didn’t go through',detail:'Nothing was changed. Your line is still here.',fault:true});

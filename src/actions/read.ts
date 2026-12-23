@@ -186,7 +186,7 @@ function candidate(action: Action, text: string, c: ReadContext): Part | null {
 }
 
 const areaOrder: readonly Action[] = ['searchWeb','searchLemma','note','thought','textSize','dayNight','undoLast','takeTodayOff','todayLimit','quietMinute','quietUntil','timerPause','timerResume',
-  'timerStop','quiz','teach','review','taskEvery','tasksLate','billPaid','buy','spend','income','timeStudied','timerStart','taskRemove','blockRemove','taskDone',
+  'timerStop','quiz','teach','review','taskEvery','tasksLate','owes','balance','billPaid','buy','spend','income','timeStudied','timerStart','taskRemove','blockRemove','taskDone',
   'taskMove','blockMove','deadlineAdd','taskAdd','blockAdd','open'];
 function one(raw: string, c: ReadContext, from: number): Part | null {
   const text = raw.trim();

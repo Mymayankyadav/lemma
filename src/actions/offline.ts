@@ -10,7 +10,8 @@ type Site={page:string;zone:string;at:number;line:string;studyEntryId?:string|nu
   current:()=>boolean;moneyLocked:()=>boolean;navigate:ActionContext['navigate']};
 const waits=(part:Part)=>['note','thought','taskAdd','taskDone','taskMove','timeStudied'].includes(part.action);
 export function needsConnection(part:Part) {
-  return actions[part.action].offline==='needs'||part.action==='billPaid'||part.action==='buy';
+  return actions[part.action].offline==='needs'||part.action==='billPaid'||part.action==='buy'||
+    (part.action==='owes'&&!part.values.account);
 }
 const offline=()=>new ActionStopped('offline','This needs a connection.');
 const changed=()=>new ActionStopped('changed','This line has changed.');
@@ -18,13 +19,15 @@ const conflict=(reason:string)=>({status:'conflict',reason} as const);
 
 /** Money owns its deadline, encrypted journal and sync policy. These rows
  * never enter the line queue, including while amounts are hidden. */
-async function waitForMoney(part:Part<'income'|'spend'>,operationId:string,site:Site):Promise<Done> {
+async function waitForMoney(part:Part<'income'|'spend'|'owes'>,operationId:string,site:Site):Promise<Done> {
   const {stageMoneyChange,cancelPendingMoneyChange}=await import('../features/money/pendingMoneyChanges');
   const current=()=>site.current()&&!site.moneyLocked();
   if(!current())throw changed();
-  const {what,amount,date,account,category}=part.values;
+  const {what,amount,date,account}=part.values;
+  const category=part.action==='owes'?undefined:part.values.category;
+  const incoming=part.action==='income'||(part.action==='owes'&&part.values.kind==='receivable');
   if(!date||!account||!amount||amount<1)throw offline();
-  const command=entryCommand({what:what??'',amount,date,account,category},operationId,part.action==='income');
+  const command=entryCommand({what:what??'',amount,date,account,category},operationId,incoming);
   const message='Entry saved on this device.';
   const staged=await stageMoneyChange({kind:'capture',delivery:'outbox',commands:[command],
     refs:['capture:'+command.target.id],message});
@@ -37,7 +40,7 @@ export function waitForLine(site:Site) {
   const owner=outboxOwner();
   return async (part:Part,operationId:string):Promise<Done>=>{
     if (!site.current()||!owner||owner!==outboxOwner()) throw changed();
-    if (part.action==='spend'||part.action==='income') return waitForMoney(part,operationId,site);
+    if (part.action==='spend'||part.action==='income'||part.action==='owes') return waitForMoney(part,operationId,site);
     if (!waits(part)||looksLikeBrowserSearchSecret(site.line)) throw offline();
     const text=site.line.slice(part.start,part.end).trim();
     if (!text) throw offline();
