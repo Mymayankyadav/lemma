@@ -20,6 +20,12 @@ async function word(page:Page,label:string) {
 }
 
 test('the same field edits a short amount between two marked names, logs once, and changes it back',async({page})=>{
+  // The demo conceals amounts by default. Make the visible-number case explicit.
+  await page.goto('/lemma/?demo=1&flags=v7Shell,v8Look,v12Look,lineLook,universalSearch,money#/money/settings');
+  const blur=page.getByRole('switch',{name:'Blur amounts on open',exact:true});
+  await expect(blur).toBeChecked();
+  await page.getByText('Blur amounts on open',{exact:true}).click();
+  await expect(blur).not.toBeChecked();
   const input=await begin(page);
   await input.fill('chai 40 cash');
   await expect(page.locator('.ln-bar-action')).toBeEnabled();
@@ -61,4 +67,13 @@ test('pasting never submits on Enter, and leaving a part out removes its marks',
   await expect(page.locator('.ln-bar-result')).toHaveCount(0);
   await expect(page.getByText('Give the rest to Claude')).toHaveCount(0);
   await expect(input).toHaveValue('chai 40 cash\n25 min');
+});
+
+test('a new demo conceals the receipt until the owner chooses to show amounts',async({page})=>{
+  const input=await begin(page);
+  await input.fill('tea 75 cash');
+  await page.getByRole('button',{name:'Log it',exact:true}).click();
+  const card=page.locator('.ln-bar-result');
+  await expect(card).toContainText('₹ ••••• for tea, cash');
+  await expect(card).not.toContainText('₹75');
 });
