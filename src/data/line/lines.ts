@@ -127,9 +127,11 @@ export function deviceLines(
 
 export const lines = deviceLines();
 export const draftStore = deviceLines(storage,owner,Date.now,'drafts:');
+export const barMemoryStore = deviceLines(storage,owner,Date.now,'bar-memory:');
 let previous = owner();
 if (typeof window !== 'undefined') subscribeDeviceSession(() => {
   const id = owner(), before = previous;
   previous = id;
+  if (before && before !== id) void barMemoryStore.clear(before).catch(() => {});
   if (before && before !== id) void Promise.all([lines.clear(before),draftStore.clear(before)]).catch(() => {});
 });
