@@ -54,20 +54,7 @@ import {useTodayDay} from '../v7/useTodayDay';
 import {makeTicks, startBlock, writeTick, type DayActions} from './actions';
 import {dayThings, daysApart, type DayFacts, type DayItem, type Thing} from './dayThings';
 
-async function readFinished(day: string, zone: string) {
-  const current = todayActionScope(), tasks: TaskRecord[] = [];
-  const completedSince = dayBounds(day, zone).start;
-  let cursor: string | null = null;
-  const seen = new Set<string>();
-  do {
-    const page = await getTaskApi().listTasks({status:['completed'], completedSince, limit:50, cursor});
-    if (!current() || (page.nextCursor && seen.has(page.nextCursor))) throw Error('Reopen Today.');
-    tasks.push(...page.items);
-    cursor = page.nextCursor;
-    if (cursor) seen.add(cursor);
-  } while (cursor);
-  return tasks;
-}
+import {readFinished} from './readFinished';
 
 export function taskThing(task: TaskRecord, zone: string): DayItem {
   return {key:'task:' + task.id, id:task.id, kind:'task', title:task.title, version:task.version,

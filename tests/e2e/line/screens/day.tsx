@@ -1,3 +1,7 @@
+import {Closed,Closing} from '../../../../src/features/home/line/Closed';
+import {CloseView} from '../../../../src/features/home/line/CloseView';
+import {closingRows} from '../../../../src/features/home/line/closeLines';
+import {looseEnds} from '../../../../src/features/ritual/v7/closeModel';
 import {MorningView} from '../../../../src/features/home/line/MorningView';
 import {morningDefault} from '../../../../src/features/home/line/morningLines';
 import {AimView} from '../../../../src/features/home/line/AimView';
@@ -185,9 +189,30 @@ function FirstExample(){
   return <FirstDay money facts={{...basic,items:[]}} actions={{go,keep:()=>{},retry:()=>{},tick:()=>{},start:()=>{}}}/>;
 }
 
+function EndExample(){
+  const go=useNavigate();
+  const [rows,set]=useState(()=>closingRows(looseEnds({date:today,zone,tasks:[],blocks:[],thoughts:[
+    'Look at the lemma’s assumption again','Buy milk',
+  ].map((text,i)=>({id:String(i),text,studyEntryId:i?null:'focus',status:'open' as const,version:1,
+    createdAt:at('14:00'),updatedAt:at('14:00'),destinationKind:null,destinationId:null,resolvedAt:null}))}),[],
+    [{id:'buy',title:'Milk',supplyId:null,status:'needed',quantity:'1',neededOn:'2026-12-25',version:1}],zone));
+  return <CloseView facts={{rows,date:today,zone,aim:'Why the finite subcover matters',
+    tomorrow:{title:'Analysis problems',minutes:50,startsAt:at('09:00','2026-12-24')}}} actions={{back:()=>go('/'),
+    choose:(row,choice)=>set(before=>before.map(value=>value.key===row.key?{...row,choice}:value)),
+    edit:()=>{},change:()=>{},finish:()=>go('/')}}/>;
+}
+function ClosedExample(){
+  const go=useNavigate();
+  return <Closed date={today} results={{total:13,minutes:95,reviews:37,proofs:1}}
+    tomorrow="Tomorrow opens with analysis problems at 9." leave={()=>go('/')} share={()=>{}}/>;
+}
+
 export const DayOne = fixture({cards:dayStates.cards});
 export const screens = {
   '1': DayOne,
+  '9': {view:EndExample,path:'/today/close',now:at('21:00')},
+  '4': {view:ClosedExample,path:'/today/close',now:at('21:00')},
+  'today-closing': {view:()=> <Closing total={13}/>,path:'/today/close',now:at('21:00')},
   '7': {view:BriefExample,path:'/?view=morning',now:at('07:30')},
   '8': {view:AimExample,path:'/?view=aim',now:at('07:30')},
   '12': {view:FirstExample,path:'/',now:morning},

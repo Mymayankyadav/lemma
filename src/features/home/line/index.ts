@@ -7,4 +7,5 @@ export const pages: LinePages = {
   '/?view=aim': () => import('./Aim'),
   '/?view=morning': () => import('./Morning'),
   '/?view=list': () => import('./DayList'),
+  '/today/close': () => import('./Close'),
 };
