@@ -16,6 +16,9 @@ export function lineLayout() {
   const answer = document.querySelector('.lemma-tutor .composer, [data-part="answer-box"]');
   const viewport = window.visualViewport;
   return {
+    web: places[3]?.getAttribute('aria-current')==='page',
+    sheet: !!document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]'),
+    tablet: innerWidth >= 900,
     hasBar:!!bar, open:!!bar?.dataset.open, bubble:!!bar?.dataset.bubble, bar:rect(bar),
     slot:rect(bar?.querySelector('[data-part="bar-slot"]')), answer:rect(answer),
     places:Object.fromEntries(names.map((name,index)=>[name,rect(places[index])])),
@@ -33,6 +36,7 @@ export function seatSpace(seat?: Seat) {
 
 export function useLineSeat() {
   const [seat,setSeat] = useState<Seat>();
+  const [tablet,setTablet] = useState(() => typeof innerWidth !== 'undefined' && innerWidth >= 900);
   useLayoutEffect(()=>{
     if (!isNative()) return;
     let gone = false, last = '', frame = 0;
@@ -42,6 +46,7 @@ export function useLineSeat() {
       frame=0;
       if (gone || !host) return;
       const data=lineLayout(), key=JSON.stringify(data);
+      setTablet(data.tablet);
       if (last===key) return;
       last=key;
       void host.lineFrame(data).catch(()=>{last='';});
@@ -56,7 +61,7 @@ export function useLineSeat() {
     }
     const changes = new MutationObserver(observe);
     changes.observe(document.body,{subtree:true,childList:true,attributes:true,
-      attributeFilter:['data-open','data-bubble','data-size','hidden']});
+      attributeFilter:['data-open','data-bubble','data-size','hidden','open','aria-current','aria-modal']});
     window.addEventListener('line:placed',schedule);
     window.addEventListener('resize',schedule);
     window.addEventListener('scroll',schedule,true);
@@ -86,7 +91,7 @@ export function useLineSeat() {
       void stop?.().catch(()=>undefined);
     };
   },[]);
-  return seat;
+  return tablet ? undefined : seat;
 }
 
 export function useSeatWidth(seat: Seat|undefined, visible: boolean) {

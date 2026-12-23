@@ -31,6 +31,9 @@ export type Stamp = {
 export type Delivery = { key: string; attempt: number }
 export type EventData =
   | { kind: 'tick' | 'pause' | 'resume' | 'stop' }
+  // Sent by the foreground phone after Start. The bridge must recheck the
+  // live group just before reading. No address or page name is replayed.
+  | { kind:'group_start'; alias:string; source_version:number; visible:boolean; pages:readonly {private:boolean}[] }
   | { kind: 'signal'; signal: PlanSignal; alias?: string; source_version?: number }
   | (Delivery & { kind: 'success'; values: Values; receipt?: string; approved?: boolean })
   | (Delivery & { kind: 'failure'; retryable: boolean })

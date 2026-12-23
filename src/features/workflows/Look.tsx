@@ -62,6 +62,7 @@ export function stepDetail(node: PlanNode, plan: PlanRevision): string {
   switch (node.kind) {
     case 'start': return plan.trigger.kind === 'manual' ? 'You start it' : 'Starts by ' + title(plan.trigger.kind)
     case 'end': return node.outputs.length ? 'Results · ' + names(node.outputs) : 'Finish'
+    case 'group': return 'Read up to five pages while I watch'
     case 'observe': return title(node.effect) + ' ' + title(node.alias) + (node.outputs.length ? ' · ' + names(node.outputs) : '')
     case 'branch': return 'If unknown, ' + title(node.predicate.on_unknown)
     case 'repeat': return node.rule.kind === 'fixed' ? node.rule.count + (node.rule.count === 1 ? ' time' : ' times') :

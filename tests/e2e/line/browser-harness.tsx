@@ -1,4 +1,8 @@
 import {setLemmaNativeForTests} from '../../../src/platform/bridge';
+import {useState} from 'react';
+import type {PlanGroup} from '../../../src/contracts';
+import {GroupStep} from '../../../src/features/workflows/GroupStep';
+import {platformPort} from '../../../src/platform/port';
 import {createRoot} from 'react-dom/client';
 import {MemoryRouter} from 'react-router';
 import LineFrame from '../../../src/app/line/Frame';
@@ -9,7 +13,7 @@ import {prefillRoutine,RoutineStarter} from '../../../src/features/workflows/Rou
 import '../../../src/styles/line-tokens.css';
 
 const view=new URLSearchParams(location.search).get('view');
-if (view==='seat') {
+if (view==='seat'||view==='group') {
   const layouts:unknown[]=[];
   Object.assign(window,{layouts,Capacitor:{isNativePlatform:()=>true,getPlatform:()=>'android'}});
   setLemmaNativeForTests({
@@ -19,6 +23,19 @@ if (view==='seat') {
       return {remove:async()=>{}};
     },
   } as never);
+}
+if (view==='group') platformPort.life.browserGroups=async()=>({ok:true,groups:[
+  {alias:'g_123',name:'Admissions',private:false,colour:'brick',count:4,
+    pages:['North Quay','East Hill','Lakeside','Old Town'].map(name=>({name,private:false as const}))},
+  {alias:'g_456',name:'Library',private:false,colour:'sea',count:1,pages:[{name:'Books',private:false}]},
+]});
+function GroupHarness() {
+  const [open,show]=useState(false);
+  const [node,set]=useState<PlanGroup>({node_id:'read',kind:'group',effect:'read',alias:'g_123',
+    what:'date',changed_only:true,until:'all',if_missing:'skip',afterwards:'close'});
+  return <><button onClick={()=>show(true)}>Admissions</button>
+    {open&&<GroupStep node={node} close={()=>show(false)} save={value=>{set(value);show(false);}}/>}
+    <output>{JSON.stringify(node)}</output></>;
 }
 const entries=new Map<string,unknown>();
 const calendar={
@@ -52,6 +69,7 @@ Two courses start in January.
 function Screen() {
   if (view==='report') return <Report question="Course dates" reader="ref" markdown={markdown}
     sources={sources} zone="UTC" calendar={()=>calendar as never}/>;
+  if (view==='group') return <GroupHarness/>;
   if (view==='windows') return <PopOutSurface title="Tutor">{({button})=><div>{button}
     <textarea aria-label="Write your answer"/></div>}</PopOutSurface>;
   if (view==='routine') return <RoutineStarter value={prefillRoutine('?new=1&name=Library&site=library.example.org&day=1')!}
