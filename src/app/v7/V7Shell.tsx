@@ -707,6 +707,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   {searching?.key===key&&searching.scope===navigationScope&&<SearchOverlay key={key} title={universalSearch?'Lemma bar':searching.moneyOnly?'Search Money':'Search'} full className={'v7-search-dialog'+(universalSearch?' lemma-bar-dialog':'')}
    onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule} onNavigate={navigate} getLocation={()=>searchLocation.current}
    bodyProps={{onPick:pickSearchItem,initial:searching.initial,moneyOnly:searching.moneyOnly,browserDestination}}/>}
+  {line&&<Suspense fallback={null}><LazyLineSync/></Suspense>}
   {!immersive&&line&&<Suspense fallback={null}><LineFrame openWeb={nativeBrowser?lastBrowserTab:undefined}
    capture={capture?<Capture key={mountedScope} v8 v12 line/>:undefined} session={entry?<SessionRow entry={entry}/>:undefined}/></Suspense>}
   {!immersive&&v12&&!line&&<V12Navigation destinations={destinations} due={home.data?.due??0}
