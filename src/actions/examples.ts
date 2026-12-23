@@ -66,3 +66,16 @@ export function supportedExamples(input:ReadInput):ExampleGroup[]{
     return lines.length?[{title:group.title,lines}]:[];
   });
 }
+
+/** A word row fills in the word only. Its example is never run by a tap. */
+export const slashExamples:Readonly<Record<string,string>>={
+  task:'/task buy graph paper Friday',
+  note:'/note a proof with fewer words',
+  timer:'/timer 25',
+  log:'/log chai 40 cash',
+  review:'/review 10',
+  read:'/read Topology',
+  settings:'/settings reminders',
+  research:'/research history of knot tables',
+};
+export const slashWords=Object.keys(slashExamples);

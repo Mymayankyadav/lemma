@@ -101,6 +101,8 @@ export function RowButton({row,onPick,active,detail=false}:{row:Row;onPick:(row:
   </button>;
 }
 
-export function Chips({values,write}:{values:readonly string[];write:(line:string) => void}) {
-  return <div className="ln-write-chips">{values.map(line => <button type="button" key={line} onClick={() => write(line)}>{line}</button>)}</div>;
+export function Chips({values,write,go}:{values:readonly string[];write:(line:string) => void;go?:()=>void}) {
+  return <div className="ln-write-chips">
+    {go&&<button type="button" className="ln-write-go" onClick={go}><b>/</b> Go to</button>}
+    {values.map(line => <button type="button" key={line} onClick={() => write(line)}>{line}</button>)}</div>;
 }
