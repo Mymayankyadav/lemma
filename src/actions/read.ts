@@ -1,3 +1,4 @@
+import {questionOf} from './questions';
 import {morningView} from './morning';
 import {searchAddress} from '../features/search/intent';
 import {actions, type Action, type Part, type Reading} from './index';
@@ -29,6 +30,7 @@ class Words {
   values: Partial<SlotValues> = {};
   marks: Mark[] = [];
   choices: Choice[] = [];
+  beforeTime=false;
   text: string;
   constructor(readonly original: string) {this.text = original;}
   erase(start: number, end: number) {
@@ -90,6 +92,7 @@ function timeSlots(w: Words, c: ReadContext, action: Action) {
       }
     }
   }
+  w.beforeTime=!!time && /^before\s/i.test(dateLess.slice(time.start,time.end));
   w.take('time',time);
   const timeLess = w.text;
   if (day) w.take('date',readDay(w.text,c,time?.value));
@@ -164,7 +167,7 @@ function candidate(action: Action, text: string, c: ReadContext): Part | null {
   const title = spec.area === 'notes' || spec.area === 'search' ? free :
     free.replace(/^(?:to|for|on)\s+/i,'').replace(/\s+/g,' ');
   if (!cue && action === 'blockAdd' && !title && !w.values.path) return null;
-  const found: Found = {values:w.values, text:title, cue:cue?.label ?? '', said};
+  const found: Found = {values:w.values, beforeTime:w.beforeTime, text:title, cue:cue?.label ?? '', said};
   const made = rule.make(found,c);
   if (!made) return null;
   const values = made.values;
@@ -263,6 +266,9 @@ function readLine(line:string,context:ReadContext,source:ReadInput['source']):Re
   const text = line.trim();
   if (!text) return {...result,kind:'unread'};
   if (!text.startsWith('/')) {
+    const question=questionOf(line,context);
+    const local=question && candidate(question.kind,line,context);
+    if (local) return {...result,kind:'answer',parts:[local],rest:''};
     const sum = candidate('sum',line,context);
     if (sum?.action==='sum' && sum.values.answer) {
       return {...result,kind:'answer',answer:sum.values.answer,parts:[sum],rest:''};

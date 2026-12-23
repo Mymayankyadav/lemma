@@ -5,13 +5,16 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReaderLibraryRoute from '../../../src/features/reader/library/Page';
+import {stageLibrary} from '../../../src/features/reader/library/lineImport';
 import { libraryBooks, type LibraryData, type LibrarySource } from '../../../src/features/reader/library/model';
 
 const mock = vi.hoisted(() => ({ load: vi.fn(), add: vi.fn(), prepare: vi.fn(), plans: vi.fn(),
-  remove: vi.fn(), undo: vi.fn(), mark: vi.fn(), v8: true }));
-vi.mock('../../../src/flags', () => ({ isFlagOn: (flag: string) => flag === 'reader' || flag === 'v8Look' && mock.v8 }));
+  remove: vi.fn(), undo: vi.fn(), mark: vi.fn(), v8: true, line: false }));
+vi.mock('../../../src/flags', () => ({ isFlagOn: (flag: string) => flag === 'reader' || flag === 'v8Look' && mock.v8 ||
+  (flag === 'lineLook' || flag === 'fileIntake') && mock.line }));
 vi.mock('../../../src/app/surfaceBeta', () => ({ useSurfaceBeta() {}, surfaceBetaEnabled: () => false, baseSurfaceMotionEnabled: () => false }));
-vi.mock('../../../src/data/authBoundary', () => ({ authGeneration: () => 0, authOwner: () => 'owner', onAccountChange: () => () => {} }));
+vi.mock('../../../src/data/authBoundary', () => ({ authGeneration: () => 0, authOwner: () => 'owner', authSignedOut: () => false, onAccountChange: () => () => {} }));
+vi.mock('../../../src/data/deviceSession', () => ({ readDeviceSession: () => ({ownerId:'owner',sessionId:'session'}), subscribeDeviceSession: () => () => {} }));
 vi.mock('../../../src/data/mode', () => ({ getMode: () => 'live' }));
 vi.mock('../../../src/data', () => ({ getApi: () => ({ getSourceTranscriptionStats: async () => [] }) }));
 vi.mock('../../../src/data/hooks', () => ({ useProjects: () => ({ data: [path] }) }));
@@ -61,6 +64,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
   mock.v8 = true;
+  mock.line = false;
   mock.load.mockResolvedValue(data);
   mock.prepare.mockResolvedValue({ sourceId: source.id });
   mock.plans.mockResolvedValue([]);
@@ -188,4 +192,43 @@ describe('v8 Reader Library', () => {
     expect(host.querySelector('dialog[open]')?.textContent).toContain('Add reading material');
     expect(mock.add).not.toHaveBeenCalled();
   });
+});
+
+
+it('opens a staged line file without importing until the owner uses Add and prepare', async () => {
+  mock.line=true;mock.v8=false;
+  const file=new File(['local text'],'line-notes.pdf',{type:'application/pdf'});
+  const staged=stageLibrary(file,'/p/'+path.slug);
+  mock.add.mockResolvedValue({sourceId:source.id});
+  await open();
+  await act(async()=>{await router.navigate(staged.to,{state:staged.state});});
+  expect(document.body.textContent).toContain('line-notes.pdf');
+  expect(mock.add).not.toHaveBeenCalled();
+  await act(async()=>button('Add and prepare').click());
+  expect(mock.add).toHaveBeenCalledTimes(1);
+  expect(mock.add.mock.calls[0][0]).toMatchObject({kind:'file',file,path});
+});
+
+it('requires a fresh pick after cancellation or expiry of a staged line file', async () => {
+  mock.line=true;
+  const staged=stageLibrary(new File(['local text'],'cancel-notes.pdf',{type:'application/pdf'}),'/');
+  await open();await act(async()=>{await router.navigate(staged.to,{state:staged.state});});
+  await act(async()=>button('Cancel').click());
+  await act(async()=>{await router.navigate('/read');});
+  await act(async()=>{await router.navigate(staged.to,{state:staged.state});});
+  expect(document.body.textContent).toContain('Pick this file again.');
+  expect(document.body.textContent).not.toContain('cancel-notes.pdf');
+  expect(mock.add).not.toHaveBeenCalled();
+});
+
+it('rechecks expiry when the staged file is explicitly added', async () => {
+  mock.line=true;
+  const staged=stageLibrary(new File(['local text'],'expired-notes.pdf',{type:'application/pdf'}),'/');
+  await open();await act(async()=>{await router.navigate(staged.to,{state:staged.state});});
+  const clock=vi.spyOn(Date,'now').mockReturnValue(Date.now()+120_001);
+  try{
+    await act(async()=>button('Add and prepare').click());
+    expect(document.body.textContent).toContain('Pick this file again.');
+    expect(mock.add).not.toHaveBeenCalled();
+  }finally{clock.mockRestore();}
 });

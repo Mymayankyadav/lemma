@@ -1,3 +1,4 @@
+import {questionOf} from '../../actions/questions';
 import { canonicalSearchItem, type SearchItem } from '../../app/v7/searchModel';
 import { recentSession, recentStorageKey } from '../../ui/v7/recentScope';
 import { readRoomRecent, ROOM_RECENT_KEY } from '../../ui/v7/room';
@@ -101,10 +102,37 @@ export function togglePinnedSearchRow(row: SearchRow, session = recentSession())
 
 export function clearSearchHistory(session = recentSession()): void {
   try {
-    for (const base of [HISTORY_KEY, LEGACY_RECENT_KEY, ROOM_RECENT_KEY]) {
+    for (const base of [HISTORY_KEY, LEGACY_RECENT_KEY, ROOM_RECENT_KEY, ANSWER_KEY]) {
       const key = recentStorageKey(base, session);
       if (key) localStorage.removeItem(key);
     }
     window.dispatchEvent(new Event(SEARCH_HISTORY_CHANGED));
   } catch { /* Storage can be unavailable on restricted devices. */ }
+}
+
+const ANSWER_KEY='lemma.line.answers';
+export type PinnedAnswer={kind:'answer';query:string};
+function pinnable(query:string) {
+  // The date is immaterial here: no answer, timestamp, week or result is stored.
+  const parsed=questionOf(query,{today:'2000-01-01',clock:'00:00'});
+  return !!parsed && parsed.kind!=='spent';
+}
+export function pinnedAnswers(session=recentSession()):PinnedAnswer[] {
+  const rows=readValue(recentStorageKey(ANSWER_KEY,session));
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((row):PinnedAnswer[]=>row?.kind==='answer' && typeof row.query==='string' && pinnable(row.query)
+    ? [{kind:'answer',query:row.query}] : []);
+}
+
+export function pinAnswer(query:string,keep:boolean,session=recentSession()) {
+  const key=recentStorageKey(ANSWER_KEY,session);
+  if (!key || !pinnable(query)) return false;
+  const before=pinnedAnswers(session),after=before.filter(item=>item.query!==query);
+  if (keep && before.length!==after.length) return false;
+  if (keep) after.unshift({kind:'answer',query});
+  try {
+    if (after.length) localStorage.setItem(key,JSON.stringify(after));else localStorage.removeItem(key);
+    window.dispatchEvent(new Event(SEARCH_HISTORY_CHANGED));
+    return true;
+  } catch { return false; }
 }

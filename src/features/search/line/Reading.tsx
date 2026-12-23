@@ -1,3 +1,4 @@
+import {Said} from './Say';
 import {useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {useNavigate} from 'react-router';
@@ -134,7 +135,7 @@ export function ReadingView({view,input,extras,fault,omit,change,choices,before}
   const pasted = selected.source==='pasted' && rows.length>=2;
   const many = rows.length>1;
   return <div className="ln-write-scroll ln-read-panel">
-    {choices || (pasted ? <div className="ln-reading-head">
+    {choices || (selected.source==='said' ? <Said/> : pasted ? <div className="ln-reading-head">
       <h2>{rows.length===3?'Three':rows.length===2?'Two':rows.length} steps from your text</h2>
       <p>Nothing runs before you say yes.</p>
     </div> : (before || extras.length>0) && <div className="ln-reading-options">

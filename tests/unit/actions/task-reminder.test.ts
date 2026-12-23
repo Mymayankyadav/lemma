@@ -93,3 +93,18 @@ it('refuses to erase a reminder edited since the line was logged',async()=>{
   await expect(receipt.undo!()).rejects.toThrow();
   expect(await alarms()).toMatchObject([{taskId:planned.taskId,at:Date.parse('2026-12-24T07:00:00Z')}]);
 });
+
+it.each([
+  ['before six','2026-12-23T12:30:00Z','2026-12-23T12:00:00Z'],
+  ['at six','2026-12-23T12:30:00Z','2026-12-23T12:30:00Z'],
+  ['before midnight tomorrow','2026-12-23T18:30:00Z','2026-12-23T18:00:00Z'],
+])('attaches the chosen reminder %s to the due task and reverses both',async(phrase,deadline,alarm)=>{
+  const before=await rows();
+  const part=read('remind me to call the library '+phrase,input).parts[0];
+  const receipt=await run(part,context);
+  const task=(await rows()).find(row=>row.title==='Call the library')!;
+  expect(task.due.kind==='instant'&&Date.parse(task.due.at)).toBe(Date.parse(deadline));
+  expect(Date.parse(task.remindAt!)).toBe(Date.parse(alarm));
+  await receipt.undo!();
+  expect(await rows()).toEqual(before);
+});

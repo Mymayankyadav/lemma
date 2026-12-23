@@ -8,7 +8,8 @@ import { documentLink } from './documentLink';
 import { defaultPath, uploadProblem, type PathChoice } from './model';
 
 export type ImportMode = 'file' | 'link' | 'photos';
-export type ImportEntry = { mode: ImportMode; link?: string };
+export type ImportEntry = { mode: ImportMode; link?: string; file?: File; pathSlug?: string | null;
+  lineKey?: string; current?: () => boolean; problem?: string };
 const formats = [{ value: 'file', label: 'File' }, { value: 'link', label: 'arXiv / URL' },
   { value: 'photos', label: 'Camera scan' }] as const;
 const documentFormats = '.pdf,.epub,.md,.markdown,.tex,.latex,.ltx,.zip,.tar.gz,.tex.gz,application/pdf,application/epub+zip,text/markdown';
@@ -31,8 +32,10 @@ export default function V8AddBook({ entry, paths, preferredPath, pathsLoading, p
   const [pathId, setPathId] = useState('');
   const [mode, setMode] = useState(entry.mode);
   const [link, setLink] = useState(entry.link ?? '');
-  const [files, setFiles] = useState<File[]>([]);
-  const [problem, setProblem] = useState('');
+  const initialProblem = entry.problem ?? (entry.file ?
+    entry.current && !entry.current() ? 'Pick this file again.' : uploadProblem(entry.file) ?? '' : '');
+  const [files, setFiles] = useState<File[]>(() => entry.file && !initialProblem ? [entry.file] : []);
+  const [problem, setProblem] = useState(initialProblem);
   const [dragging, setDragging] = useState(false);
   const path = paths.find(choice => choice.id === defaultPath(paths, pathId || preferredPath));
   const pathInput = useId(), linkInput = useId(), errorId = useId();
@@ -50,6 +53,9 @@ export default function V8AddBook({ entry, paths, preferredPath, pathsLoading, p
 
   function add() {
     if (!path || busy) return;
+    if (entry.file && files[0] === entry.file && entry.current && !entry.current()) {
+      setFiles([]); setProblem('Pick this file again.'); return;
+    }
     if (mode === 'link') {
       const request = documentLink(link);
       if (!request) {

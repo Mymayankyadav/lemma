@@ -12,10 +12,11 @@ interface Props {
   pull:(up:boolean) => void;
   children:ReactNode;
   field:ReactNode;
+  overlay?:ReactNode;
 }
 
 /** The editing group and its field move together. Only the results may scroll away. */
-export function Panel({label,pulled,close,pull,children,field}:Props) {
+export function Panel({label,pulled,close,pull,children,field,overlay}:Props) {
   const root = useRef<HTMLDivElement>(null);
   const origin = useRef<number|null>(null);
   const latest = useRef({close,pull,pulled});
@@ -58,7 +59,8 @@ export function Panel({label,pulled,close,pull,children,field}:Props) {
   },[]);
   return <div className="ln-writing" data-pulled={pulled || undefined} ref={root}>
     <div aria-hidden="true" className="ln-writing-shade" onMouseDown={event => event.preventDefault()} onClick={close}/>
-    <div role="group" aria-label={label} className="ln-writing-panel"
+    {overlay}
+    <div hidden={!!overlay} role="group" aria-label={label} className="ln-writing-panel"
       style={{
         animation:partMotion('bar.open','ln-writing-in'),
         '--ln-write-type':partMotion('bar.type','ln-writing-type'),

@@ -1,4 +1,7 @@
 import {memo,useCallback,useEffect,useId,useImperativeHandle,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode,type Ref,type RefObject} from 'react';
+import {useInRouterContext,useLocation} from 'react-router';
+import {lineOn} from '../../ui/line/flag';
+import {takeLinePhoto} from './linePhoto';
 import {createPortal} from 'react-dom';
 import {ArrowUp,Camera,ChevronDown,ChevronUp,Ellipsis,Hand,ImagePlus,Minus,Paperclip,PenLine,Plus,Redo2,ScanText,Trash2,Undo2,Maximize2,Minimize2,X} from 'lucide-react';
 import {Button,IconButton,Sheet} from '../../ui/v7/components';
@@ -118,6 +121,15 @@ export function needsTutorInkMigration(draft?:InkDraft):boolean {
 }
 
 export type TutorInkTrayHandle = {sendDrawing: (answer: string) => void};
+
+function LinePhoto({accept}:{accept:(file:File)=>void}) {
+  const {state,pathname}=useLocation();
+  useEffect(()=>{
+    const file=takeLinePhoto(state,pathname);
+    if(file)accept(file);
+  },[state,pathname,accept]);
+  return null;
+}
 
 export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,photoShortcut,photoTile,photoDisabled,onPickPhoto,onInsertImage,onCloseDrawing,onInsertEquation,leading,
   drawingActions,onSendDrawing,onCollapse,
@@ -474,7 +486,9 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
       <IconButton label={label} disabled={photoUnavailable} onPointerDown={event=>event.preventDefault()} onClick={onClick}>{icon}</IconButton>;
   }
   const openPhoto=()=>{onPickPhoto();camera.current?.click();};
+  const routed=useInRouterContext();
   return <>
+    {routed&&lineOn()&&!legacy&&!photoUnavailable&&<LinePhoto accept={file=>{onPickPhoto();void photo(file);}}/>}
     {pad&&<FullscreenPaper active={fullscreen} onExit={()=>{flushDot();setFullscreen(false);}} label="Scratch pad, full screen">{pad}</FullscreenPaper>}
     <Sheet open={Boolean(reading)&&shown} onClose={closeReading} title="Recognize equation">
       <div className="tutor-equation-recognition" aria-live="polite">

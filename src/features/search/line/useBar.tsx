@@ -27,6 +27,16 @@ import {libraryBooks,type LibraryData} from '../../reader/library/model';
 import {actions,type Reading} from '../../../actions';
 import {examples} from '../../../actions/examples';
 import {drafts,type Draft} from '../../../actions/drafts';
+import {moneyQuestion} from '../../../actions/questions';
+import {useSay} from './Say';
+import {useIntake} from '../../attachments/AttachmentRow';
+import {addPicked,fileBarEnabled,nativePick,addLocal} from '../../../data/attachments/lineFiles';
+import {webInputs,type Intake} from '../../../data/attachments/intake';
+import {useFileWork} from './fileWork';
+import {intendedUse} from './fileRows';
+import {Files} from './Files';
+import {Icon} from '../../../ui/line';
+import {useAnswer} from './useAnswer';
 import {useActionReading} from './actionReading';
 import {readAmount} from '../../../actions/words';
 import {mayEnter,run} from '../../../actions/run';
@@ -34,7 +44,7 @@ import type {KnownNames,LineSource} from '../../../actions/types';
 import {resolveSearchIntent,startSearch,webSearchUrl} from '../engine';
 import {looksLikeMoneyQuery} from '../intent';
 import {browserSearchProviders} from '../browserProviders';
-import {rememberSearchRow} from '../history';
+import {rememberSearchRow,pinnedAnswers} from '../history';
 import type {SearchOptions} from '../types';
 import {areaOf,carryOn,choices,mergeRows,results,type Area,type FoundModel,type IdleFacts,type Row} from './rows';
 import {Panel} from './Panel';
@@ -156,10 +166,30 @@ async function openPage(url:string) {
 export function LineBar(input:LineInput) {
   const {frame,page,value,update} = input;
   const locked = useMoneyLocked();
+  const withFiles=fileBarEnabled()&&frame.tone!=='private'&&page!=='/?view=files';
+  const {draft,state}=useIntake(withFiles);
+  const shown=useRef('');
+  useEffect(()=>{
+    if (!withFiles||!draft.current()) return;
+    const selection=state.items.map(item=>item.ref).join(',');
+    if (selection && (selection!==shown.current||state.incoming)) update(v=>({...v,open:true,pulled:true}));
+    shown.current=selection;
+  },[state,withFiles,draft,update]);
+  useEffect(()=>{
+    if (!withFiles||!value.open) return;
+    const paste=(event:ClipboardEvent)=>{
+      if (event.defaultPrevented||!event.clipboardData?.files.length||!(event.target instanceof Element)||
+          !event.target.closest('.ln-writing .ln-bar textarea')) return;
+      event.preventDefault();
+      draft.add(webInputs([...event.clipboardData.files],'paste'));
+    };
+    document.addEventListener('paste',paste);
+    return ()=>document.removeEventListener('paste',paste);
+  },[draft,withFiles,value.open]);
   const [left,setLeft] = useState<Draft[]>([]);
   const [draftId,setDraftId] = useState(() => crypto.randomUUID() as string);
   const [ready,setReady] = useState('');
-  const money = value.scope==='money' || !!readAmount(value.text) || looksLikeMoneyQuery(value.text) || /\b(?:cash|upi|paid|got)\b/i.test(value.text);
+  const money = value.scope==='money' || !!readAmount(value.text) || moneyQuestion(value.text) || looksLikeMoneyQuery(value.text) || /\b(?:cash|upi|paid|got)\b/i.test(value.text);
   const wasLocked = useRef(locked);
   useLayoutEffect(() => {
     if (locked && !wasLocked.current && money) update(blank);
@@ -189,8 +219,61 @@ export function LineBar(input:LineInput) {
     setDraftId(crypto.randomUUID());
     update(blank);
   };
+  if (withFiles && draft.current()&&state.items.length>0 && value.open)
+    return <FileWriting {...input} draft={draft} clear={clear}/>;
   if (!value.open && !value.text) return <Bar {...frame} onOpen={() => update(v => ({...v,open:true}))}/>;
   return <Writing {...input} clear={clear} left={left.filter(row => row.id!==draftId && !row.money)}/>;
+}
+
+function FileWriting(input:LineInput&{draft:Intake;clear:()=>void}) {
+  const {draft,clear,value,frame,page}=input;
+  const work=useFileWork({draft,clear,origin:page});
+  const picker=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null);
+  const pick=()=>{
+    if (!nativePick()) {picker.current?.click();return;}
+    const owner=recentSession();
+    void addPicked(owner,undefined,draft).catch(()=>{
+      if (owner===recentSession()) done({title:'Pick again',fault:true});
+    });
+  };
+  const choice=intendedUse(value.text,work.allChoices);
+  const add=(element:HTMLInputElement)=>{
+    const files=[...element.files??[]];element.value='';
+    if (files.length) addLocal(draft,files);
+  };
+  const end=<><input hidden type="file" multiple ref={picker} onChange={event=>add(event.currentTarget)}/>
+    <input hidden type="file" accept="image/*" capture="environment" ref={camera} onChange={event=>add(event.currentTarget)}/>
+    <button type="button" className="ln-bar-clip" data-part="bar-clip" disabled={work.busy} onClick={pick} aria-label="Add another">
+      <Icon name="plus" size={24}/></button></>;
+  const {items,incoming}=draft.get();
+  const show=<>
+    {incoming&&<div className="ln-write-scroll"><button type="button" onClick={()=>draft.acceptIncoming(false)}>Add to these files</button>
+      <button type="button" onClick={()=>draft.acceptIncoming(true)}>Replace these files</button></div>}
+    {work.paths?<div className="ln-write-scroll"><h2>Choose a subject</h2>{work.paths.map(path=>
+      <button type="button" className="ln-write-row" key={path.slug} onClick={path.pick}>{path.title}</button>)}</div>:
+      <Files draft={draft} choices={work.select?[]:work.choices} items={work.items} busy={work.busy} select={work.select}
+        message={work.message} reasons={work.rows.length?()=>work.openProblems():undefined}
+        remove={ref=>{
+          draft.remove(ref);
+          if (!draft.get().items.length) {
+            if (value.text) input.update(v=>({...v,pulled:false}));
+            else clear();
+          }
+        }}
+        use={id=>id==='camera'?camera.current?.click():void work.choose(id,value.text)}/>}
+  </>;
+  const voice=useNativeVoice();
+  const owner=recentSession();
+  const say:BarProps['onSay']=voice.available?insert=>{
+    void voice.listen().then(words=>{
+      if (!words||owner!==recentSession()||!draft.current()) return;
+      insert(words);
+      input.update(v=>({...v,source:'said'}));
+    },()=>{});
+  }:undefined;
+  return <BarSurface {...input} ask={()=>input.update(v=>({...v,pulled:false}))} frame={{...frame,end,placeholder:items.length===1?'Say what to do with it':'Say what to do with them'}}
+    label="Files" panel={show} say={say} button={choice==='capture'?'Keep it':'Open'} disabled={work.busy||!!work.select||!!work.paths||incoming}
+    submit={()=>choice==='camera'?camera.current?.click():void work.choose(choice,value.text)}/>;
 }
 
 function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
@@ -210,7 +293,7 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
   const protectedTerms = useRef(new Set<string>());
   const key = query.trim().toLocaleLowerCase();
   const ledger = reading.parts.some(part => actions[part.action].area==='money');
-  const privateMoney = intent.privateMoney || ledger || !!readAmount(query) || protectedTerms.current.has(key);
+  const privateMoney = intent.privateMoney || ledger || moneyQuestion(query) || !!readAmount(query) || protectedTerms.current.has(key);
   useLayoutEffect(() => {
     if (ledger || intent.privateMoney && resolveSearchIntent(query,{...options,scope:'all'}).privateMoney) {
       protectedTerms.current.add(key);
@@ -234,6 +317,7 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
   useEffect(() => { alive.current=true; return () => {alive.current=false;}; },[]);
   useEffect(() => {select(undefined);},[value.text,area]);
   facts.unfinished = left.length;
+  if (value.pulled && !value.text.trim()) facts.pins=pinnedAnswers(session).map(row=>row.query);
   const idle = !value.text.trim();
   const label = idle ? carryOn(facts,value.pulled).length ? 'Carry on' : 'Lines that work here' :
     answer ? answer.title : rows[0]?.title ?? best?.title ?? 'Search';
@@ -243,6 +327,7 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
   };
   const pick = async (row:Row) => {
     if (pending.current || session!==recentSession()) return;
+    if (row.id.startsWith('answer:')) {write(row.title);return;}
     if (row.id==='provider') { found.retry(); return; }
     if (row.id==='left') { if (left.length) write(left[0].text);return; }
     if (row.id==='ask') { if (!model.privateMoney) ask(query);return; }
@@ -291,6 +376,8 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
   };
   const pageReading = usePageReading({reading,context,session,clear,
     visible:value.open && !sensitive && !privateMoney});
+  const localAnswer=useAnswer({input,session,lead,context,clear,alternative:pageReading.alternative,
+    visible:value.open && !sensitive && !pageReading.bar && reading.parts.length===1 && !reading.rest.trim()});
   const primary = !eligible && !!lead && !answer && !sensitive && (!privateMoney || ledger)
     && (action?.class!=='runs' || lead.choices.length>0 || reading.parts.length>1);
   const readingUI=useActionReading({input,session,reading,context,money:ledger,clear,openPage,
@@ -299,14 +386,25 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
       all={() => {clear(); void navigate('/?view=understands');}}/> :
     answer ? <Sum query={value.text} answer={answer} write={write}/> :
       <Found model={model} pulled={value.pulled} pick={pick} selected={selected} filter={updateArea}/>;
-  const say:BarProps['onSay'] = voice.available ? insert => {
+  const speech=useRef(false);
+  const currentLine=useRef('');
+  useLayoutEffect(()=>{
+    currentLine.current=JSON.stringify([input.page,value.text]);
+    return ()=>{currentLine.current='';};
+  },[input.page,value.text]);
+  const say:BarProps['onSay'] = voice.available && frame.tone!=='private' ? insert => {
+    if (speech.current) return;
+    const line=currentLine.current;
+    speech.current=true;
     void voice.listen().then(words => {
-      if (!words || !alive.current || session!==recentSession()) return;
+      if (!words?.trim() || !alive.current || line!==currentLine.current || session!==recentSession()) return;
       insert(words);
       update(v => ({...v,source:'said'}));
-    },() => {});
+    },() => {}).finally(()=>{speech.current=false;});
   } : undefined;
   if (pageReading.bar) return <BarSurface {...input} {...pageReading.bar} say={say}/>;
+  if (localAnswer?.dialog) return localAnswer.dialog;
+  if (localAnswer?.bar) return <BarSurface {...input} {...localAnswer.bar} say={say}/>;
   if (readingUI?.dialog) return readingUI.dialog;
   if (readingUI?.bar) return <BarSurface {...input} {...readingUI.bar} say={say}/>;
   const alternative = pageReading.alternative;
@@ -350,8 +448,9 @@ function nearestWord(event:MouseEvent<HTMLDivElement>) {
   }
   if (nearest!==event.target) { event.stopPropagation(); nearest.click(); }
 }
-export function BarSurface({value,frame,update,ask,label,panel,button,disabled,allowEnter,submit,move,say,selection}:BarSurfaceProps) {
+export function BarSurface({page,value,frame,update,ask,label,panel,button,disabled,allowEnter,submit,move,say,selection}:BarSurfaceProps) {
   const field = useRef<HTMLTextAreaElement>(null);
+  const voice=useSay(field,page,value.text,say);
   const next = useRef<LineSource>('typed');
   const pull = useCallback((pulled:boolean) => update(v => ({...v,pulled})),[update]);
   const close = useCallback(() => update(v => ({...v,pulled:false,open:false})),[update]);
@@ -405,7 +504,7 @@ export function BarSurface({value,frame,update,ask,label,panel,button,disabled,a
     }}>
     <Bar {...frame} inputRef={field} text={value.text} keepOpen={value.open && !value.pulled}
       panelHint placeholder={value.text && (!value.open || value.pulled) ? value.text : frame.placeholder}
-      card={value.open ? undefined : frame.card} onSay={say}
+      card={value.open ? undefined : frame.card} onSay={voice.say}
       onMark={() => ask(value.text)} onHold={frame.onHold && (() => ask(value.text))}
       onText={text => {
         const source = next.current;
@@ -414,5 +513,5 @@ export function BarSurface({value,frame,update,ask,label,panel,button,disabled,a
       }} action={{label:button,state:disabled?'off':'ready'}} onSubmit={submit}/>
   </div>;
   if (!value.open) return bar;
-  return <Panel label={label} pulled={value.pulled} close={close} pull={pull} field={bar}>{panel}</Panel>;
+  return <Panel label={label} pulled={value.pulled} close={voice.overlay?voice.close:close} pull={pull} field={bar} overlay={voice.overlay}>{panel}</Panel>;
 }

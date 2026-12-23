@@ -103,10 +103,10 @@ function ReadSample({id}:{id:string}) {
   useLineFrame({bar:false,places:false});
   const timer=id==='19'||id.startsWith('today-');
   const paste=id==='bar-paste';
-  const text=timer?'25 min on diagonal':id==='20'?'chai 40 cash, 25 min on diagonal':
+  const text=id==='said'?'chai forty cash, and remind me to call the library before six':timer?'25 min on diagonal':id==='20'?'chai 40 cash, 25 min on diagonal':
     id==='27'?'move it to 9':paste?'seminar to 9\nbuy graph paper friday\n25 min on compactness':
     id==='bar-bad'?'seminar moved to 8':'chai 40 cash';
-  const [value,update]=useState<BarText>({...blank,text,open:true,source:paste?'pasted':'typed'});
+  const [value,update]=useState<BarText>({...blank,text,open:true,source:id==='said'?'said':paste?'pasted':'typed'});
   const seminar={id:'a',title:paste?'Topology seminar':'The seminar',startsAt:'2026-12-23T14:30:00Z',endsAt:'2026-12-23T15:30:00Z',version:1};
   const problems={id:'b',title:'Analysis problems',startsAt:'2026-12-24T04:20:00Z',endsAt:'2026-12-24T05:20:00Z',version:1};
   const context:PreviewInput={page:'/',clock:'2026-12-23T04:11:00Z',zone:'Asia/Kolkata',source:value.source,
@@ -141,6 +141,66 @@ function readingFrame(id:string):ComponentType {
   };
 }
 
-for (const id of ['18','19','20','27','30','bar-paste','bar-bad','bar-big','today-page-open','today-paused-open']) {
+for (const id of ['18','19','20','said','27','30','bar-paste','bar-bad','bar-big','today-page-open','today-paused-open']) {
   screens[id]=readingFrame(id);
 }
+
+import {Answer} from '../../../../src/features/search/line/Answer';
+import type {AnswerData} from '../../../../src/features/search/line/answers';
+const week:AnswerData={kind:'studyTime',title:'3 h 25 min this week',today:'2026-12-23',
+  description:'Counted are your timers and the time you wrote down, from Thursday to today.',
+  series:[{label:'Topology',total:135,colour:'chart-sea'},{label:'Analysis',total:70,colour:'chart-neel'}],
+  days:[[0,20],[45,0],[0,0],[40,5],[0,45],[35,0],[15,0]].map((parts,i)=>({
+    date:'2026-12-'+(17+i),parts,total:parts[0]+parts[1],
+  }))};
+function answerFrame(initial:boolean):ComponentType {
+  return function ExampleAnswer() {
+    useLineFrame({bar:false,places:false});
+    const [table,show]=useState(initial);
+    return <><div data-behind=""><DayOne/></div><div className="ln-frame" data-page="today">
+      <div className="ln-frame-foot">
+        <Answer query="how much did I study this week" data={week} initialDay="2026-12-20" table={table}
+          switchView={()=>show(!table)} keep={noop} edit={noop} clear={noop} ask={noop} openDay={noop} start={noop}/>
+      </div></div></>;
+  };
+}
+screens['22']=answerFrame(false);
+screens['23']=answerFrame(true);
+
+import {Say} from '../../../../src/features/search/line/Say';
+screens['26']=function Speech() {
+  useLineFrame({bar:false,places:false});
+  return <><div data-behind=""><DayOne/></div>
+    <div className="ln-frame" data-page="today"><div className="ln-frame-foot"><div className="ln-writing">
+      <div className="ln-writing-shade" aria-hidden="true"/>
+      <Say example="chai forty cash, and remind me to call the library before six" close={noop} type={noop} speak={noop}/>
+    </div></div></div></>;
+};
+
+import {Files} from '../../../../src/features/search/line/Files';
+import {FileReasons} from '../../../../src/features/search/line/FilesNeedYou';
+import {fileChoices,type FileItem} from '../../../../src/features/search/line/fileRows';
+const materials:FileItem[]=[
+  {ref:'lecture',displayName:'lecture 4.pdf',source:'picker',declaredType:'application/pdf',size:100000,detail:'18 pages, looks like topology'},
+  {ref:'bank',displayName:'statement-dec.pdf',source:'picker',declaredType:'application/pdf',size:100000,detail:'Savings, 1 to 18 December'},
+];
+screens['24']=function FileExample(){
+  useLineFrame({bar:false,places:false});
+  const [value,update]=useState({...blank,open:true,pulled:true});
+  const choices=fileChoices(materials,{money:true,investment:true,reader:true,workflows:true,camera:true,tutor:true})
+    .map(row=>row.id==='bankImport'?{...row,title:'December’s bank statement',detail:'14 lines to check'}:
+      row.id==='newPath'?{...row,detail:'Covering spaces'}:row.id==='workflowInput'?{...row,detail:'Weekly problem sheet'}:row);
+  return <><div data-behind=""><DayOne/></div><div className="ln-frame" data-page="today">
+    <div className="ln-frame-foot"><BarSurface page="/" label="Files" value={value} update={update} ask={noop}
+      frame={{onMark:noop,placeholder:'Say what to do with them',end:<button type="button" className="ln-bar-clip" aria-label="Add another"><Icon name="plus" size={24}/></button>}}
+      panel={<Files items={materials} choices={choices} use={noop} remove={noop} reasons={noop}/>} submit={noop} button="Keep it"/>
+    </div></div></>;
+};
+screens['25']=function FileProblems(){
+  return <FileReasons rows={[
+    {ref:'1',name:'topology-book.pdf',detail:'64 MB',kind:'pages'},
+    {ref:'2',name:'lecture 5.pdf',detail:'Stopped at 40 of 62 pages',kind:'stopped',nextPage:41},
+    {ref:'3',name:'notes.pdf',detail:'From another app',kind:'expired'},
+    {ref:'4',name:'board.jpg',detail:'A photo',kind:'picture'},
+  ]} good={2} act={noop} close={noop} leave={noop} go={noop}/>;
+};

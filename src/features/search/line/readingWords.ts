@@ -1,4 +1,5 @@
 import {actions,type Part,type Reading} from '../../../actions';
+import {reminderTime} from '../../../actions/tasks';
 import {read} from '../../../actions/read';
 import {pathPlace} from '../../../actions/open';
 import {briefLengthTitle} from '../../../actions/morning';
@@ -179,7 +180,8 @@ export function describePart(part:Part,input:PreviewInput,compact=false):PartWor
       const at=localTime(input,date,time);
       const name=title ?? '';
       return {tone:'mint',title:at?.text || (date ? shortDay(input,date) : name),
-        detail:joined(date && name,time && labelDay(input,date),minutes && length(minutes)),
+        detail:joined(date && name,at&&part.values.remind&&part.values.beforeTime?
+          'reminder at '+when(input,reminderTime(at.instant,part.values)):time && labelDay(input,date),minutes && length(minutes)),
         button:'Add it',disabled:!!time && !at};
     }
     case 'taskDone':
@@ -228,6 +230,9 @@ export function describePart(part:Part,input:PreviewInput,compact=false):PartWor
         detail:path?.step ? path.title : undefined,button:part.action==='review'?'Start':'Open'};
     }
     case 'openAddress': return {tone:'neel',title:part.values.host ?? '',button:'Go'};
+    case 'studyTime':
+    case 'spent':
+    case 'freeTime': return {tone:'tint',title:part.values.question?.query??'',button:'Show'};
     case 'sum': return {tone:'tint',title:part.values.answer?.title ?? '',detail:part.values.answer?.subtitle,button:'Copy'};
     case 'searchWeb':
     case 'searchLemma': return {tone:'tint',title:part.values.query ?? '',button:'Search'};
