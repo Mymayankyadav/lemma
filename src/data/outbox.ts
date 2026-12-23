@@ -71,6 +71,10 @@ const store:Store={
   },
 };
 
+/** Other on-device queues share this session binding and storage without sharing command records. */
+export const outboxStorage=store;
+export const outboxBinding=binding;
+
 function validCommand(cmd:WaitingCommand){
   if(!cmd.owner||!operation.test(cmd.operationId))return false;
   if(cmd.kind==='line'){

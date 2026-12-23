@@ -7,6 +7,10 @@ import type {StudyEntryRecord, StudyApi} from '../data/study/contract';
 import {timedPhase} from '../data/study/phase';
 import type {LemmaNativePlugin, NativeTimerState, PendingTimerAction} from './bridge';
 
+export {LINE_TIMER_CHANGED,deviceLineTimers,startOfflineTimer,readLineTimer,changeLineTimer,discardLineTimer,
+  listLineTimers,keepLineTimers,replayLineTimers,watchLineTimerOwner} from './lineTimer';
+export type {LineTimerOverlap,OfflineStudyStart,LineTimerAction,WaitingLineTimer} from './lineTimer';
+
 function phaseMs(entry: StudyEntryRecord): number {
   const config = entry.config ?? {}, pick = (value: unknown, fallback: number) => Math.max(1, Number(value) || fallback);
   const minutes = entry.phase === 'long_break' ? pick(config.long_break_minutes, 15)
