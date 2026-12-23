@@ -519,12 +519,15 @@ export function createLiveStudyApi(): StudyApi {
       }});
       const result=receipt(await readBlock(response.changed[0].id),response);pendingCreates.delete(signature);return result;
     },
-    async updateCalendarBlock(key, expectedVersion, patch: CalendarBlockPatch) {
+    async updateCalendarBlock(key, expectedVersion, patch: CalendarBlockPatch, options) {
+      const operationId=options?.operationId;
+      if(operationId!==undefined&&!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(operationId))
+        fail('invalid','Invalid operation identifier');
       if (patch.taskId!==undefined && patch.taskId!==null &&
          (typeof patch.taskId!=='string'||!patch.taskId.trim()))
         fail('invalid','Invalid task association');
       const response = await command('calendar_blocks','update',{
-        target:{id:key}, expectedVersion, patch:blockPatch(patch),
+        target:{id:key}, expectedVersion, patch:blockPatch(patch), ...(operationId?{operationId}:{}),
       });
       return receipt(await readBlock(key), response);
     },

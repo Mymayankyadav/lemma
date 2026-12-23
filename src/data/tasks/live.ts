@@ -239,11 +239,11 @@ export function createLiveTaskApi():TaskApi {
       const patch=patchColumns({...input,due:input.due??{kind:'none'}});
       return write('create',{patch},async changed=>(await readTask(changed.id))??fail('not_found','Created task not found'),input.operationId);
     },
-    async updateTask(key:string,expectedVersion:number,patch:TaskPatch) {
+    async updateTask(key:string,expectedVersion:number,patch:TaskPatch,options) {
       version(expectedVersion);
       const columns=patchColumns(patch);
       return write('update',{target:{id:key},expectedVersion,patch:columns},
-        async changed=>(await readTask(changed.id))??fail('not_found','Updated task not found'));
+        async changed=>(await readTask(changed.id))??fail('not_found','Updated task not found'),options?.operationId);
     },
     async updateTaskExtra(id, expectedVersion, patch) {
       version(expectedVersion);

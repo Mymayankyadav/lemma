@@ -145,7 +145,7 @@ export interface StudyApi {
  /** Blocks overlapping the range, by startsAt. */
  listCalendarBlocks(range: StudyRange): Promise<CalendarBlockRecord[]>;
  createCalendarBlock(input: NewCalendarBlock): Promise<StudyReceipt<CalendarBlockRecord>>;
- updateCalendarBlock(id: string, expectedVersion: number, patch: CalendarBlockPatch): Promise<StudyReceipt<CalendarBlockRecord>>;
+ updateCalendarBlock(id: string, expectedVersion: number, patch: CalendarBlockPatch, options?: {operationId?:string}): Promise<StudyReceipt<CalendarBlockRecord>>;
  undoCalendarBlockDeletion(id:string,actionNo:number|null):Promise<void>;
  deleteCalendarBlock(id: string, expectedVersion: number): Promise<StudyReceipt<{ id: string }>>;
 }
