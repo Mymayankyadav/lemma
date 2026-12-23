@@ -113,9 +113,10 @@ export const timeStudied = parsedAction<Focus>({
     const study = (await import('../data/study')).getStudyApi();
     const limit = instantInZone(v.date+'T23:59',c.zone);
     if (!limit) throw Error('This time does not exist.');
-    const end = Math.min(Date.parse(limit),(c.now?.() ?? new Date()).getTime());
+    const end = Math.min(Date.parse(limit),c.waited?.at ?? (c.now?.() ?? new Date()).getTime());
     c.assertCurrent();
     const {record,actionNo} = await study.createManualStudyEntry({...scope(v.path),intent:name(v.path),
+      ...(c.waited&&{operationId:c.operationId}),
       intervals:[{kind:'focus',start:new Date(end-v.minutes*60_000).toISOString(),end:new Date(end).toISOString()}]});
     refresh(c);
     return {message:length(v.minutes)+' of '+name(v.path),actionNo,undo:async () => {await study.voidStudyEntry(record.id,record.version);refresh(c);}};

@@ -77,6 +77,7 @@ const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const quickCaptureModule=createLazyModule(()=>import('./QuickCaptureSheet'));
 const searchModule=createLazyModule(()=>import('../../features/search/SearchSheet'));
 const LazyLineFrame=lazyFromModule(lineFrameChunk.read);
+const LazyLineSync=lazyFromModule(()=>import('../../features/search/line/LineSync'));
 const searchOpeners='[data-v7-search-opener], [data-today-lemma-bar] .v8-universal-bar, .browser-hub .v8-universal-bar';
 
 function SearchOverlay({bodyProps,onNavigate,getLocation,...frame}:Parameters<typeof LazyOverlay<SearchProps>>[0]&Pick<SearchProps,'onNavigate'|'getLocation'>){

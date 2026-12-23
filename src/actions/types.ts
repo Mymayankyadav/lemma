@@ -128,6 +128,8 @@ export interface ActionContext {
   deleteConfirmed?: boolean;
   current?: () => boolean;
   operationId?: string;
+  /** Replay uses the original event time and study association, never a new running timer. */
+  waited?: {at:number;studyEntryId?:string|null};
   queue?: (part: import('./index').Part, id:string) => Promise<Done>;
   private?: boolean;
   text?: string;

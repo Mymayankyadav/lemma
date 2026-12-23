@@ -141,7 +141,9 @@ export const taskDone = defineAction<TaskPick>({
     const {getTaskApi} = await import('../data/tasks');
     const before = await read(values.task);
     context.assertCurrent();
-    const api = getTaskApi(), {record,actionNo} = await api.updateTask(before.id, before.version, {status: 'completed'});
+    const api = getTaskApi(), {record,actionNo} = context.waited
+      ? await api.updateTask(before.id,before.version,{status:'completed'},{operationId:context.operationId})
+      : await api.updateTask(before.id,before.version,{status:'completed'});
     refreshReminders(before);
     context.invalidate?.(KEYS);
     return {actionNo, message: '“' + before.title + '” is done', undo: async () => {
@@ -174,7 +176,9 @@ export const taskMove = defineAction<TaskMoveValues>({
     const {getTaskApi} = await import('../data/tasks');
     const before = await read(values.task), when = await due(values.date, values.time, context.zone);
     context.assertCurrent();
-    const api = getTaskApi(), {record,actionNo} = await api.updateTask(before.id, before.version, {due: when!});
+    const api = getTaskApi(), {record,actionNo} = context.waited
+      ? await api.updateTask(before.id,before.version,{due:when!},{operationId:context.operationId})
+      : await api.updateTask(before.id,before.version,{due:when!});
     refreshReminders(before);
     context.invalidate?.(KEYS);
     return {actionNo, message: '“' + before.title + '” moved', undo: async () => {

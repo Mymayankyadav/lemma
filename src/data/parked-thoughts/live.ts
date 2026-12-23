@@ -173,9 +173,10 @@ export function createLiveThoughtApi():ThoughtApi{
   return result.data===null?null:task(result.data as Row);
  }
  async function write<T>(op:Op,fields:{target?:{id:string};expectedVersion?:number;patch:Row},
-  resolve:(r:Receipt)=>Promise<T>):Promise<{record:T;actionNo:number|null}>{
+  resolve:(r:Receipt)=>Promise<T>,operationId?:string):Promise<{record:T;actionNo:number|null}>{
   const base={schemaVersion:1 as const,resource:'parked_thoughts' as const,operation:op,...fields};
-  const key=JSON.stringify(base),envelope=retry.get(key)??{...base,operationId:secureId()};
+  const key=JSON.stringify([operationId,base]);
+  const envelope=retry.get(key)??{...base,operationId:operationId??secureId()};
   retry.set(key,envelope);
   try{
    const c=await client(),response=await c.rpc('parked_thoughts_command',{p:envelope});
@@ -229,7 +230,7 @@ export function createLiveThoughtApi():ThoughtApi{
      if(r.changed!.length!==1||!item||item.version!==changed.version)
       return server('Created thought missing after receipt');
      return item;
-    });
+    },n.operationId);
   },
   async editThought(key:string,expected:number,patch:ThoughtPatch){
    const n=validateThoughtPatch(patch);
