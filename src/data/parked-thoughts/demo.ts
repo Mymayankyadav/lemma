@@ -4,10 +4,10 @@ import {ThoughtError,type NewThought,type ParkedThought,type ThoughtApi,
   type ThoughtPatch,type ThoughtQuery,type ThoughtStatus} from './contract';
 import {thoughtTransition,validateNewThought,validateThoughtPatch} from './model';
 import type {NewTask} from '../tasks/contract';
-import {createDemoTaskApi} from '../tasks/demo';
+import {getDemoProfile} from '../mode';
+import {createDemoTaskApi,demoTaskKey} from '../tasks/demo';
 
 const KEY='lemma.v6.demo.parked-thoughts.v1';
-const TASK_KEY='lemma.v6.demo.tasks.v1';
 const converting=new Set<string>();
 const STATUS:readonly ThoughtStatus[]=['open','dismissed','converted'];
 type Snapshot={schema:1;thoughts:ParkedThought[]};
@@ -194,10 +194,11 @@ export function createDemoThoughtApi():ThoughtApi{
    // On ANY failure roll both sessionStorage snapshots back; never return a
    // resolved thought without a corresponding real demo TaskApi record.
    const beforeThought=sessionStorage.getItem(KEY);
-   const beforeTasks=sessionStorage.getItem(TASK_KEY);
+   const firstUse=getDemoProfile()==='first-use',taskKey=demoTaskKey(firstUse);
+   const beforeTasks=sessionStorage.getItem(taskKey);
    converting.add(id);
    try{
-    const taskApi=createDemoTaskApi();
+    const taskApi=createDemoTaskApi(firstUse);
     const real=(await taskApi.createTask(input)).record;
     const now=new Date().toISOString();
     const row:ParkedThought={...t,
@@ -206,11 +207,11 @@ export function createDemoThoughtApi():ThoughtApi{
     replace(row);
     const actual=sessionStorage.getItem(KEY);
     const linked=actual?JSON.parse(actual) as Snapshot:null;
-    const taskStored=sessionStorage.getItem(TASK_KEY);
+    const taskStored=sessionStorage.getItem(taskKey);
     if(!linked||!linked.thoughts.some(x=>x.id===id&&x.status==='converted'&&
        x.destinationId===real.id)||!taskStored)
       throw new Error('Atomic demo conversion persistence failed');
-    const reloaded=await createDemoTaskApi().getTask(real.id);
+    const reloaded=await createDemoTaskApi(firstUse).getTask(real.id);
     if(!reloaded||reloaded.version!==real.version)
       throw new Error('Atomic demo conversion task not durable');
     return receipt({thought:row,task:real});
@@ -218,8 +219,8 @@ export function createDemoThoughtApi():ThoughtApi{
     try{
      if(beforeThought===null)sessionStorage.removeItem(KEY);
      else sessionStorage.setItem(KEY,beforeThought);
-     if(beforeTasks===null)sessionStorage.removeItem(TASK_KEY);
-     else sessionStorage.setItem(TASK_KEY,beforeTasks);
+     if(beforeTasks===null)sessionStorage.removeItem(taskKey);
+     else sessionStorage.setItem(taskKey,beforeTasks);
      snapshot=readStorage()??seed();
     }catch{throw new Error('Atomic conversion rollback failed; retry after reloading')}
     throw error;

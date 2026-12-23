@@ -47,12 +47,20 @@ function observe(api:TaskApi):TaskApi{
  };
 }
 let cached: TaskApi | null = null;
+let firstUseCache = false;
 export function getTaskApi(): TaskApi {
  const mode = getMode();
- if (!cached || cached.mode !== mode) cached = observe(mode==='demo'
-  ?deferredApi('demo',async()=>(await import('./demo')).createDemoTaskApi())
-  :deferredApi('live',async()=>(await import('./live')).createLiveTaskApi(),[],observeTaskCall));
+ const firstUse = mode === 'demo' && getDemoProfile() === 'first-use';
+ if (!cached || cached.mode !== mode || firstUseCache !== firstUse) {
+  firstUseCache = firstUse;
+  cached = observe(mode==='demo'
+   ?deferredApi('demo',async()=>(await import('./demo')).createDemoTaskApi(firstUse))
+   :deferredApi('live',async()=>(await import('./live')).createLiveTaskApi(),[],observeTaskCall));
+ }
  return cached;
 }
 /** Tests only: use a fake adapter (pass null to reset). */
-export function setTaskApiForTests(api: TaskApi | null): void { cached = api; }
+export function setTaskApiForTests(api: TaskApi | null): void {
+ cached = api;
+ firstUseCache = api?.mode === 'demo' && getDemoProfile() === 'first-use';
+}

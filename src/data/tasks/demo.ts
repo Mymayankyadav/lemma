@@ -1,5 +1,6 @@
 // N23: tab-scoped demo tasks. All writes are optimistic and persisted before returning.
 import { LemmaError } from '../api';
+import {getDemoProfile} from '../mode';
 import { taskDetails, taskFilterKey, validTaskParts } from './contract';
 import type {
   NewTask, TaskApi, TaskDue, TaskLinks, TaskPatch, TaskPriority, TaskQuery,
@@ -8,6 +9,7 @@ import type {
 import type { StudyReceipt } from '../study/contract';
 
 const KEY = 'lemma.v6.demo.tasks.v1';
+export const demoTaskKey = (firstUse: boolean) => firstUse ? KEY + '.first-use' : KEY;
 const STATUS: TaskStatus[] = ['backlog', 'in_progress', 'completed', 'cancelled'];
 const PRIORITY: TaskPriority[] = ['low', 'normal', 'high'];
 const clone = <T>(value: T): T => structuredClone(value);
@@ -94,9 +96,9 @@ function seed(): Snapshot {
     task('demo-task-6', 'Review retired plan', 'cancelled', 0, null, null, {kind:'none'}),
   ]};
 }
-function readStorage(): Snapshot | null {
+function readStorage(key: string): Snapshot | null {
   try {
-    const text = sessionStorage.getItem(KEY);
+    const text = sessionStorage.getItem(key);
     if (!text) return null;
     const value: unknown = JSON.parse(text);
     if (!value || typeof value !== 'object' || !('schema' in value) || value.schema !== 1 ||
@@ -119,8 +121,8 @@ function readStorage(): Snapshot | null {
     return snapshot;
   } catch { return null; } // Storage can be blocked or contain obsolete data.
 }
-function writeStorage(snapshot: Snapshot): void {
-  try { sessionStorage.setItem(KEY, JSON.stringify(snapshot)); }
+function writeStorage(key: string, snapshot: Snapshot): void {
+  try { sessionStorage.setItem(key, JSON.stringify(snapshot)); }
   catch { /* Keep the in-memory state when storage is inaccessible. */ }
 }
 function order(task: TaskRecord): Cursor['key'] {
@@ -170,13 +172,14 @@ function version(record: TaskRecord, expected: number): void {
     fail('conflict', 'Task changed elsewhere; reload (current version ' + record.version + ')');
 }
 
-export function createDemoTaskApi(): TaskApi {
-  let snapshot = readStorage() ?? seed();
-  writeStorage(snapshot);
-  const current = (): Snapshot => { snapshot = readStorage() ?? snapshot; return snapshot; };
+export function createDemoTaskApi(firstUse = getDemoProfile() === 'first-use'): TaskApi {
+  const key = demoTaskKey(firstUse);
+  let snapshot: Snapshot = readStorage(key) ?? (firstUse ? {schema: 1, tasks: []} : seed());
+  writeStorage(key,snapshot);
+  const current = (): Snapshot => { snapshot = readStorage(key) ?? snapshot; return snapshot; };
   const save = (tasks: TaskRecord[]): void => {
     snapshot = {schema:1,tasks};
-    writeStorage(snapshot);
+    writeStorage(key,snapshot);
   };
   return {
     mode: 'demo',
