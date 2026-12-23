@@ -18,6 +18,8 @@ const coreMethods = {
   openNotificationSettings: true,
   openExactAlarmSettings: true,
   remindersSet: true,
+  remindersPending: true,
+  remindersAck: true,
   studyModeStatus: true,
   studyModeSetEnabled: true,
   openStudyModeSettings: true,
@@ -462,6 +464,7 @@ function guardNative(native: LemmaNativePlugin | null): LemmaNativePlugin {
   // Every key is in the exhaustive Core table; forwarding preserves its arguments and result.
   return Object.freeze(Object.fromEntries(methodNames.map(method => [method, async (...args: unknown[]) => {
     const bound = requireMethod(native, method);
+    if (typeof bound[method] !== 'function') throw Object.assign(new Error('Native method is unavailable'), {code: 'UNIMPLEMENTED'});
     const result = await Reflect.apply(bound[method], bound, args);
     if (method === 'setSession' || method === 'clearSession') invalidatePeekCapability();
     return result;
