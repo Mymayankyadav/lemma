@@ -1,3 +1,4 @@
+import type {DayConflict} from './night';
 import {dayBounds} from '../../../lib/effort';
 import {dateOf, clock, day, length} from '../../../ui/line/words';
 import {localMinute} from '../v7/todayModel';
@@ -52,7 +53,9 @@ export type DayFacts = {
   failed?: 'calendar' | 'tasks' | 'cards';
   offline?: {savedAt: string; waiting: number};
   question?: {title: string; reason: string; count: number; href?: string};
-  reading?: {name: string; progress: string; href?: string};
+  conflict?: DayConflict;
+  pageAside?: boolean;
+  reading?: {name: string; work?: string; progress: string; href?: string};
   cards?: {name: string; day: string; count: number; session: string};
   due?: {title: string; date: string; left?: number; total?: number; href?: string};
   free?: number;
@@ -65,6 +68,15 @@ export type DayFacts = {
   unavailable?: boolean;
   update?: boolean;
   tooMuch?: boolean;
+  capacity?: number;
+  windowLeft?: number;
+  examStep?: string;
+  examCards?: number;
+  bedtime?: string;
+  behind?: number;
+  rest?: boolean;
+  firstStep?: string;
+  held?: {item:Thing;index:number};
   yesterdayOpen?: boolean;
   openThoughts?: readonly DayItem[];
   targets?: readonly {key: string; label: string; value: number; max: number}[];

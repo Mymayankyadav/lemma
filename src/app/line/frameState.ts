@@ -23,11 +23,29 @@ export type LineFrameRequest = {
 const none: LineFrameRequest = {};
 let requests: LineFrameRequest[] = [], current = none;
 const listeners = new Set<() => void>();
+let sessionNumber: LineFrameRequest['live'];
+export function useSessionNumber(value: LineFrameRequest['live']) {
+  useLayoutEffect(() => {
+    if (!value) return;
+    sessionNumber = value;
+    settle();
+    return () => {
+      if (sessionNumber === value) { sessionNumber = undefined; settle(); }
+    };
+  }, [value]);
+}
+
 function settle() {
   current = requests.at(-1) ?? none;
+  if (sessionNumber && !current.live) current = {...current, live:sessionNumber};
   if (typeof document !== 'undefined') {
     if (current.scene) document.documentElement.dataset.lnScene = current.scene;
     else delete document.documentElement.dataset.lnScene;
+    // The shell applies its own colour theme to body, so a night scene must override that scope too.
+    if (document.body) {
+      if (current.scene) document.body.dataset.lnScene = current.scene;
+      else delete document.body.dataset.lnScene;
+    }
   }
   for (const listener of listeners) listener();
 }

@@ -51,19 +51,19 @@ export function dayRows(facts: DayFacts, {things}: DayThings, tablet = false) {
   const preferred = [...timed].sort((a, b) => Number(!!a.study) - Number(!!b.study)).slice(0, limit);
   const rows = timed.filter(item => preferred.includes(item)).map(item => ({
     key: item.key, start: clock(item.at!, facts), title: itemTitle(item),
-    end: item.place || (item.minutes ? length(item.minutes) : ''), href: item.open,
+    end: facts.conflict?.key === item.key ? 'to check' : item.place || (item.minutes ? length(item.minutes) : ''), href: item.open,
   }));
   const due = facts.due;
   if (due && rows.length < 2 && daysApart(dateOf(facts.now, facts.zone), due.date) <= 7) {
     rows.push({key: 'upcoming', start: weekday(due.date, true), title: due.title + ' is due',
       end: due.total ? (due.left ?? due.total) + ' of ' + due.total + ' left' : '', href: due.href ?? '/tasks'});
   }
-  const band = facts.offline ? 'offline' : facts.failed ? 'failed' : facts.question ? 'question' :
-    facts.reading ? 'reading' : undefined;
+  const band = facts.offline ? 'offline' : facts.failed ? 'failed' : facts.conflict ? 'conflict' : facts.question ? 'question' :
+    facts.reading && !facts.pageAside ? 'reading' : undefined;
   const cards = !facts.timer && !facts.failed && !facts.waiting && big?.kind !== 'cards' ? facts.cards : undefined;
   const parcel = available.find(item => item.kind === 'parcel');
   const supply = available.find(item => item.kind === 'supply');
-  const tiles = !!(cards || band || facts.waiting || facts.justDone || facts.timer);
+  const tiles = !!(facts.missed?.length || cards || band || facts.waiting || facts.justDone || facts.timer);
   return {big, band, cards, rows,
     parcel: !tiles && parcel ? parcelTile(parcel, facts) : undefined,
     supply: !tiles && supply ? supplyTile(supply) : undefined,

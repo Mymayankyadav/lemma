@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {useSearchParams} from 'react-router';
+import {useLocation, useSearchParams} from 'react-router';
 import {openBar} from '../../../app/line/barText';
 import {LinePage} from '../../../app/line/Page';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
@@ -12,6 +12,8 @@ import {daySentence} from './daySentence';
 import {countWords, dayThings, itemEnd, itemTitle, type DayFacts} from './dayThings';
 import {WeekMinutes} from './WeekMinutes';
 import {useDayFacts} from './useDayFacts';
+import {ClosedDay, ClosePrompt, OpenThoughts, Timer, WaitingField, Yesterday} from './Fields';
+import {timerProgress, useDayColour} from './night';
 import './today.css';
 
 export type TodayProps = {facts: DayFacts; actions: DayActions};
@@ -36,7 +38,7 @@ function Notice({facts, actions}: TodayProps) {
     <button type="button" onClick={actions.retry}><strong>The {failed} didn’t come</strong><span>The rest is here. Nothing is lost.</span></button>
     <Button small onClick={actions.retry}>Try again</Button>
   </section>;
-  return null;
+  return <WaitingField facts={facts} actions={actions}/>;
 }
 
 export function TodayView({facts, actions}: TodayProps) {
@@ -50,12 +52,14 @@ export function TodayView({facts, actions}: TodayProps) {
   const {big, parcel, supply} = rows;
   const list = () => actions.go('/?view=list');
   const session = () => actions.go('/proposals?session=' + encodeURIComponent(cards?.session ?? ''));
-  const colour = minute < 720 ? 'lotus' : 'marigold-field';
+  const colour = useDayColour(now,zone), night = colour === 'night';
+  const thoughts = night && !!facts.openThoughts?.length && !facts.timer;
+  const props = {facts,actions};
   const settings = update ? 'Settings. A new version is ready' : 'Settings';
   if (facts.unavailable) return <LinePage label="Today"><NotOpened title="Your day didn’t open"
     text="Try again when you’re online." onRetry={actions.retry}/></LinePage>;
 
-  return <LinePage label="Today" className="ln-day">
+  return <LinePage label="Today" className="ln-day" scene={night ? 'night' : undefined}>
     <Field colour={colour} className="ln-day-sky">
       <header>
         <button type="button" className="ln-day-date" onClick={() => actions.go('/calendar?view=day&date=' + date)}>
@@ -66,25 +70,28 @@ export function TodayView({facts, actions}: TodayProps) {
           <IconButton label={settings} icon="tune" size={24} onClick={() => actions.go('/settings')}/>
         </div>
       </header>
-      <button type="button" className="ln-day-art" aria-label={loading || waiting ? 'Today is loading' : label + '. See them as a list'}
+      <button type="button" className="ln-day-art" aria-label={loading || waiting ? 'Today is loading' : (closed ? 'All ' + projection.total + ' done' : label) + '. See them as a list'}
         onClick={list} disabled={loading}>
         {(projection.total > 0 || loading) && <KolamLine total={loading ? 13 : Math.min(60, projection.total)}
-          done={loading || waiting ? 0 : closed ? projection.total : projection.done} now={!loading && !waiting && !closed && !!projection.now}
+          done={loading || waiting ? 0 : closed ? projection.total : projection.done} now={!loading && !waiting && !closed && (thoughts || !!projection.now)}
           label={loading || waiting ? 'Today is loading' : projection.done + ' of ' + projection.total + ' things done'}
-          unit={tablet && projection.total < 18 ? 66 : undefined} width={tablet ? 440 : 300} height={tablet ? 400 : 236}/>}
+          unit={tablet && projection.total < 18 ? 66 : night && projection.total <= 13 ? 40 : undefined} width={tablet ? 440 : 300}
+          part={facts.timer && timerProgress(facts.timer)?.part} height={tablet ? 400 : night ? 230 : 236}/>}
       </button>
       {loading ? <div className="ln-day-loading" aria-hidden="true"><i/><i/><i/></div> :
         <h1 aria-live="polite" aria-atomic="true" data-reading-anchor="" tabIndex={-1}>{sentence}</h1>}
     </Field>
     <div className="ln-day-body">
-      {loading ? <Loading/> : <>
+      {loading ? <Loading/> : closed ? <ClosedDay {...props}/> : <>
         <Notice facts={facts} actions={actions}/>
-        {big && <section className="ln-day-main">
+        {thoughts ? <OpenThoughts {...props}/> : <>
+        {big && facts.timer ? <Timer {...props} item={big}/> : big && <section className="ln-day-main">
           <button type="button" onClick={() => actions.go(big.open)}>
             <strong>{big.title}</strong><span>{bigDetail(big, facts)}</span>
           </button>
           <button type="button" aria-label={'Start ' + big.title} onClick={() => actions.start(big)}><Icon name="play" size={28}/></button>
         </section>}
+        {facts.yesterdayOpen && <Yesterday {...props}/>}
         {rows.cards && cards && <Field colour="tint" className="ln-day-cards">
           <button type="button" onClick={session} disabled={!!facts.offline}>{sessionText(cards, facts)}{facts.offline && <small>You can answer when you’re back.</small>}</button>
           <Button small onClick={actions.keep} disabled={!!facts.offline}>Keep all</Button>
@@ -109,9 +116,8 @@ export function TodayView({facts, actions}: TodayProps) {
             <strong>{row.start}</strong><span>{row.title}</span><small>{row.end}</small>
           </button>)}
         </div>}
-        {minute >= 1020 && !closed && <div className="ln-day-close">
-          <Button kind={minute >= 1200 ? 'gold' : 'outline'} onClick={() => actions.go('/today/close')}>Close the day</Button>
-        </div>}
+        </>}
+        {(minute >= 1020 || night) && !facts.timer && <ClosePrompt {...props} night={night}/>}
       </>}
     </div>
   </LinePage>;
@@ -122,6 +128,14 @@ export default function Today() {
   const [params, setParams] = useSearchParams();
   const [open,setOpen] = useState(false);
   const used = useRef('');
+  const {state} = useLocation();
+  useEffect(() => {
+    // The bar clears the previous page's text when the address changes.
+    if (!state?.lineQuickFocus || params.has('quick')) return;
+    const {lineQuickFocus: _, ...rest} = state;
+    setParams(params,{replace:true,state:rest});
+    if (!openBar('25 min')) setOpen(true);
+  },[state,params,setParams]);
   useEffect(() => {
     const id = params.get('startBlock'), focus = params.get('focus') === 'open', showQuick = params.get('quick') === '1';
     if (!id && !focus && !showQuick) { used.current = ''; return; }
@@ -130,14 +144,13 @@ export default function Today() {
     used.current = params.toString();
     const next = new URLSearchParams(params);
     for (const key of ['startBlock','focus','quick']) next.delete(key);
-    setParams(next,{replace:true});
+    setParams(next,{replace:true,state:showQuick && !id && !focus ? {...state,lineQuickFocus:true} : state});
     if (id) {
       const block = dayThings(facts).things.find(item => item.kind === 'block' && item.id === id && item.state !== 'done');
       if (block) actions.start(block);
       else actions.retry();
     } else if (focus) actions.go('/focus');
-    else if (showQuick && !openBar('25 min')) setOpen(true);
-  },[params,setParams,blank,facts,actions]);
+  },[params,setParams,blank,facts,actions,state]);
   if (blank) return null;
   return <>
     <TodayView facts={facts} actions={actions}/>

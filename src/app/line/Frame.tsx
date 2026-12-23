@@ -1,3 +1,8 @@
+import {isValidElement, useMemo} from 'react';
+import {useNavigate} from 'react-router';
+import {focusClock, useNow} from '../v7/focus';
+import {useSessionNumber} from './frameState';
+import type {StudyEntryRecord} from '../../data/study/contract';
 import type {MouseEvent, ReactNode} from 'react';
 import {useLocation} from 'react-router';
 import {GoalsRoute} from '../../features/habits/entry';
@@ -14,6 +19,7 @@ import './frame.css';
 export default function LineFrame({capture, session, openWeb}: {capture?: ReactNode; session?: ReactNode; openWeb?: () => void}) {
   const {pathname} = useLocation(), {placeholder, bar = true, places = true, subject, assistant, web: showWeb} = useLineFrameRequest();
   const point = usePoint(), seat = useLineSeat();
+  useFocusNumber(session, pathname !== '/' && bar && !lineFrameHidden(pathname));
   useSeatWidth(seat,bar && !lineFrameHidden(pathname));
   if (lineFrameHidden(pathname)) return session ? <div className="ln-session ln-session-alone">{session}</div> : null;
   const web = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -33,4 +39,23 @@ export default function LineFrame({capture, session, openWeb}: {capture?: ReactN
       {places && <Places places={row} point={point.target} putAway={!!seat?.putAway && seat.pages>0} current={showWeb ? 3 : linePlaceFor(pathname)}/>}
     </div>}
   </aside>;
+}
+
+/** Use the exact entry that the shell has already scoped to this account. */
+function useFocusNumber(session: ReactNode, enabled: boolean) {
+  const entry = enabled && isValidElement<{entry?: StudyEntryRecord}>(session) ? session.props.entry : undefined;
+  const navigate = useNavigate();
+  const now = useNow(entry ? 1000 : null);
+  useSessionNumber(useMemo(() => {
+    if (!entry) return;
+    const timer = focusClock(entry,now);
+    if (timer.mode === 'remaining' && timer.seconds <= 0) return;
+    const minutes = Math.floor(timer.seconds/60);
+    const status = entry.status === 'paused' ? 'paused' : 'running';
+    return {
+      text:timer.label, tone:'brick' as const, onOpen:() => { void navigate('/focus'); },
+      spoken:'Focus is ' + status + ', ' + minutes + (minutes === 1 ? ' minute' : ' minutes') +
+        (timer.mode === 'remaining' ? ' left' : '') + '. Open it',
+    };
+  }, [entry,now,navigate]));
 }
