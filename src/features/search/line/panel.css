@@ -49,6 +49,8 @@
 .ln-write-row > small { max-inline-size: 34%; }
 .ln-write-idle > h2 { margin-block-start: -2px; }
 .ln-write-idle .ln-write-row { min-block-size: 64px; }
+.ln-writing[data-pulled] .ln-write-idle .ln-write-row:has(+ .ln-write-head) { min-block-size: 63px; }
+.ln-writing[data-pulled] .ln-write-head { margin-block-end: -1px; }
 .ln-write-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; min-height: 48px; }
 .ln-write-head > button, .ln-write-all { color: var(--ln-ink-link,var(--ln-words)); }
 .ln-write-chips,.ln-write-scopes {
@@ -82,3 +84,28 @@
 .ln-write-sum h2 { margin-block: 16px 12px; }
 @keyframes ln-writing-in { from { transform: translateY(14px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ln-writing-panel { animation: none !important; } }
+/* Keep the full tap area around the one line of text, before the field grows to multiple lines. */
+.ln-write-input .ln-bar-write { position: relative; padding-block: 10px; margin-block: -10px; }
+.ln-write-input .ln-bar-write textarea { position: absolute; inset: 0; padding-block: 10px; }
+.ln-writing, .ln-writing-panel button { font-variant-numeric: normal; }
+.ln-writing-panel .ln-write-best { margin-block-start: 8px; }
+.ln-write-scroll .ln-write-head button, .ln-write-scroll .ln-write-all {
+  line-height: 1.375rem; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px;
+}
+.ln-write-sign[data-warm] { color: var(--ln-words); }
+.ln-write-results > h2 { line-height: 1.75rem; font-weight: 640; margin-block-end: 6px; }
+.ln-write-results .ln-write-row:disabled strong { font-weight: 460; color: var(--ln-quiet); }
+.ln-write-sum > div:first-child { align-items: baseline; }
+.ln-write-sum output { font-stretch: 84%; letter-spacing: -.03em; }
+.ln-write-scopes button { display: flex; align-items: center; gap: 7px; border: 2px solid var(--ln-chip-edge); }
+.ln-write-scopes button[aria-pressed=true] { border: 0; }
+.ln-write-input .ln-bar:not([data-open])[data-typed] .ln-bar-write { margin-inline-start: -2px; }
+.ln-write-input .ln-bar:not([data-open]) .ln-writing-hint { line-height: 1.5rem; align-self: center; }
+.ln-write-input .ln-bar-write .ln-writing-hint { color: var(--ln-tone-hint); pointer-events: none; }
+.ln-write-input .ln-bar[data-open] .ln-writing-hint { padding-inline-start: 8px; }
+.ln-write-input .ln-writing-hint ~ textarea::placeholder { color: transparent; }
+.ln-write-input[data-caret] .ln-bar[data-open] textarea { caret-color: transparent; }
+.ln-write-input[data-caret] .ln-bar[data-open] .ln-bar-write:focus-within .ln-bar-marks::after {
+  display: inline-block; content: ''; inline-size: 0; block-size: 1.375rem;
+  border-inline-start: 3px solid var(--ln-tone-mark); vertical-align: middle;
+}

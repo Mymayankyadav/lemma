@@ -84,7 +84,11 @@ export function RowButton({row,onPick,active,detail=false}:{row:Row;onPick:(row:
   return <button type="button" className="ln-write-row" data-active={active||undefined}
     onClick={() => onPick(row)} disabled={row.id==='provider' && !row.button}>
     <span className="ln-write-sign" data-warm={row.warm||undefined}>
-      {row.icon==='assistant' ? <LineMark size={26}/> : <Icon name={row.icon} size={23}/>}
+      {row.id==='provider' && !row.button ? <svg width="32" height="12" viewBox="0 0 32 12" aria-hidden="true">
+        <path d="M0 6H5" stroke="currentColor" strokeLinecap="round" strokeWidth="2.2"/>
+        <circle cx="8" cy="6" r="2.8" fill="var(--ln-hibiscus)"/>
+        {[18,28].map(x => <circle cx={x} key={x} cy="6" r="2.2" fill="var(--ln-chip-edge)"/>)}
+      </svg> : row.icon==='assistant' ? <LineMark size={26}/> : <Icon name={row.icon} size={23}/>}
     </span>
     <span><strong>{row.title}</strong>{detail && row.detail && <small>{row.detail}</small>}</span>
     {row.end && <small>{row.end}</small>}

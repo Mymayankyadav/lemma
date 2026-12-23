@@ -54,5 +54,6 @@ it('copies just the number and uses the current answer parser',() => {
 it('recognises the existing eight slash words while leaving a slash alone',() => {
   const lines=['/task','/note','/timer 25','/log ₹250 lunch','/review','/read','/settings','/research'];
   expect(lines.map(line=>read(line,input).parts[0]?.action)).toEqual(['taskAdd','note','timerStart','spend','review','open','open','open']);
+  expect(read('/log',input).parts[0]).toMatchObject({action:'spend',asks:['amount']});
   expect(read('/',input).parts).toEqual([]);
 });

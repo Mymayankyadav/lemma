@@ -30,6 +30,7 @@ import {read} from '../../../actions/read';
 import {mayEnter,run} from '../../../actions/run';
 import type {KnownNames,LineSource,ReadInput} from '../../../actions/types';
 import {resolveSearchIntent,startSearch,webSearchUrl} from '../engine';
+import {looksLikeMoneyQuery} from '../intent';
 import {browserSearchProviders} from '../browserProviders';
 import {rememberSearchRow} from '../history';
 import type {SearchOptions} from '../types';
@@ -84,7 +85,7 @@ function useFacts(input:LineInput,scope:Area) {
   if (entry && active) facts.timer = {id:'timer',icon:'clock',title:entry.intent||'Focus',
     detail:length(Math.ceil(active.seconds/60))+(active.mode==='remaining'?' left':'')};
   else if (resume?.checkpointTitle && resume.pausedAt && dateOf(resume.pausedAt,zone)===today) facts.step = {
-    id:'step',icon:'layers',title:resume.checkpointTitle,detail:'Step '+resume.step+' of '+resume.stepsTotal};
+    id:'step',icon:'play',title:resume.checkpointTitle,detail:'Step '+resume.step+' of '+resume.stepsTotal};
   const data = client.getQueryData<LibraryData>(['reader-library',getMode(),authOwner(),authGeneration()]);
   const last = useMemo(() => data && libraryBooks(data).recent[0],[data]);
   if (last?.lastRead && Date.now()-Date.parse(last.lastRead) < 7*86400000) {
@@ -136,6 +137,12 @@ export function LineBar(input:LineInput) {
   const [left,setLeft] = useState<Draft[]>([]);
   const [draftId,setDraftId] = useState(() => crypto.randomUUID() as string);
   const [ready,setReady] = useState('');
+  const money = value.scope==='money' || looksLikeMoneyQuery(value.text) || /\b(?:cash|upi|paid|got)\b/i.test(value.text);
+  const wasLocked = useRef(locked);
+  useLayoutEffect(() => {
+    if (locked && !wasLocked.current && money) update(blank);
+    wasLocked.current=locked;
+  },[locked,money,update]);
   useEffect(() => {
     let current = true;
     const next = crypto.randomUUID();
@@ -151,9 +158,9 @@ export function LineBar(input:LineInput) {
   },[page,locked,update]);
   useEffect(() => {
     if (ready!==page || !value.touched || looksLikeBrowserSearchSecret(value.text)) return;
-    const money = value.scope==='money' || /\b(?:cash|upi|paid|spend|spent|got|balance|income|money)\b|₹/i.test(value.text);
+    if (money && locked) return;
     void drafts.save({id:draftId,at:Date.now(),text:value.text,source:value.source,page,money}).catch(() => {});
-  },[value,ready,draftId,page]);
+  },[value,ready,draftId,page,money,locked]);
   const clear = () => {
     void drafts.forget(draftId).catch(() => {});
     setLeft(rows => rows.filter(row => row.id!==draftId));
@@ -178,10 +185,19 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
   const write = (text:string) => update(v => ({...v,text,source:'shared',touched:true,pulled:false,open:true}));
   const query = lead?.action==='searchLemma' || lead?.action==='searchWeb' ? lead.values.query ?? '' : request.query;
   const intent = useMemo(() => resolveSearchIntent(query,options),[query,options]);
-  const privateMoney = !!intent.privateMoney || lead && actions[lead.action].area==='money';
+  const protectedTerms = useRef(new Set<string>());
+  const key = query.trim().toLocaleLowerCase();
+  const ledger = !!lead && actions[lead.action].area==='money';
+  const privateMoney = intent.privateMoney || ledger || protectedTerms.current.has(key);
+  useLayoutEffect(() => {
+    if (ledger || intent.privateMoney && resolveSearchIntent(query,{...options,scope:'all'}).privateMoney) {
+      protectedTerms.current.add(key);
+    }
+  },[ledger,intent.privateMoney,key,query,options]);
+  const searchOptions = useMemo(() => privateMoney ? {...options,privateMoneyHint:true} : options,[options,privateMoney]);
   const sensitive = looksLikeBrowserSearchSecret(query);
-  const eligible = value.open && !sensitive && !value.text.startsWith('/') && (reading.kind==='find'||!!path||!!privateMoney);
-  const found = useFind(eligible ? query : '',options,path);
+  const eligible = value.open && !sensitive && !value.text.startsWith('/') && (reading.kind==='find'||!!path && !privateMoney);
+  const found = useFind(eligible ? query : '',searchOptions,privateMoney ? undefined : path);
   const model:FoundModel = {query,scope:request.scope,hits:found.hits,failed:found.failed,loading:found.loading,
     privateMoney:!!privateMoney || sensitive || options.deferExternal,web:!privateMoney && ['all','web'].includes(request.scope),
     assistant:frame.connected==='claude'?'Claude':frame.connected==='chatgpt'?'ChatGPT':undefined};
@@ -261,7 +277,7 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
       update(v => ({...v,source:'said'}));
     },() => {});
   } : undefined;
-  return <BarSurface {...input} label={label} button={button} panel={panel} submit={submit} say={say}
+  return <BarSurface {...input} ask={words => ask(model.privateMoney?'':words)} label={label} button={button} panel={panel} submit={submit} say={say}
     allowEnter={value.source==='typed' && (!!answer || !!chosen && eligible || direct && mayEnter(reading))}
     disabled={busy || !answer && !direct && !(chosen && eligible)}
     move={direction => {
@@ -289,7 +305,12 @@ export function BarSurface({value,frame,update,ask,label,panel,button,disabled,a
     if (value.open && !value.pulled) field.current?.focus();
     else field.current?.blur();
   },[value.open,value.pulled]);
-  const bar = <div className="ln-write-input"
+  const [atEnd,setAtEnd] = useState(true);
+  const bar = <div className="ln-write-input" data-caret={atEnd || undefined}
+    onSelectCapture={() => {
+      const node = field.current;
+      setAtEnd(!!node && node.selectionStart===node.value.length && node.selectionEnd===node.value.length);
+    }}
     onPasteCapture={() => {next.current='pasted';}}
     onDropCapture={() => {next.current='shared';}}
     onFocusCapture={event => {
@@ -318,6 +339,7 @@ export function BarSurface({value,frame,update,ask,label,panel,button,disabled,a
       }
     }}>
     <Bar {...frame} inputRef={field} text={value.text} keepOpen={value.open && !value.pulled}
+      panelHint placeholder={value.text && (!value.open || value.pulled) ? value.text : frame.placeholder}
       card={value.open ? undefined : frame.card} onSay={say}
       onMark={() => ask(value.text)} onHold={frame.onHold && (() => ask(value.text))}
       onText={text => {
