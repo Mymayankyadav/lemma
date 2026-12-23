@@ -130,7 +130,7 @@ export function Plot({ title, description, axes, grid, bounds, elements, onMove,
       const { position } = handle.point
       const distance = Math.hypot(((position.x - target.x) / boxWidth) * rect.width,
         ((position.y - target.y) / boxHeight) * rect.height)
-      if (distance < best) {
+      if (distance < best || (distance === best && handles.current.get(handle.id) === event.target)) {
         nearest = handle
         best = distance
       }

@@ -13,6 +13,15 @@ const sliderArrows = new Map([
   ['ArrowLeft', -1], ['ArrowRight', 1], ['ArrowDown', -1], ['ArrowUp', 1],
 ])
 
+function sliderValueText(parameter: Parameter, value: number) {
+  const neighbours = [-1, 1].map(direction => stepSlider(parameter, value, direction)).filter(next => next !== value)
+  for (let digits = 8; digits < 17; digits++) {
+    const text = String(Number(value.toPrecision(digits)))
+    if (neighbours.every(next => String(Number(next.toPrecision(digits))) !== text)) return text
+  }
+  return String(value)
+}
+
 function Figure({ figure }: { figure: PreparedFigure }) {
   const { spec, bounds, grid, play } = figure
   const [state, setState] = useState(() => initialState(figure))
@@ -86,7 +95,7 @@ function Figure({ figure }: { figure: PreparedFigure }) {
         return <label key={parameter.id} className="reader-figure__slider">
           <span className={compact ? 'reader-figure__sr' : undefined}>{parameter.label}</span>
           <input type="range" min={0} max={parameter.ticks} step={1} value={index}
-            aria-valuetext={String(Number(value.toPrecision(8)))}
+            aria-valuetext={sliderValueText(parameter, value)}
             onKeyDown={event => {
               if (event.altKey || event.ctrlKey || event.metaKey) return
               const { key } = event
