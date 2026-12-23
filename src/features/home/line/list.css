@@ -50,8 +50,20 @@ html[data-line] .ln-rest-day { background: var(--ln-leaf); color: var(--ln-white
 .ln-no-plan nav button { border: 2px solid currentColor; border-radius: 24px; padding: 4px 18px; min-height: 48px;
   color: inherit; background: transparent; font: 580 1.0625rem/1.17647 var(--ln-app); cursor:pointer; }
 @media (max-width: 899px) {
-  html[data-line]:has(.ln-bar[data-large]) .ln-thing-row { display: grid; grid-template-columns: 38px 1fr; padding-block: 6px; }
+  html[data-line]:has(.ln-day-list):has(.ln-bar[data-large]) { --ln-frame-h: 156px; }
+  html[data-line]:has(.ln-day-list) .ln-frame-foot:has(.ln-bar[data-large]) { padding-block-end: max(10px,var(--line-foot-inset)); }
+  html[data-line]:has(.ln-day-list) .ln-frame:has(.ln-bar[data-large]) .ln-places { margin-block-start: 6px; }
+  html[data-line]:has(.ln-day-list) .ln-frame:has(.ln-bar[data-large]) .ln-place { min-block-size: 56px; border-radius: 28px; }
+  html[data-line]:has(.ln-day-list) .ln-frame:has(.ln-bar[data-large]) .ln-place[aria-current] { background: var(--ln-tint); }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-title { font-size: 1.3125rem; line-height: 1.14286; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-page-head { padding-block: 48px 20px; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-thing-group { margin-block-end: 16px; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-thing-group h2 { font-size: 1.0625rem; line-height: 1.17647; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-thing-row { display: grid; align-items: start; grid-template-columns: 54px 1fr; padding-block: 14px; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-check { margin-inline-start: -2px; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-check-dot { width: 44px; height: 44px; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-thing-name { font-size: 1.0625rem; line-height: 1.17647; }
   html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-thing-row > span { display: none; }
-  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-thing-name > span { display: block; font: 400 1rem/1.21875 var(--ln-app); color: var(--ln-quiet); }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-thing-name > span { display: block; font: 400 1rem/1.25 var(--ln-app); color: var(--ln-quiet); }
   html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-sub { display:none; }
 }

@@ -1,3 +1,4 @@
+import {deviceBusyBlocks} from '../../../platform/calendar';
 import {getApi} from '../../../data';
 import {readCapacityOverrides} from '../../../data/adaptive/capacity-override';
 import {dayBounds} from '../../../lib/effort';
@@ -140,9 +141,10 @@ export async function moveWithRoom(items:readonly Thing[],records:DayRecords,day
   const current=todayActionScope();
   const from=shiftDay(day,1),through=onlyTomorrow?from:shiftDay(day,28);
   const span={start:dayBounds(from,zone).start,end:dayBounds(through,zone).end};
-  const [blocks,overrides,settings]=await Promise.all([
-    getStudyApi().listCalendarBlocks(span),readCapacityOverrides(from,through),getApi().getSettings(),
+  const [calendar,overrides,settings,phone]=await Promise.all([
+    getStudyApi().listCalendarBlocks(span),readCapacityOverrides(from,through),getApi().getSettings(),deviceBusyBlocks(span.start,span.end,zone),
   ]);
+  const blocks=[...calendar,...phone];
   const plan=planTaskPlacements({from,through,timeZone:zone,planning:settings.planning,blocks,tasks:[]});
   const days=plan.days.map(({date,remainingMinutes})=>{
     const due=records.tasks.filter(t=>!t.completedAt&&t.status!=='cancelled'&&dueDay(t,zone)===date);

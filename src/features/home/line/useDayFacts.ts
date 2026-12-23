@@ -1,4 +1,6 @@
 import {getApi} from '../../../data';
+import {moneyText} from '../../money/format';
+import {deviceBusyBlocks} from '../../../platform/calendar';
 import {readCapacityOverrides} from '../../../data/adaptive/capacity-override';
 import {recentSession,recentStorageKey,subscribeRecentSession} from '../../../ui/v7/recentScope';
 import {planTaskPlacements} from '../../planner/model';
@@ -15,6 +17,7 @@ import {authGeneration, authOwner, authSignedOut, onAccountChange} from '../../.
 import {getDayPlanApi} from '../../../data/day-plans';
 import {shiftDay} from '../../calendar/model';
 import {looseEnds, nextDay} from '../../ritual/v7/closeModel';
+import {beforePhoneBusy,minutesLeft} from './thingFacts';
 import {localMinute} from '../v7/todayModel';
 import {finishYesterday, sendThought} from './leftOver';
 import {weekday} from './dayRows';
@@ -69,7 +72,7 @@ async function readFinished(day: string, zone: string) {
 export function taskThing(task: TaskRecord, zone: string): DayItem {
   return {key:'task:' + task.id, id:task.id, kind:'task', title:task.title, version:task.version,
     due:dueDay(task, zone) ?? undefined, at:task.due.kind === 'instant' ? task.due.at : undefined,
-    minutes:task.estimateMinutes ?? undefined, doneAt:task.completedAt ?? undefined, cancelled:task.status === 'cancelled'};
+    minutes:minutesLeft(task) ?? undefined, doneAt:task.completedAt ?? undefined, cancelled:task.status === 'cancelled'};
 }
 
 function sessionOf(item: Proposal) {
@@ -151,6 +154,10 @@ export function useDayFacts() {
   const places = useQuery({...options,queryKey:[...key,'places',ids], queryFn:() => placesOf(ids)});
   const plan = useQuery({...options,queryKey:[...key,'plan'],queryFn:() => readDayPlan(day)});
   const capacity = useQuery({...options,queryKey:[...key,'capacity'],queryFn:()=>readCapacityOverrides(day,day)});
+  const phoneBusy=useQuery({...options,queryKey:[...key,'busy'],gcTime:0,meta:{persist:false},queryFn:()=>{
+    const range=dayBounds(day,zone);
+    return deviceBusyBlocks(range.start,range.end,zone);
+  }});
   const supplyEnabled = ready && online && moneyEnabled && !locked && !money?.hidden;
   const supplies = useQuery({...options,enabled:supplyEnabled, queryKey:[...key,'supplies'],queryFn:() => readSupplies(day)});
   const week = useQuery({...options, enabled:ready && tablet, queryKey:[...key,'week'],queryFn:async () => {
@@ -234,7 +241,8 @@ export function useDayFacts() {
     amountsRevealed,readerEnabled:isFlagOn('reader')}) : [];
   for (const row of needs) {
     if (row.kind === 'bill') items.push({kind:'bill',key:row.key,id:row.item.id,version:row.item.version,
-      title:row.title,due:row.item.dueOn});
+      title:row.title,due:row.item.dueOn,amount:row.item.amountMinor===null||locked||money?.hidden||
+        (money?.blurAmounts&&!amountsRevealed)?undefined:moneyText(Math.abs(row.item.amountMinor))});
     if (row.kind === 'mail') items.push({kind:'mail',key:row.key,id:row.item.id,title:row.title,
       due:row.item.scheduleDate ?? dateOf(row.item.at,zone)});
   }
@@ -308,8 +316,8 @@ export function useDayFacts() {
   const windowLeft=useMemo(()=>{
     if(!data || minute>=1200 || minute<240)return;
     return planTaskPlacements({from:day,through:day,timeZone:zone,planning:settings.data?.planning,
-      blocks:data.blocks,tasks:[],now:new Date(now).toISOString()}).days[0]?.remainingMinutes??undefined;
-  },[data,day,zone,settings.data?.planning,now,minute]);
+      blocks:[...data.blocks,...(phoneBusy.data??[])],tasks:[],now:new Date(now).toISOString()}).days[0]?.remainingMinutes??undefined;
+  },[data,day,zone,settings.data?.planning,phoneBusy.data,now,minute]);
   const nextCode=nextExam?.nextStudy?.code;
   const firstStep=nextExam?.nextStudy?.label ?? home.data?.resume?.checkpointTitle ?? examProject?.current?.title;
   const bedtime=settings.data?.planning?.bedtime;
@@ -329,7 +337,7 @@ export function useDayFacts() {
     exam:nextExam && {subject:nextExam.title.replace(/ exam$/i,''),date:dateOf(nextExam.starts_at!,zone),at:nextExam.starts_at!},
     week:week.data?.daily, subjects:week.data?.parts.map(p => ({minutes:p.minutes,
       name:projects.find(project => project.subject.id === p.id)?.subject.name ?? 'Other'})),
-    held,old:oldTasks.length,windowLeft,rest:rests,examCards,examMinutes:examMinutes??undefined,
+    held,old:oldTasks.length,windowLeft,free:beforePhoneBusy(phoneBusy.data,now),rest:rests,examCards,examMinutes:examMinutes??undefined,
     capacity:capacity.data?.[day] ?? (currentPlan?.capacityMinutes||undefined),
     firstStep,examStep:nextCode&&items.find(item=>item.title===firstStep)?.key,
     behind:examProject?.stageProgress?.reduce((n,step)=>n+step.overdue,0)??0,
