@@ -4,6 +4,7 @@ import {keepLineTimers,replayLineTimers,type LineTimerOverlap} from '../../../pl
 import {clock,dateOf} from '../../../ui/line/words';
 import {recentSession} from '../../../ui/v7/recentScope';
 import {getThoughtApi} from '../../../data/parked-thoughts';
+import {isNative} from '../../../platform/native';
 
 export const parkForTimer=(text:string,studyEntryId:string,operationId:string)=>
   getThoughtApi().createThought({text,studyEntryId,operationId});
@@ -29,4 +30,15 @@ export function askAboutTimers(review:LineTimerOverlap,open:(to:string)=>void) {
 export async function saveLocalTimers(open:(to:string)=>void,native?:Parameters<typeof replayLineTimers>[1]) {
   const session=recentSession();
   return replayLineTimers(review=>{if(session===recentSession())askAboutTimers(review,open);},native,parkForTimer);
+}
+
+// Only the phone replay path can acknowledge its pending timer actions. A
+// browser-style drain there could delete the timer before those actions arrive.
+export async function resumeSavedTimers(open:(to:string)=>void,current:()=>boolean){
+  if(!current())return false;
+  if(!isNative())return (await saveLocalTimers(open)).saved>0;
+  const {replaySavedTimers}=await import('../../../platform/start');
+  if(!current())return false;
+  await replaySavedTimers();
+  return current();
 }
