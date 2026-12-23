@@ -8,6 +8,9 @@ export interface Draft {
   page:string;
   at:number;
   files?:readonly string[];
+  /** A local vault lookup only. Never a URL, a File, or a native picker token. */
+  intakeId?:string;
+  assistant?:'Claude'|'ChatGPT';
   money?:boolean;
   kept?:boolean;
 }

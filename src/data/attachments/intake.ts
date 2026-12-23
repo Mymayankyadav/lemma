@@ -254,6 +254,11 @@ export function mountIntake(draft: Intake) {
     forgetUnused(draft);
   };
 }
+// A missing draft must never acquire a waiting share or another selection.
+export function retainedIntake(id:string) {
+  const draft=drafts.get(id);
+  return draft?.current()&&draft.get().items.length?draft:undefined;
+}
 export function getIntake(draftId?: string) {
   const draft = (draftId ? drafts.get(draftId) : undefined) ?? waiting;
   if (draft?.current()) return draft;

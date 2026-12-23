@@ -1,0 +1,125 @@
+import {webcrypto} from 'node:crypto';
+import {act,useState} from 'react';
+import {createRoot} from 'react-dom/client';
+import {MemoryRouter} from 'react-router';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {beforeEach,afterEach,it,expect,vi} from 'vitest';
+import {drafts,deviceDrafts,type Draft} from '../../../src/actions/drafts';
+import {blank,type BarText} from '../../../src/app/line/barText';
+import {useDoneCard} from '../../../src/app/line/doneCard';
+import {deviceLines} from '../../../src/data/line/lines';
+import {clearIntakes,Intake,rememberIntake,webInputs} from '../../../src/data/attachments/intake';
+import {filesFor} from '../../../src/features/search/line/left';
+import {LineBar} from '../../../src/features/search/line/useBar';
+import {draftRow} from '../../../src/features/search/line/waiting';
+
+type Storage=NonNullable<Parameters<typeof deviceLines>[0]>;
+type Box=NonNullable<Awaited<ReturnType<Storage['get']>>>;
+const at=Date.UTC(2026,11,23,10,12);
+const line=(id:string):Draft=>({id,page:'/notes',text:'remember '+id,source:'typed',at});
+beforeEach(()=>{
+  vi.stubGlobal('crypto',webcrypto);
+  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+  history.replaceState({},'','/?demo=first-use&flags=v7Shell,v8Look,v12Look,lineLook');
+});
+afterEach(()=>{
+  clearIntakes();
+  history.replaceState({},'','/');
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it('brings back three lines after restart, omits Private, and signing out erases this session',async()=>{
+  const saved=new Map<string,Box>();
+  const storage:Storage={async get(id){return saved.get(id);},
+    async replace(id,data){if(data)saved.set(id,data);else saved.delete(id);}};
+  let owner:string|null='first';
+  const book=()=>deviceLines(storage,()=>owner,()=>at,'drafts:');
+  const start=()=>deviceDrafts(book());
+  const first=start();
+  for(const id of ['one','two','three'])await first.save(line(id));
+  await first.save(line('secret'),true);
+  expect((await start().list()).map(row=>row.text)).toEqual(['remember three','remember two','remember one']);
+  owner='second';expect(await start().list()).toEqual([]);
+  owner=null;await book().clear('first');
+  expect(saved.size).toBe(0);
+  owner='first';expect(await start().list()).toEqual([]);
+});
+
+it('keeps a local selection until revoked and never substitutes another incoming file',()=>{
+  const photo=new File(['a'],'proof.jpg',{type:'image/jpeg'});
+  const intake=new Intake();
+  intake.add(webInputs([photo],'picker'));
+  rememberIntake(intake);
+  const kept={...line('photo'),files:[photo.name],intakeId:intake.draftId};
+  expect(filesFor(kept)).toBe(intake);
+  clearIntakes();
+  const other=new Intake();
+  other.add(webInputs([photo],'picker'));
+  rememberIntake(other);
+  expect(filesFor(kept)).toBeUndefined();
+  expect(draftRow(kept,'UTC',{missing:!filesFor(kept)})).toMatchObject({
+    title:'remember photo',detail:'The photo is gone. The words are here.',
+  });
+  expect(JSON.stringify(kept)).not.toContain(other.draftId);
+});
+
+function ui() {
+  const host=document.body.appendChild(document.createElement('div'));
+  const root=createRoot(host);
+  const client=new QueryClient({defaultOptions:{queries:{enabled:false,retry:false,gcTime:Infinity}}});
+  const ask=vi.fn();
+  let rows:Awaited<ReturnType<typeof drafts.list>>=[{...line('photo'),files:['proof.jpg'],parts:[]}];
+  vi.spyOn(drafts,'list').mockImplementation(async()=>rows);
+  vi.spyOn(drafts,'save').mockImplementation(async row=>{rows=[{...row,parts:[]},...rows.filter(item=>item.id!==row.id)];});
+  vi.spyOn(drafts,'forget').mockImplementation(async id=>{rows=rows.filter(item=>item.id!==id);});
+  function Bar({start,privatePage}:{start:string;privatePage:boolean}){
+    const [value,update]=useState<BarText>({...blank,text:start,touched:!!start,open:true});
+    const card=useDoneCard();
+    return <LineBar value={value} update={update} page="/" ask={ask}
+      frame={{tone:privatePage?'private':undefined,onMark:ask,connected:'claude',card,onUndo:card?.undo}}/>;
+  }
+  const show=async(start='',privatePage=false)=>act(async()=>root.render(<QueryClientProvider client={client}>
+    <MemoryRouter><Bar start={start} privatePage={privatePage}/></MemoryRouter></QueryClientProvider>));
+  const click=async(words:string)=>act(async()=>{
+    const button=[...host.querySelectorAll('button')].find(el=>el.textContent?.includes(words)||el.getAttribute('aria-label')===words);
+    expect(button,words).toBeTruthy();
+    button!.click();await vi.dynamicImportSettled();
+  });
+  const close=()=>{act(()=>root.unmount());host.remove();client.clear();};
+  return {host,ask,show,click,close,rows:()=>rows};
+}
+
+it('opens the whole list, removes an unfinished draft and puts it back once with Undo',async()=>{
+  const bar=ui();
+  try{
+    await bar.show();
+    await bar.click('A line you left unfinished');
+    expect(bar.host.textContent).toContain('The photo is gone. The words are here.');
+    await bar.click('Throw away the note');
+    expect(bar.rows()).toHaveLength(0);
+    await bar.click('Undo');
+    expect(bar.rows()).toHaveLength(1);
+    expect(bar.rows()[0].files).toEqual(['proof.jpg']);
+  }finally{bar.close();}
+});
+
+it('never restores or saves the text of the Private field',async()=>{
+  const bar=ui();
+  try{
+    await bar.show('the subject',true);
+    expect(drafts.list).not.toHaveBeenCalled();
+    expect(drafts.save).not.toHaveBeenCalled();
+  }finally{bar.close();}
+});
+
+it('leaves an offline assistant request for an explicit return without contacting an assistant',async()=>{
+  vi.spyOn(navigator,'onLine','get').mockReturnValue(false);
+  const bar=ui();
+  try{
+    await bar.show('how to compare two covers');
+    await bar.click('Ask Claude');
+    expect(bar.ask).not.toHaveBeenCalled();
+    expect(bar.rows()[0]).toMatchObject({text:'how to compare two covers',assistant:'Claude',kept:true});
+  }finally{bar.close();}
+});
