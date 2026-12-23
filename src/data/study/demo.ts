@@ -1,6 +1,7 @@
 import {focusDurationAdjustment} from '../../lib/studyTime';
 // Tab-local v6 demo study data. All elapsed time comes from persisted interval timestamps.
 import { LemmaError } from '../api';
+import {validStudyOperation} from './contract';
 import { getDemoProfile } from '../mode';
 import type {
   CalendarBlockPatch, CalendarBlockRecord, ClosedStudyIntervalInput, NewCalendarBlock,
@@ -9,7 +10,10 @@ import type {
 } from './contract';
 
 const STORAGE_KEY = 'lemma.v6.demo.study.v1';
-interface Snapshot { schema: 1; entries: StudyEntryRecord[]; blocks: CalendarBlockRecord[] }
+interface Snapshot {
+  schema: 1; entries: StudyEntryRecord[]; blocks: CalendarBlockRecord[];
+  manualReceipts?: Record<string,{request:string;entryId:string}>;
+}
 const clone = <T>(value: T): T => structuredClone(value);
 const fail = (code: 'invalid' | 'not_found' | 'conflict', message: string): never => {
   throw new LemmaError(code, message);
@@ -443,6 +447,23 @@ export function createDemoStudyApi(firstUse = getDemoProfile() === 'first-use'):
         fail('invalid', 'Manual entry requires an intent');
       checkCorrection(input);
       const intervals = correctedIntervals(input.intervals);
+      const {operationId}=input;
+      if(operationId!==undefined&&!validStudyOperation(operationId))fail('invalid','Invalid operation identifier');
+      // Mirror study_command's exact request check without comparing generated
+      // interval IDs or overwriting a correction made after the first save.
+      const key=operationId?.toLowerCase();
+      const request=key?JSON.stringify({
+        operationId,intent:input.intent.trim(),reflection:input.reflection,rating:input.rating,
+        subjectId:input.subjectId,projectId:input.projectId,checkpointId:input.checkpointId,sessionId:input.sessionId,
+        intervals:intervals.map(({kind,start,end})=>({kind,start,end})),
+      }):'';
+      const saved=key?snapshot.manualReceipts?.[key]:undefined;
+      if(saved){
+        if(saved.request!==request)fail('conflict','Operation identifier already used for a different entry');
+        const entry=entryById(saved.entryId);
+        ensureSaved(entry);
+        return asReceipt(entry);
+      }
       const now = new Date().toISOString();
       const record: StudyEntryRecord = {
         ...links(input),id:id(),source:'manual',status:'saved',approximate:true,
@@ -451,6 +472,7 @@ export function createDemoStudyApi(firstUse = getDemoProfile() === 'first-use'):
         voidedAt:null,version:1,intervals,
       };
       snapshot.entries.push(record);
+      if(key)(snapshot.manualReceipts??={})[key]={request,entryId:record.id};
       persist(snapshot);
       return asReceipt(record);
     },
