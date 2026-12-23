@@ -1576,11 +1576,14 @@ export interface OwnerCaptureVideoV2 {
   readonly captions: ReadonlyArray<OwnerCaptureCaptionV2>
 }
 
+export type OwnerMessagePlace = "today" | "tutor" | "life" | "web"
+
 export interface OwnerMessageV2 {
   readonly text: string
   readonly capture_ids: ReadonlyArray<WireUuid>
   readonly answer_to?: WireUuid
   readonly tabs?: CompanionTabListV2
+  readonly place?: OwnerMessagePlace
 }
 
 export type PlainProjectionText = string

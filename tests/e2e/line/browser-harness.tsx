@@ -5,6 +5,8 @@ import {GroupStep} from '../../../src/features/workflows/GroupStep';
 import {platformPort} from '../../../src/platform/port';
 import {createRoot} from 'react-dom/client';
 import {MemoryRouter} from 'react-router';
+import {CallPort} from '../../../src/app/line/useCall';
+import {standIn} from './call-standin';
 import LineFrame from '../../../src/app/line/Frame';
 import {TasksView,type WebTask} from '../../../src/features/browser-hub/Tasks';
 import {Report} from '../../../src/features/research/Report';
@@ -67,6 +69,7 @@ Two courses start in January.
 2. [Second](<https://papers.example.org/1>) (accessed 2026-12-23)`;
 
 function Screen() {
+  if (view==='call'||view==='setup') return null;
   if (view==='report') return <Report question="Course dates" reader="ref" markdown={markdown}
     sources={sources} zone="UTC" calendar={()=>calendar as never}/>;
   if (view==='group') return <GroupHarness/>;
@@ -78,5 +81,7 @@ function Screen() {
 }
 
 createRoot(document.getElementById('app')!).render(<MemoryRouter initialEntries={['/browser']}>
-  <Screen/><LineFrame/>
+  <Screen/><CallPort.Provider value={view==='call'||view==='setup'?standIn(view==='call'):undefined}>
+    <LineFrame/>
+  </CallPort.Provider>
 </MemoryRouter>);
