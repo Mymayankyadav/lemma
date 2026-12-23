@@ -25,6 +25,8 @@ export type BarAside = {size: 'disc' | 'count' | 'key'; pages?: number; button: 
 export type BarCall = {state: 'waiting' | 'joined' | 'nobody'; name: string; onCancel: () => void};
 export type InteractiveMark = BarMark & {onTap?: () => void};
 export type BarProps = {
+  /** The local panel places the hint beside the caret without changing the typed value. */
+  panelHint?: boolean;
   call?: BarCall;
   live?: LiveNumberProps;
   card?: BarResult;
@@ -398,6 +400,7 @@ export function Bar({tone = 'default', assistant, asking = false, placeholder: w
         {bubble ? <LineMark size={written ? 30 : 25}/> : app ? <span className="ln-bar-disc" data-part="bar-disc"><LineMark size={written ? 30 : 24}/></span> : <LineMark/>}</button>
       {writing ? <div ref={box} className="ln-bar-write" data-part="bar-field">
         {/* No marks in the bubble: those words go to the app as they are. */}
+        {extra.panelHint && !typed && <span className="ln-writing-hint" aria-hidden="true">{placeholder}</span>}
         <Marked text={text} marks={bubble ? [] : marks}/>
         <textarea ref={field} rows={1} value={text} placeholder={placeholder} aria-label={placeholder} enterKeyHint={bubble ? 'send' : 'go'} onFocus={() => setOpen(true)} onChange={event => onText?.(event.target.value)} onKeyDown={enter}/></div>
         : <button type="button" className="ln-bar-field" data-part="bar-field" data-v7-search-opener="" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" onClick={onOpen}><span>{placeholder}</span></button>}

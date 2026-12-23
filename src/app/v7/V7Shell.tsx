@@ -68,6 +68,7 @@ import {useNavigationAttention} from '../../features/browser-hub/navigationAtten
 import {activeBrowserUntil} from '../../features/browser-hub/sessions';
 import {useLemmaBarShortcut} from '../routes';
 import {lineOn} from '../../ui/line/flag';
+import {openBar} from '../line/barText';
 import {lineDestinations} from '../line/places';
 import {lineFrameChunk} from '../shellChunks';
 import {lazyFromModule} from '../lazyModule';
@@ -529,6 +530,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
    const candidate=trigger??document.activeElement;
    const opener=candidate instanceof HTMLElement?candidate:null;
    const moneyOnly=Boolean(opener?.hasAttribute('data-money-search'))||(!trigger&&/^\/money(?:\/|$)/.test(location.pathname));
+   if(lineOn()&&openBar(detail&&!(detail instanceof HTMLElement)&&typeof detail.query==='string'?detail.query:undefined,moneyOnly))return;
    setSearching(current=>preset!==undefined?{key,scope:navigationScope,opener,moneyOnly:false,initial:{query:preset,activeId:null,expanded:[]}}:
     current?.key===key&&current.scope===navigationScope?current:{key,scope:navigationScope,opener,moneyOnly});
   };

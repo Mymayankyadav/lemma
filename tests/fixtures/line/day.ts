@@ -36,8 +36,8 @@ export const openThoughts = [
 ] as const;
 
 export const weekMinutes = [
-  {day: '2026-12-17', minutes: 20}, {day: '2026-12-18', minutes: 45}, {day: '2026-12-19', minutes: 0},
-  {day: '2026-12-20', minutes: 45}, {day: '2026-12-21', minutes: 45}, {day: '2026-12-22', minutes: 35},
+  {day: '2026-12-17', secondary: 20, minutes: 20}, {day: '2026-12-18', minutes: 45}, {day: '2026-12-19', minutes: 0},
+  {day: '2026-12-20', secondary: 5, minutes: 45}, {day: '2026-12-21', secondary: 45, minutes: 45}, {day: '2026-12-22', minutes: 35},
   {day: today, minutes: 15},
 ] as const;
 

@@ -384,7 +384,7 @@ html[data-reduce-effects="true"] :is(.ln-kolam[data-ground="closing"], .ln-comin
 .ln-bar-field > span, .ln-bar-write textarea::placeholder { text-overflow: clip; }
 .ln-bar[data-open] .ln-bar-write textarea::placeholder { white-space: normal; }
 .ln-bar[data-open][data-double]:not([data-typed]) .ln-bar-write { min-block-size: 3.5rem; }
-.ln-bar-marks mark[role="button"] { position: relative; z-index: 1; pointer-events: auto; cursor: pointer; }
+.ln-bar-marks mark[role="button"] { position: relative; z-index: calc(var(--v7-z-base) + 1); pointer-events: auto; cursor: pointer; }
 .ln-bar-marks mark[role="button"]::after { position: absolute; content: ""; inset: 50% 0 auto; block-size: 48px; transform: translateY(-50%); }
 .ln-bar-marks mark[role="button"]:focus-visible { outline: 3px solid currentColor; }
 .ln-bar-mark { position: relative; }

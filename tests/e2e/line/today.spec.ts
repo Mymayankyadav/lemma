@@ -1,0 +1,43 @@
+import {expect, test, type Page} from '@playwright/test';
+
+const root = '/lemma/?demo=1&flags=v7Shell,v8Look,v12Look,lineLook#/';
+async function openToday(page: Page, search = '') {
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(root + search);
+  await expect(page.getByRole('main',{name:'Today',exact:true})).toBeVisible();
+}
+
+test('the drawing and the heading use the same count and Settings stays in the date line', async ({page}) => {
+  await openToday(page);
+  const count = page.locator('.ln-day-count');
+  await expect(count).toBeVisible();
+  const label = await count.innerText();
+  await expect(page.locator('.ln-day-art')).toHaveAccessibleName(label + '. See them as a list');
+  await expect(page.getByRole('heading',{level:1})).toHaveCount(1);
+  await page.getByRole('button',{name:/^Settings/}).click();
+  await expect(page).toHaveURL(/#\/settings/);
+});
+
+test('a quick-focus address is consumed once and opens a draft without starting a timer', async ({page}) => {
+  await openToday(page,'?quick=1');
+  await expect(page).not.toHaveURL(/quick=1/);
+  await expect(page.locator('.ln-bar textarea')).toHaveValue('25 min');
+  await expect(page.locator('.ln-day-art')).toBeVisible();
+});
+
+test('a focus address keeps opening the running focus page', async ({page}) => {
+  await page.goto(root + '?focus=open');
+  await expect(page).toHaveURL(/#\/focus/);
+});
+
+test('the visible owner day remains usable when connectivity goes away', async ({page,context}) => {
+  await openToday(page);
+  await expect(page.locator('.ln-day-count')).toBeVisible();
+  const before = await page.locator('.ln-day-count').innerText();
+  await context.setOffline(true);
+  try {
+    await expect(page.locator('.ln-day-count')).toHaveText(before);
+    await expect(page.locator('.ln-day-settings button')).toBeEnabled();
+    await expect(page.locator('.ln-frame .ln-bar')).toHaveCount(1);
+  } finally { await context.setOffline(false); }
+});
