@@ -4,6 +4,10 @@ import {createRoot} from 'react-dom/client';
 import {MemoryRouter} from 'react-router';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
+import {read} from '../../../src/actions/read';
+import {supportedExamples} from '../../../src/actions/examples';
+import {known} from '../actions/lines';
+import {ExamplesPage} from '../../../src/features/search/line/Understands';
 import {drafts,deviceDrafts,type Draft} from '../../../src/actions/drafts';
 import {blank,type BarText} from '../../../src/app/line/barText';
 import {useDoneCard} from '../../../src/app/line/doneCard';
@@ -122,4 +126,33 @@ it('leaves an offline assistant request for an explicit return without contactin
     expect(bar.ask).not.toHaveBeenCalled();
     expect(bar.rows()[0]).toMatchObject({text:'how to compare two covers',assistant:'Claude',kept:true});
   }finally{bar.close();}
+});
+
+it('expands each group into individual lines, all of which the local reader understands',async()=>{
+  const input={known,clock:at,zone:'Asia/Kolkata',source:'shared' as const,page:'/?view=understands'};
+  const groups=supportedExamples(input);
+  expect(groups.map(group=>group.title)).toEqual(['Money','Time','Things to do','Learning','Web','Lemma','Several at once']);
+  const write=vi.fn();
+  const host=document.body.appendChild(document.createElement('div'));
+  const root=createRoot(host);
+  try{
+    act(()=>root.render(<ExamplesPage groups={groups} close={()=>{}} write={write}/>));
+    for(const group of groups){
+      act(()=>host.querySelector<HTMLButtonElement>('[aria-label^="'+group.title+' "]')!.click());
+      const buttons=[...host.querySelectorAll<HTMLButtonElement>('.ln-example-one')];
+      expect(buttons.map(el=>el.textContent)).toEqual(group.lines);
+      for(const button of buttons){
+        act(()=>button.click());
+        const line=button.textContent!;
+        expect(write).toHaveBeenLastCalledWith(line);
+        const parsed=read(line,input);
+        expect(parsed.parts.length).toBeGreaterThanOrEqual(group.title==='Several at once'?2:1);
+        expect(parsed.rest.trim()).toBe('');
+      }
+    }
+    for(const money of [{enabled:false,locked:false},{enabled:true,locked:true}]){
+      const hidden=supportedExamples({...input,known:{...known,money}});
+      expect(hidden.some(row=>row.title==='Money'||row.lines.includes('/life/money'))).toBe(false);
+    }
+  }finally{act(()=>root.unmount());host.remove();}
 });
