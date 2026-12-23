@@ -38,6 +38,7 @@ const coreMethods = {
   voiceAvailable: true,
   voiceRecognise: true,
   shortcutsSet: true,
+  placesSet: true,
   shareFile: true,
   shareFileChunk: true,
   moneyIntakeStatus: true,
@@ -373,6 +374,29 @@ const browserSuggest: LemmaLifePlugin['browserSuggest'] = async options => {
   return browserFailure(result);
 };
 
+const browserWayPages=new Set(['pages','stars','reading','history','downloads']);
+const browserWay:LemmaLifePlugin['browserWay']=async options=>{
+  if(options?.action==='open'){
+    if(!hasFields(options,['action','page'])||!browserWayPages.has(options.page))return invalidBrowserRequest;
+    const reply=await callLife('browserWay',{action:'open',page:options.page});
+    return reply?.ok===true?{ok:true}:browserFailure(reply);
+  }
+  if(!hasFields(options,['action'])||options.action!=='list')return invalidBrowserRequest;
+  const result=await callLife('browserWay',{action:'list'});
+  if(!result||!hasFields(result,['sites'])||!Array.isArray(result.sites))return browserFailure(result);
+  const sites:Array<{name:string;address:string}>=[];
+  for(const value of result.sites){
+    if(sites.length>=24)break;
+    const row=lifeRecord(value);
+    // The native contract returns only Personal first-page sites. An extra
+    // Private marker or a different record shape is not projected as a site.
+    if(!row||!hasFields(row,['name','address'])||typeof row.name!=='string'||!row.name.trim()||
+      Array.from(row.name).length>120||!isBrowserAddress(row.address)||!row.address.startsWith('https://'))continue;
+    if(!sites.some(site=>site.address===row.address))sites.push({name:row.name,address:row.address});
+  }
+  return {sites};
+};
+
 const browserSessionStates = new Set<unknown>(['waiting_for_chat', 'active', 'paused', 'handed_over', 'ended']);
 function isBrowserSession(value: unknown): value is NativeBrowserSession {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -494,6 +518,7 @@ export const platformPort: PlatformPort = {
   discover,
   native: () => lemmaNative(bindNative),
   life: {
+    browserWay,
     supports: supportsLife,
     browserOpen, browserOpenTab, browserSearchLocal, browserSuggest, browserGroups, browserPeek,
     browserPeekSet: options => browserCommand('browserPeekSet', options),

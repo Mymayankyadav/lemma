@@ -34,6 +34,7 @@ import {askDrift} from './drift';
 import {createNativeSessionSync} from './session';
 import {drainMoneyIntake, MONEY_INTAKE_CHANGED} from './money';
 import {SURFACE_BETA_CHANGED} from '../app/surfaceBetaPreference';
+import {announcePlacesReady,bindPlaces,clearPlaces,flushPlaces} from './places';
 
 const DRIFT_MS = 2 * 60_000;
 let native: LemmaNativePlugin;
@@ -506,10 +507,12 @@ async function connectSession(): Promise<void> {
     const db = liveClient();
     let dismissFailure: (() => void) | undefined;
     sessions = createNativeSessionSync(native, {
+      clearPlaces,
       isCurrent: target => getMode() === 'live' && target.generation === authGeneration() && target.ownerId === authOwner(),
       onReady: target => {
         dismissFailure?.(); dismissFailure = undefined;
         if (!target.session) return;
+        announcePlacesReady();
         // A startup read can precede the native copy of the authenticated session.
         void takeShares();
         window.dispatchEvent(new Event(MONEY_INTAKE_CHANGED));
@@ -548,6 +551,7 @@ async function welcome(): Promise<void> {
 
 export async function startNative(): Promise<void> {
   native = await platformPort.native();
+  bindPlaces(native,()=>getMode()==='live'&&!!sessions?.ready());
   void welcome().catch(() => undefined);
   const {App} = await import('@capacitor/app');
 
@@ -595,6 +599,7 @@ export async function startNative(): Promise<void> {
 
   await App.addListener('appStateChange', ({isActive}) => {
     if (!isActive) {
+      void flushPlaces(true);
       void getStudyApi().activeStudyEntry().then(entry => {
         if (entry?.status === 'running' && !entry.intervals.some(i => i.kind === 'break' && i.end === null)) {
           backgroundedAt = Date.now(); backgroundEntry = entry.id;

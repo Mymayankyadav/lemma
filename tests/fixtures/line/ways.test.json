@@ -1,0 +1,650 @@
+{
+ "how": "Cases for “/” in the bar. table: the places; words: the slash words of today; cases: what a line gives. rows from top to bottom, best = the coloured field, opens = what “Open” and Enter take; way:false = an ordinary line. names: a name and its part of a path. twice: three places with the same name. The web app (findWays in ways.ts) and the browser’s own bar pass all of them.",
+ "table": [
+  {
+   "path": "/today", "name": "Today", "to": "/", "sign": "sun", "also": ["home"]
+  },
+  {
+   "path": "/today/day", "name": "Day", "to": "/calendar?view=day", "sign": "cal", "also": ["calendar"]
+  },
+  {
+   "path": "/today/week", "name": "Week", "to": "/calendar?view=week", "sign": "cal"
+  },
+  {
+   "path": "/today/month", "name": "Month", "to": "/calendar?view=month", "sign": "cal"
+  },
+  {
+   "path": "/today/coming-up", "name": "Coming up", "to": "/calendar?view=agenda", "sign": "cal", "also": ["agenda"]
+  },
+  {
+   "path": "/today/tasks", "name": "Tasks", "to": "/tasks", "sign": "check", "also": ["todo"]
+  },
+  {
+   "path": "/today/focus", "name": "Focus", "to": "/focus", "sign": "clock", "also": ["timer"]
+  },
+  {
+   "path": "/today/what-needs-you", "name": "What needs you", "to": "/proposals", "sign": "hand", "also": ["inbox", "approvals"]
+  },
+  {
+   "path": "/today/close-the-day", "name": "Close the day", "to": "/today/close", "sign": "moon", "also": ["evening"]
+  },
+  {
+   "path": "/tutor", "name": "Tutor", "to": "/study", "sign": "chat", "also": ["study"]
+  },
+  {
+   "path": "/tutor/linear-algebra", "name": "Linear Algebra", "to": "/p/linear-algebra-1", "sign": "layers", "tone": "brick", "seen": 900
+  },
+  {
+   "path": "/tutor/linear-algebra/cards", "name": "Cards", "to": "/p/linear-algebra-1?tab=cards", "sign": "cards"
+  },
+  {
+   "path": "/tutor/linear-algebra/sources", "name": "Sources", "to": "/p/linear-algebra-1?tab=sources", "sign": "file"
+  },
+  {
+   "path": "/tutor/real-analysis", "name": "Real Analysis", "to": "/p/real-analysis-1", "sign": "layers", "tone": "neel", "seen": 500
+  },
+  {
+   "path": "/tutor/real-analysis/cards", "name": "Cards", "to": "/p/real-analysis-1?tab=cards", "sign": "cards"
+  },
+  {
+   "path": "/tutor/differential-geometry-of-curves-and-surfaces", "name": "Differential Geometry of Curves and Surfaces", "to": "/p/dg", "sign": "layers", "tone": "peacock", "seen": 800
+  },
+  {
+   "path": "/tutor/रैखिक-बीजगणित", "name": "रैखिक बीजगणित", "to": "/p/hindi", "sign": "layers", "tone": "raised"
+  },
+  {
+   "path": "/tutor/cards", "name": "Cards", "to": "/cards", "sign": "cards"
+  },
+  {
+   "path": "/tutor/library", "name": "Library", "to": "/read", "sign": "book", "seen": 700, "also": ["reader", "books"]
+  },
+  {
+   "path": "/tutor/library/difference-equations", "name": "Difference equations", "to": "/read/b1", "sign": "book"
+  },
+  {
+   "path": "/tutor/library/differential-forms-a-slow-and-careful-first-course", "name": "Differential forms, a slow and careful first course", "to": "/read/b2", "sign": "book", "seen": 300
+  },
+  {
+   "path": "/tutor/atlas", "name": "Atlas", "to": "/atlas", "sign": "map"
+  },
+  {
+   "path": "/tutor/review", "name": "Review", "to": "/review", "sign": "redo"
+  },
+  {
+   "path": "/life", "name": "Life", "to": "/life", "sign": "home"
+  },
+  {
+   "path": "/life/money", "name": "Money", "to": "/money", "sign": "bag"
+  },
+  {
+   "path": "/life/money/bills", "name": "Bills", "to": "/money/bills", "sign": "bag"
+  },
+  {
+   "path": "/life/mail", "name": "Mail", "to": "/life/mail", "sign": "mail"
+  },
+  {
+   "path": "/life/sleep", "name": "Sleep", "to": "/insights/life", "sign": "moon"
+  },
+  {
+   "path": "/life/notebook", "name": "Notebook", "to": "/more/notebook", "sign": "pencil", "also": ["notes"]
+  },
+  {
+   "path": "/life/memory", "name": "Memory", "to": "/life/memory", "sign": "info"
+  },
+  {
+   "path": "/web", "name": "Web", "to": "/browser", "sign": "globe", "also": ["browser"]
+  },
+  {
+   "path": "/web/arxiv", "name": "arXiv", "to": "https://arxiv.example/", "sign": "globe"
+  },
+  {
+   "path": "/web/reading-list", "name": "Reading list", "to": "web:reading", "sign": "bookmark"
+  },
+  {
+   "path": "/web/history", "name": "History", "to": "web:history", "sign": "clock"
+  },
+  {
+   "path": "/web/stars", "name": "Stars", "to": "web:stars", "sign": "star", "also": ["bookmarks"]
+  },
+  {
+   "path": "/settings", "name": "Settings", "to": "/settings", "sign": "tune", "also": ["preferences"]
+  },
+  {
+   "path": "/settings/tutor", "name": "Tutor", "to": "/settings?section=tutor", "sign": "tune"
+  },
+  {
+   "path": "/settings/reminders", "name": "Reminders", "to": "/settings?section=reminders", "sign": "bell"
+  },
+  {
+   "path": "/settings/study-and-review", "name": "Study and review", "to": "/settings?section=study", "sign": "tune"
+  }
+ ],
+ "words": [
+  "task",
+  "note",
+  "timer",
+  "log",
+  "review",
+  "read",
+  "settings",
+  "research"
+ ],
+ "cases": [
+  {
+   "line": "chai 40 cash",
+   "way": false
+  },
+  {
+   "line": "",
+   "way": false
+  },
+  {
+   "line": "/",
+   "rows": [
+    "/today",
+    "/tutor",
+    "/life",
+    "/web",
+    "/settings"
+   ],
+   "best": null,
+   "opens": null,
+   "words": []
+  },
+  {
+   "line": "//",
+   "rows": [
+    "/today",
+    "/tutor",
+    "/life",
+    "/web",
+    "/settings"
+   ],
+   "best": null,
+   "opens": null,
+   "words": []
+  },
+  {
+   "line": "/tutor",
+   "rows": [
+    "/settings/tutor"
+   ],
+   "best": "/tutor",
+   "opens": "/tutor",
+   "words": []
+  },
+  {
+   "line": "/tutor/",
+   "rows": [
+    "/tutor/linear-algebra",
+    "/tutor/real-analysis",
+    "/tutor/differential-geometry-of-curves-and-surfaces",
+    "/tutor/रैखिक-बीजगणित",
+    "/tutor/cards",
+    "/tutor/library",
+    "/tutor/atlas",
+    "/tutor/review"
+   ],
+   "best": null,
+   "opens": "/tutor",
+   "words": []
+  },
+  {
+   "line": "/TUTOR/",
+   "rows": [
+    "/tutor/linear-algebra",
+    "/tutor/real-analysis",
+    "/tutor/differential-geometry-of-curves-and-surfaces",
+    "/tutor/रैखिक-बीजगणित",
+    "/tutor/cards",
+    "/tutor/library",
+    "/tutor/atlas",
+    "/tutor/review"
+   ],
+   "best": null,
+   "opens": "/tutor",
+   "words": []
+  },
+  {
+   "line": "/tu/",
+   "rows": [
+    "/tutor/linear-algebra",
+    "/tutor/real-analysis",
+    "/tutor/differential-geometry-of-curves-and-surfaces",
+    "/tutor/रैखिक-बीजगणित",
+    "/tutor/cards",
+    "/tutor/library",
+    "/tutor/atlas",
+    "/tutor/review"
+   ],
+   "best": null,
+   "opens": "/tutor",
+   "words": []
+  },
+  {
+   "line": "/li",
+   "rows": [
+    "/web/reading-list",
+    "/life",
+    "/tutor/library"
+   ],
+   "best": "/tutor/linear-algebra",
+   "opens": "/tutor/linear-algebra",
+   "words": []
+  },
+  {
+   "line": "/Li",
+   "rows": [
+    "/web/reading-list",
+    "/life",
+    "/tutor/library"
+   ],
+   "best": "/tutor/linear-algebra",
+   "opens": "/tutor/linear-algebra",
+   "words": []
+  },
+  {
+   "line": "/lin alg",
+   "rows": [],
+   "best": "/tutor/linear-algebra",
+   "opens": "/tutor/linear-algebra",
+   "words": []
+  },
+  {
+   "line": "/linear-algebra",
+   "rows": [],
+   "best": "/tutor/linear-algebra",
+   "opens": "/tutor/linear-algebra",
+   "words": []
+  },
+  {
+   "line": "/linear algebra",
+   "rows": [],
+   "best": "/tutor/linear-algebra",
+   "opens": "/tutor/linear-algebra",
+   "words": []
+  },
+  {
+   "line": "/algebra",
+   "rows": [],
+   "best": "/tutor/linear-algebra",
+   "opens": "/tutor/linear-algebra",
+   "words": []
+  },
+  {
+   "line": "/tu/li",
+   "rows": [
+    "/tutor/library"
+   ],
+   "best": "/tutor/linear-algebra",
+   "opens": "/tutor/linear-algebra",
+   "words": []
+  },
+  {
+   "line": "/t/l/c",
+   "rows": [
+    "/tutor/linear-algebra/cards"
+   ],
+   "best": "/tutor/library/differential-forms-a-slow-and-careful-first-course",
+   "opens": "/tutor/library/differential-forms-a-slow-and-careful-first-course",
+   "words": []
+  },
+  {
+   "line": "/cards",
+   "rows": [
+    "/tutor/linear-algebra/cards",
+    "/tutor/real-analysis/cards"
+   ],
+   "best": "/tutor/cards",
+   "opens": "/tutor/cards",
+   "words": []
+  },
+  {
+   "line": "/tutor/cards",
+   "rows": [
+    "/tutor/linear-algebra/cards",
+    "/tutor/real-analysis/cards"
+   ],
+   "best": "/tutor/cards",
+   "opens": "/tutor/cards",
+   "words": []
+  },
+  {
+   "line": "/tutor/linear-algebra/",
+   "rows": [
+    "/tutor/linear-algebra/cards",
+    "/tutor/linear-algebra/sources"
+   ],
+   "best": null,
+   "opens": "/tutor/linear-algebra",
+   "words": []
+  },
+  {
+   "line": "/tutor/linear-algebra/cards",
+   "rows": [],
+   "best": "/tutor/linear-algebra/cards",
+   "opens": "/tutor/linear-algebra/cards",
+   "words": []
+  },
+  {
+   "line": "/diff",
+   "rows": [
+    "/tutor/library/difference-equations",
+    "/tutor/library/differential-forms-a-slow-and-careful-first-course"
+   ],
+   "best": "/tutor/differential-geometry-of-curves-and-surfaces",
+   "opens": "/tutor/differential-geometry-of-curves-and-surfaces",
+   "words": []
+  },
+  {
+   "line": "/re",
+   "rows": [
+    "/tutor/library",
+    "/settings/study-and-review",
+    "/settings/reminders",
+    "/web/reading-list",
+    "/tutor/review"
+   ],
+   "best": "/tutor/real-analysis",
+   "opens": "/tutor/real-analysis",
+   "words": [
+    "review",
+    "read",
+    "research"
+   ]
+  },
+  {
+   "line": "/read",
+   "rows": [
+    "/tutor/library",
+    "/web/reading-list"
+   ],
+   "best": null,
+   "opens": null,
+   "runs": "read",
+   "words": []
+  },
+  {
+   "line": "/read ",
+   "rows": [
+    "/tutor/library",
+    "/web/reading-list"
+   ],
+   "best": null,
+   "opens": null,
+   "runs": "read",
+   "words": []
+  },
+  {
+   "line": "/read hatcher",
+   "way": false
+  },
+  {
+   "line": "/reader",
+   "rows": [],
+   "best": "/tutor/library",
+   "opens": "/tutor/library",
+   "words": []
+  },
+  {
+   "line": "/settings ",
+   "rows": [],
+   "best": "/settings",
+   "opens": "/settings",
+   "words": [
+    "settings"
+   ]
+  },
+  {
+   "line": "/inbox",
+   "rows": [],
+   "best": "/today/what-needs-you",
+   "opens": "/today/what-needs-you",
+   "words": []
+  },
+  {
+   "line": "/needs",
+   "rows": [],
+   "best": "/today/what-needs-you",
+   "opens": "/today/what-needs-you",
+   "words": []
+  },
+  {
+   "line": "/note",
+   "rows": [],
+   "best": "/life/notebook",
+   "opens": "/life/notebook",
+   "words": [
+    "note"
+   ]
+  },
+  {
+   "line": "/note ",
+   "rows": [],
+   "best": null,
+   "opens": null,
+   "words": [
+    "note"
+   ]
+  },
+  {
+   "line": "/tut",
+   "rows": [
+    "/settings/tutor"
+   ],
+   "best": "/tutor",
+   "opens": "/tutor",
+   "words": []
+  },
+  {
+   "line": "/rev",
+   "rows": [
+    "/settings/study-and-review"
+   ],
+   "best": "/tutor/review",
+   "opens": "/tutor/review",
+   "words": [
+    "review"
+   ]
+  },
+  {
+   "line": "/review",
+   "rows": [
+    "/settings/study-and-review"
+   ],
+   "best": "/tutor/review",
+   "opens": "/tutor/review",
+   "words": [
+    "review"
+   ]
+  },
+  {
+   "line": "/review 10",
+   "way": false
+  },
+  {
+   "line": "/review ",
+   "rows": [
+    "/settings/study-and-review"
+   ],
+   "best": "/tutor/review",
+   "opens": "/tutor/review",
+   "words": [
+    "review"
+   ]
+  },
+  {
+   "line": "/ta",
+   "rows": [],
+   "best": "/today/tasks",
+   "opens": "/today/tasks",
+   "words": [
+    "task"
+   ]
+  },
+  {
+   "line": "/task",
+   "rows": [],
+   "best": "/today/tasks",
+   "opens": "/today/tasks",
+   "words": [
+    "task"
+   ]
+  },
+  {
+   "line": "/task ",
+   "rows": [],
+   "best": null,
+   "opens": null,
+   "words": [
+    "task"
+   ]
+  },
+  {
+   "line": "/task buy graph paper",
+   "way": false
+  },
+  {
+   "line": "/tim",
+   "rows": [],
+   "best": "/today/focus",
+   "opens": "/today/focus",
+   "words": [
+    "timer"
+   ]
+  },
+  {
+   "line": "/set",
+   "rows": [],
+   "best": "/settings",
+   "opens": "/settings",
+   "words": [
+    "settings"
+   ]
+  },
+  {
+   "line": "/settings privacy",
+   "way": false
+  },
+  {
+   "line": "/kettel",
+   "rows": [],
+   "best": null,
+   "opens": null,
+   "words": []
+  },
+  {
+   "line": "/life/mo/",
+   "rows": [
+    "/life/money/bills"
+   ],
+   "best": null,
+   "opens": "/life/money",
+   "words": []
+  },
+  {
+   "line": "/life/money",
+   "rows": [],
+   "best": "/life/money",
+   "opens": "/life/money",
+   "words": []
+  },
+  {
+   "line": "/m",
+   "rows": [
+    "/life/memory",
+    "/today/month",
+    "/life/money"
+   ],
+   "best": "/life/mail",
+   "opens": "/life/mail",
+   "words": []
+  },
+  {
+   "line": "/घर",
+   "rows": [],
+   "best": null,
+   "opens": null,
+   "words": []
+  },
+  {
+   "line": "/रै",
+   "rows": [],
+   "best": "/tutor/रैखिक-बीजगणित",
+   "opens": "/tutor/रैखिक-बीजगणित",
+   "words": []
+  },
+  {
+   "line": "/today/calendar",
+   "rows": [],
+   "best": "/today/day",
+   "opens": "/today/day",
+   "words": []
+  },
+  {
+   "line": "/x/li",
+   "rows": [],
+   "best": null,
+   "opens": null,
+   "words": []
+  },
+  {
+   "line": "/tutor/kettel",
+   "rows": [],
+   "best": null,
+   "opens": null,
+   "words": []
+  }
+ ],
+ "names": [
+  [
+   "Linear Algebra",
+   "linear-algebra"
+  ],
+  [
+   "Rings & Modules",
+   "rings-and-modules"
+  ],
+  [
+   "Noether’s theorem",
+   "noethers-theorem"
+  ],
+  [
+   "What needs you",
+   "what-needs-you"
+  ],
+  [
+   "Étale cohomology",
+   "etale-cohomology"
+  ],
+  [
+   "C*-algebras",
+   "c-algebras"
+  ],
+  [
+   "रैखिक बीजगणित",
+   "रैखिक-बीजगणित"
+  ],
+  [
+   "  Real   Analysis  ",
+   "real-analysis"
+  ],
+  [
+   "Life/Work",
+   "life-work"
+  ],
+  [
+   "数学分析",
+   "数学分析"
+  ],
+  [
+   "!!!",
+   "page"
+  ]
+ ],
+ "twice": [
+  "/tutor/topology",
+  "/tutor/topology-2",
+  "/tutor/topology-3"
+ ]
+}
