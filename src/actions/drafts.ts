@@ -9,6 +9,7 @@ export interface Draft {
   at:number;
   files?:readonly string[];
   money?:boolean;
+  kept?:boolean;
 }
 
 export function deviceDrafts(store = draftStore) {
