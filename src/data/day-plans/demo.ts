@@ -204,7 +204,7 @@ export function createDemoDayPlanApi(readSources:SourceReader=defaultSourceReade
    const row=plan(id);expectedVersion(row,expected);
    const state=current();
    if(row.status!=='draft'||row.version!==1||row.ritual.restDay!==true||
-      Object.keys(row.ritual).length!==1||row.intention||row.capacityMinutes||
+      row.ritual.v7RitualOnly!==true||Object.keys(row.ritual).length!==2||row.intention||row.capacityMinutes||
       row.tomorrowFirstTaskId||row.availability.sources.length||state.items.some(item=>item.planId===row.id))
     return fail('conflict','The rest day changed.');
    save(state.plans.filter(p=>p.id!==row.id),state.items);
@@ -224,7 +224,7 @@ export function createDemoDayPlanApi(readSources:SourceReader=defaultSourceReade
     store(bump(row,{intention:prior}));return;
    }
    const state=current();
-   if(row.status!=='draft'||row.version!==1||!row.intention||Object.keys(row.ritual).length||
+   if(row.status!=='draft'||row.version!==1||!row.intention||row.ritual.v7RitualOnly!==true||Object.keys(row.ritual).length!==1||
       row.capacityMinutes||row.tomorrowFirstTaskId||row.availability.sources.length||
       state.items.some(item=>item.planId===row.id))return fail('conflict','The day changed.');
    save(state.plans.filter(p=>p.id!==row.id),state.items);

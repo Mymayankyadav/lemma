@@ -55,7 +55,7 @@ export async function saveAim(text:string,input:{clock:Date|string|number;zone:s
   check();
   if(before?.status==='closed'||before?.ritual.restDay===true||!api.setIntention)throw Error('Choose an open day.');
   const {record,actionNo}=before?await api.setIntention(before.id,before.version,intention):
-    await api.createPlan({planDate:day,timeZone:input.zone,intention});
+    await api.createPlan({planDate:day,timeZone:input.zone,intention,ritual:{v7RitualOnly:true}});
   check();
   return {title:'For today: '+intention,undo:async()=>{
     check();

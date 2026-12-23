@@ -79,7 +79,7 @@ async function markRest(plan:DayPlanRecord|null,day:string,zone:string,rest:bool
   const before=plan?.ritual.restDay;
   if(before!==undefined&&typeof before!=='boolean')throw Error('Review this day first.');
   const {record:after,actionNo}=plan ? await api.setRestDay(plan.id,plan.version,rest||null) :
-    await api.createPlan({planDate:day,timeZone:zone,ritual:{restDay:true}});
+    await api.createPlan({planDate:day,timeZone:zone,ritual:{restDay:true,v7RitualOnly:true}});
   return {
     preflight:async()=>{
       check();

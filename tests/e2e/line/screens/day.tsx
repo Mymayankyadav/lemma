@@ -1,3 +1,7 @@
+import {MorningView} from '../../../../src/features/home/line/MorningView';
+import {morningDefault} from '../../../../src/features/home/line/morningLines';
+import {AimView} from '../../../../src/features/home/line/AimView';
+import {FirstDay} from '../../../../src/features/home/line/FirstDay';
 import {ThingView} from '../../../../src/features/home/line/Thing';
 import type {TaskRecord} from '../../../../src/data/tasks/contract';
 import {useNavigate} from 'react-router';
@@ -160,9 +164,33 @@ function OneThing(){
       act:command=>{if(command==='back')void go('/?view=list');}}}/>;
 }
 
+function BriefExample(){
+  const go=useNavigate();
+  const [pref,set]=useState(morningDefault);
+  return <MorningView pref={pref} brief={{date:'Wednesday, 7:30',title:'Good morning. Three days to the exam.',lines:[
+    {tone:'brick',icon:'play',title:'Start with diagonalization',note:'25 min before the meeting at 3',href:'/study'},
+    {tone:'neel',icon:'cards',title:'14 cards are due',note:'Six minutes, mostly compactness',href:'/review'},
+    {tone:'marigold-field',icon:'bag',title:'Electricity by Monday',note:'₹1,240, and you stay ₹13,410 free',href:'/money/bills'},
+    {tone:'band',icon:'moon',title:'You slept 6 h 25',note:'Half an hour under your usual',href:'/life'},
+    {tone:'ground',icon:'file',title:'Notebooks arrived',note:'At the mailroom until 6',href:'/life/activity'},
+  ]}} actions={{go,close:()=>go('/'),read:()=>{},adjust:()=>go('/settings'),switchOn:on=>set({...pref,on})}}/>;
+}
+function AimExample(){
+  const go=useNavigate();
+  return <AimView total={13} ideas={['Finish diagonalization','One proof, slowly','Catch up on cards']}
+    save={()=>go('/')} skip={()=>go('/')}/>;
+}
+function FirstExample(){
+  const go=useNavigate();
+  return <FirstDay money facts={{...basic,items:[]}} actions={{go,keep:()=>{},retry:()=>{},tick:()=>{},start:()=>{}}}/>;
+}
+
 export const DayOne = fixture({cards:dayStates.cards});
 export const screens = {
   '1': DayOne,
+  '7': {view:BriefExample,path:'/?view=morning',now:at('07:30')},
+  '8': {view:AimExample,path:'/?view=aim',now:at('07:30')},
+  '12': {view:FirstExample,path:'/',now:morning},
   '6': {view:OneThing,path:'/?view=thing&kind=task&id=set',now:morning},
   '5': {view:ListExample,path:'/?view=list',now:morning},
   'list-tick': {view:()=> <ListExample ticked/>,path:'/?view=list',now:morning},

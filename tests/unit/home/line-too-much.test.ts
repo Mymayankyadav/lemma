@@ -8,6 +8,8 @@ import {setTaskApiForTests} from '../../../src/data/tasks';
 import {createDemoTaskApi} from '../../../src/data/tasks/demo';
 import {dayThings,type DayFacts,type DayItem} from '../../../src/features/home/line/dayThings';
 import {canMove,destination,threeThatMatter} from '../../../src/features/home/line/threeThatMatter';
+import {closeDayRecord} from '../../../src/features/ritual/v7/closeModel';
+import {saveAim} from '../../../src/features/home/line/aims';
 import {endRestDay,performTodayLimit} from '../../../src/features/home/line/restDay';
 
 vi.mock('../../../src/data/mode',()=>({getMode:()=> 'demo',getDemoProfile:()=> 'first-use'}));
@@ -22,7 +24,7 @@ let study:ReturnType<typeof createDemoStudyApi>,api:ReturnType<typeof createDemo
 beforeEach(()=>{
   sessionStorage.clear();
   study=createDemoStudyApi(true);
-  api=createDemoTaskApi();
+  api=createDemoTaskApi(false);
   plans=createDemoDayPlanApi();
   setStudyApiForTests(study);setTaskApiForTests(api);setDayPlanApiForTests(plans);
 });
@@ -99,10 +101,10 @@ it('can end a rest day after an addition and restore it if that addition is undo
   expect(await endRestDay(input)).toBeNull();
   await performTodayLimit(0,input);
   const end=await endRestDay(input);
-  expect((await plans.listPlans()).items[0].ritual).toEqual({});
+  expect((await plans.listPlans()).items[0].ritual).toEqual({v7RitualOnly:true});
   expect(demoCapacityOverrides()).toEqual({});
   await end!.undo();
-  expect((await plans.listPlans()).items[0].ritual).toEqual({restDay:true});
+  expect((await plans.listPlans()).items[0].ritual).toEqual({restDay:true,v7RitualOnly:true});
   expect(demoCapacityOverrides()).toEqual({[day]:0});
 });
 
@@ -136,4 +138,19 @@ it('removes only the untouched draft it created on a previously unplanned day',a
   await plans.updatePlan(draft.id,draft.version,{intention:'New plan'});
   await expect(next.undo()).rejects.toThrow();
   expect((await plans.getPlan(draft.id))?.intention).toBe('New plan');
+});
+
+
+it.each(['aim','rest'])('keeps new %s plans in draft until the existing close transition and refuses a late Undo',async kind=>{
+  const date='2026-11-07',at={clock:date+'T08:00:00Z',zone};
+  const receipt=kind==='aim'?await saveAim('Learn a proof',at):await performTodayLimit(0,at);
+  const draft=(await plans.listPlans({from:date,through:date})).items[0];
+  expect(draft).toMatchObject({status:'draft',version:1,ritual:{v7RitualOnly:true}});
+  expect((await plans.listItems(draft.id)).items).toEqual([]);
+  const stages:string[]=[];
+  const closed=await closeDayRecord(plans,{plan:draft,date,zone,aim:'',first:'',taskIds:[]},plan=>stages.push(plan.status));
+  expect(stages).toEqual(['draft','previewed','committed']);
+  expect(closed.status).toBe('closed');
+  await expect(receipt.undo()).rejects.toThrow();
+  expect((await plans.getPlan(draft.id))?.status).toBe('closed');
 });
