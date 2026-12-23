@@ -107,3 +107,27 @@ html[data-line] .ln-frame-foot:has(.ln-writing-panel) .ln-writing { background: 
 html[data-line] .ln-frame .ln-frame-foot:has(.ln-writing-panel) { padding-block-end: 0; }
 html[data-line] .ln-frame-foot .ln-writing-field { padding-block-end: max(10px, var(--line-foot-inset)); }
 html[data-line] .ln-frame-foot [data-pulled] .ln-writing-field { padding-block-end: max(20px, var(--line-foot-inset)); }
+
+/* The closed prompt occupies the whole tappable row. Editing still measures the textarea itself. */
+@media (max-width: 899px) {
+  html[data-line] .ln-frame .ln-bar:not([data-open],[data-large]) button.ln-bar-field > span { line-height: 60px; }
+}
+@media (min-width: 900px) {
+  html[data-line] .ln-frame[data-page="today"] .ln-bar:not([data-open]) button.ln-bar-field {
+    font-size: 1.1875rem; line-height: 1.26316;
+  }
+  html[data-line] .ln-frame[data-page="today"] .ln-bar:not([data-open]) .ln-mark { width: 30px; height: 30px; }
+  html[data-line] .ln-frame[data-page="today"] .ln-places { gap: 6px; margin-block-end: -2px; }
+  html[data-line] .ln-frame[data-page="today"] .ln-place {
+    padding-inline: 20px; background: var(--ln-tint); font-weight: 500; line-height: 1.26316;
+  }
+  html[data-line] .ln-frame[data-page="today"] .ln-place[aria-current="page"] { color: var(--ln-ground); }
+}
+@media (min-width: 900px) {
+  html[data-line] .ln-frame[data-page="today"] .ln-bar:not([data-open]) { padding-inline-end: 6px; }
+}
+@media (min-width: 900px) {
+  html[data-line]:is([data-colour-theme*="graphite"],[data-ln-scene="night"]) .ln-frame[data-page="today"] .ln-place[aria-current="page"] {
+    color: var(--ln-button-words);
+  }
+}

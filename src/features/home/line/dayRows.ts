@@ -38,7 +38,7 @@ export function sessionText(cards: NonNullable<DayFacts['cards']>, facts: DayFac
 
 export function weekBars(week: NonNullable<DayFacts['week']>) {
   const top = Math.max(1, ...week.map(item => item.minutes));
-  return week.map(item => ({...item, height: 128 * item.minutes / top, short: weekday(item.day, true),
+  return week.map(item => ({...item, height: 128 * item.minutes / top, secondaryHeight: 128 * (item.secondary ?? 0) / top, short: weekday(item.day, true),
     spoken: weekday(item.day) + ' ' + (item.minutes || 'none')}));
 }
 

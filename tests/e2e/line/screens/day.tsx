@@ -42,10 +42,10 @@ function fixture(changes: Partial<DayFacts>): ComponentType {
   };
 }
 
-export const DayOne = fixture({cards:dayStates.cards, update:true});
+export const DayOne = fixture({cards:dayStates.cards});
 export const screens = {
   '1': DayOne,
-  '2': fixture({items:afternoon, now:Date.parse(dayStates.afternoon.now), current:'review',due:dayStates.afternoon.due}),
+  '2': fixture({items:afternoon, now:Date.parse(at('16:59')), current:'review',due:dayStates.afternoon.due}),
   '15': fixture({cards:dayStates.cards}),
   'today-tick': fixture({items:complete('step2',dayItems), current:'review', justDone:{title:'Step 2',at:Date.parse(morning)}}),
   'today-load': fixture({loading:true}),
