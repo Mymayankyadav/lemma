@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {useSearchParams} from 'react-router';
+import {useLocation, useSearchParams} from 'react-router';
 import {openBar} from '../../../app/line/barText';
 import {LinePage} from '../../../app/line/Page';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
@@ -122,6 +122,14 @@ export default function Today() {
   const [params, setParams] = useSearchParams();
   const [open,setOpen] = useState(false);
   const used = useRef('');
+  const {state} = useLocation();
+  useEffect(() => {
+    // The bar clears the previous page's text when the address changes.
+    if (!state?.lineQuickFocus || params.has('quick')) return;
+    const {lineQuickFocus: _, ...rest} = state;
+    setParams(params,{replace:true,state:rest});
+    if (!openBar('25 min')) setOpen(true);
+  },[state,params,setParams]);
   useEffect(() => {
     const id = params.get('startBlock'), focus = params.get('focus') === 'open', showQuick = params.get('quick') === '1';
     if (!id && !focus && !showQuick) { used.current = ''; return; }
@@ -130,14 +138,13 @@ export default function Today() {
     used.current = params.toString();
     const next = new URLSearchParams(params);
     for (const key of ['startBlock','focus','quick']) next.delete(key);
-    setParams(next,{replace:true});
+    setParams(next,{replace:true,state:showQuick && !id && !focus ? {...state,lineQuickFocus:true} : state});
     if (id) {
       const block = dayThings(facts).things.find(item => item.kind === 'block' && item.id === id && item.state !== 'done');
       if (block) actions.start(block);
       else actions.retry();
     } else if (focus) actions.go('/focus');
-    else if (showQuick && !openBar('25 min')) setOpen(true);
-  },[params,setParams,blank,facts,actions]);
+  },[params,setParams,blank,facts,actions,state]);
   if (blank) return null;
   return <>
     <TodayView facts={facts} actions={actions}/>
