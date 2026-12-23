@@ -21,7 +21,7 @@ export const FLAG_DEFAULTS = {
    *  with `v8Look` on; on for Beta testing devices. */
   v12Look: false,
   /** OS-L109: the new look: one bar and four places around every screen, new colours and typefaces, and the pages drawn
-   *  for it. It builds on the v12 look, so it takes effect only with `v8Look` and `v12Look` on; on for Beta testing devices. */
+   *  for it. It builds on the v12 look, so it takes effect only with `v8Look` and `v12Look` on. Beta testing does not turn it on yet. */
   lineLook: false,
   /** OS-L29: Reader is available to Beta testing devices as reader surfaces land. */
   reader: false,
@@ -172,8 +172,6 @@ Object.assign(betaDefaults, {moneyEvidence: true});
 Object.assign(betaDefaults, {actionBarAgents: true});
 // OS-L103
 Object.assign(betaDefaults, {moneyWidgetProposals:true});
-// OS-L109
-Object.assign(betaDefaults, {lineLook:true});
 
 export type FlagEnv = {
   /** Whether overrides may apply at all (false in production builds). */

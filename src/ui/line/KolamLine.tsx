@@ -36,7 +36,7 @@ export function KolamLine({total, done, shape = 'day', rows = 1, now, label, uni
   const r = dot ?? (shape === 'row' ? 2.1 : 4.2), line = stroke ?? (shape === 'row' ? 2.2 : 4.2);
   const here = (now ?? true) && looped < count ? looped : -1;
   const words = label ?? `${looped} of ${count} done`;
-  return <svg className="ln-kolam" width={w} height={h} viewBox={`0 0 ${w} ${h}`}
+  return <svg className="ln-kolam" data-part="line" width={w} height={h} viewBox={`0 0 ${w} ${h}`}
     {...(words === false ? {'aria-hidden': true} : {role: 'img', 'aria-label': words})}>
     {paths.map((d, i) => <path key={changes + ':' + i} className={changes ? 'ln-thread ln-draw' : 'ln-thread'} d={d} pathLength={1}
       fill="none" strokeWidth={line} strokeLinejoin="round" strokeLinecap="round"/>)}

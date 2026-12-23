@@ -3,7 +3,7 @@ import './line.css';
 export {lineOn} from './flag';
 export {Icon, LineMark, type LineIconName} from './Icon';
 export {KolamLine, type KolamLineProps} from './KolamLine';
-export {Bar, type BarAction, type BarMark, type BarProps, type BarResult, type BarTone} from './Bar';
+export {Bar, BAR_ASSISTANTS, insertWords, type BarAction, type BarAside, type BarAssistant, type BarMark, type BarProps, type BarResult, type BarTone} from './Bar';
 export {Places, type Place} from './Places';
 export {Sheet} from './Sheet';
 export {Button, Check, Field, IconButton, PageHead, Pill, Row, Rows, SectionHead, Steps, Switch, Tile, type Colour, type RowTone, type Step} from './parts';

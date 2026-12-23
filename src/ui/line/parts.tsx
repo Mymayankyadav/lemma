@@ -33,7 +33,7 @@ export function IconButton({icon, label, size = 25, ...control}: Control & {icon
 export function PageHead({title, sub, back, onBack, backLabel = 'Back', actions, as: Title = 'h1'}: {
   title: ReactNode; sub?: ReactNode; back?: LinkProps['to']; onBack?: () => void; backLabel?: string; actions?: ReactNode; as?: ElementType}) {
   const lead = back !== undefined || onBack !== undefined;
-  return <header className="ln-page-head" data-lead={lead || undefined} data-actions={actions ? '' : undefined}>
+  return <header data-part="page-head" className="ln-page-head" data-lead={lead || undefined} data-actions={actions ? '' : undefined}>
     {back !== undefined ? <IconButton icon="back" size={26} label={backLabel} to={back}/> : onBack && <IconButton icon="back" size={26} label={backLabel} onClick={onBack}/>}
     <div className="ln-page-head-words"><Title className="ln-title" tabIndex={-1} data-reading-anchor="">{title}</Title>{sub && <div className="ln-sub">{sub}</div>}</div>
     {actions}

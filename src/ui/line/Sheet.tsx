@@ -7,6 +7,6 @@ export function Sheet({title, sub, className, children, ...rest}: Omit<SheetProp
   return <BaseSheet {...rest} className={'ln-sheet' + (className ? ' ' + className : '')}
     title={sub ? <>{title}<span className="ln-sheet-sub" aria-hidden="true">{sub}</span></> : title}>
     {sub && <p className="ln-sr">{sub}</p>}
-    {children}
+    <div data-part="sheet-content">{children}</div>
   </BaseSheet>;
 }

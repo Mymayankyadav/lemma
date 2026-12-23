@@ -218,7 +218,7 @@ function Capture({v8=false,v12=false,line=false}:{v8?:boolean;v12?:boolean;line?
  }
  return <>
   {sheetOpen&&<style href="lemma-v7-capture-focus" precedence="components">{legacyCaptureFocusStyles}</style>}
-  <button ref={opener} type="button" className={line?'ln-bar-clip':v12?'v12-fab':v8?'v7-capture v8-shell-capture':'v7-capture'} aria-label={line?'Add a photo or file':onMoney?'Log money':'Capture'} title={line?undefined:onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney&&!line?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={menuTap?'menu':onMoney?undefined:'dialog'} aria-expanded={menuTap?mode==='menu':undefined} aria-keyshortcuts={onMoney&&!line?'N Shift+F10':screens&&!onCards?'N':undefined}
+  <button ref={opener} type="button" data-part={line?'bar-clip':undefined} className={line?'ln-bar-clip':v12?'v12-fab':v8?'v7-capture v8-shell-capture':'v7-capture'} aria-label={line?'Add a photo or file':onMoney?'Log money':'Capture'} title={line?undefined:onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney&&!line?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={menuTap?'menu':onMoney?undefined:'dialog'} aria-expanded={menuTap?mode==='menu':undefined} aria-keyshortcuts={onMoney&&!line?'N Shift+F10':screens&&!onCards?'N':undefined}
    onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
    onContextMenu={onMoney?event=>{event.preventDefault();up();if(!long.current){long.current=true;openPicker();}}:undefined}

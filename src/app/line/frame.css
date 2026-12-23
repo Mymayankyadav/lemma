@@ -43,12 +43,17 @@ html[data-line] .ln-page {
 html[data-line] .ln-page > * { flex-shrink: 0; }
 html[data-line][data-ln-scene="night"] :is(body, .v7-shell) { background: var(--ln-ground); }
 
+/* While the bar is written in, the phone's keyboard stands under it and the places step aside. */
+@media (max-width: 899px) {
+  html[data-line] .ln-frame-foot:has(.ln-bar[data-open]) .ln-places { display: none; }
+}
+
 /* Wide: one row, the bar first, then the places as filled words. */
 @media (min-width: 900px) {
   html[data-line]:has(.ln-frame-foot) { --dock-safe-area: calc(var(--ln-wide-row) + env(safe-area-inset-bottom, 0px)); --v12-nav-h: var(--ln-wide-row); }
   html[data-line] .ln-frame-foot { display: flex; align-items: center; gap: 20px; min-block-size: var(--dock-safe-area); padding: 0 28px env(safe-area-inset-bottom, 0px); }
   html[data-line] .ln-frame .ln-bar-stack { flex: 1 1 0; min-inline-size: 0; }
-  html[data-line] .ln-frame .ln-bar { min-block-size: var(--ln-wide-bar-h); padding: 0 8px 0 13px; border-radius: 32px; }
+  html[data-line] .ln-frame .ln-bar { min-block-size: var(--ln-wide-bar-h); margin-inline: 0; padding: 0 8px 0 13px; border-radius: 32px; }
   html[data-line] .ln-frame .ln-bar-field { font-size: var(--ln-section-size); }
   html[data-line] .ln-frame .ln-bar-mark .ln-mark { inline-size: 31px; block-size: 31px; }
   html[data-line] .ln-frame .ln-places { display: flex; flex: none; gap: 20px; }

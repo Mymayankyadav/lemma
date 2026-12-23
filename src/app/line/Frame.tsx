@@ -18,10 +18,10 @@ export default function LineFrame({capture, session, openWeb}: {capture?: ReactN
     openWeb?.();
   };
   const row: readonly Place[] = openWeb ? LINE_PLACES.map(place => place.to === '/browser' ? {...place, onClick: web} : place) : LINE_PLACES;
-  return <aside className="ln-frame" aria-label="App controls" data-page={pathname === '/' ? 'today' : undefined}>
+  return <aside className="ln-frame" data-part="frame" aria-label="App controls" data-page={pathname === '/' ? 'today' : undefined}>
     <GoalsRoute/>
     {session && <div className="ln-session">{session}</div>}
-    {(bar || places) && <div className="ln-frame-foot">
+    {(bar || places) && <div className="ln-frame-foot" data-part="frame-foot">
       {bar && <BarHost placeholder={placeholder} end={capture}/>}
       {places && <Places places={row} current={linePlaceFor(pathname)}/>}
     </div>}
