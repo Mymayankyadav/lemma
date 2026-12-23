@@ -8,6 +8,18 @@ export type NativeBrowserSession = {
   readonly client?: string;
   readonly endsAt: string;
 };
+export type NativeBrowserGroup = {
+  readonly alias: string;
+  readonly name: string;
+  readonly colour: string;
+  readonly count: number;
+  readonly private: false;
+  readonly pages: readonly {readonly name: string; readonly private: false}[];
+};
+export type NativeBrowserGroupsResult =
+  | {readonly ok: true; readonly groups: readonly NativeBrowserGroup[]}
+  | {readonly ok: false; readonly error: string};
+
 export type NativeBrowserSessionsResult =
   | {readonly ok: true; readonly sessions: readonly NativeBrowserSession[]}
   | {readonly ok: false; readonly error: string};
@@ -242,6 +254,7 @@ export interface LemmaLifePlugin {
   browserPeekClose(): Promise<NativeBrowserAcknowledgement>;
   browserPeekContext(): Promise<BrowserPeekContext | NativeBrowserFailure>;
   addListener<Event extends keyof BrowserPeekEvents>(event: Event, handler: (state: BrowserPeekEvents[Event]) => void): {remove: () => void};
+  browserGroups(): Promise<NativeBrowserGroupsResult>;
   browserSessions(): Promise<NativeBrowserSessionsResult>;
   setSecureWindow(options: {enabled: boolean}): Promise<{ok: boolean}>;
   confirmAppLock(): Promise<{authenticated: boolean}>;

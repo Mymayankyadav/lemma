@@ -26,6 +26,9 @@ test('standalone schemas admit old and new companion fixtures and reject malform
     for (const valid of fixtures.valid) assert.equal(validate(valid),true,JSON.stringify(validate.errors));
     for (const invalid of fixtures.invalid) assert.equal(validate(invalid),false,JSON.stringify(invalid));
   }
+  const message = ajv.getSchema(owner.$id);
+  assert.equal(message({...ownerFixtures.valid[0],place:'web'}),true);
+  assert.equal(message({...ownerFixtures.valid[0],place:'private'}),false);
   const noAnswer = ajv.getSchema(owner.$id+'#/$defs/NoAnswer');
   for (const valid of ownerFixtures.validNoAnswer) assert.equal(noAnswer(valid),true);
   for (const invalid of ownerFixtures.invalidNoAnswer) assert.equal(noAnswer(invalid),false);

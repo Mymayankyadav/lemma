@@ -10,12 +10,17 @@ const rect = (element?: Element | null) => {
   if (!box || !box.width || !box.height) return null;
   return {x:box.left,y:box.top,w:box.width,h:box.height};
 };
-export function lineLayout() {
+export function lineLayout(openPage:ReturnType<typeof rect> = null) {
   const bar = document.querySelector<HTMLElement>('.ln-frame [data-part="bar"]');
   const places = document.querySelectorAll('.ln-frame [data-part="place"]');
   const answer = document.querySelector('.lemma-tutor .composer, [data-part="answer-box"]');
   const viewport = window.visualViewport;
+  const web = places[3]?.getAttribute('aria-current')==='page';
   return {
+    web, openPage, webField:rect(document.querySelector('[data-part="web-field"]') ??
+      (web ? bar?.querySelector('[data-part="bar-field"]') : null)),
+    sheet: !!document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]'),
+    tablet: innerWidth >= 900,
     hasBar:!!bar, open:!!bar?.dataset.open, bubble:!!bar?.dataset.bubble, bar:rect(bar),
     slot:rect(bar?.querySelector('[data-part="bar-slot"]')), answer:rect(answer),
     places:Object.fromEntries(names.map((name,index)=>[name,rect(places[index])])),
@@ -33,21 +38,35 @@ export function seatSpace(seat?: Seat) {
 
 export function useLineSeat() {
   const [seat,setSeat] = useState<Seat>();
+  const [tablet,setTablet] = useState(() => typeof innerWidth !== 'undefined' && innerWidth >= 900);
   useLayoutEffect(()=>{
     if (!isNative()) return;
-    let gone = false, last = '', frame = 0;
+    let gone = false, last = '', frame = 0, expires = 0;
+    let origin: ReturnType<typeof rect> = null;
     let stop: (()=>Promise<void>)|undefined, host:Host|undefined;
     const observer = new ResizeObserver(schedule);
     function measure() {
       frame=0;
       if (gone || !host) return;
-      const data=lineLayout(), key=JSON.stringify(data);
+      const data=lineLayout(origin), key=JSON.stringify(data);
+      setTablet(data.tablet);
       if (last===key) return;
       last=key;
       void host.lineFrame(data).catch(()=>{last='';});
     }
     function schedule() {
       if (!frame && !gone) frame=requestAnimationFrame(measure);
+    }
+    // Send only the touched rectangle, before a link hands off to the phone.
+    function opening(event: Event) {
+      if (!(event.target instanceof Element)) return;
+      const source = event.target.closest('[data-part="open-page"],[data-part="place"][href="/browser"],a[href^="https://"],a[href^="http://"]');
+      if (!source) return;
+      origin=rect(source);
+      clearTimeout(expires);
+      expires=window.setTimeout(()=>{origin=null;schedule();},1000);
+      cancelAnimationFrame(frame);
+      measure();
     }
     function observe() {
       observer.disconnect();
@@ -56,7 +75,9 @@ export function useLineSeat() {
     }
     const changes = new MutationObserver(observe);
     changes.observe(document.body,{subtree:true,childList:true,attributes:true,
-      attributeFilter:['data-open','data-bubble','data-size','hidden']});
+      attributeFilter:['data-open','data-bubble','data-size','hidden','open','aria-current','aria-modal']});
+    document.addEventListener('pointerdown',opening,true);
+    document.addEventListener('click',opening,true);
     window.addEventListener('line:placed',schedule);
     window.addEventListener('resize',schedule);
     window.addEventListener('scroll',schedule,true);
@@ -76,6 +97,9 @@ export function useLineSeat() {
     }).catch(()=>undefined);
     return ()=>{
       gone=true;
+      clearTimeout(expires);
+      document.removeEventListener('pointerdown',opening,true);
+      document.removeEventListener('click',opening,true);
       cancelAnimationFrame(frame);
       changes.disconnect();
       observer.disconnect();
@@ -86,7 +110,7 @@ export function useLineSeat() {
       void stop?.().catch(()=>undefined);
     };
   },[]);
-  return seat;
+  return tablet ? undefined : seat;
 }
 
 export function useSeatWidth(seat: Seat|undefined, visible: boolean) {

@@ -89,6 +89,13 @@ function step(program: Program, cp: Checkpoint, op: Instruction): Transition['in
       break
     }
     case 'repeat': repeat(program, cp, op); break
+    case 'group': {
+      const source = program.resources.find(r => r.alias === op.alias && r.kind === 'tab_group')
+      cp.status = 'waiting'
+      cp.reason = 'group_start'
+      cp.wait = {signal:'owner', alias:op.alias, source_version:source!.version, until_ms:cp.deadline_ms}
+      break
+    }
     case 'wait': {
       const resource = program.resources.find(item => item.alias === op.alias)
       cp.status = 'waiting'
@@ -190,6 +197,16 @@ export function transition(program: Program, previous: Checkpoint, event: RunEve
     return changed
   }
   if (cp.status === 'waiting') {
+    if (op.kind === 'group') {
+      if (event.kind !== 'group_start' || event.visible !== true || event.alias !== op.alias ||
+          event.source_version !== cp.wait?.source_version || !Array.isArray(event.pages) ||
+          event.pages.length < 1 || event.pages.length > 5 ||
+          Array.from(event.pages).some(page => page?.private !== false)) return unchanged
+      delete cp.wait
+      cp.status = 'running'
+      changed.intents = issue(program, cp, op)
+      return changed
+    }
     if (event.kind !== 'signal' || !cp.wait || cp.wait.signal === 'time' ||
         event.signal !== cp.wait.signal || event.alias !== cp.wait.alias ||
         event.source_version !== cp.wait.source_version) return unchanged
