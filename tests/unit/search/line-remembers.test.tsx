@@ -52,6 +52,17 @@ it('keeps only explicit non-private outcomes and no money, local secrets or stal
   expect(JSON.stringify(localStorage)).not.toContain('comb space')
 })
 
+it('filters a sensitive title or subtitle before either the legacy or the encrypted store receives it',async()=>{
+  for(const title of ['bank has 22,720','cash mein 50 hai','Arjun se 400 lene hain','Asha ko 150 dene hain','OTP 123456']){
+    rememberSearchRow({...page,title})
+    rememberSearchRow({...page,subtitle:title})
+    expect(togglePinnedSearchRow({...page,title})).toBe(false)
+    expect(JSON.stringify(localStorage)).not.toContain(title)
+  }
+  expect(readSearchHistory()).toEqual({recents:[],pins:[],openCounts:{}})
+  expect(device.rows).toEqual([])
+})
+
 it('deduplicates recent lines, caps the list at twenty and does not resurrect a later entry on Undo',async()=>{
   for(let i=0;i<25;i++)await rememberBarLine('Chapter '+i,'note',scope())
   expect(device.rows).toHaveLength(20)
@@ -112,6 +123,8 @@ it('preserves legacy V7 behavior while the new look is off',async()=>{
   await rememberBarLine('not recorded','note',scope())
   rememberSearchRow(page)
   expect(readSearchHistory().recents[0].title).toBe(page.title)
+  rememberSearchRow({...page,title:'bank has 22,720'})
+  expect(readSearchHistory().recents[0].title).toBe('bank has 22,720')
   expect(device.rows).toEqual([])
 })
 

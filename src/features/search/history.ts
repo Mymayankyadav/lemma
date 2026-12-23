@@ -1,5 +1,8 @@
 import {lineOn} from '../../ui/line/flag';
-import {questionOf} from '../../actions/questions';
+import {moneyQuestion,questionOf} from '../../actions/questions';
+import {readAmount} from '../../actions/words';
+import {looksLikeBrowserSearchSecret} from '../../platform/browser';
+import {parseSearchIntent} from './intent';
 import { canonicalSearchItem, type SearchItem } from '../../app/v7/searchModel';
 import { recentSession, recentStorageKey } from '../../ui/v7/recentScope';
 import { readRoomRecent, ROOM_RECENT_KEY } from '../../ui/v7/room';
@@ -33,9 +36,18 @@ export function canRememberSearchRow(row: SearchRow): boolean {
       || (row.action.type === 'browser' && !row.action.tabId && safeLink(row.action.url)));
 }
 
+/** Apply the same check before either recent store can receive a line.
+ * A harmless search can open a result whose title itself is sensitive. */
+export function safeBarText(text:string){
+  return !!text&&text.length<=300&&!looksLikeBrowserSearchSecret(text)&&!parseSearchIntent(text).privateMoney&&
+    !moneyQuestion(text)&&!readAmount(text)&&
+    !/\b(?:has|mein|se|ko)\s+(?:₹\s*|rs\.?\s*|inr\s*)?\p{Nd}/iu.test(text);
+}
+
 function cleanRow(row: SearchRow): SearchRow | null {
   if (!row || typeof row.id !== 'string' || !row.id || row.id.length > 256 || typeof row.title !== 'string'
     || !row.title.trim() || !row.action || !canRememberSearchRow(row)) return null;
+  if (lineOn() && (!safeBarText(row.title) || (typeof row.subtitle==='string' && row.subtitle && !safeBarText(row.subtitle)))) return null;
   const action = row.action.type === 'navigate' ? { type: 'navigate' as const, to: row.action.to }
     : row.action.type === 'browser' ? { type: 'browser' as const, url: row.action.url } : null;
   if (!action) return null;
