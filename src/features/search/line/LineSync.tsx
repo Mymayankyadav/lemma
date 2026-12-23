@@ -1,5 +1,9 @@
-import {useEffect,useSyncExternalStore} from 'react';
+import {useEffect,useRef,useSyncExternalStore} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
+import {useNavigate} from 'react-router';
+import {LINE_TIMER_CHANGED,watchLineTimerOwner} from '../../../platform/timer';
+import {announceFocusChange} from '../../../app/v7/focus';
+import {saveLocalTimers} from './timerReview';
 import {sendLine} from '../../../actions/offline';
 import {subscribeDeviceSession} from '../../../data/deviceSession';
 import {listWaiting,OUTBOX_CHANGED,outboxOwner,replayWaiting,watchWaitingOwner,type Waiting} from '../../../data/outbox';
@@ -25,6 +29,18 @@ export default function LineSync() {
   const client=useQueryClient();
   const owner=useSyncExternalStore(subscribeDeviceSession,visibleOwner,()=>null);
   const connected=useOnline();
+  const navigate=useNavigate();
+  const open=useRef(navigate);open.current=navigate;
+  useEffect(()=>watchLineTimerOwner(),[]);
+  useEffect(()=>{
+    const changed=()=>{
+      void client.invalidateQueries({queryKey:['line-active']});
+      void client.invalidateQueries({queryKey:['line-timers']});
+      announceFocusChange();
+    };
+    window.addEventListener(LINE_TIMER_CHANGED,changed);
+    return ()=>window.removeEventListener(LINE_TIMER_CHANGED,changed);
+  },[client]);
   useEffect(()=>watchWaitingOwner(),[]);
   useEffect(()=>{
     const refresh=()=>void client.invalidateQueries({queryKey:[source]});
@@ -46,6 +62,9 @@ export default function LineSync() {
     const current=()=>mounted&&owner===visibleOwner()&&recentSession()===session;
     const run=async()=>{
       if (!current()) return;
+      const sync=await saveLocalTimers(open.current).catch(()=>null);
+      if(!current())return;
+      if(sync?.saved)void client.invalidateQueries({queryKey:['study-entries']});
       const sent=await replayWaiting(owner,sendLine);
       if (!sent||!current()) return;
       for (const name of [source,'home','tasks','calendar','study-entries','parked-thoughts','quick-captures'])
@@ -54,7 +73,12 @@ export default function LineSync() {
     queueMicrotask(()=>void run().catch(()=>{}));
     const resume=()=>{if (document.visibilityState==='visible') void run().catch(()=>{});};
     document.addEventListener('visibilitychange',resume);
-    return ()=>{mounted=false;document.removeEventListener('visibilitychange',resume);};
+    window.addEventListener('lemma:line-timer-saved',resume);
+    return ()=>{
+      mounted=false;
+      document.removeEventListener('visibilitychange',resume);
+      window.removeEventListener('lemma:line-timer-saved',resume);
+    };
   },[client,owner,connected]);
   return null;
 }

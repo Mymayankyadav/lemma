@@ -470,6 +470,11 @@ export function useDayFacts() {
       if (!entry || busy.current) return;
       busy.current = true;
       try {
+        if(focus.local){
+          const {toggleLocal}=await import('../../../actions/localTimer');
+          await toggleLocal(entry);
+          return;
+        }
         const study = getStudyApi(), fresh = await study.activeStudyEntry();
         if (!fresh || fresh.id !== entry.id) throw Error('Session changed');
         const changed = fresh.status === 'paused' ? await study.resumeStudyEntry(fresh.id,fresh.version) :

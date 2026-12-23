@@ -127,6 +127,14 @@ function SessionRow({entry}:{entry:StudyEntryRecord}){
  const toggle=async()=>{
   if(busy)return;setBusy(true);
   try{
+   if(lineOn()&&typeof indexedDB!=='undefined'){
+    const timer=await import('../../platform/timer');
+    const local=await timer.readLineTimer();
+    if(local?.id===entry.id){
+     await (await import('../../actions/localTimer')).toggleLocal(entry);
+     return;
+    }
+   }
    const study=getStudyApi(),fresh=await study.activeStudyEntry();
    if(fresh?.id===entry.id){if(fresh.status==='paused')await study.resumeStudyEntry(fresh.id,fresh.version);else await study.pauseStudyEntry(fresh.id,fresh.version);}
   }finally{setBusy(false);announceFocusChange();}

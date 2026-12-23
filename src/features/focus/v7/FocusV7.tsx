@@ -74,7 +74,7 @@ function FocusOrbit({entry,now,paused,drifted,reduced}:{entry:StudyEntryRecord;n
 /** PLAN §6.3: one session, nothing else on screen. */
 export default function FocusV7(){
  const floating=useFloatingView('Timer'),viewWindow=floating?.window??window,popIn=floating?.popIn;
- const {entry,loading,refresh}=useActiveFocus(),navigate=useNavigate(),home=useHome(),notify=useToast();
+ const {entry,loading,refresh,local:localTimer}=useActiveFocus(),navigate=useNavigate(),home=useHome(),notify=useToast();
  // The shared query's regular interval pauses while the workspace document is hidden.
  useFloatingPoll(viewWindow===window?undefined:viewWindow,30_000,()=>{
   if(document.visibilityState==='hidden')refresh();
@@ -111,17 +111,41 @@ export default function FocusV7(){
  async function act(action:(fresh:StudyEntryRecord)=>Promise<unknown>){
   if(busy||!entry)return;setBusy(true);setError('');
   try{
-   const fresh=await getStudyApi().activeStudyEntry();
-   if(!fresh||fresh.id!==entry.id)throw Error('This session changed on another device. Refresh to continue.');
+   const fresh=localTimer?await (await import('../../../platform/timer')).readLineTimer():await getStudyApi().activeStudyEntry();
+   if(!fresh||fresh.id!==entry.id||localTimer&&entry.version!==fresh.version)throw Error('This session changed on another device. Refresh to continue.');
    await action(fresh);
   }catch(reason){setError(focusError(reason));}
   finally{setBusy(false);announceFocusChange();}
  }
- const phaseChange=async(fresh:StudyEntryRecord)=>{if(getStudyApi().mode==='live'&&fresh.leaseDevice&&fresh.leaseExpiresAt&&Date.parse(fresh.leaseExpiresAt)>Date.now()&&fresh.leaseDevice!==deviceToken())throw Error('Timer lease belongs to another device');const api=getStudyApi();const leased=await api.takeLease(fresh.id,fresh.version);return api.nextPhase(fresh.id,leased.record.version);};
- const pause=()=>act(fresh=>fresh.status==='paused'?(fresh.phase==='break'||fresh.phase==='long_break'?phaseChange(fresh):getStudyApi().resumeStudyEntry(fresh.id,fresh.version)):getStudyApi().pauseStudyEntry(fresh.id,fresh.version));
+ const phaseChange=async(fresh:StudyEntryRecord)=>{
+  if(localTimer){
+   const timer=await import('../../../platform/timer');
+   return timer.changeLineTimer(fresh.phase==='break'?'resume':'break',Date.now(),{},fresh);
+  }
+  if(getStudyApi().mode==='live'&&fresh.leaseDevice&&fresh.leaseExpiresAt&&Date.parse(fresh.leaseExpiresAt)>Date.now()&&fresh.leaseDevice!==deviceToken())throw Error('Timer lease belongs to another device');const api=getStudyApi();const leased=await api.takeLease(fresh.id,fresh.version);return api.nextPhase(fresh.id,leased.record.version);};
+ const pause=()=>act(fresh=>localTimer?import('../../../actions/localTimer').then(({toggleLocal})=>toggleLocal(fresh)):
+  fresh.status==='paused'?(fresh.phase==='break'||fresh.phase==='long_break'?phaseChange(fresh):getStudyApi().resumeStudyEntry(fresh.id,fresh.version)):getStudyApi().pauseStudyEntry(fresh.id,fresh.version));
  const takeBreak=()=>act(phaseChange);
- const openFinish=()=>{if(!entry)return;setMinutes(focusedMinutes(entry,Date.now()));setRating(null);setLearned('');setConfirmDiscard(false);setFinishing(true);};
+ const openFinish=()=>{if(!entry)return;
+  if(localTimer&&entry.status==='running'&&focusedMinutes(entry,Date.now())>0){
+   void act(async fresh=>{
+    const stopped=await (await import('../../../platform/timer')).changeLineTimer('finish',Date.now(),{},fresh);
+    if(!stopped)return;
+    setMinutes(focusedMinutes(stopped,Date.now()));setRating(null);setLearned('');setConfirmDiscard(false);setFinishing(true);
+   });
+   return;
+  }
+  setMinutes(focusedMinutes(entry,Date.now()));setRating(null);setLearned('');setConfirmDiscard(false);setFinishing(true);};
  const save=()=>act(async fresh=>{
+  if(localTimer){
+   const {changeLineTimer}=await import('../../../platform/timer');
+   await changeLineTimer('save',Date.now(),{rating:(rating as StudyEntryRecord['rating'])??null,reflection:learned.trim()||null},fresh);
+   window.dispatchEvent(new Event('lemma:line-timer-saved'));
+   setFinishing(false);
+   notify('Logged '+minutes+' min on this phone',{tone:'success'});
+   navigate('/');
+   return;
+  }
   const saved=await getStudyApi().saveStudyEntry(fresh.id,fresh.version,{minutes,rating:(rating as StudyEntryRecord['rating'])??null,reflection:learned.trim()||null});
   const local=readDraft(fresh.id);
   // Running intention edits are device-local drafts; they are corrected through the existing API once logged.
@@ -131,16 +155,22 @@ export default function FocusV7(){
   navigate('/');
  });
  const discard=()=>act(async fresh=>{
-  await getStudyApi().discardStudyEntry(fresh.id,fresh.version);
+  if(localTimer)await (await import('../../../platform/timer')).discardLineTimer(fresh.id,fresh.version);
+  else await getStudyApi().discardStudyEntry(fresh.id,fresh.version);
   writeDraft(fresh.id,null);setFinishing(false);navigate('/');
  });
  const park=async()=>{
   if(!entry||!thought.trim())return;
-  try{await getThoughtApi().createThought({text:thought.trim(),studyEntryId:entry.id});setThought('');setNoted('Parked');}
+  try{
+   if(localTimer)await (await import('../../../platform/timer')).parkLineThought(entry.id,thought.trim(),crypto.randomUUID());
+   else await getThoughtApi().createThought({text:thought.trim(),studyEntryId:entry.id});
+   setThought('');setNoted('Parked');
+  }
   catch{setError('We couldn’t park that thought. It is still in the box; try again.');}
  };
  const drifted=async()=>{
   if(!entry)return;
+  if(localTimer){setError('This needs a connection.');return;}
   try{await getStudyEventApi().recordEvent({entryId:entry.id,kind:'drift',durationMinutes:1});setNoted('Noted');}
   catch{setError('We couldn’t note that. Try again.');}
  };
@@ -213,7 +243,7 @@ export default function FocusV7(){
  const timerActions:ActionItem[]=[
   ...(deskFlag?[{label:desk?'Leave the desk clock':'Desk clock',hint:'Large digits and the intention; the screen stays awake',icon:<Clock3 aria-hidden="true"/>,onClick:toggleDesk}]:[]),
   ...(entry.mode&&entry.mode!=='open'?[{label:'Skip to the next phase',hint:'End this phase now',disabled:busy,icon:<SkipForward aria-hidden="true"/>,onClick:()=>{void act(phaseChange);}}]:[]),
-  {label:'Take control on this device',hint:'Run the timer here instead of the other device',disabled:busy,icon:<Smartphone aria-hidden="true"/>,onClick:()=>{void act(fresh=>getStudyApi().takeLease(fresh.id,fresh.version));}},
+  {label:'Take control on this device',hint:localTimer?'This needs a connection.':'Run the timer here instead of the other device',disabled:busy||!!localTimer,icon:<Smartphone aria-hidden="true"/>,onClick:()=>{void act(fresh=>getStudyApi().takeLease(fresh.id,fresh.version));}},
  ];
  const offset=clock.progress===null?0:CIRCUMFERENCE*(1-clock.progress),angle=-Math.PI/2+2*Math.PI*(clock.progress??0);
  const interactions: Pick<ComponentPropsWithoutRef<'main'>,'onFocusCapture'|'onBlurCapture'|'onClick'>={
@@ -268,7 +298,7 @@ export default function FocusV7(){
    {editing?<form className="v7-focus-intention-form" onSubmit={event=>{event.preventDefault();writeDraft(entry.id,draft.trim()&&draft.trim()!==entry.intent?draft.trim():null);setEditing(false);}}>
     <label className="v7-sr-only" htmlFor="v7-focus-intention">Intention</label>
     <input id="v7-focus-intention" autoFocus maxLength={200} value={draft} onChange={event=>setDraft(event.target.value)} onBlur={event=>event.currentTarget.form?.requestSubmit()}/>
-   </form>:<button type="button" className="v7-focus-intention" onClick={()=>{setDraft(intention);setEditing(true);}} aria-label={'Intention: '+intention+'. Edit'}>{intention}</button>}
+   </form>:<button type="button" className="v7-focus-intention" onClick={()=>{if(localTimer){setError('This needs a connection.');return;}setDraft(intention);setEditing(true);}} aria-label={'Intention: '+intention+'. Edit'}>{intention}</button>}
   </section>
   <section className="v7-focus-bottom" aria-label="Session controls">
    <form className="v7-focus-thought" onSubmit={event=>{event.preventDefault();void park();}}>
@@ -280,8 +310,8 @@ export default function FocusV7(){
    {!!error&&<div className="v7-focus-error" role="alert"><CircleAlert aria-hidden="true"/><p>{error}</p><Button small variant="ghost" onClick={()=>setError('')}>Dismiss</Button></div>}
    <div className="v7-focus-controls">
     <div><button type="button" className="v7-focus-control" disabled={busy||onBreak||entry.status==='paused'} onClick={()=>{void takeBreak();}} aria-label="Take a break"><Coffee aria-hidden="true"/></button><span>Break</span></div>
-    <div><button type="button" className="v7-focus-control v7-focus-main" disabled={busy} onClick={()=>{void pause();}} aria-label={entry.status==='paused'?(onBreak?'Resume now':'Resume'):'Pause'}>
-     {entry.status==='paused'?<Play aria-hidden="true"/>:<Pause aria-hidden="true"/>}</button><span>{entry.status==='paused'?(onBreak?'Resume now':'Resume'):'Pause'}</span></div>
+    <div><button type="button" className="v7-focus-control v7-focus-main" disabled={busy} onClick={()=>{void pause();}} aria-label={entry.status==='paused'||localTimer&&onBreak?(onBreak?'Resume now':'Resume'):'Pause'}>
+     {entry.status==='paused'||localTimer&&onBreak?<Play aria-hidden="true"/>:<Pause aria-hidden="true"/>}</button><span>{entry.status==='paused'||localTimer&&onBreak?(onBreak?'Resume now':'Resume'):'Pause'}</span></div>
     {/* PA4/FO5: Finish stays secondary until the planned length is reached, so a running timer does not invite stopping early. */}
     <div><button type="button" className={'v7-focus-control'+(clock.progress!==null&&clock.progress>=1?' v7-focus-finish':'')} disabled={busy} onClick={openFinish} aria-label="Finish"><Check aria-hidden="true"/></button><span>Finish</span></div>
    </div>
@@ -294,7 +324,7 @@ export default function FocusV7(){
    footer={<Button variant="primary" disabled={busy} onClick={()=>{void save();}}>Save</Button>}>
    <div className="v7-focus-finish-form">
     <RulerSlider label="Focused time" value={minutes} min={1} max={1440} step={1} onChange={setMinutes} format={formatDuration}/>
-    <Stepper label="Adjust focused time" unit="min" value={minutes} min={1} max={1440} onChange={setMinutes}/>
+    <Stepper label="Adjust focused time" unit="min" value={minutes} min={1} max={1440} onChange={setMinutes}/></>}
     <fieldset className="v7-focus-rating"><legend>How did it go?</legend>
      <RadioGroup label="How did it go?" value={rating??undefined} onChange={setRating}
       options={ratings.map((label,index)=>({value:index+1,'aria-label':label,children:<span aria-hidden="true"/>}))}/>
