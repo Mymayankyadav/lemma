@@ -6,6 +6,35 @@ import { liveTutorFixtureResponse, prepareLiveTutor } from './helpers/live-tutor
 const viewports = [{ width: 390, height: 844 }, { width: 1180, height: 820 }];
 const flags = 'v7Shell,reader';
 
+test('BUG2102: the classic dock remeasures Library after the live Beta toggle', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Beta now defaults to the OS dock; keep the classic layout from the report explicit.
+  await page.goto('./?demo=1&flags=v7Shell,-v8Look,-osNav#/settings?section=advanced');
+  const nav = page.getByRole('navigation', { name: 'Main navigation', exact: true });
+  const beta = page.getByRole('switch', { name: 'Beta testing', exact: true });
+  await expect(beta).not.toBeChecked();
+  await expect(nav.getByRole('link')).toHaveCount(5);
+  await expect(nav).toHaveAttribute('data-labels', 'all');
+  await beta.click();
+  await expect(beta).toBeChecked();
+  await nav.getByRole('link', { name: 'Library', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link')).toHaveCount(6);
+  await expect(nav).toHaveAttribute('data-labels', 'selected');
+  const library = nav.getByRole('link', { name: 'Library', exact: true });
+  await expect(library).toHaveAttribute('aria-current', 'page');
+  const label = await library.locator('.v7-tab-label').boundingBox();
+  expect(label).not.toBeNull();
+  expect(label!.x).toBeGreaterThanOrEqual(0);
+  expect(label!.x + label!.width).toBeLessThanOrEqual(390);
+
+  await page.evaluate(() => { window.location.hash = '/settings?section=advanced'; });
+  await beta.click();
+  await expect(beta).not.toBeChecked();
+  await expect(nav.getByRole('link')).toHaveCount(5);
+  await expect(nav).toHaveAttribute('data-labels', 'all');
+});
+
 for (const viewport of viewports) {
   test.describe(`Reader Library at ${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport, hasTouch: true, serviceWorkers: 'block' });
@@ -299,6 +328,13 @@ test('uploads an EPUB original to the private PDF bucket and prepares its chapte
   expect(payload.sources).toEqual([expect.objectContaining({ status: 'ready', storage_path: `${owner}/${sourceId}.pdf`, bytes: stored?.size })]);
   const original = await readerOriginal(stored!, filename);
   expect(Buffer.from(await original.arrayBuffer()).equals(await readFile(local))).toBe(true);
+
+  await page.goto(`./?demo=0&flags=${flags}#/p/logic?tab=sources`);
+  await page.getByRole('button', { name: 'Manage sources', exact: true }).click();
+  const storage = page.getByRole('group', { name: 'Source storage', exact: true });
+  const storedSize = Math.ceil(stored!.size / 1024) + ' KB';
+  await expect(storage).toContainText(`${storedSize} of 1 GB`);
+  await expect(storage.getByRole('progressbar', { name: 'PDF storage used' })).toHaveAttribute('aria-valuetext', `${storedSize} of 1 GB`);
 });
 
 test('uses saved reading progress for Continue even without a position', async ({ page }) => {
