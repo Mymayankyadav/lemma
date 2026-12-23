@@ -3,6 +3,7 @@ import {createHash,ECDH,generateKeyPairSync,sign} from 'node:crypto';
 import test from 'node:test';
 import {readCobrowse} from '../../../supabase/functions/mcp/life-cobrowse.ts';
 import {serveLife} from '../../../supabase/functions/mcp/life-profile.ts';
+import {signedPrivateAnswer} from '../../../supabase/functions/mcp/life-device-cobrowse.ts';
 import {storeSignedCobrowseUpload} from '../../../supabase/functions/mcp/life-device-cobrowse.ts';
 import {deviceStatementFrame} from '../../../supabase/functions/mcp/life-device-signature.ts';
 import {owner,client,device,authSession,session,captureId,textCapture,imageCapture,jpeg,jpegBase64} from './cobrowse-fixture.mjs';
@@ -259,4 +260,48 @@ test('ordinary attached list combines Personal and live Private, then resumes Pe
   assert.equal(second.value.has_more,false);
   assert.deepEqual(calls.map(([name])=>name),
     ['private_companion_read','private_companion_read','life_cobrowse_read']);
+});
+
+test('a signed page can ask only for its own live turn, without sending a code or content',async()=>{
+  const query={kind:'private_answer',protocol_version:2,sent:true,private:true,session_id:session,device_id:device,
+    generation:base.generation,id,tab_ref,sent_at};
+  const exact=JSON.stringify(query);
+  const makeSignature=(text,turn=id)=>{
+    const digest=Uint8Array.from(createHash('sha256').update(text).digest());
+    const frame=deviceStatementFrame('lemma.cobrowse-upload.v2\0',owner,device,turn,session,digest);
+    return sign('sha256',frame,privateKey).toString('base64');
+  };
+  const signature=makeSignature(exact);
+  const calls=[];
+  let reply={waiting:true};
+  const db={async rpc(name,args){
+    calls.push([name,args]);
+    if(name==='life_cobrowse_upload_authority')return {data:authority,error:null};
+    assert.equal(name,'private_companion_take_answer');
+    assert.equal(args.p_tab_ref,tab_ref);
+    assert.equal(args.p_device,device);
+    assert.equal(args.p_auth_session,authSession);
+    assert.equal(args.p_session,session);
+    assert.equal(args.p_id,id);
+    assert.equal(args.p_sent_at,sent_at);
+    assert.equal(args.p_attachment_version,null);
+    return {data:reply,error:null};
+  }};
+  const poll=(body=exact,proof=signature)=>signedPrivateAnswer(db,caller,body,proof,signal);
+  for(const patch of [{private:false},{sent:false},{code:'IAB-AAA'},{title:'Page'},{attachment_version:null},
+      {id:undefined},{tab_ref:' '},{generation:-1},{sent_at:'invalid'}])
+    assert.equal((await poll(JSON.stringify({...query,...patch}))).status,400);
+  assert.equal((await poll('{"id":"'+id+'",'+exact.slice(1))).status,400);
+  assert.equal(await poll(JSON.stringify(message)),null);
+  assert.equal(calls.length,0);
+  assert.equal((await poll(exact,makeSignature(exact,authSession))).status,400);
+  assert.equal((await poll(JSON.stringify({...query,tab_ref:'another'}))).status,400);
+  assert.deepEqual(calls.map(([name])=>name),Array(2).fill('life_cobrowse_upload_authority'));
+  assert.deepEqual(await poll(),{status:200,privateAnswer:{waiting:true}});
+  reply={answer:'Signed reply'};
+  const result=await poll();
+  assert.ok(result.status===200 && result.privateAnswer.answer===reply.answer);
+  for(reply of [{code:'refused'},{waiting:true,answer:'extra'},{answer:' '},{answer:'a'.repeat(4001)},
+      {answer:'one',turn:{}},null]) assert.deepEqual(await poll(),{status:409});
+  assert.equal(calls.some(([name])=>!['life_cobrowse_upload_authority','private_companion_take_answer'].includes(name)),false);
 });

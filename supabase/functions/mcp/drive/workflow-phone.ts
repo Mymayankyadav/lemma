@@ -14,7 +14,32 @@ const count = (v: unknown, min = 0): v is number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= 2147483647
 const states = ['running','waiting','pending','needs_owner','paused','needs_reconciliation']
 
+// Only the signed phone supplies evidence. Preserve the closed v3 batch
+// schema, and bind the extra statement fields to exactly one read.
+function groupEvidence(op: string, evidence: unknown, batch: unknown): boolean {
+  if (!isObject(evidence)) return false
+  const {phase,alias,source_version,visible,cookies,pages,completed} = evidence
+  if (typeof alias !== 'string' || !/^g_[A-Za-z0-9_.-]{1,62}$/.test(alias) ||
+    !count(source_version,1) || visible !== true || cookies !== false ||
+    Object.keys(evidence).length !== (phase === 'finish' ? 7 : 6) || !Array.isArray(pages) ||
+    pages.length < 1 || pages.length > 5 || !pages.every(p => isObject(p) && Object.keys(p).length === 2 &&
+      p.private === false && id(p.ref) && p.ref[14] === '4') ||
+    new Set(pages.map(p => p.ref)).size !== pages.length) return false
+  if (op === 'workflow_claim') return phase === 'present'
+  if (op !== 'workflow_advance' || !isObject(batch) || !Array.isArray(batch.requests) ||
+      !Array.isArray(batch.receipts)) return false
+  if (phase === 'finish') return count(completed) && completed <= pages.length &&
+    batch.requests.length === 0 && batch.receipts.length === 1 && id(batch.receipts[0].result_ref)
+  const job = batch.requests[0]
+  return phase === 'start' && batch.requests.length === 1 && batch.receipts.length === 0 &&
+    job.operation === 'read' && job.ordinal === 0 && job.attempt === 0 && job.delay_ms === 0
+}
+
 export function workflowArgs(op: string, a: JsonObject): boolean {
+  if (Object.hasOwn(a,'group')) {
+    const {group,...ordinary} = a
+    return workflowArgs(op,ordinary) && groupEvidence(op,group,ordinary.batch)
+  }
   const exact = (...fields: string[]) => Object.keys(a).length === common.length + fields.length &&
     [...common,...fields].every(k => Object.hasOwn(a,k))
   if (!id(a.browser_session_ref) || !count(a.generation,1) || !count(a.tab_version,1) || a.tab_version > 999999999 ||
@@ -143,6 +168,23 @@ export async function workflowPhone(db: LifeDatabase, request: {p_owner:string;p
   const info = choice(row)
   const compiled = compilePlan(row.plan)
   if (compiled.plan_id !== info.plan_id || compiled.revision !== info.revision) return null
+  const offered = row.capabilities
+  const groups = compiled.instructions.filter(step => step.kind === 'group')
+  const attended = Array.isArray(offered) && offered.includes('group')
+  if (attended) {
+    const versions = row.versions
+    if (!groups.length || !isObject(versions) || offered.filter(x => x === 'group').length !== 1 ||
+      !groups.every(step => compiled.resources.some(resource => resource.kind === 'tab_group' &&
+        resource.alias === step.alias && resource.grant_ref === step.alias && resource.version === versions[step.alias]))) return null
+  }
+  // Validate every other capability and every version with the original
+  // projection. In particular a group can never confer a write or a stage.
+  return projectContext(attended ? {...row,capabilities:offered.filter(x => x !== 'group')} : row,
+    args,info,compiled,attended)
+}
+
+async function projectContext(row: JsonObject, args: JsonObject, info: ReturnType<typeof choice>,
+  compiled: ReturnType<typeof compilePlan>, attended: boolean) {
   const {versions,capabilities,stages} = row
   if (!isObject(versions) || !Array.isArray(capabilities) ||
     !capabilities.every(x => ['page_ready','stage','request_approval','write','reconcile'].includes(x)) ||
@@ -153,6 +195,7 @@ export async function workflowPhone(db: LifeDatabase, request: {p_owner:string;p
   const program = JSON.stringify(compiled)
   const hash = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(program))
   const program_digest = Array.from(new Uint8Array(hash),n => n.toString(16).padStart(2,'0')).join('')
+  if (attended) capabilities.push('group')
   const {input_ref,binding_id,participant_ref,grant_expires,deadline,checkpoint} = row
   return {...args,...info,input_ref,binding_id,participant_ref,grant_expires,deadline,checkpoint,program,program_digest,versions,capabilities,stages:stages.map(card)}
 }

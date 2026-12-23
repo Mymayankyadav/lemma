@@ -3,6 +3,7 @@ import {applyDriveStatement} from './drive/owner-statements.ts';
 import {adminClient} from './db.ts';
 import {storeSignedPhoneResult} from './browser-result-store.ts';
 import {mcpCorsHeaders} from './http-cors.ts';
+import {signedPrivateAnswer} from './life-device-cobrowse.ts';
 import {storeSignedCobrowseUpload} from './life-device-cobrowse.ts';
 import {lifeOwner} from './life-owner.ts';
 import {readLifeRequest} from './life-profile.ts';
@@ -37,6 +38,8 @@ export async function serveLifeDeviceResult(req: Request) {
     } catch {return reply(409);}
   }
   if (typeof envelope.upload_json === 'string') {
+    const poll=await signedPrivateAnswer(db,caller,envelope.upload_json,envelope.signature_der_base64,req.signal);
+    if (poll) return poll.status===200 ? Response.json(poll.privateAnswer,{headers}) : reply(poll.status);
     const uploaded = await storeSignedCobrowseUpload(db,caller,envelope.upload_json,envelope.signature_der_base64,req.signal);
     return uploaded.status === 200 ? Response.json({turn:uploaded.turn},{headers}) : reply(uploaded.status);
   }
