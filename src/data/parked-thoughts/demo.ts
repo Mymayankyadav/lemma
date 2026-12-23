@@ -2,6 +2,7 @@
 // conversion belongs to N58.2.3's single command, never two browser writes.
 import {ThoughtError,type NewThought,type ParkedThought,type ThoughtApi,
   type ThoughtPatch,type ThoughtQuery,type ThoughtStatus} from './contract';
+import {demoNotePage} from '../notePaging';
 import {thoughtTransition,validateNewThought,validateThoughtPatch} from './model';
 import type {NewTask} from '../tasks/contract';
 import {getDemoProfile} from '../mode';
@@ -132,6 +133,7 @@ export function createDemoThoughtApi():ThoughtApi{
  };
  return {
   mode:'demo',
+  async listRecentThoughts(query){return demoNotePage('parked_thoughts',current().thoughts,row=>row.text,query);},
   async listThoughts(q={}){
    const {statuses,limit,cursor}=queryOptions(q);
    const ordered=current().thoughts.filter(t=>statuses.includes(t.status)).sort(compare);

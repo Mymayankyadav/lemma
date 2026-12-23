@@ -9,7 +9,7 @@ export interface QuickCapture{
 export interface QuickCaptureDraftFile{id:string;file:Blob;name:string}
 export type CreateReceipt = Pick<QuickCapture,'id'|'version'|'createdAt'>;
 export type CaptureUndo = 'removed'|'changed'|'cleanup';
-export type QuickCapturePageQuery={limit?:number;cursor?:string|null;query?:string};
+export type QuickCapturePageQuery=import('../notePaging').NotePageQuery;
 export type QuickCapturePage={items:QuickCapture[];total:number;nextCursor:string|null};
 export interface QuickCaptureApi{
  readonly mode:'demo'|'live';

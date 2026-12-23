@@ -1,4 +1,5 @@
 // N58.1: typed parked thoughts. Conversion is one server command, never two browser writes.
+import type {NotePageQuery} from '../notePaging';
 import type {StudyReceipt} from '../study/contract';
 import type {NewTask,TaskRecord} from '../tasks/contract';
 export type ThoughtStatus='open'|'converted'|'dismissed';
@@ -14,6 +15,8 @@ export interface ThoughtPage{items:ParkedThought[];total:number;nextCursor:strin
 export interface ThoughtApi {
  readonly mode:'demo'|'live';
  listThoughts(query?:ThoughtQuery):Promise<ThoughtPage>;
+ /** Open notes, newest first. The older task picker keeps its original ascending traversal. */
+ listRecentThoughts?(query?:NotePageQuery):Promise<ThoughtPage>;
  getThought(id:string):Promise<ParkedThought|null>;
  createThought(input:NewThought):Promise<StudyReceipt<ParkedThought>>;
  editThought(id:string,expectedVersion:number,patch:ThoughtPatch):Promise<StudyReceipt<ParkedThought>>;

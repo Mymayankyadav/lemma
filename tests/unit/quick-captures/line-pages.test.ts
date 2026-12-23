@@ -1,6 +1,9 @@
 import {createClient} from '@supabase/supabase-js'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import {authGeneration,authOwner,publishAuth} from '../../../src/data/authBoundary'
+import {newestNoteFirst} from '../../../src/data/notePaging'
+import {createDemoThoughtApi} from '../../../src/data/parked-thoughts/demo'
+import {createLiveThoughtApi} from '../../../src/data/parked-thoughts/live'
 import {createLiveQuickCaptureApi} from '../../../src/data/quick-captures/live'
 import {createDemoQuickCaptureApi} from '../../../src/data/quick-captures/demo'
 import type {QuickCapture,QuickCaptureApi} from '../../../src/data/quick-captures/contract'
@@ -70,9 +73,11 @@ function account(){
    requests.push(request)
    expect(params.get('user_id')).toBe('eq.'+owner)
    expect(params.get('status')).toBe('eq.open')
+   const thoughts=request.pathname.endsWith('/parked_thoughts')
+   const body=thoughts?'text':'body'
    let rows=seed().filter(item=>item.status==='open').reverse()
-   if(params.has('body')){
-    expect(params.get('body')).toBe('imatch.***='+needle)
+   if(params.has(body)){
+    expect(params.get(body)).toBe('imatch.***='+needle)
     rows=rows.filter(row=>row.body.includes(needle))
    }
    if(init?.method==='HEAD')return new Response(null,{headers:{'content-range':'*/'+rows.length}})
@@ -85,7 +90,7 @@ function account(){
    }
    const size=Number(params.get('limit'))
    expect(size).toBeLessThanOrEqual(50)
-   const data=rows.slice(0,size).map(row=>({...row,user_id:owner,created_at:row.createdAt}))
+   const data=rows.slice(0,size).map(row=>({...row,user_id:owner,created_at:row.createdAt,updated_at:row.createdAt,text:row.body}))
    if(changeDuringRead)publishAuth({id:'different'})
    return new Response(JSON.stringify(data),{headers:{'content-range':'0-'+(data.length-1)+'/'+rows.length}})
   }
@@ -119,4 +124,39 @@ it('refuses stale sessions, malformed positions, and replies after the account c
  expect(requests).toHaveLength(1)
  change()
  await expect(api.listOpenPage!()).rejects.toThrow('Session changed')
+})
+it('orders mixed zones and sub-millisecond ties by actual instant then descending ID',()=>{
+ const notes=[
+  {createdAt:'2026-12-23T10:00:00.002Z',id:'a'},
+  {createdAt:'2026-12-23T09:00:00.00201-01:00',id:'b'},
+  {createdAt:'2026-12-23T10:00:00.002001+00:00',id:'z'},
+  {createdAt:'2026-12-23T15:30:00.002000+05:30',id:'y'},
+  {createdAt:'2026-12-23T10:00:00.003Z',id:'d'},
+ ]
+ expect(notes.sort(newestNoteFirst).map(n=>n.id)).toEqual(['d','b','z','y','a'])
+})
+it('keeps the existing ascending thought picker and exposes a separate recent open page',async()=>{
+ const thoughts=seed().filter(item=>item.status==='open').map(row=>({
+  id:'demo-'+row.id,text:row.body,createdAt:row.createdAt,updatedAt:row.createdAt,status:row.status,
+  studyEntryId:null,destinationKind:null,destinationId:null,resolvedAt:null,version:1,
+ }))
+ sessionStorage.setItem('lemma.v6.demo.parked-thoughts.v1',JSON.stringify({schema:1,thoughts}))
+ const api=createDemoThoughtApi()
+ expect((await api.listThoughts({limit:1})).items[0].id).toBe('demo-'+id(1))
+ const first=await api.listRecentThoughts!()
+ expect(first.items.map(r=>r.id)).toEqual(Array.from({length:50},(_,i)=>'demo-'+id(200-i)))
+ const second=await api.listRecentThoughts!({cursor:first.nextCursor})
+ expect(second.items[0].id).toBe('demo-'+id(150))
+ expect((await api.listRecentThoughts!({query:needle})).total).toBe(2)
+})
+it('preserves raw live thought timestamps and isolates both note cursors',async()=>{
+ const {api}=account()
+ const thoughts=createLiveThoughtApi()
+ const first=await thoughts.listRecentThoughts!({query:needle,limit:1})
+ expect(first.items[0]).toMatchObject({id:id(55),createdAt:date,version:1})
+ await expect(api.listOpenPage!({cursor:first.nextCursor,query:needle})).rejects.toThrow('Open Notes')
+ const second=await thoughts.listRecentThoughts!({cursor:first.nextCursor,query:needle})
+ expect(second.items[0].id).toBe(id(1))
+ expect(second.nextCursor).toBeNull()
+ expect(second.total).toBe(2)
 })
