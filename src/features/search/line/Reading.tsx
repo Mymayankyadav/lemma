@@ -1,4 +1,4 @@
-import {useLayoutEffect, useRef, useState} from 'react';
+import {useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {useNavigate} from 'react-router';
 import type {Reading} from '../../../actions';
@@ -6,9 +6,11 @@ import type {ReadInput} from '../../../actions/types';
 import {ActionStopped, mayEnter, run} from '../../../actions/run';
 import {done} from '../../../app/line/doneCard';
 import {getMode} from '../../../data/mode';
-import {Field, Row} from '../../../ui/line';
+import {Field, Row, Icon} from '../../../ui/line';
 import {recentSession} from '../../../ui/v7/recentScope';
-import {describePart} from './readingWords';
+import {describePart, type preview, type PreviewInput} from './readingWords';
+import {RowButton} from './Panel';
+import type {Row as Option} from './rows';
 
 type Input = {
   reading: Reading; context: ReadInput; session: string; visible: boolean; clear: () => void;
@@ -76,4 +78,76 @@ export function usePageReading({reading,context,session,visible,clear}:Input) {
     <Field colour="tint"><Row title={words.title} sub={words.warning}/></Field>
   </div>;
   return {bar:{label:words.title,button:words.button,panel,disabled,allowEnter,submit}};
+}
+
+export type Preview = ReturnType<typeof preview>;
+export type ReadRow = Preview['rows'][number];
+export type ExtraRow = Option & {pick?:()=>void};
+export type ReadingFault = {title:string;detail:string};
+
+type ReadingProps = {
+  view:Preview; input:PreviewInput; extras:readonly ExtraRow[];
+  fault?:ReadingFault; omit:(index:number)=>void; change:(index:number,field:string)=>void;
+  choices?:ReactNode; before?:ReactNode;
+};
+
+function Progress({at,total}:{at:number;total:number}) {
+  const n=Math.max(1,Math.min(6,total));
+  const step=Math.min(n-1,Math.max(0,at-1));
+  return <svg aria-hidden="true" width="90" height="44" viewBox="0 0 90 44">
+    {Array.from({length:n},(_,i)=>{
+      const x=17+i*Math.min(28,56/Math.max(1,n-1));
+      return <g key={i} transform={'translate('+x+' 22)'}>
+        {i<step && <circle r="11.25" fill="none" stroke="currentColor" strokeWidth="3.4"/>}
+        <circle r={i===step?6:3.2} fill={i>step?'var(--ln-brick-quiet)':'var(--ln-marigold)'}/>
+      </g>;
+    })}
+  </svg>;
+}
+
+function OnePart({row,input,change}:{row:ReadRow;input:PreviewInput;change:ReadingProps['change']}) {
+  const {part,tone,title,detail,amount,until,warning,chips,index} = row;
+  const path=part.action==='timerStart' ? part.values.path : undefined;
+  const progress=path?.step && input.progress?.[path.slug+'/'+path.step.code];
+  return <div className="ln-one-part" data-tone={tone}>
+    {chips ? <>
+      <div className="ln-reading-pair"><strong>{title}</strong>{detail && <span>{detail}</span>}</div>
+      <div className="ln-reading-chips">{chips.map(chip=>
+        <button type="button" key={chip.field} data-missing={chip.missing||undefined} onClick={()=>change(index,chip.field)}>
+          <Icon name="down" size={19}/>{chip.label}
+        </button>)}</div>
+    </> : <>
+      <div className="ln-reading-name">
+        <div><strong>{title}</strong>{detail && <small>{detail}</small>}</div>
+        {progress && <Progress {...progress}/>}
+      </div>
+      {amount && <div className="ln-reading-pair" data-clock=""><strong>{amount}</strong><span>{until}</span></div>}
+    </>}
+    {warning && <div className="ln-reading-warning">{warning}</div>}
+  </div>;
+}
+
+export function ReadingView({view,input,extras,fault,omit,change,choices,before}:ReadingProps) {
+  const {rows,selected} = view;
+  const pasted = selected.source==='pasted' && rows.length>=2;
+  const many = rows.length>1;
+  return <div className="ln-write-scroll ln-read-panel">
+    {choices || (pasted ? <div className="ln-reading-head">
+      <h2>{rows.length===3?'Three':rows.length===2?'Two':rows.length} steps from your text</h2>
+      <p>Nothing runs before you say yes.</p>
+    </div> : (before || extras.length>0) && <div className="ln-reading-options">
+      {before}
+      {extras.map(row=>row.pick ? <RowButton key={row.id} row={row} onPick={row.pick} detail/> :
+        <Row key={row.id} title={row.title} sub={row.detail}/>)}
+    </div>)}
+    {fault ? <div role="alert" className="ln-reading-fault" data-tone="hibiscus-pale">
+      <strong>{fault.title}</strong><span>{fault.detail}</span>
+    </div> : many ? rows.map(({tone,index,omitted,title,detail})=>
+      <div className="ln-read-part" key={index} data-omitted={omitted||undefined} data-tone={tone}>
+        <strong>{title}</strong><span>{detail}</span>
+        <button type="button" aria-label={omitted?'Bring this one back':'Leave this one out'} onClick={()=>omit(index)}>
+          {omitted?<span/>:<Icon name="close"/>}
+        </button>
+      </div>) : rows[0] && <OnePart row={rows[0]} input={input} change={change}/>}
+  </div>;
 }
