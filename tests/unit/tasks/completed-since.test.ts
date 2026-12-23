@@ -40,3 +40,28 @@ it('uses the same inclusive server filter on the total and the rows', async () =
     await expect(client.listTasks({completedSince:'2026-12-23'})).rejects.toMatchObject({code:'invalid'});
   }
 });
+
+it('keeps cached days separate and invalidates all of them when task details change', async () => {
+  const {QueryClient} = await import('@tanstack/react-query');
+  const {publishAuth} = await import('../../../src/data/authBoundary');
+  const {bindNotebookCalls,observeTaskCall} = await import('../../../src/data/sync/notebookCalls');
+  const client = new QueryClient({defaultOptions:{queries:{staleTime:Infinity}}});
+  const loader = vi.fn(async () => 'first').mockResolvedValueOnce('yesterday').mockResolvedValueOnce('today');
+  window.history.replaceState(null,'','/?demo=0&flags=v6Shell');
+  publishAuth({id:'owner-a'});
+  bindNotebookCalls(client);
+  try {
+    const yesterday = {...query, completedSince:'2026-12-22T00:00:00+05:30'};
+    expect(await observeTaskCall('listTasks',[yesterday],loader)).toBe('yesterday');
+    expect(await observeTaskCall('listTasks',[query],loader)).toBe('today');
+    expect(await observeTaskCall('listTasks',[query],loader)).toBe('today');
+    await observeTaskCall('updateTaskExtra',[],async () => ({}));
+    await vi.waitFor(() => expect(client.getQueryCache().findAll({queryKey:['tasks']})
+      .filter(q => q.state.isInvalidated)).toHaveLength(2));
+  } finally {
+    bindNotebookCalls();
+    publishAuth(null);
+    client.clear();
+    window.history.replaceState(null,'','/');
+  }
+});

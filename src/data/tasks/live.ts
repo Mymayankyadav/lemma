@@ -1,7 +1,7 @@
 // N24 live task adapter; all reads run under the browser client's owner RLS.
 import {authOwner,authGeneration} from '../authBoundary';
 import { LemmaError } from '../api';
-import { taskFilterKey } from './contract';
+import { taskDetails, taskFilterKey, validTaskParts } from './contract';
 import type { NewTask, TaskApi, TaskDue, TaskPatch, TaskPriority, TaskQuery, TaskRecord, TaskStatus } from './contract';
 import type { StudyReceipt } from '../study/contract';
 
@@ -56,6 +56,10 @@ export function mapTask(row: Row): TaskRecord {
     estimateMinutes:row.estimate_minutes == null ? null : Number(row.estimate_minutes),
     priority:row.priority as TaskPriority,due:dueFromRow(row),
     position:Number(row.position),status:row.status as TaskStatus,
+    ...(validTaskParts(row.parts) ? {parts:row.parts} : {}),
+    ...(row.link !== undefined ? {link:row.link === null ? null : String(row.link)} : {}),
+    ...(row.file_id !== undefined ? {fileId:row.file_id === null ? null : String(row.file_id)} : {}),
+    ...(row.remind_at !== undefined ? {remindAt:row.remind_at === null ? null : String(row.remind_at)} : {}),
     completedAt:row.completed_at == null ? null : String(row.completed_at),
     version:Number(row.version),createdAt:String(row.created_at),updatedAt:String(row.updated_at),
   };
@@ -164,23 +168,26 @@ export function createLiveTaskApi():TaskApi {
   }
   async function write<T>(
     operation:Operation,args:Row,resolve:(changed:Changed)=>Promise<T>,explicitId?:string,
+    command: 'task_command' | 'task_extra_command' = 'task_command',
   ):Promise<StudyReceipt<T>> {
     const base={schemaVersion:1,resource:'tasks',operation,...args};
-    const key=explicitId??JSON.stringify(base);
+    const key=explicitId??JSON.stringify([command,base]);
     const operationId=explicitId??retryIds.get(key)??uuid();
     if(explicitId!==undefined&&!idPattern.test(explicitId))fail('invalid','Invalid operation identifier');
     const envelope={operationId,...base};
     let applied=false;
     try {
       const api=await client();
-      const response=unwrap<CommandReceipt>(await api.rpc('task_command',{p:envelope}));
+      const response=unwrap<Partial<CommandReceipt & Changed> & {currentVersion?:number}>(await api.rpc(command,{p:envelope}));
       if(response?.status==='conflict')
-        fail('conflict','Task version conflict (current '+(response.conflict?.currentVersion??'unknown')+')');
-      if(response?.status!=='ok'||!Array.isArray(response.changed)||response.changed.length!==1||
-        typeof response.changed[0].id!=='string'||!Number.isSafeInteger(response.changed[0].version))
-        fail('server','Invalid task_command receipt');
+        fail('conflict','Task version conflict (current '+(response.currentVersion??response.conflict?.currentVersion??'unknown')+')');
+      const changed=command==='task_command'?response?.changed:[response];
+      const item=Array.isArray(changed)&&changed.length===1?changed[0]:null;
+      if(response?.status!=='ok'||typeof item?.id!=='string'||typeof item.version!=='number'||!Number.isSafeInteger(item.version)||
+         (command==='task_extra_command' && (item.id!==(args.target as Row).id || item.version!==Number(args.expectedVersion)+1)))
+        return fail('server','Invalid task command receipt');
       applied=true;
-      const record=await resolve(response.changed[0]);
+      const record=await resolve({id:item.id,version:item.version});
       retryIds.delete(key);
       return {record,actionNo:Number.isSafeInteger(response.actionNo)?response.actionNo!:null};
     }catch(error) {
@@ -237,6 +244,18 @@ export function createLiveTaskApi():TaskApi {
       const columns=patchColumns(patch);
       return write('update',{target:{id:key},expectedVersion,patch:columns},
         async changed=>(await readTask(changed.id))??fail('not_found','Updated task not found'));
+    },
+    async updateTaskExtra(id, expectedVersion, patch) {
+      version(expectedVersion);
+      const {parts,link,fileId,remindAt}=taskDetails(patch);
+      if(!idPattern.test(id)||fileId!=null&&!idPattern.test(fileId)) return fail('invalid','Invalid task or file id');
+      const columns:Row={};
+      if(parts!==undefined) columns.parts=parts;
+      if(link!==undefined) columns.link=link;
+      if(fileId!==undefined) columns.file_id=fileId;
+      if(remindAt!==undefined) columns.remind_at=remindAt;
+      return write('update',{target:{id},expectedVersion,patch:columns},
+        async changed=>(await readTask(changed.id))??fail('not_found','Updated task not found'),undefined,'task_extra_command');
     },
     async restoreDeletedTask(task,actionNo) {
       if(!actionNo||!Number.isSafeInteger(actionNo)||actionNo<1)return fail('invalid','Missing task deletion receipt');

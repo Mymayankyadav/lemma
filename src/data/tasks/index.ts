@@ -24,6 +24,7 @@ function observe(api:TaskApi):TaskApi{
   getTask:id=>api.getTask(id),
   createdTask:api.createdTask?id=>api.createdTask!(id):undefined,
   updateTask:(id,version,patch)=>api.updateTask(id,version,patch),
+  updateTaskExtra:api.updateTaskExtra?(id,version,patch)=>api.updateTaskExtra!(id,version,patch):undefined,
   async createTask(input){
    const owner=taskScope();
    const saved=await api.createTask(input);
