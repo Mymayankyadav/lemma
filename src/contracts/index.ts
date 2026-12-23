@@ -130,6 +130,7 @@ export interface BrowserAttached {
 
 export interface BrowserBackV3 {
   readonly kind: "back"
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserBatchDone {
@@ -161,18 +162,21 @@ export interface BrowserCheckV3 {
   readonly kind: "check"
   readonly target_ref: OpaqueRef
   readonly checked: boolean
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserClick {
   readonly kind: "click"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserClickV3 {
   readonly kind: "click"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserDocumentChoice {
@@ -211,6 +215,7 @@ export interface BrowserDragV3 {
   readonly from_y: number
   readonly to_x: number
   readonly to_y: number
+  readonly progress?: BrowserStepProgress
 }
 
 export type BrowserFillKindV3 = "code" | "password"
@@ -220,6 +225,7 @@ export interface BrowserFillText {
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
   readonly text: string
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserFillTextV3 {
@@ -227,15 +233,56 @@ export interface BrowserFillTextV3 {
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
   readonly text: string
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserForwardV3 {
   readonly kind: "forward"
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserGoV3 {
   readonly kind: "go"
   readonly url: string
+  readonly progress?: BrowserStepProgress
+}
+
+export type BrowserGuideBoxV2 = BrowserGuideLemmaV2 | BrowserGuideYouV2 | BrowserGuideEmptyV2
+
+export interface BrowserGuideEmptyV2 {
+  readonly element_id: BrowserViewElementIdV2
+  readonly from: "empty"
+  readonly title: BrowserGuideTitleV2
+  readonly text: BrowserGuideTextV2
+  readonly link?: CompanionLinkV2
+}
+
+export interface BrowserGuideLemmaV2 {
+  readonly element_id: BrowserViewElementIdV2
+  readonly from: "lemma"
+  readonly title: BrowserGuideTitleV2
+  readonly text: BrowserGuideTextV2
+  readonly words: BrowserGuideWordsV2
+  readonly link?: CompanionLinkV2
+}
+
+export type BrowserGuideTextV2 = string
+
+export type BrowserGuideTitleV2 = string
+
+export interface BrowserGuideV2 {
+  readonly kind: "guide"
+  readonly boxes: ReadonlyArray<BrowserGuideBoxV2>
+}
+
+export type BrowserGuideWordsV2 = string
+
+export interface BrowserGuideYouV2 {
+  readonly element_id: BrowserViewElementIdV2
+  readonly from: "you"
+  readonly title: BrowserGuideTitleV2
+  readonly text: BrowserGuideTextV2
+  readonly link?: CompanionLinkV2
 }
 
 export interface BrowserHistory {
@@ -255,18 +302,21 @@ export interface BrowserKeyV3 {
   readonly kind: "key"
   readonly key: string
   readonly repeat?: number
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserNavigate {
   readonly kind: "navigate"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserNavigateV3 {
   readonly kind: "navigate"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserNextInput {
@@ -300,6 +350,7 @@ export type BrowserReadResult = BrowserAttached | BrowserSnapshot | BrowserTabs 
 
 export interface BrowserReloadV3 {
   readonly kind: "reload"
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserResultPageV3 {
@@ -369,6 +420,7 @@ export interface BrowserScroll {
   readonly kind: "scroll"
   readonly direction: ScrollDirection
   readonly viewport_steps: number
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserScrollAtV3 {
@@ -378,6 +430,7 @@ export interface BrowserScrollAtV3 {
   readonly y: number
   readonly dx: number
   readonly dy: number
+  readonly progress?: BrowserStepProgress
 }
 
 export type BrowserScrollDirectionV3 = "up" | "down"
@@ -386,6 +439,7 @@ export interface BrowserScrollV3 {
   readonly kind: "scroll"
   readonly direction: BrowserScrollDirectionV3
   readonly viewport_steps: number
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserSecureFillArgsV2 {
@@ -410,6 +464,7 @@ export interface BrowserSelect {
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
   readonly option_ref: OpaqueRef
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserSelectV3 {
@@ -417,6 +472,7 @@ export interface BrowserSelectV3 {
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
   readonly option_ref: OpaqueRef
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserSnapshot {
@@ -481,12 +537,21 @@ export interface BrowserStepApprovalProofV2 {
   readonly signature_der_base64: string
 }
 
+export type BrowserStepLine = string
+
 export type BrowserStepOutcome = BrowserStepApplied | BrowserStepRefused | BrowserStepPaused | BrowserStepStale
 
 export interface BrowserStepPaused {
   readonly outcome: "paused"
   readonly step_index: number
   readonly reason: PolicyError
+}
+
+export interface BrowserStepProgress {
+  readonly step: number
+  readonly total: number
+  readonly title: BrowserStepTitle
+  readonly line: BrowserStepLine
 }
 
 export interface BrowserStepRefused {
@@ -500,6 +565,8 @@ export interface BrowserStepStale {
   readonly step_index: number
   readonly target_ref: OpaqueRef
 }
+
+export type BrowserStepTitle = string
 
 export type BrowserStepV3 = BrowserClickV3 | BrowserNavigateV3 | BrowserFillTextV3 | BrowserSelectV3 | BrowserScrollV3 | BrowserSecureFillV3 | BrowserCheckV3 | BrowserGoV3 | BrowserBackV3 | BrowserForwardV3 | BrowserReloadV3 | BrowserTabOpenV3 | BrowserTabSwitchV3 | BrowserTabCloseV3 | BrowserKeyV3 | BrowserTypeFocusedV3 | BrowserWaitV3 | BrowserTapV3 | BrowserDragV3 | BrowserScrollAtV3
 
@@ -527,6 +594,7 @@ export interface BrowserTabArgumentsV2 {
 export interface BrowserTabCloseV3 {
   readonly kind: "tab_close"
   readonly tab: string
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserTabDoneV2 {
@@ -542,6 +610,7 @@ export interface BrowserTabHandedOverV2 {
 export interface BrowserTabOpenV3 {
   readonly kind: "tab_open"
   readonly url: string
+  readonly progress?: BrowserStepProgress
 }
 
 export type BrowserTabOperationV2 = OpenBrowserTabV2 | SelectBrowserTabV2 | CloseBrowserTabV2
@@ -570,6 +639,7 @@ export interface BrowserTabRefusedV2 {
 export interface BrowserTabSwitchV3 {
   readonly kind: "tab_switch"
   readonly tab: string
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserTabWaitingV2 {
@@ -593,6 +663,7 @@ export interface BrowserTapV3 {
   readonly x: number
   readonly y: number
   readonly count: number
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserTargetChoiceV3 {
@@ -620,6 +691,7 @@ export type BrowserTriStateV3 = boolean | "mixed"
 export interface BrowserTypeFocusedV3 {
   readonly kind: "type_focused"
   readonly text: string
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserViewAnnotateV2 {
@@ -727,7 +799,7 @@ export interface BrowserViewSecureFieldRefusalV2 {
   readonly code: "secure_field"
 }
 
-export type BrowserViewStepV2 = BrowserViewSayV2 | BrowserViewAnnotateV2 | BrowserViewClearMarksV2 | BrowserViewOverlayV2 | BrowserViewScrollToV2 | BrowserViewAskOwnerV2
+export type BrowserViewStepV2 = BrowserViewSayV2 | BrowserViewAnnotateV2 | BrowserViewClearMarksV2 | BrowserViewOverlayV2 | BrowserViewScrollToV2 | BrowserViewAskOwnerV2 | BrowserGuideV2
 
 export interface BrowserViewportV3 {
   readonly width: number
@@ -739,6 +811,7 @@ export interface BrowserViewportV3 {
 export interface BrowserWaitV3 {
   readonly kind: "wait"
   readonly ms: number
+  readonly progress?: BrowserStepProgress
 }
 
 export interface CloseBrowserTabV2 {

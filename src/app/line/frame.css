@@ -1,0 +1,71 @@
+/* OS-L109 · the frame of the new look: the bar and the places around every page (Design files/pages: 319 screens with the
+   same foot on a phone, WideToday and WideLife on a tablet). */
+html[data-line] .ln-frame-foot {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: calc(var(--v7-z-modal) + 1);
+  isolation: isolate;
+  box-sizing: border-box;
+  padding: 8px max(var(--ln-bar-side), calc((100% - var(--ln-page-max)) / 2)) calc(6px + env(safe-area-inset-bottom, 0px));
+  background: var(--ln-ground);
+}
+html[data-line]:has(.ln-frame-foot) {
+  --dock-safe-area: calc(var(--ln-frame-h) + env(safe-area-inset-bottom, 0px));
+  /* The older pages' sheets and pinned bars stand on this foot instead of the v12 navigation. */
+  --v12-nav-h: var(--ln-frame-h);
+  --v12-nav-inset: 0px;
+}
+html[data-line] body[data-v7-modal] :is(.ln-frame-foot, .ln-session) { z-index: var(--v7-z-dock); }
+html[data-line] .v7-shell:has(> .ln-frame) {
+  --v7-rail-width: 0px;
+  --v7-dock-height: 0px;
+  padding-inline-start: 0;
+  padding-block-end: 0;
+}
+html[data-line] .v7-shell:has(> .ln-frame > .ln-frame-foot) { --v7-dock-height: var(--dock-safe-area); padding-block-end: var(--dock-safe-area); }
+html[data-line] .v7-shell:has(> .ln-frame > .ln-frame-foot) .v7-pinned-dock:not([data-inset="edge"]) { inset-block-end: calc(var(--dock-safe-area) + 4px); }
+
+/* A running focus session sits just above the bar. */
+html[data-line] .ln-session { position: fixed; inset: auto var(--ln-bar-side) calc(var(--dock-safe-area, 0px) + 4px); z-index: calc(var(--v7-z-modal) + 1); }
+html[data-line] .ln-session-alone { inset-block-end: calc(12px + env(safe-area-inset-bottom, 0px)); }
+html[data-line]:has(.ln-session) .v7-shell > main { padding-block-end: 72px; }
+
+/* What the older pages no longer need: their own Search and Today's search field, now the bar. */
+html[data-line]:has(.ln-bar) :is(.v12-appbar .v12-slot[data-v7-search-opener], [data-today-lemma-bar]) { display: none; }
+
+/* New pages: the whole height between the top and the foot. */
+html[data-line] .ln-page {
+  display: flex;
+  flex-direction: column;
+  min-block-size: calc(100dvh - var(--dock-safe-area, 0px));
+  background: var(--ln-ground);
+}
+html[data-line] .ln-page > * { flex-shrink: 0; }
+html[data-line][data-ln-scene="night"] :is(body, .v7-shell) { background: var(--ln-ground); }
+
+/* While the bar is written in, the phone's keyboard stands under it and the places step aside. */
+@media (max-width: 899px) {
+  html[data-line] .ln-frame-foot:has(.ln-bar[data-open]) .ln-places { display: none; }
+}
+
+/* Wide: one row, the bar first, then the places as filled words. */
+@media (min-width: 900px) {
+  html[data-line]:has(.ln-frame-foot) { --dock-safe-area: calc(var(--ln-wide-row) + env(safe-area-inset-bottom, 0px)); --v12-nav-h: var(--ln-wide-row); }
+  html[data-line] .ln-frame-foot { display: flex; align-items: center; gap: 20px; min-block-size: var(--dock-safe-area); padding: 0 28px env(safe-area-inset-bottom, 0px); }
+  html[data-line] .ln-frame .ln-bar-stack { flex: 1 1 0; min-inline-size: 0; }
+  html[data-line] .ln-frame .ln-bar { min-block-size: var(--ln-wide-bar-h); margin-inline: 0; padding: 0 8px 0 13px; border-radius: 32px; }
+  html[data-line] .ln-frame .ln-bar-field { font-size: var(--ln-section-size); }
+  html[data-line] .ln-frame .ln-bar-mark .ln-mark { inline-size: 31px; block-size: 31px; }
+  html[data-line] .ln-frame .ln-places { display: flex; flex: none; gap: 20px; }
+  html[data-line] .ln-frame .ln-place { min-block-size: var(--ln-wide-place-h); padding: 0 22px; border-radius: 28px; background: var(--ln-tint); color: var(--ln-words); font-size: 1.1875rem; font-weight: 620; }
+  html[data-line] .ln-frame .ln-place[aria-current="page"] { background: var(--ln-bar); color: var(--ln-bar-words); }
+  html[data-line] .ln-frame .ln-place-dot { display: none; }
+  html[data-line] .ln-session { inset-inline: auto 28px; max-inline-size: 420px; }
+}
+
+html[data-line] .ln-place[data-away] .ln-place-core { fill: var(--ln-words); }
+html[data-line] .ln-place[data-point] { outline: 2.5px solid var(--ln-loop-dot); outline-offset: -3px; border-radius: 24px; }
+html[data-line] .ln-prompt-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+@media (max-width: 320px) {
+  html[data-line] .ln-frame .ln-bar[data-open][data-typed] .ln-bar-slot[data-size="key"] { inline-size: 48px; }
+}

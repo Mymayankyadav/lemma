@@ -31,3 +31,20 @@ export function loadShellFonts(v7: boolean) {
     document.head.append(link);
   }
 }
+
+/** OS-L109: the new look's typefaces, served by Lemma. Asked for only when the look is on. */
+export function loadLineFonts() {
+  if (document.getElementById("lemma-line-fonts")) return;
+  const sheet = document.createElement("link");
+  sheet.id = "lemma-line-fonts";
+  sheet.rel = "stylesheet";
+  sheet.href = "/lemma/fonts/line/fonts.css";
+  const face = document.createElement("link");
+  face.id = "lemma-preload-anek-latin";
+  face.rel = "preload";
+  face.as = "font";
+  face.type = "font/woff2";
+  face.crossOrigin = "";
+  face.href = "/lemma/fonts/line/anek-latin.woff2";
+  document.head.append(sheet, face);
+}

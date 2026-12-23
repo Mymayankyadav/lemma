@@ -7,6 +7,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import {createClient} from 'npm:@supabase/supabase-js@2.118.0';
 import {createSender,parseServiceAccount,type Fetch} from './fcm.ts';
 import {checkCaller,handlePush,type OutboxRow,type PushDb} from './handler.ts';
+import {sendPages} from './pages.ts';
 import {handleAction,runNoticeTick,sendRow,type NoticeDb,type NoticeOptions,type NoticeRow,type WebDevice} from './tick.ts';
 import type {NoticeFacts,NoticePrefs} from './notice.ts';
 import {sendLifeAccessNotice,sendLifeStopNotice} from './life-access.ts';
@@ -178,8 +179,26 @@ Deno.serve(async request => {
       const summary = await runNoticeTick(noticeDatabase(), createSender(parseServiceAccount(Deno.env.get('FCM_SERVICE_ACCOUNT')), fetch as unknown as Fetch), Date.now(), noticeOptions());
       return Response.json(summary);
     }
+    const sender = createSender(parseServiceAccount(Deno.env.get('FCM_SERVICE_ACCOUNT')), fetch as unknown as Fetch);
     const result = await handlePush({method: request.method, secret: request.headers.get('x-push-secret')},
-      {db: database(), sender: createSender(parseServiceAccount(Deno.env.get('FCM_SERVICE_ACCOUNT')), fetch as unknown as Fetch), secret: Deno.env.get('PUSH_SHARED_SECRET') ?? '', now: Date.now});
+      {db: database(), sender, secret: Deno.env.get('PUSH_SHARED_SECRET') ?? '', now: Date.now});
+    // Only the authorized timer drain (including the one-minute cron) can
+    // reach this queue. Never delay a reminder or retry an applied timer.
+    if (result.status === 200) {
+      const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {auth:{persistSession:false}});
+      await sendPages({
+        pending: async () => {
+          const {data,error} = await admin.rpc('page_notice_pending');
+          if (error) throw error;
+          return data ?? [];
+        },
+        claimPage: async (owner,id) => {
+          const {data,error} = await admin.rpc('page_notice_claim',{p_user:owner,p_send:id});
+          if (error) throw error;
+          return data;
+        },
+      },sender,Date.now()).catch(() => undefined);
+    }
     return Response.json(result.body, {status: result.status});
   } catch {
     // Never echo the cause: it could name a secret's shape. The outbox row stays and the next cron tick retries it.

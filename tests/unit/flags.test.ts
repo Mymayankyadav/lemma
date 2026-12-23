@@ -3,6 +3,12 @@ import {FLAG_DEFAULTS,resolveFlags,isFlagOn,resolveEffectiveShell,currentEffecti
 import {setShellRoot} from '../../src/app/shellRoot'
 
 describe('feature flags',()=>{
+ it('OS-L109 keeps the new look off by default and in Beta, and on only where a permitted override asks',()=>{
+  expect(FLAG_DEFAULTS.lineLook).toBe(false)
+  expect(resolveFlags({allowOverrides:false,betaTesting:true}).lineLook).toBe(false)
+  expect(resolveFlags({allowOverrides:false,search:'?flags=lineLook'}).lineLook).toBe(false)
+  expect(resolveFlags({allowOverrides:true,search:'?flags=lineLook'}).lineLook).toBe(true)
+ })
  it('OS-L103 defaults Money view proposals off except in beta and respects a disable',()=>{
   expect(FLAG_DEFAULTS.moneyWidgetProposals).toBe(false)
   expect(resolveFlags({allowOverrides:false,betaTesting:true}).moneyWidgetProposals).toBe(true)

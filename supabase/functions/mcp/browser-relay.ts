@@ -325,7 +325,8 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
   const secure = Array.isArray(requestedSteps) && requestedSteps.some(isSecureFillStep);
   const cobrowse = op === 'media_info' || Array.isArray(requestedSteps) && requestedSteps.every(validBrowserViewStep);
   const extended=extendedBrowserArgs(phoneArgs);
-  const beginRpc = extended ? 'drive_chat_browser_begin' : op === 'next' ? 'life_browser_next' : cobrowse ? 'life_cobrowse_begin' :
+  const guide = cobrowse && Array.isArray(requestedSteps) && requestedSteps.length===1 && requestedSteps[0].kind==='guide';
+  const beginRpc = guide ? 'life_line_guide_begin' : extended ? 'drive_chat_browser_begin' : op === 'next' ? 'life_browser_next' : cobrowse ? 'life_cobrowse_begin' :
     v3 && op === 'act' ? 'life_browser_begin_v3' : 'life_browser_begin';
   const pollRpc = cobrowse ? 'life_cobrowse_poll' : 'life_browser_poll';
   const releaseRpc = phoneArgs.task_ref!==undefined ? 'drive_chat_browser_release' : cobrowse ? 'life_cobrowse_release' : 'life_browser_release';

@@ -1,5 +1,5 @@
 import {browserTaskFields,openingInput} from './drive/browser-task.ts';
-import {browserSecureFillInput,browserViewStepInput} from './browser-wire.ts';
+import {browserSecureFillInput,browserViewStepInput,progressInput} from './browser-wire.ts';
 import {openObjectArm,type ToolInputSchema} from './browser-tool-schema.ts';
 import type {InputSchema} from './life-schema.ts';
 import {siteAccessRequestInput} from './browser-wire.ts';
@@ -33,6 +33,8 @@ const singleDriveSteps = [
 ];
 const typeStep = object({type:target,text:browserV3TextInput});
 const selectStep = object({select:target,value:option});
+const driveSteps = [...singleDriveSteps,typeStep,selectStep,...browserV3StepInputs].map(step =>
+  step === browserSecureFillInput ? step : {...step,properties:{...step.properties,progress:progressInput}});
 const steps: InputSchema = {type:'array',minItems:1,maxItems:5};
 
 export const browserTools = {
@@ -42,6 +44,7 @@ export const browserTools = {
   browser_act: {description:[
     'Use supervised Drive refs. Attached Watch/Live: pm: refs or capture rects.',
     'No Lookup, approval waits or mixed batches. Plain labels.',
+    'Give the boxes in the order of the page. Never give words for a password, a code or a card.',
     'secure_fill: passkey SMS/password, no value.',
     'passkey_required: passkey.',
     'code_waiting: SMS.',
@@ -51,7 +54,7 @@ export const browserTools = {
     'expired: timeout. Read next.',
     "Act by ref when you can. Point steps use the latest screenshot's pixels; one per batch; only key, type_focused or wait after it. Check changed; never repeat a failing step more than twice; re-read after navigation. Keys: Enter, Escape, Tab, Shift+Tab, arrows, Home, End, PageUp, PageDown, Backspace, Delete, Space. Sign-in, codes, payment, orders, human checks and file choice are the owner's turn.",
   ].join(' '),
-    inputSchema: object({session,...browserTaskFields,opening:openingInput,steps:{...steps,items:{oneOf:[...singleDriveSteps,typeStep,selectStep,...browserV3StepInputs,browserViewStepInput]}}},['session','steps'])},
+    inputSchema: object({session,...browserTaskFields,opening:openingInput,steps:{...steps,items:{oneOf:[...driveSteps,browserViewStepInput]}}},['session','steps'])},
   browser_request_site: {
     description:'Request only after a step was refused as "not on your site list". Give HTTPS origin and reason in the user’s own words.',
     inputSchema:siteAccessRequestInput,
@@ -61,7 +64,7 @@ export const browserTools = {
 
 // Views share a bounded overview in discovery to fit the tool list budget.
 // The full view schema and phoneBrowserArgs check each variant before dispatch.
-const viewFields = Object.assign({},...browserViewStepInput.oneOf!.map(step => step.properties)) as Record<string,InputSchema>;
+const {boxes: _boxes,...viewFields} = Object.assign({},...browserViewStepInput.oneOf!.map(step => step.properties)) as Record<string,InputSchema>;
 const marks = viewFields.marks;
 const mark = marks.items!;
 const markFields = Object.assign({},...(mark.oneOf ?? [mark]).map(variant => variant.properties)) as Record<string,InputSchema>;
@@ -77,16 +80,22 @@ const viewOverview: Record<string,ToolInputSchema> = {...viewFields,
     label:{type:'string',minLength:1,maxLength:80},target:object({...targetFields,capture_id:session,rect:rectangle},[]),
   },['type','target'])},
 };
-export function browserCatalog(v3:boolean,drive=false): Record<string,ToolInputSchema> {
+export function browserCatalog(v3:boolean,drive=false,line=false): Record<string,ToolInputSchema> {
   const sessionReadArms = sessionReads(v3,drive).map(arm => {
     const {session: _session,...properties} = arm.properties!;
     return openObjectArm({...arm,properties},['op','session']);
   });
   const oneFieldV3 = (v3 ? browserV3StepInputs : []).filter(step => Object.keys(step.properties ?? {}).length === 1);
   const multiFieldV3 = (v3 ? browserV3StepInputs : []).filter(step => Object.keys(step.properties ?? {}).length > 1);
+  const progress: ToolInputSchema = {type:'object',properties:{
+    step:{type:'integer',minimum:1,maximum:60},total:{type:'integer',minimum:1,maximum:60},
+    title:{type:'string',maxLength:40},line:{type:'string',maxLength:80}},
+    required:['step','total','title','line'],additionalProperties:false};
+  const views = line ? {...viewOverview,kind:{enum:[...viewOverview.kind.enum!,'guide']},
+    boxes:{type:'array' as const,minItems:1,maxItems:40,items:{type:'object' as const}}} : viewOverview;
   const oneFieldDriveStep: ToolInputSchema = {
-    properties:Object.assign({},...[...singleDriveSteps,...oneFieldV3].map(step => step.properties)),
-    minProperties:1,maxProperties:1,additionalProperties:false,
+    properties:Object.assign({},...[...singleDriveSteps,...oneFieldV3].map(step => step.properties),line ? {progress} : {}),
+    minProperties:1,maxProperties:line ? 2 : 1,additionalProperties:false,
   };
   return {
     browser_read:{type:'object',required:['op'],unevaluatedProperties:false,oneOf:[
@@ -94,9 +103,9 @@ export function browserCatalog(v3:boolean,drive=false): Record<string,ToolInputS
       {properties:{session},required:['session'],oneOf:sessionReadArms},
       ...captureReads.map(arm => openObjectArm(arm,['op'])),
     ]},
-    browser_act:object({session,...(drive && {...browserTaskFields,opening:openingInput}),steps:{...steps,items:{type:'object',unevaluatedProperties:false,oneOf:[
+    browser_act:object({session,...(drive && {...browserTaskFields,opening:openingInput}),steps:{...steps,items:{type:'object',unevaluatedProperties:false,...(line && {properties:{progress}}),oneOf:[
       oneFieldDriveStep,openObjectArm(v3 ? typeStep : object({type:target,text:{type:'string',minLength:1,maxLength:300}}),[]),openObjectArm(selectStep,[]),
-      ...multiFieldV3.map(step => openObjectArm(step,[])),{properties:viewOverview,required:['kind']},
+      ...multiFieldV3.map(step => openObjectArm(step,[])),{properties:views,required:['kind']},
     ]}}},['session','steps']),
   };
 }

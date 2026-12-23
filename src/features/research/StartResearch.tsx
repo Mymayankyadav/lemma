@@ -3,7 +3,7 @@ import {Link} from 'react-router';
 import {Button} from '../../ui/v7/Controls';
 import {enableConnectorResearch} from './api';
 import {researchEnabled, researchHref} from './links';
-import {researchChatHref, researchDepths, researchOrigins, type ResearchRunRow} from './model';
+import {researchChatHref, depthLabel, researchDepths, researchOrigins, type ResearchRunRow} from './model';
 
 export function StartResearch({initialQuestion}: {initialQuestion: string}) {
   const [question, setQuestion] = useState(initialQuestion);
@@ -89,7 +89,7 @@ export function StartResearch({initialQuestion}: {initialQuestion: string}) {
         {Object.entries(researchDepths).map(([value, option]) => <label key={value}>
           <input type="radio" name="research-depth" value={value} checked={value === depth}
             onChange={() => setDepth(value as ResearchRunRow['depth'])}/>
-          <span>{option.label}<small>{option.pages} pages · {option.minutes} min</small></span>
+          <span>{depthLabel(value as ResearchRunRow['depth'])}<small>{option.pages} pages · {option.minutes} min</small></span>
         </label>)}
       </fieldset>
       <details className="research-preferences">

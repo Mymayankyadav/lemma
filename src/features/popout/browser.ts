@@ -24,8 +24,7 @@ export function canPopOut(win: BrowserWindow) {
   return typeof win.documentPictureInPicture?.requestWindow === 'function' || typeof win.open === 'function';
 }
 
-export async function openPopOut(win: BrowserWindow): Promise<Window | null> {
-  const dimensions = {width: 480, height: 660};
+export async function openPopOut(win: BrowserWindow, dimensions = {width:480,height:660}): Promise<Window | null> {
   const pip = win.documentPictureInPicture;
   if (typeof pip?.requestWindow === 'function') {
     try {return await pip.requestWindow(dimensions);}

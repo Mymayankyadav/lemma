@@ -10,6 +10,7 @@ import {isFlagOn} from '../../flags'
 import type {WorkflowTaskContext as Context} from '../../workflows/hosts'
 import {validatePlan} from '../../workflows/plan'
 import {blankPlan, title} from './outline'
+import {RoutineStarter,type prefillRoutine} from './RoutineStarter'
 import {History} from './History'
 import {RunByName} from './RunByName'
 import {Editor} from './Editor'
@@ -20,6 +21,7 @@ import './editor.css'
 
 type Backend = Pick<ReturnType<typeof workflowStore>, 'list' | 'publish' | 'setEnabled'>
 type Props = {
+  starter?: ReturnType<typeof prefillRoutine>
   discover: () => Promise<Context[]>
   runs?: (task: string, view: LibraryView, routines: ReactNode) => ReactNode
   store?: (task: string) => Backend
@@ -30,7 +32,8 @@ function load(store: ReturnType<typeof draftStore>) {
   catch { return {items: [], message: 'Local drafts could not be read. Check this device’s storage.'} }
 }
 
-function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
+function OwnerLibrary({discover, runs, starter, store = workflowStore}: Props) {
+  const [dismissed,dismiss]=useState<typeof starter>()
   const [local] = useState(draftStore)
   const [restored] = useState(() => load(local))
   const [drafts, setDrafts] = useState<Draft[]>(restored.items)
@@ -180,6 +183,15 @@ function OwnerLibrary({discover, runs, store = workflowStore}: Props) {
   </section>
   const matches = (plan: PlanRevision) => title(plan.plan_id).toLowerCase().includes(search.trim().toLowerCase())
 
+  if (starter && (dismissed?.name!==starter.name || dismissed.site!==starter.site || dismissed.day!==starter.day)) {
+    return <div className="workflow-library"><RoutineStarter key={JSON.stringify(starter)} value={starter}
+      cancel={()=>dismiss(starter)} save={plan=>{
+        const id=crypto.randomUUID()
+        save({id,plan})
+        dismiss(starter)
+        open(id)
+      }}/></div>
+  }
   return <div className="workflow-library" onKeyDown={event => {
     if (event.altKey && event.key.toLowerCase() === 'n' && !active && !busy && !event.repeat) {
       event.preventDefault()

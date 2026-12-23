@@ -20,6 +20,9 @@ export const FLAG_DEFAULTS = {
    *  one tab style, the calendar strip, sheets and artwork. It builds on the v8 components, so it takes effect only
    *  with `v8Look` on; on for Beta testing devices. */
   v12Look: false,
+  /** OS-L109: the new look: one bar and four places around every screen, new colours and typefaces, and the pages drawn
+   *  for it. It builds on the v12 look, so it takes effect only with `v8Look` and `v12Look` on. Beta testing does not turn it on yet. */
+  lineLook: false,
   /** OS-L29: Reader is available to Beta testing devices as reader surfaces land. */
   reader: false,
   /** OS-L47: Research runs in the owner's Claude chat, with reports in the Reader. */
