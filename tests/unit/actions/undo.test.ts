@@ -54,6 +54,8 @@ afterEach(() => {
   plans.setDayPlanApiForTests(null);
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  document.documentElement.style.removeProperty('--settings-text-size');
   history.replaceState({},'',previous);
   sessionStorage.clear();
   localStorage.clear();
@@ -219,6 +221,7 @@ function mockLive(snapshot: ReturnType<typeof moneyScreenFixture>) {
 }
 
 async function setup(mock:boolean,action:string) {
+  if(action==='textSize'||action==='dayNight')vi.stubGlobal('matchMedia',(media:string)=>Object.assign(new EventTarget(),{media,matches:false}));
   const snapshot = moneyScreenFixture();
   // The screen fixture predates this simulated day. Bring its opening balances forward using its postings.
   const postings = snapshot.entries.filter(e => e.status !== 'draft' && e.valueOn <= '2026-12-23').flatMap(e => e.postings);

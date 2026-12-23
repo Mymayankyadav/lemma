@@ -262,7 +262,11 @@ export interface ChangeMark extends Mark {index:number;label:string}
 
 export function preview(reading:Reading,input:PreviewInput,omitted:ReadonlySet<number>=new Set()) {
   const compact=reading.parts.length>1;
-  const rows=reading.parts.map((part,index)=>({part,index,omitted:omitted.has(index),...describePart(part,input,compact)}));
+  const rows=reading.parts.map((part,index)=>{
+    const words=describePart(part,input,compact);
+    if(part.action==='taskEvery'&&part.values.at)words.title=reading.line.slice(part.start,part.end);
+    return {part,index,omitted:omitted.has(index),...words};
+  });
   const active=rows.filter(row=>!row.omitted);
   const parts=active.map(row=>row.part);
   const marks:ChangeMark[]=active.flatMap(({part,index})=>part.marks.map(mark=>{

@@ -156,3 +156,29 @@ it('expands each group into individual lines, all of which the local reader unde
     }
   }finally{act(()=>root.unmount());host.remove();}
 });
+
+it('retains a whole timed series reading and never drops the hour on Enter',async()=>{
+  const {preview}=await import('../../../src/features/search/line/readingWords');
+  const {mayEnter}=await import('../../../src/actions/run');
+  const input={known,clock:at,zone:'Asia/Kolkata',source:'typed' as const,page:'/'};
+  const text='every Sunday, call home at 4';
+  const timed=read(text,input);
+  const state=preview(timed,input);
+  expect(state.rows[0].title).toBe(text);
+  expect(state.rows[0].detail).toContain('I can’t keep the time yet.');
+  expect(state.disabled).toBe(true);
+  expect(mayEnter(timed)).toBe(false);
+  expect(state.canEnter).toBe(false);
+  expect(preview(read('every Sunday, call home',input),input).canEnter).toBe(true);
+});
+
+it('disables Enter and asks about a change without a receipt on this device',async()=>{
+  const {preview}=await import('../../../src/features/search/line/readingWords');
+  const change={id:1,title:'Topology seminar moved',at:new Date(at).toISOString(),onDevice:false};
+  const input={known:{...known,lastChange:change},clock:at,zone:'UTC',source:'typed' as const,page:'/'};
+  const remote=preview(read('undo that',input),input);
+  expect(remote.canEnter).toBe(false);
+  expect(remote.rows[0].detail).toContain('Take it back?');
+  const local={...input,known:{...known,lastChange:{...change,onDevice:true}}};
+  expect(preview(read('undo that',local),local).canEnter).toBe(true);
+});
