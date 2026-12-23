@@ -49,6 +49,7 @@ export const readEpubMarkup: ReadEpubMarkup = async (kind, source, marker) => {
       RETURN_DOM: true,
       USE_PROFILES: { html: true, mathMl: true },
       ADD_ATTR: ['epub:type', 'xml:id'],
+      ADD_FORBID_CONTENTS: ['annotation', 'annotation-xml'],
       FORBID_TAGS: [
         'base',
         'form',

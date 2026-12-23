@@ -219,8 +219,8 @@ function sourceQuoteText(source: string, definitions: ReadonlyMap<string, string
     const local = referenceDefinitions(source);
     inherited = [...definitions].filter(([tag]) => !local.has(tag)).map(([, text]) => text);
   }
-  // Supply the document's definitions to the parser and exclude the added definition blocks from the quote.
-  const blocks = sourceQuoteBlocks([...inherited, source].join('\n\n'), projection.latex).slice(inherited.length);
+  // Definitions supply link metadata; the reader parser omits them from visible blocks.
+  const blocks = sourceQuoteBlocks([...inherited, source].join('\n\n'), projection.latex);
   return indexSection({sectionId: 'quote', blocks}, projection.inlineText).body;
 }
 

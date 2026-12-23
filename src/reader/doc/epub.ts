@@ -14,6 +14,7 @@ interface EpubItem {
 interface NavGroup {
   title: string
   depth: number
+  path?: string
 }
 
 interface NavEntry {
@@ -80,13 +81,16 @@ function navigation(nav: EpubNode, navPath: string) {
       const title = label && cleanText(label)
       const href = label?.attrs.href
       const located = href && localHref(href, navPath)
+      let group: NavGroup | undefined = title ? { title, depth } : undefined
       if (located && title) {
         const list = entries.get(located.path) ?? []
-        list.push({ ...located, title, depth, groups })
+        const entry = { ...located, title, depth, groups }
+        list.push(entry)
+        group = entry
         entries.set(located.path, list)
       }
       if (nestedList) {
-        const ancestry = title && !located ? [...groups, { title, depth }] : groups
+        const ancestry = group ? [...groups, group] : groups
         collect(nestedList, title ? depth + 1 : depth, ancestry)
       }
     }
@@ -157,6 +161,14 @@ function figureContent(children: EpubChild[], image?: EpubNode, caption?: EpubNo
     if (child === image || child === caption) return []
     return [{ ...child, children: figureContent(child.children, image, caption) }]
   })
+}
+
+function pathTo(node: EpubNode, target: EpubNode): EpubNode[] | undefined {
+  if (node === target) return [node]
+  for (const child of elements(node)) {
+    const path = pathTo(child, target)
+    if (path) return [node, ...path]
+  }
 }
 
 class EpubChapter {
@@ -232,7 +244,7 @@ class EpubChapter {
     for (const group of entry.groups) {
       const previous = this.groups.get(group)
       if (previous) this.builder.resume(previous)
-      else {
+      else if (!group.path) {
         const { title, number } = headingNumber(group.title)
         const section = this.builder.section(group.depth, group.depth === 0 ? 'part' : 'other', title, { number })
         if (!section) return
@@ -241,10 +253,13 @@ class EpubChapter {
       }
     }
     if (!this.#chapterStart) this.#rootDepth = entry.depth
-    const kind = headingKind(entry.depth - entry.groups.length)
+    const kind = headingKind(entry.depth - entry.groups.filter((group) => !group.path).length)
     const block = this.heading(entry.depth, entry.title, textInline(entry.title), entry.fragment, undefined, kind)
     const section = this.builder.current
-    if (block && section) this.#pendingHeading = { block, section, title: entry.title, fragment: entry.fragment }
+    if (block && section) {
+      this.groups.set(entry, section)
+      this.#pendingHeading = { block, section, title: entry.title, fragment: entry.fragment }
+    }
     if (entry.fragment) this.#navById.delete(entry.fragment)
   }
 
@@ -413,6 +428,8 @@ class EpubChapter {
   }
 
   block(node: EpubNode, parent?: ReaderBlock[]): ReaderBlock | undefined {
+    if (this.#pendingHeading && node.tag === 'p' && !this.isFootnote(node) && !node.children.some(hasInlineContent))
+      return this.sequence(node.children, parent, elementId(node))
     if (!parent) this.fallback()
     this.#pendingHeading = undefined
     const id = elementId(node)
@@ -489,6 +506,7 @@ class EpubChapter {
             this.builder.target(block, ['Fig. ' + number, 'Figure ' + number], { number, name: 'Figure' })
           if (image) this.anchor(block, elementId(image))
           if (block && blocks) this.sequence(figureContent(node.children, image, caption), blocks)
+          if (image) for (const wrapper of pathTo(node, image) ?? []) this.anchor(block, elementId(wrapper))
           if (caption) this.anchor(block, elementId(caption))
           break
         }

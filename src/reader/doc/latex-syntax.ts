@@ -118,6 +118,30 @@ export class TexCursor {
     this.index = this.source.length
     return { body: this.slice(start), closed: false }
   }
+
+  explicitGroup(): { body: TexCursor; closed: boolean } {
+    const start = this.index
+    let depth = 1
+    let braces = 0
+    const pattern = /\\begin\s*\{([^{}\n]+)\}|\\([A-Za-z@]+\*?|[^\n])|[{}]/g
+    pattern.lastIndex = start
+    for (let match = pattern.exec(this.source); match; match = pattern.exec(this.source)) {
+      this.index = pattern.lastIndex
+      if (skipVerbatim(this, match[2], match[1])) {
+        pattern.lastIndex = this.index
+        continue
+      }
+      // Braced arguments include unexecuted macro replacements and cannot close this outer group.
+      if (match[0] === '{') braces++
+      else if (match[0] === '}') braces = Math.max(0, braces - 1)
+      if (braces) continue
+      if (match[2] === 'begingroup') depth++
+      else if (match[2] === 'endgroup' && --depth === 0)
+        return { body: this.slice(start, match.index), closed: true }
+    }
+    this.index = this.source.length
+    return { body: this.slice(start), closed: false }
+  }
 }
 
 export function joinTex(parts: TexCursor[]) {
