@@ -291,3 +291,20 @@ it('opens notebook suggestions as editable pasted steps without saving them on E
   expect(ask).not.toHaveBeenCalled();
   expect(field().value).toBe(text);
 });
+
+it('keeps a first debt in the field offline without an account write or an automatic retry',async()=>{
+  const connected=vi.spyOn(navigator,'onLine','get').mockReturnValue(false);
+  const debt='Arjun owes 400';
+  await renderBar(debt);
+  expect(submit().textContent).toBe('This needs a connection.');
+  expect(submit().disabled).toBe(true);
+  await click(enter);
+  expect(field().value).toBe(debt);
+  expect(money.command).not.toHaveBeenCalled();
+  connected.mockReturnValue(true);
+  await click(()=>window.dispatchEvent(new Event('online')));
+  await clock(120);
+  expect(field().value).toBe(debt);
+  expect(submit().disabled).toBe(false);
+  expect(money.command).not.toHaveBeenCalled();
+});

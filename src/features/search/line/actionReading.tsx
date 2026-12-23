@@ -36,7 +36,6 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
   const {update,page,value,frame,ask}=input;
   const {line}=reading;
   const connected=useOnline();
-  const online=connected||money&&getMode()==='demo';
   const key=enabled ? JSON.stringify([session,page,value.source,line]) : '';
   const current=useRef('');
   const pending=useRef(false);
@@ -65,6 +64,8 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
     view.rows=[{...view.rows[0],...slot.field}];
   }
   const {parts}=view.selected;
+  const firstAccount=parts.some(part=>part.action==='owes'&&needsConnection(part));
+  const online=connected||money&&getMode()==='demo'&&!firstAccount;
   const primary=parts.length===1?parts[0]:undefined;
   const timer=primary?.action==='timerStart' ? primary:undefined;
   const signature=key && JSON.stringify([key,parts.map(p=>[p.action,p.values,p.choices,p.asks])]);
