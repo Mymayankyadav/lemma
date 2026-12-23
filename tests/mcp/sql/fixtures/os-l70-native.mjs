@@ -1,5 +1,6 @@
 import {createHash,generateKeyPairSync,randomUUID,sign} from 'node:crypto'
 import {tsImport} from 'tsx/esm/api'
+import {exerciseGroups} from './line-groups.mjs'
 
 // Synthetic interop bytes only. No signing keys, auth sessions or production data.
 export let syntheticWire, scheduleWire
@@ -52,6 +53,8 @@ export async function exercisePhone({db,q,call,value,owner,other,client,sessions
   const snapshot={profile:'personal',tab_version:1,site:'https://example.org',frame:'top',field:'page',recipient:'https://example.org'}
   const tab=(ref='t1',change={})=>drive('tab',{tab_ref:ref,generation:1,snapshot:{...snapshot,...change}})
   equal(await tab(),true)
+  await exerciseGroups({db,q,call,value,owner,other,client,sessions,task,member,plan,
+    signedIn,service,equal,denied,command,seat,signed,act,browser,tab})
   const workflow={...plan,plan_id:'phone-plan',resources:[],trigger:{kind:'manual'},
     root:{nodes:[plan.root.nodes[0],{kind:'end',node_id:'finish',effect:'none',outputs:[]}]},
     permitted_operations:[],output_schema:[]}
