@@ -1,3 +1,4 @@
+import {isNative} from '../../../platform/native';
 import type {ReadInput} from '../../../actions/types';
 import {changeTodayCapacity,type CapacityChange} from '../../../data/adaptive/capacity-override';
 import {getDayPlanApi,type DayPlanRecord} from '../../../data/day-plans';
@@ -43,6 +44,13 @@ function guard(input:TodayInput) {
   };
 }
 
+export function refreshReminders(){
+  if(!isNative())return;
+  void import('../../../platform/start').then(m=>m.refreshChosenReminders()).catch(()=>{
+    // The next native resume recomputes the owner schedule.
+  });
+}
+
 function reversals(check:()=>void) {
   const steps:CapacityChange[]=[];
   const preflight=async()=>{
@@ -56,6 +64,7 @@ function reversals(check:()=>void) {
       await steps.at(-1)!.undo();
       steps.pop();
     }
+    refreshReminders();
   };
   return {
     save:(step:CapacityChange)=>{steps.push(step);check();},
@@ -99,6 +108,7 @@ export async function endRestDay(input:TodayInput):Promise<CapacityChange|null>{
   try {
     changes.save(await markRest(plan,day,input.zone,false,check));
     changes.save(await changeTodayCapacity(day,null));
+    refreshReminders();
     return changes.change;
   } catch(error){await changes.rollback();throw error;}
 }
@@ -131,6 +141,7 @@ export async function performTodayLimit(minutes:number,input:TodayInput):Promise
     if(minutes===0||plan?.ritual.restDay===true)changes.save(await markRest(plan,day,zone,minutes===0,check));
     changes.save(await changeTodayCapacity(day,minutes));
     if(minutes>0){
+      if(plan?.ritual.restDay===true)refreshReminders();
       const n=threeThatMatter(facts,projection).keep.length;
       return {title:initial(length(minutes,{in:'sentence'}))+' today',
         detail:initial(count(n))+(n===1?' thing fits':' things fit'),...changes.change};
@@ -143,6 +154,7 @@ export async function performTodayLimit(minutes:number,input:TodayInput):Promise
       const when=daysApart(day,result.date)===1?'tomorrow':weekday(result.date);
       detail=initial(count(result.moved))+(result.moved===1?' thing goes to ':' things go to ')+when;
     }
+    refreshReminders();
     return {title:'Today is off',detail,...changes.change};
   } catch(error){await changes.rollback();throw error;}
 }

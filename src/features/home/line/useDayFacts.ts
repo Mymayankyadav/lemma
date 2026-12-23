@@ -1,3 +1,12 @@
+import {getApi} from '../../../data';
+import {moneyText} from '../../money/format';
+import {deviceBusyBlocks} from '../../../platform/calendar';
+import {readCapacityOverrides} from '../../../data/adaptive/capacity-override';
+import {recentSession,recentStorageKey,subscribeRecentSession} from '../../../ui/v7/recentScope';
+import {planTaskPlacements} from '../../planner/model';
+import {clearOldTaskDates,dismissOldTasks,oldTodayTasks,readDismissedOldTasks} from '../v7/oldTasks';
+import {deferTask,moveWithRoom,notToday} from './threeThatMatter';
+import {oldWords} from './restDay';
 import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {notifyManager, useQuery, useQueryClient} from '@tanstack/react-query';
 import {useNavigate} from 'react-router';
@@ -8,6 +17,7 @@ import {authGeneration, authOwner, authSignedOut, onAccountChange} from '../../.
 import {getDayPlanApi} from '../../../data/day-plans';
 import {shiftDay} from '../../calendar/model';
 import {looseEnds, nextDay} from '../../ritual/v7/closeModel';
+import {beforePhoneBusy,minutesLeft} from './thingFacts';
 import {localMinute} from '../v7/todayModel';
 import {finishYesterday, sendThought} from './leftOver';
 import {weekday} from './dayRows';
@@ -62,7 +72,7 @@ async function readFinished(day: string, zone: string) {
 export function taskThing(task: TaskRecord, zone: string): DayItem {
   return {key:'task:' + task.id, id:task.id, kind:'task', title:task.title, version:task.version,
     due:dueDay(task, zone) ?? undefined, at:task.due.kind === 'instant' ? task.due.at : undefined,
-    minutes:task.estimateMinutes ?? undefined, doneAt:task.completedAt ?? undefined, cancelled:task.status === 'cancelled'};
+    minutes:minutesLeft(task) ?? undefined, doneAt:task.completedAt ?? undefined, cancelled:task.status === 'cancelled'};
 }
 
 function sessionOf(item: Proposal) {
@@ -143,6 +153,11 @@ export function useDayFacts() {
   const ids = blocks.map(b => b.id);
   const places = useQuery({...options,queryKey:[...key,'places',ids], queryFn:() => placesOf(ids)});
   const plan = useQuery({...options,queryKey:[...key,'plan'],queryFn:() => readDayPlan(day)});
+  const capacity = useQuery({...options,queryKey:[...key,'capacity'],queryFn:()=>readCapacityOverrides(day,day)});
+  const phoneBusy=useQuery({...options,queryKey:[...key,'busy'],gcTime:0,meta:{persist:false},queryFn:()=>{
+    const range=dayBounds(day,zone);
+    return deviceBusyBlocks(range.start,range.end,zone);
+  }});
   const supplyEnabled = ready && online && moneyEnabled && !locked && !money?.hidden;
   const supplies = useQuery({...options,enabled:supplyEnabled, queryKey:[...key,'supplies'],queryFn:() => readSupplies(day)});
   const week = useQuery({...options, enabled:ready && tablet, queryKey:[...key,'week'],queryFn:async () => {
@@ -186,7 +201,17 @@ export function useDayFacts() {
       minutes:Math.round((Date.parse(block.endsAt) - Date.parse(block.startsAt))/60000),
       doneAt:saved?.savedAt ?? (block.status === 'done' ? block.endsAt : undefined)};
   });
-  items.push(...tasks.map(task => taskThing(task,zone)));
+  const scope=useSyncExternalStore(subscribeRecentSession,recentSession,recentSession);
+  const oldKey=recentStorageKey('lemma.today.dismissed-old-tasks',scope);
+  const deferKey=recentStorageKey('lemma.today.not-today',scope);
+  const [,refreshDevice]=useState(0);
+  const oldTasks=oldTodayTasks(tasks,day,zone,readDismissedOldTasks(localStorage,oldKey));
+  const deferred=notToday(localStorage,deferKey,day);
+  const [held,hold]=useState<DayFacts['held']>();
+  items.push(...tasks.filter(task=>!deferred.has(task.id)).map(task=>{
+    const project=projects.find(p=>p.id===task.projectId||p.subject.id===task.subjectId);
+    return {...taskThing(task,zone),subject:project?.subject.name};
+  }));
   if (data?.answered || due) items.push({kind:'cards', key:'review', title:'Review ' + (due || data?.answered) +
     ((due || data?.answered) === 1 ? ' card' : ' cards'), minutes:estimate ?? undefined, saved:!due});
   const practice = practiceToday(data?.topics ?? [],day,zone);
@@ -216,7 +241,8 @@ export function useDayFacts() {
     amountsRevealed,readerEnabled:isFlagOn('reader')}) : [];
   for (const row of needs) {
     if (row.kind === 'bill') items.push({kind:'bill',key:row.key,id:row.item.id,version:row.item.version,
-      title:row.title,due:row.item.dueOn});
+      title:row.title,due:row.item.dueOn,amount:row.item.amountMinor===null||locked||money?.hidden||
+        (money?.blurAmounts&&!amountsRevealed)?undefined:moneyText(Math.abs(row.item.amountMinor))});
     if (row.kind === 'mail') items.push({kind:'mail',key:row.key,id:row.item.id,title:row.title,
       due:row.item.scheduleDate ?? dateOf(row.item.at,zone)});
   }
@@ -246,10 +272,11 @@ export function useDayFacts() {
   const [changes,patch] = useState<Record<string,{complete:boolean;item:DayItem;time:number}>>({});
   const [last,setLast] = useState<DayFacts['justDone']>();
   const identity = JSON.stringify(key);
-  useEffect(() => { patch({}); setLast(undefined); stop(undefined); stopFailed(undefined); }, [identity]);
+  useEffect(() => { hold(undefined);patch({}); setLast(undefined); stop(undefined); stopFailed(undefined); }, [identity]);
   for (const {item,complete,time} of Object.values(changes)) {
     const index = items.findIndex(i => i.key === item.key);
     if (index < 0 && !complete) continue;
+    if (index >= 0 && (items[index].version??0)>(item.version??0)) continue;
     const next = {...item,doneAt:complete ? new Date(time).toISOString() : undefined};
     if (index < 0) items.push(next);
     else items[index] = next;
@@ -275,6 +302,25 @@ export function useDayFacts() {
   const afterClose = closedAt && tasks.some(task => task.createdAt > closedAt && dueDay(task,zone) === day);
   const question = needs.find(row => row.kind === 'approval');
   const drive = needs.find(row => row.kind === 'drive');
+  const upcomingExams=exams.filter(exam=>{
+    const days=daysApart(day,dateOf(exam.starts_at!,zone));
+    return days>=0&&days<=3;
+  });
+  const rests=currentPlan?.ritual.restDay===true;
+  const reviewDecks=useQuery({...options,queryKey:[...key,'exam-review'],enabled:ready&&rests&&due>0&&upcomingExams.length>0,
+    queryFn:()=>getApi().getDeckTree()});
+  const examCards=reviewDecks.data?.filter(deck=>upcomingExams.some(exam=>deck.key==='project:'+exam.slug))
+    .reduce((sum,deck)=>sum+deck.due,0)??0;
+  const examMinutes=useReviewEstimate(examCards,ready&&rests&&examCards>0);
+  const examProject=projects.find(project=>project.slug===nextExam?.slug);
+  const windowLeft=useMemo(()=>{
+    if(!data || minute>=1200 || minute<240)return;
+    return planTaskPlacements({from:day,through:day,timeZone:zone,planning:settings.data?.planning,
+      blocks:[...data.blocks,...(phoneBusy.data??[])],tasks:[],now:new Date(now).toISOString()}).days[0]?.remainingMinutes??undefined;
+  },[data,day,zone,settings.data?.planning,phoneBusy.data,now,minute]);
+  const nextCode=nextExam?.nextStudy?.code;
+  const firstStep=nextExam?.nextStudy?.label ?? home.data?.resume?.checkpointTitle ?? examProject?.current?.title;
+  const bedtime=settings.data?.planning?.bedtime;
   const facts: DayFacts = {items,zone,now,missed,yesterdayOpen:!!missed.length,tomorrow:tomorrowItems,clock24h:settings.data?.clock24h,openThoughts,
     closed:!afterClose && !!(data?.closed || currentPlan?.status === 'closed'),logged:data?.logged,update:update !== null,hidden:money?.hidden, moneyLocked:locked,
     blurAmounts:money?.blurAmounts && !amountsRevealed, justDone:last,
@@ -291,7 +337,11 @@ export function useDayFacts() {
     exam:nextExam && {subject:nextExam.title.replace(/ exam$/i,''),date:dateOf(nextExam.starts_at!,zone),at:nextExam.starts_at!},
     week:week.data?.daily, subjects:week.data?.parts.map(p => ({minutes:p.minutes,
       name:projects.find(project => project.subject.id === p.id)?.subject.name ?? 'Other'})),
-    old:items.filter(i => i.kind === 'task' && !i.doneAt && i.due && daysApart(i.due,day) > 7).length,
+    held,old:oldTasks.length,windowLeft,free:beforePhoneBusy(phoneBusy.data,now),rest:rests,examCards,examMinutes:examMinutes??undefined,
+    capacity:capacity.data?.[day] ?? (currentPlan?.capacityMinutes||undefined),
+    firstStep,examStep:nextCode&&items.find(item=>item.title===firstStep)?.key,
+    behind:examProject?.stageProgress?.reduce((n,step)=>n+step.overdue,0)??0,
+    bedtime:typeof bedtime==='string'?bedtime:undefined,
     targets:targetRows({focus:data?.logged ?? 0,focusGoal:settings.data?.planning?.daily_minimum_minutes ?? 20,
       answered:data?.answered ?? 0,reviewsDue:due,practiceDone:practice.done,practiceDue:practice.due.length}),
     question:question && {title:question.title,reason:question.detail ?? '',count:needs.filter(r => r.kind === 'approval').length + pending.length,
@@ -309,6 +359,11 @@ export function useDayFacts() {
   latest.current = {facts,records,retry};
   const ticks = useMemo(() => makeTicks({open:go,read:()=>dayThings(latest.current.facts),
     refresh:()=>latest.current.retry(),write:item=>writeTick(item,latest.current.records),
+    hold:(item,index)=>{
+      const next={item,index};
+      hold(next);
+      return ()=>hold(prior=>prior===next?undefined:prior);
+    },
     set:(item,complete)=>{
       patch(existing=>({...existing,[item.key]:{item,complete,time:Date.now()}}));
       setLast(complete ? {title:item.step ? 'Step ' + item.step : item.title,at:Date.now()} : undefined);
@@ -341,7 +396,53 @@ export function useDayFacts() {
     } catch { failure(); }
     finally { busy.current=false; }
   }
+  async function move(items:readonly Thing[],tomorrowOnly=false){
+    if(busy.current)return;
+    const current=todayActionScope();
+    const failure=()=>{if(current()){retry();done({title:'This changed on another device.',fault:true});}};
+    busy.current=true;
+    try {
+      const saved=await moveWithRoom(items,records,day,zone,undefined,tomorrowOnly);
+      if(!current())return;
+      retry();
+      done({title:saved.moved+' moved to '+(saved.date===tomorrow?'tomorrow':weekday(saved.date)),
+        detail:tomorrowOnly?undefined:weekday(day)+' keeps three things',
+        onUndo:()=>{if(current())void saved.undo().then(retry,failure);}});
+    } catch {failure();} finally {busy.current=false;}
+  }
   const actions: DayActions = {go, retry, start, tick:ticks.tick,
+    move:items=>{void move(items);},
+    defer:(item,toTomorrow)=>{
+      if(toTomorrow){void move([item],true);return;}
+      if(!item.id||!deferKey||scope!==recentSession())return;
+      try{
+        const undo=deferTask(localStorage,deferKey,day,item.id);
+        refreshDevice(v=>v+1);
+        done({title:'Not today',detail:'It comes back tomorrow',onUndo:()=>{
+          if(scope===recentSession()){undo();refreshDevice(v=>v+1);}
+        }});
+      } catch {done({title:'This device couldn’t save that.',fault:true});}
+    },
+    old:action=>{
+      if(scope!==recentSession()||!oldKey)return;
+      const dismiss=(rows:readonly TaskRecord[])=>{
+        if(scope!==recentSession())return;
+        dismissOldTasks(localStorage,oldKey,rows);
+        refreshDevice(v=>v+1);
+      };
+      if(action==='clear'){
+        const current=todayActionScope();
+        void mutate(async()=>{
+          const result=await clearOldTaskDates(getTaskApi(),oldTasks,current);
+          if(!result.cleared.length)throw Error('No date changed.');
+          dismiss(result.cleared.map(r=>r.task));
+          return async()=>{if(await result.undo()!==result.cleared.length)throw Error('A date changed.');};
+        },oldWords(oldTasks.length)!.receipt);
+      } else {
+        dismiss(oldTasks);
+        if(action==='look')void go('/tasks?view=late');
+      }
+    },
     keep:()=>{ if (online || demo) decisions.decide(pile,'approve'); },
     thought:(item,tomorrow)=>void mutate(()=>sendThought(item,tomorrow,now,zone),tomorrow ? 'Goes to tomorrow' : 'Dropped'),
     reopen:()=>{ if (currentPlan) void mutate(async()=>{await getDayPlanApi().reopenPlan(currentPlan.id,currentPlan.version);},

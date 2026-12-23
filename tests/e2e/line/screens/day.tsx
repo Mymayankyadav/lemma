@@ -1,5 +1,9 @@
+import {ThingView} from '../../../../src/features/home/line/Thing';
+import type {TaskRecord} from '../../../../src/data/tasks/contract';
 import {useNavigate} from 'react-router';
 import {useEffect, useState, type ComponentType} from 'react';
+import {DayListView} from '../../../../src/features/home/line/DayList';
+import {dayThings} from '../../../../src/features/home/line/dayThings';
 import {TodayView} from '../../../../src/features/home/line/Today';
 import type {DayFacts, DayItem} from '../../../../src/features/home/line/dayThings';
 import {at, dayItems, dayStates, morning, today, weekMinutes, zone, nextDay, openThoughts} from '../../../fixtures/line/day';
@@ -107,9 +111,65 @@ function VerifiedBar() {
   </div></div>;
 }
 
+const targets=[
+  {key:'focus',label:'Focus',value:35,max:120},
+  {key:'reviews',label:'Reviews',value:12,max:20},
+  {key:'practice',label:'Practice',value:0,max:1},
+];
+function ListExample({ticked=false}:{ticked?:boolean}){
+  const go=useNavigate();
+  const [facts,set]=useState<DayFacts>({...basic,targets:ticked?[]:targets,old:ticked?0:6,
+    items:dayItems.map(item=>['step3','review'].includes(item.key)?{...item,subject:'Analysis'}:item)});
+  const tick=(item:Parameters<DayActions['tick']>[0])=>{
+    const day=dayThings(facts),index=day.things.findIndex(t=>t.key===item.key);
+    const finished=item.state!=='done';
+    set({...facts,items:complete(item.key,facts.items),held:{item,index}});
+    return done({title:item.title+(finished?', done':', open again'),detail:(day.done+(finished?1:-1))+' of '+day.total+' today',
+      onUndo:()=>set(facts),onGone:()=>set(prior=>({...prior,held:undefined}))});
+  };
+  useEffect(()=>{
+    if(ticked)return tick(dayThings(facts).things.find(t=>t.key==='notebooks')!);
+  },[ticked]);
+  return <DayListView facts={facts} actions={{go,start:item=>go(item.open),retry:()=>set(basic),keep:()=>{},tick}}/>;
+}
+
+const friday='2026-12-25';
+const busyItems:DayItem[]=[
+  {kind:'task',key:'set',title:'Problem set 6, the last two',subject:'Analysis',due:friday,at:at('23:59',friday),second:'midnight'},
+  {kind:'task',key:'goal',title:'Diagonalization, once more',subject:'Linear Algebra',due:friday,second:'exam tomorrow'},
+  ...Array.from({length:12},(_,i):DayItem=>({kind:'task',key:'task'+i,title:'Read '+i,due:friday,minutes:25})),
+  {kind:'block',key:'busy',title:'Meeting',at:at('13:00',friday),until:at('13:30',friday)},
+  ...Array.from({length:2},(_,i):DayItem=>({kind:'task',key:'done'+i,title:'Finished '+i,doneAt:at('08:30',friday)})),
+];
+const crowded=fixture({items:busyItems,now:Date.parse(at('10:30',friday)),
+  exam:{subject:'Algebra',date:'2026-12-26'},examStep:'goal',bedtime:'11',capacity:200});
+const rest=fixture({items:[dayItems[3]],now:Date.parse(at('09:20','2026-12-27')),rest:true});
+const emptyDay=fixture({items:[],exam:{subject:'Analysis',date:'2026-12-26'},firstStep:'Diagonalization'});
+
+function OneThing(){
+  const go=useNavigate();
+  const [task,set]=useState<TaskRecord>({id:'set',version:1,title:'Problem set 6',estimateMinutes:80,position:0,
+    body:'',createdAt:morning,updatedAt:morning,priority:'normal',due:{kind:'date',date:friday},
+    status:'backlog',completedAt:null,link:'https://coursework.example/',
+    parts:Array.from({length:5},(_,i)=>({id:String(i),title:'Problem '+(i+1),done:i<3}))});
+  return <ThingView facts={{task,zone,now:Date.parse(morning),
+    item:{kind:'task',key:'set',id:'set',title:task.title,due:friday,subject:'Real Analysis',minutes:80},
+    origin:{text:'A mail on Monday, 4:10',href:'/life/mail?message=one'},
+    file:{id:'sheet',title:'The sheet',pages:2}}}
+    actions={{go,part:id=>set({...task,parts:task.parts?.map(p=>p.id===id?{...p,done:!p.done}:p)}),
+      act:command=>{if(command==='back')void go('/?view=list');}}}/>;
+}
+
 export const DayOne = fixture({cards:dayStates.cards});
 export const screens = {
   '1': DayOne,
+  '6': {view:OneThing,path:'/?view=thing&kind=task&id=set',now:morning},
+  '5': {view:ListExample,path:'/?view=list',now:morning},
+  'list-tick': {view:()=> <ListExample ticked/>,path:'/?view=list',now:morning},
+  'list-big': {view:ListExample,path:'/?view=list',now:morning},
+  '13': {view:crowded,now:at('10:30',friday)},
+  '14': {view:rest,now:at('09:20','2026-12-27')},
+  'today-empty': {view:emptyDay,now:morning},
   '2': fixture({items:afternoon, now:Date.parse(at('16:59')), current:'review',due:dayStates.afternoon.due}),
   '15': fixture({cards:dayStates.cards}),
   'today-tick': fixture({items:complete('step2',dayItems), current:'review', justDone:{title:'Step 2',at:Date.parse(morning)}}),
