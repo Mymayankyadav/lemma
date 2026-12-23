@@ -14,6 +14,8 @@ export function registerBar(open:Open) {
   return () => { if (current === open) current = undefined; };
 }
 
+export const localBarReady=()=>!!current;
+
 export function openBar(query?:string,moneyOnly?:boolean) {
   if (!current) return false;
   current(query,moneyOnly);

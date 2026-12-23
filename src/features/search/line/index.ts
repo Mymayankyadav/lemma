@@ -1,4 +1,6 @@
 import type {LinePages} from '../../../app/line/registry';
 
 /** OS-L109 · this area's pages in the new look: route (as in src/app/routes.tsx) → `() => import('./Page')`. */
-export const pages: LinePages = {};
+export const pages: LinePages = {
+  '/?view=files':()=>import('./FilesNeedYou'),
+};

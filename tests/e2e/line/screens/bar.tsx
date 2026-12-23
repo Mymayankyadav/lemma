@@ -176,3 +176,31 @@ screens['26']=function Speech() {
       <Say example="chai forty cash, and remind me to call the library before six" close={noop} type={noop} speak={noop}/>
     </div></div></div></>;
 };
+
+import {Files} from '../../../../src/features/search/line/Files';
+import {FileReasons} from '../../../../src/features/search/line/FilesNeedYou';
+import {fileChoices,type FileItem} from '../../../../src/features/search/line/fileRows';
+const materials:FileItem[]=[
+  {ref:'lecture',displayName:'lecture 4.pdf',source:'picker',declaredType:'application/pdf',size:100000,detail:'18 pages, looks like topology'},
+  {ref:'bank',displayName:'statement-dec.pdf',source:'picker',declaredType:'application/pdf',size:100000,detail:'Savings, 1 to 18 December'},
+];
+screens['24']=function FileExample(){
+  useLineFrame({bar:false,places:false});
+  const [value,update]=useState({...blank,open:true,pulled:true});
+  const choices=fileChoices(materials,{money:true,investment:true,reader:true,workflows:true,camera:true,tutor:true})
+    .map(row=>row.id==='bankImport'?{...row,title:'December’s bank statement',detail:'14 lines to check'}:
+      row.id==='newPath'?{...row,detail:'Covering spaces'}:row.id==='workflowInput'?{...row,detail:'Weekly problem sheet'}:row);
+  return <><div data-behind=""><DayOne/></div><div className="ln-frame" data-page="today">
+    <div className="ln-frame-foot"><BarSurface page="/" label="Files" value={value} update={update} ask={noop}
+      frame={{onMark:noop,placeholder:'Say what to do with them',end:<button type="button" className="ln-bar-clip" aria-label="Add another"><Icon name="plus" size={24}/></button>}}
+      panel={<Files items={materials} choices={choices} use={noop} remove={noop} reasons={noop}/>} submit={noop} button="Keep it"/>
+    </div></div></>;
+};
+screens['25']=function FileProblems(){
+  return <FileReasons rows={[
+    {ref:'1',name:'topology-book.pdf',detail:'64 MB',kind:'pages'},
+    {ref:'2',name:'lecture 5.pdf',detail:'Stopped at 40 of 62 pages',kind:'stopped',nextPage:41},
+    {ref:'3',name:'notes.pdf',detail:'From another app',kind:'expired'},
+    {ref:'4',name:'board.jpg',detail:'A photo',kind:'picture'},
+  ]} good={2} act={noop} close={noop} leave={noop} go={noop}/>;
+};

@@ -162,6 +162,16 @@ export class Intake {
       refs.length !== proposal.acceptedRefs.length || !refs.every((ref,i)=>proposal.acceptedRefs[i] === ref)) {
       throw Error('Pick again');
     }
+    return this.readFiles(revision,refs);
+  }
+  /** The owner chose one eligible file. Never resolve a neighbour, or a file
+   * outside the proposal for this exact revision and destination. */
+  async resolveOne(destination: Destination, revision: number, ref: string) {
+    if (!this.current() || revision!==this.state.revision ||
+        !propose(this.state.items,destination).acceptedRefs.includes(ref)) throw Error('Pick again');
+    return (await this.readFiles(revision,[ref]))[0];
+  }
+  private async readFiles(revision:number, refs:readonly string[]) {
     const files: File[] = [];
     for (const ref of refs) {
       const resource = this.resources.get(ref), item = this.state.items.find(i=>i.ref===ref);

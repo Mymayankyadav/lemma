@@ -29,6 +29,13 @@ import {examples} from '../../../actions/examples';
 import {drafts,type Draft} from '../../../actions/drafts';
 import {moneyQuestion} from '../../../actions/questions';
 import {useSay} from './Say';
+import {useIntake} from '../../attachments/AttachmentRow';
+import {addPicked,fileBarEnabled,nativePick,addLocal} from '../../../data/attachments/lineFiles';
+import {webInputs,type Intake} from '../../../data/attachments/intake';
+import {useFileWork} from './fileWork';
+import {intendedUse} from './fileRows';
+import {Files} from './Files';
+import {Icon} from '../../../ui/line';
 import {useAnswer} from './useAnswer';
 import {useActionReading} from './actionReading';
 import {readAmount} from '../../../actions/words';
@@ -159,6 +166,26 @@ async function openPage(url:string) {
 export function LineBar(input:LineInput) {
   const {frame,page,value,update} = input;
   const locked = useMoneyLocked();
+  const withFiles=fileBarEnabled()&&frame.tone!=='private'&&page!=='/?view=files';
+  const {draft,state}=useIntake(withFiles);
+  const shown=useRef('');
+  useEffect(()=>{
+    if (!withFiles||!draft.current()) return;
+    const selection=state.items.map(item=>item.ref).join(',');
+    if (selection && (selection!==shown.current||state.incoming)) update(v=>({...v,open:true,pulled:true}));
+    shown.current=selection;
+  },[state,withFiles,draft,update]);
+  useEffect(()=>{
+    if (!withFiles||!value.open) return;
+    const paste=(event:ClipboardEvent)=>{
+      if (event.defaultPrevented||!event.clipboardData?.files.length||!(event.target instanceof Element)||
+          !event.target.closest('.ln-writing .ln-bar textarea')) return;
+      event.preventDefault();
+      draft.add(webInputs([...event.clipboardData.files],'paste'));
+    };
+    document.addEventListener('paste',paste);
+    return ()=>document.removeEventListener('paste',paste);
+  },[draft,withFiles,value.open]);
   const [left,setLeft] = useState<Draft[]>([]);
   const [draftId,setDraftId] = useState(() => crypto.randomUUID() as string);
   const [ready,setReady] = useState('');
@@ -192,8 +219,55 @@ export function LineBar(input:LineInput) {
     setDraftId(crypto.randomUUID());
     update(blank);
   };
+  if (withFiles && draft.current()&&state.items.length>0 && value.open)
+    return <FileWriting {...input} draft={draft} clear={clear}/>;
   if (!value.open && !value.text) return <Bar {...frame} onOpen={() => update(v => ({...v,open:true}))}/>;
   return <Writing {...input} clear={clear} left={left.filter(row => row.id!==draftId && !row.money)}/>;
+}
+
+function FileWriting(input:LineInput&{draft:Intake;clear:()=>void}) {
+  const {draft,clear,value,frame,page}=input;
+  const work=useFileWork({draft,clear,origin:page});
+  const picker=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null);
+  const pick=()=>{
+    if (!nativePick()) {picker.current?.click();return;}
+    const owner=recentSession();
+    void addPicked(owner,undefined,draft).catch(()=>{
+      if (owner===recentSession()) done({title:'Pick again',fault:true});
+    });
+  };
+  const choice=intendedUse(value.text,work.allChoices);
+  const add=(element:HTMLInputElement)=>{
+    const files=[...element.files??[]];element.value='';
+    if (files.length) addLocal(draft,files);
+  };
+  const end=<><input hidden type="file" multiple ref={picker} onChange={event=>add(event.currentTarget)}/>
+    <input hidden type="file" accept="image/*" capture="environment" ref={camera} onChange={event=>add(event.currentTarget)}/>
+    <button type="button" className="ln-bar-clip" data-part="bar-clip" disabled={work.busy} onClick={pick} aria-label="Add another">
+      <Icon name="plus" size={24}/></button></>;
+  const {items,incoming}=draft.get();
+  const show=<>
+    {incoming&&<div className="ln-write-scroll"><button type="button" onClick={()=>draft.acceptIncoming(false)}>Add to these files</button>
+      <button type="button" onClick={()=>draft.acceptIncoming(true)}>Replace these files</button></div>}
+    {work.paths?<div className="ln-write-scroll"><h2>Choose a subject</h2>{work.paths.map(path=>
+      <button type="button" className="ln-write-row" key={path.slug} onClick={path.pick}>{path.title}</button>)}</div>:
+      <Files draft={draft} choices={work.select?[]:work.choices} items={work.items} busy={work.busy} select={work.select}
+        message={work.message} reasons={work.rows.length?()=>work.openProblems():undefined}
+        remove={ref=>{draft.remove(ref);if (!draft.get().items.length) clear();}}
+        use={id=>id==='camera'?camera.current?.click():void work.choose(id,value.text)}/>}
+  </>;
+  const voice=useNativeVoice();
+  const owner=recentSession();
+  const say:BarProps['onSay']=voice.available?insert=>{
+    void voice.listen().then(words=>{
+      if (!words||owner!==recentSession()||!draft.current()) return;
+      insert(words);
+      input.update(v=>({...v,source:'said'}));
+    },()=>{});
+  }:undefined;
+  return <BarSurface {...input} ask={()=>input.update(v=>({...v,pulled:false}))} frame={{...frame,end,placeholder:items.length===1?'Say what to do with it':'Say what to do with them'}}
+    label="Files" panel={show} say={say} button={choice==='capture'?'Keep it':'Open'} disabled={work.busy||!!work.select||!!work.paths||incoming}
+    submit={()=>choice==='camera'?camera.current?.click():void work.choose(choice,value.text)}/>;
 }
 
 function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {

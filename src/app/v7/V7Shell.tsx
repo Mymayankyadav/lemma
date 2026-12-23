@@ -68,7 +68,8 @@ import {useNavigationAttention} from '../../features/browser-hub/navigationAtten
 import {activeBrowserUntil} from '../../features/browser-hub/sessions';
 import {useLemmaBarShortcut} from '../routes';
 import {lineOn} from '../../ui/line/flag';
-import {openBar} from '../line/barText';
+import {localBarReady,openBar} from '../line/barText';
+import {isNative} from '../../platform/native';
 import {lineDestinations} from '../line/places';
 import {lineFrameChunk} from '../shellChunks';
 import {lazyFromModule} from '../lazyModule';
@@ -175,6 +176,16 @@ function Capture({v8=false,v12=false,line=false}:{v8?:boolean;v12?:boolean;line?
  const navigate=useNavigate();
  const onMoney=isFlagOn('money')&&/^\/money(?:\/|$)/.test(location.pathname);
  const menu=isFlagOn('captureMenu');
+ const lineFiles=line&&isFlagOn('fileIntake');
+ const filePicker=useRef<HTMLInputElement>(null);
+ const receive=(files?:File[])=>{
+  const owner=recentSession();
+  void import('../../data/attachments/lineFiles').then(({addPicked})=>addPicked(owner,files))
+   .then(added=>{if(added&&owner===recentSession())openBar();})
+   .catch(()=>{if(owner===recentSession())void import('../line/doneCard').then(({done})=>{
+    if(owner===recentSession())done({title:'Pick again',fault:true});
+   });});
+ };
  const screens=uiBeta;
  const timer=useRef<number|null>(null),long=useRef(false),opener=useRef<HTMLButtonElement>(null);
  useEffect(()=>{
@@ -218,12 +229,21 @@ function Capture({v8=false,v12=false,line=false}:{v8?:boolean;v12?:boolean;line?
   setFocusedKind(choice);setMode('focused');
  }
  return <>
+  {lineFiles&&<input hidden type="file" multiple ref={filePicker} onChange={event=>{
+   const files=[...event.currentTarget.files??[]];event.currentTarget.value='';
+   if(files.length)receive(files);
+  }}/>}
   {sheetOpen&&<style href="lemma-v7-capture-focus" precedence="components">{legacyCaptureFocusStyles}</style>}
   <button ref={opener} type="button" data-part={line?'bar-clip':undefined} className={line?'ln-bar-clip':v12?'v12-fab':v8?'v7-capture v8-shell-capture':'v7-capture'} aria-label={line?'Add a photo or file':onMoney?'Log money':'Capture'} title={line?undefined:onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney&&!line?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={menuTap?'menu':onMoney?undefined:'dialog'} aria-expanded={menuTap?mode==='menu':undefined} aria-keyshortcuts={onMoney&&!line?'N Shift+F10':screens&&!onCards?'N':undefined}
    onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
    onContextMenu={onMoney?event=>{event.preventDefault();up();if(!long.current){long.current=true;openPicker();}}:undefined}
-   onClick={event=>{if(long.current&&event.detail>0){long.current=false;return;}long.current=false;if(line&&menuTap){setMode(current=>current==='menu'?'closed':'menu');return;}if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}if(onMoney){void navigate('/money/log');return;}
+   onClick={event=>{if(long.current&&event.detail>0){long.current=false;return;}long.current=false;
+    if(lineFiles&&localBarReady()){
+     if(isNative()&&getMode()==='live')receive();else filePicker.current?.click();
+     return;
+    }
+    if(line&&menuTap){setMode(current=>current==='menu'?'closed':'menu');return;}if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}if(onMoney){void navigate('/money/log');return;}
     if(menuTap){setMode(current=>current==='menu'?'closed':'menu');return;}setMode('sheet');}}
    onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();openPicker();}}}>{line?<LineClip/>:v12?<V12Icon name="plus"/>:<Plus aria-hidden="true"/>}
    {/* N252: shown only as the iPad's wide rail row (ipad.css). */}
