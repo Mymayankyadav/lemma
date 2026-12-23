@@ -12,7 +12,7 @@ import {ownerZone} from '../../lib/format';
 import {v12On} from '../../ui/v12/flag';
 import './mail-v12.css';
 import {Button, Segmented} from '../../ui/v7/components';
-import {Banner, Segmented as V8Segmented, Sheet, Skeleton, UniversalBarSlot, useSnackbar, type MenuAction} from '../../ui/v8';
+import {Banner, Segmented as V8Segmented, Sheet, Skeleton, useSnackbar, type MenuAction} from '../../ui/v8';
 import {AddLifeCalendarItem} from './CalendarItem';
 import {LifeGate, LifePanel} from './Layout';
 import {LifeActionSheets} from './LifeActionSheets';
@@ -140,7 +140,6 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
         </div>
       </Sheet>
     </> : <>
-      <UniversalBarSlot placeholder="Search or ask Lemma…"/>
       <label className="life-v8-form">Search mail
         <input type="search" value={search} maxLength={240} placeholder="Search subjects and sources"
           onChange={event => setSearch(event.target.value)}/>

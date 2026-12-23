@@ -182,6 +182,40 @@ const seminar = fixture('seminar', 'Algebraic topology seminar', 'Room 327. Read
 });
 
 describe('Life action prefill', () => {
+  it('documents why masked numeric tracking references cannot identify a shipment', () => {
+    const indexed = ['123456789012', '123456789013'].map(reference => indexGmail({
+      id: 'parcel-' + reference, internalDate: String(now.getTime()),
+      payload: {headers: [{name: 'Subject', value: 'Notebook parcel'}]},
+      snippet: `Tracking number: ${reference}.`,
+    }, now)!);
+    expect(indexed.map(item => item.summary)).toEqual([
+      'Tracking number: [phone or account number].',
+      'Tracking number: [phone or account number].',
+    ]);
+    expect(indexed[0].key).not.toBe(indexed[1].key);
+    expect(indexed[0].title).toBe(indexed[1].title);
+  });
+
+  it.each([
+    'Tracking number: NB482X2.',
+    'Tracking number: NB482X 2 boxes.',
+    'Tracking number: NB482X 2 kg.',
+    'Tracking: NB482X 12:30 PM.',
+    'Tracking updated 12 Dec 2026.',
+    'Tracking update 12 December 2026 at 14:00.',
+    'Tracking number: NBOOK-482 163 was assigned.',
+    'Tracking number: NBOOK-482 164 was delivered.',
+    'Tracking number: NBOOK-482 163 for your records.',
+    'Tracking number: NBOOK-482 164 for your records.',
+    'Tracking: 2026-12-10 - In transit.',
+    'Tracking: 2026-12-10 - Delivered.',
+    'Tracking: NBOOK-482 200-gram package.',
+  ])('preserves the real Gmail input for the shipment identity regression: %s', snippet => {
+    const indexed = indexGmail({id: 'synthetic-tracking-prose', internalDate: String(now.getTime()),
+      payload: {headers: [{name: 'Subject', value: 'Notebook parcel'}]}, snippet}, now)!;
+    expect(indexed.summary).toBe(snippet);
+  });
+
   it.each([
     ['Registration deadline', 'The materials are dated 2026-12-04 at 08:00. The deadline will be announced later.'],
     ['Seminar December 8, 2026 at 4 pm UTC', 'Seminar December 8, 2026 at 4 pm EST.'],

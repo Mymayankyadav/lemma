@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {act, type ReactElement} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
@@ -420,6 +421,19 @@ describe('v8 saved Life content', () => {
     return (await listCollections(true, 0, true))[0].rows.map(item => [item.position, item.title]);
   }
 
+  it('keeps collection details and their reference count current through removal and Undo', async () => {
+    await renderCollection();
+    const details = () => host.querySelector('[aria-labelledby="life-collection-details"]');
+    const count = () => [...(details()?.querySelectorAll('dl > div') ?? [])]
+      .find(value => value.querySelector('dt')?.textContent === 'References')?.querySelector('dd')?.textContent;
+    expect(details()?.textContent).toContain('Collection details');
+    expect(count()).toBe('2');
+    await swipe(first, -89);
+    expect(count()).toBe('1');
+    await click(button(host, 'Undo'));
+    expect(count()).toBe('2');
+  });
+
   it('opens a saved memory by tapping its row and undoes the persisted edit', async () => {
     await renderLife('/life/memory', <LifeMemory/>);
     const [before] = await loadMemories(true, 0, true);
@@ -605,7 +619,85 @@ describe('v8 saved Life content', () => {
   });
 });
 
+describe('BUG2105 · mounted Life layout rules', () => {
+  let style: HTMLStyleElement;
+
+  beforeEach(() => {
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 844);
+    style = document.createElement('style');
+    style.textContent = ['life-v8.css', 'web/life.css']
+      .map(file => readFileSync('src/features/life/' + file, 'utf8')).join('\n');
+    document.head.append(style);
+    expect(style.sheet!.cssRules.length).toBeGreaterThan(0);
+  });
+
+  afterEach(() => style.remove());
+
+  it('keeps counted Activity tabs on one non-wrapping row', async () => {
+    await renderLife('/life/activity', <LifeActivity/>);
+    const tabs = host.querySelector<HTMLElement>('nav[aria-label="Life pages"]')!;
+    expect(tabs.querySelectorAll('a').length).toBeGreaterThanOrEqual(5);
+    expect(tabs.querySelector('.life-v8-count')).toBeTruthy();
+    expect(getComputedStyle(tabs).display).toBe('flex');
+    expect(getComputedStyle(tabs).flexWrap).toBe('nowrap');
+    expect(getComputedStyle(tabs).overflowX).toBe('auto');
+  });
+
+  it('anchors the deadline action row above the dock', async () => {
+    await renderLife('/life/mail?message=deadline', <Mail/>);
+    const footer = button(host, 'Done').parentElement!;
+    expect(button(footer, 'Snooze')).toBeTruthy();
+    expect(footer.querySelector('a')?.textContent).toContain('Ask Claude');
+    expect(getComputedStyle(footer).position).toBe('sticky');
+    expect(getComputedStyle(footer).insetBlockEnd).toContain('--dock-safe-area');
+  });
+
+  // Exercise the matching theme declarations here. Browser tests check painted
+  // colors in both themes and measure the actual tab and footer geometry.
+  function expectFieldBoundary(field: HTMLElement) {
+    field.blur();
+    const matching = [...style.sheet!.cssRules].filter((rule): rule is CSSStyleRule =>
+      rule instanceof CSSStyleRule && field.matches(rule.selectorText));
+    expect(matching.length).toBeGreaterThan(0);
+    expect(matching.some(rule => rule.style.getPropertyValue('border').includes('1px solid var(--v8-control)'))).toBe(true);
+    expect(matching.some(rule => rule.style.getPropertyValue('background') === 'var(--v8-card)')).toBe(true);
+  }
+
+  it('gives all three unfocused Memory fields a boundary and fill', async () => {
+    await renderLife('/life/memory', <LifeMemory/>);
+    await click(row('A note on limits')!.querySelector<HTMLButtonElement>('.v8-list-main')!);
+    const fields = dialog('Edit memory')!.querySelectorAll<HTMLElement>('input, textarea, select');
+    expect(fields).toHaveLength(3);
+    fields.forEach(expectFieldBoundary);
+  });
+
+  it('gives unfocused Web search a boundary and fill', async () => {
+    await renderLife('/life/web', <LifeWeb/>);
+    expectFieldBoundary(host.querySelector<HTMLInputElement>('.life-web-filter input[type="search"]')!);
+  });
+});
+
 describe('v8 Life review regressions', () => {
+  it('shows one mail search area while retaining the app-bar search action', async () => {
+    await renderMail();
+    expect(host.querySelectorAll('input[type="search"]')).toHaveLength(1);
+    expect(host.querySelector('.v8-universal-bar')).toBeNull();
+    expect(host.querySelector('button[aria-label="Search"]')).toBeTruthy();
+  });
+
+  it('uses bundled site favicons for recent provider results', async () => {
+    await renderLife('/life/web', <LifeWeb/>);
+    for (const [title, provider] of [['Notes on compact spaces', 'arxiv'], ['Topology lecture series', 'youtube']]) {
+      const result = row(title);
+      expect(result, title).toBeTruthy();
+      const favicon = result!.querySelector<HTMLImageElement>('img');
+      expect(favicon?.getAttribute('src')).toContain(`${provider}.ico`);
+      expect(favicon?.getAttribute('src')).not.toMatch(/^https?:/);
+      expect(favicon?.getAttribute('alt')).toBe('');
+    }
+  });
+
   it('searches indexed subjects and sources in Mail with a clear empty state', async () => {
     await renderMail();
     const field = host.querySelector<HTMLInputElement>('input[type="search"]')!;

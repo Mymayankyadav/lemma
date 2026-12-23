@@ -1,5 +1,5 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {BookOpen, ExternalLink, FolderPlus, Globe, GitFork, Play, Sparkles, Trash2} from 'lucide-react';
+import {ExternalLink, FolderPlus, Globe, Sparkles, Trash2} from 'lucide-react';
 import {useEffect, useRef, useState, type PointerEvent} from 'react';
 import {Link} from 'react-router';
 import {getDemoProfile, getMode} from '../../../data/mode';
@@ -16,6 +16,17 @@ import {LifeWorkspaceLink} from '../links';
 import {LifeEmpty} from '../LifeStates';
 import {listWebActivity} from './activity';
 import {applyCollectionChange, httpUrl, type Collection} from './collections';
+import arxivFavicon from './icons/arxiv.ico';
+import githubFavicon from './icons/github.ico';
+import youtubeFavicon from './icons/youtube.ico';
+
+function ProviderFavicon({provider}: {provider: string}) {
+  const [failed, setFailed] = useState(false);
+  const icon = provider === 'arxiv' ? arxivFavicon : provider === 'youtube' ? youtubeFavicon
+    : provider === 'github' ? githubFavicon : null;
+  return icon && !failed ? <img className="life-provider-favicon" src={icon} alt="" width={20} height={20}
+    onError={() => setFailed(true)}/> : <Globe/>;
+}
 
 type ResultProps = {
   offline?: boolean; term?: string; onClear?: () => void; collections?: Collection[];
@@ -41,8 +52,6 @@ function WebResultRow({result, disabled, add, remove}: {
     cancel(); opened.current = false;
     press.current = {pointerId: event.pointerId, x: event.clientX, y: event.clientY, timer: window.setTimeout(menu, 500)};
   }
-  const Icon = result.source_kind === 'arxiv' ? BookOpen : result.source_kind === 'youtube' ? Play
-    : result.source_kind === 'github' ? GitFork : Globe;
   const date = result.occurred_at && Number.isFinite(Date.parse(result.occurred_at)) ? formatShortDate(result.occurred_at) : undefined;
   const source = [result.source_label, date].filter(Boolean).join(' · ');
   return <li ref={row} onPointerDown={start} onPointerMove={event => {
@@ -57,7 +66,7 @@ function WebResultRow({result, disabled, add, remove}: {
         opened.current = false; event.preventDefault(); event.stopPropagation();
       }
     }}>
-    <ListRow leading={<Icon/>} title={<LifeWorkspaceLink url={result.external_url}>{result.title}</LifeWorkspaceLink>}
+    <ListRow leading={<ProviderFavicon key={result.source_kind} provider={result.source_kind}/>} title={<LifeWorkspaceLink url={result.external_url}>{result.title}</LifeWorkspaceLink>}
       subtitle={source || undefined} menuLabel={`Actions for ${result.title}`} actions={[
         {label: 'Open in tab', icon: <ExternalLink/>, onClick: () => {
           row.current?.querySelector<HTMLButtonElement>('.life-workspace-link')?.click();
