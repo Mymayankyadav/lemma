@@ -8,7 +8,7 @@ const ready=(page:Page)=>page.locator('.ln-ways[data-way-ready]');
 
 async function start(page:Page){
   await page.goto(app+'/');
-  await expect(page.locator('.ln-frame[data-page="today"]')).toBeVisible();
+  await expect(page.locator('.ln-frame[data-page="today"] button.ln-bar-field')).toBeVisible();
   await closed(page).click();
   await expect(page.locator('.ln-write-idle')).toBeVisible();
 }

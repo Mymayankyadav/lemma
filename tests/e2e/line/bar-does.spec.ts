@@ -2,7 +2,7 @@ import {expect,test,type Page} from '@playwright/test';
 
 async function begin(page:Page) {
   await page.goto('/lemma/?demo=1&flags=v7Shell,v8Look,v12Look,lineLook,universalSearch,money#/');
-  await expect(page.locator('.ln-frame[data-page="today"]')).toBeVisible();
+  await expect(page.locator('.ln-frame[data-page="today"] button.ln-bar-field')).toBeVisible();
   await page.locator('.ln-frame button.ln-bar-field').click();
   return page.locator('.ln-frame .ln-bar textarea');
 }
