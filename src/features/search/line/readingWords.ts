@@ -17,6 +17,7 @@ type LocalEntry = Pick<Entry,'id'|'status'|'kind'|'merchantText'|'amountMinor'|'
 export type PreviewInput = ReadInput & {
   ledger?: {mode:'live'|'demo';entries:readonly LocalEntry[]};
   timerSeconds?: number;
+  blurred?: boolean;
   clock24h?: boolean;
   progress?: Readonly<Record<string,{at:number;total:number;detail?:string}>>;
 };

@@ -2,6 +2,7 @@ import {useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {useNavigate} from 'react-router';
 import type {Reading} from '../../../actions';
+import {partMotion} from '../../../ui/line/motion';
 import type {ReadInput} from '../../../actions/types';
 import {ActionStopped, mayEnter, run} from '../../../actions/run';
 import {done} from '../../../app/line/doneCard';
@@ -121,7 +122,8 @@ function OnePart({row,input,change}:{row:ReadRow;input:PreviewInput;change:Readi
         <div><strong>{title}</strong>{detail && <small>{detail}</small>}</div>
         {progress && <Progress {...progress}/>}
       </div>
-      {amount && <div className="ln-reading-pair" data-clock=""><strong>{amount}</strong><span>{until}</span></div>}
+      {amount && <div className="ln-reading-pair" data-clock=""><strong>{amount}</strong>
+        <span key={until} style={{animation:partMotion('day.minute','ln-writing-back')}}>{until}</span></div>}
     </>}
     {warning && <div className="ln-reading-warning">{warning}</div>}
   </div>;

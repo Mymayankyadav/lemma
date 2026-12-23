@@ -27,9 +27,10 @@ import {libraryBooks,type LibraryData} from '../../reader/library/model';
 import {actions,type Reading} from '../../../actions';
 import {examples} from '../../../actions/examples';
 import {drafts,type Draft} from '../../../actions/drafts';
-import {read} from '../../../actions/read';
+import {useActionReading} from './actionReading';
+import {readAmount} from '../../../actions/words';
 import {mayEnter,run} from '../../../actions/run';
-import type {KnownNames,LineSource,ReadInput} from '../../../actions/types';
+import type {KnownNames,LineSource} from '../../../actions/types';
 import {resolveSearchIntent,startSearch,webSearchUrl} from '../engine';
 import {looksLikeMoneyQuery} from '../intent';
 import {browserSearchProviders} from '../browserProviders';
@@ -38,7 +39,7 @@ import type {SearchOptions} from '../types';
 import {areaOf,carryOn,choices,mergeRows,results,type Area,type FoundModel,type IdleFacts,type Row} from './rows';
 import {Panel} from './Panel';
 import {usePageReading} from './Reading';
-import {describePart} from './readingWords';
+import {describePart,readForBar,type PreviewInput} from './readingWords';
 import {Row as ReadingRow} from '../../../ui/line';
 import {Found} from './Found';
 import {Idle} from './Idle';
@@ -56,6 +57,12 @@ function useFacts(input:LineInput,scope:Area) {
   const minutes = useReviewEstimate(due);
   const {entry} = useActiveFocus();
   const tasks = useQuery({queryKey:['tasks','bar',session],queryFn:async () => (await getTaskApi().listTasks()).items,staleTime:15_000}).data;
+  const [minute,tick]=useState(()=>Math.floor(Date.now()/60_000));
+  useEffect(()=>{
+    if (!value.open) return;
+    const timer=window.setTimeout(()=>tick(Math.floor(Date.now()/60_000)),60_000-Date.now()%60_000);
+    return ()=>window.clearTimeout(timer);
+  },[value.open,minute]);
   const today = dateOf(Date.now(),zone);
   const blocks = useQuery({queryKey:['calendar','bar',session,today],staleTime:15_000,
     queryFn:() => getStudyApi().listCalendarBlocks({start:new Date(Date.now()-86400000).toISOString(),end:new Date(Date.now()+15*86400000).toISOString()})}).data;
@@ -82,9 +89,20 @@ function useFacts(input:LineInput,scope:Area) {
     shops:money?.entries.map(e => e.merchantText).filter(Boolean),categories:money?.categories.map(c => ({id:c.id,label:c.label})),
     bills:money && (bills ?? money.obligations).filter(row => row.status==='scheduled'),supplies:supplies ? money?.supplies.filter(s => !s.archived):undefined,
   }),[home,tasks,blocks,entry,zone,enabled,locked,hidden,supplies,money,bills]);
-  const context = useMemo<ReadInput>(() => ({page,known,clock:new Date(),zone,source:value.source}),[page,known,zone,value.source,value.text]);
   const resume = home?.resume;
   const active = entry && focusClock(entry,Date.now());
+  const context = useMemo<PreviewInput>(() => {
+    const progress:Record<string,{at:number;total:number;detail?:string}>={};
+    for (const p of home?.projects??[]) {
+      if (!p.current) continue;
+      const step=p.current;
+      const same=resume?.projectSlug===p.slug && resume.checkpointCode===step.code;
+      progress[p.slug+'/'+step.code]={at:step.step,total:step.stepsTotal,detail:same?resume.objective??undefined:undefined};
+    }
+    return {page,known,clock:new Date(),zone,source:value.source,progress,
+      timerSeconds:active?.seconds,clock24h:client.getQueryData<{clock24h?:boolean}>(['settings'])?.clock24h,
+      blurred:money?.settings.blurAmounts,ledger:money&&!hidden?{mode:getMode(),entries:money.entries}:undefined};
+  },[page,known,zone,value.source,value.text,minute,home,resume,active?.seconds,client,money,hidden]);
   const facts:IdleFacts = {due,minutes:minutes ?? undefined,unfinished:0};
   if (entry && active) facts.timer = {id:'timer',icon:'clock',title:entry.intent||'Focus',
     detail:length(Math.ceil(active.seconds/60))+(active.mode==='remaining'?' left':'')};
@@ -141,7 +159,7 @@ export function LineBar(input:LineInput) {
   const [left,setLeft] = useState<Draft[]>([]);
   const [draftId,setDraftId] = useState(() => crypto.randomUUID() as string);
   const [ready,setReady] = useState('');
-  const money = value.scope==='money' || looksLikeMoneyQuery(value.text) || /\b(?:cash|upi|paid|got)\b/i.test(value.text);
+  const money = value.scope==='money' || !!readAmount(value.text) || looksLikeMoneyQuery(value.text) || /\b(?:cash|upi|paid|got)\b/i.test(value.text);
   const wasLocked = useRef(locked);
   useLayoutEffect(() => {
     if (locked && !wasLocked.current && money) update(blank);
@@ -152,7 +170,7 @@ export function LineBar(input:LineInput) {
     const next = crypto.randomUUID();
     void drafts.list(locked).then(rows => {
       if (!current) return;
-      const found = rows.find(row => row.page===page && !row.files?.length);
+      const found = rows.find(row => row.page===page && !row.kept && !row.files?.length);
       setLeft(rows);
       setDraftId(found?.id ?? next);
       if (found) update(v => v.touched ? v : {...v,text:found.text,source:'shared'});
@@ -183,7 +201,7 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
   const request = areaOf(value.text,area);
   const {facts,context,options,destinations} = useFacts(input,request.scope);
   const session = options.session;
-  const reading = useMemo(() => read(value.text,context),[context,value.text]);
+  const reading = useMemo(() => readForBar(value.text,context),[context,value.text]);
   const lead = reading.parts[0];
   const path = useMemo(() => readPath(reading,options),[reading,options]);
   const write = (text:string) => update(v => ({...v,text,source:'shared',touched:true,pulled:false,open:true}));
@@ -192,7 +210,7 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
   const protectedTerms = useRef(new Set<string>());
   const key = query.trim().toLocaleLowerCase();
   const ledger = reading.parts.some(part => actions[part.action].area==='money');
-  const privateMoney = intent.privateMoney || ledger || protectedTerms.current.has(key);
+  const privateMoney = intent.privateMoney || ledger || !!readAmount(query) || protectedTerms.current.has(key);
   useLayoutEffect(() => {
     if (ledger || intent.privateMoney && resolveSearchIntent(query,{...options,scope:'all'}).privateMoney) {
       protectedTerms.current.add(key);
@@ -273,6 +291,10 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
   };
   const pageReading = usePageReading({reading,context,session,clear,
     visible:value.open && !sensitive && !privateMoney});
+  const primary = !eligible && !!lead && !answer && !sensitive && (!privateMoney || ledger)
+    && (action?.class!=='runs' || lead.choices.length>0 || reading.parts.length>1);
+  const readingUI=useActionReading({input,session,reading,context,money:ledger,clear,openPage,
+    enabled:value.open && primary && !pageReading.bar,alternative:pageReading.alternative});
   const panel = idle ? <Idle facts={facts} pulled={value.pulled} suggestions={examples(context)} pick={pick} write={write}
       all={() => {clear(); void navigate('/?view=understands');}}/> :
     answer ? <Sum query={value.text} answer={answer} write={write}/> :
@@ -285,6 +307,8 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
     },() => {});
   } : undefined;
   if (pageReading.bar) return <BarSurface {...input} {...pageReading.bar} say={say}/>;
+  if (readingUI?.dialog) return readingUI.dialog;
+  if (readingUI?.bar) return <BarSurface {...input} {...readingUI.bar} say={say}/>;
   const alternative = pageReading.alternative;
   const first = alternative && !eligible && !answer && lead ? describePart(lead,context) : undefined;
   const optionsPanel = first ? <div className="ln-write-scroll">
@@ -305,6 +329,7 @@ export interface BarSurfaceProps extends LineInput {
   button:string;
   disabled?:boolean;
   allowEnter?:boolean;
+  selection?:{start:number;end:number};
   say?:BarProps['onSay'];
   move?:(direction:number)=>void;
   submit:()=>void;
@@ -325,7 +350,7 @@ function nearestWord(event:MouseEvent<HTMLDivElement>) {
   }
   if (nearest!==event.target) { event.stopPropagation(); nearest.click(); }
 }
-export function BarSurface({value,frame,update,ask,label,panel,button,disabled,allowEnter,submit,move,say}:BarSurfaceProps) {
+export function BarSurface({value,frame,update,ask,label,panel,button,disabled,allowEnter,submit,move,say,selection}:BarSurfaceProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const next = useRef<LineSource>('typed');
   const pull = useCallback((pulled:boolean) => update(v => ({...v,pulled})),[update]);
@@ -334,6 +359,11 @@ export function BarSurface({value,frame,update,ask,label,panel,button,disabled,a
     if (value.open && !value.pulled) field.current?.focus();
     else field.current?.blur();
   },[value.open,value.pulled]);
+  useLayoutEffect(()=>{
+    if (!selection || !field.current) return;
+    field.current.focus();
+    field.current.setSelectionRange(selection.start,selection.end);
+  },[selection]);
   const wasOpen = useRef(false);
   useLayoutEffect(() => {
     const bar = field.current?.closest<HTMLElement>('.ln-bar');

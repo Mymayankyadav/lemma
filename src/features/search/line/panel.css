@@ -182,3 +182,9 @@
 .ln-writing-panel:has(.ln-bar[data-large]) .ln-read-part > button { grid-area: 1 / 2 / 3 / 3; }
 /* Preserve the textarea's wrapping while making each editable word reachable. */
 .ln-write-input .ln-bar[data-open] .ln-bar-marks mark[role=button] { padding: 15px 22px; margin-inline: -22px; }
+.ln-reading-undone { display: block; }
+@keyframes ln-reading-undo { from { transform: translateY(-8px); } to { transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .ln-reading-undone, .ln-reading-pair[data-clock] span { animation: none !important; }
+}
+html[data-reduce-effects="true"] :is(.ln-reading-undone,.ln-reading-pair[data-clock] span) { animation: none !important; }
