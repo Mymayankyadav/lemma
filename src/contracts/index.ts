@@ -1576,11 +1576,14 @@ export interface OwnerCaptureVideoV2 {
   readonly captions: ReadonlyArray<OwnerCaptureCaptionV2>
 }
 
+export type OwnerMessagePlace = "today" | "tutor" | "life" | "web"
+
 export interface OwnerMessageV2 {
   readonly text: string
   readonly capture_ids: ReadonlyArray<WireUuid>
   readonly answer_to?: WireUuid
   readonly tabs?: CompanionTabListV2
+  readonly place?: OwnerMessagePlace
 }
 
 export type PlainProjectionText = string
@@ -1682,6 +1685,27 @@ export interface PlanGoalTrigger {
   readonly missed: PlanMissedPolicy
 }
 
+export interface PlanGroup {
+  readonly kind: "group"
+  readonly node_id: PlanId
+  readonly effect: "read"
+  readonly alias: PlanId
+  readonly what: PlanGroupWhat
+  readonly word?: string
+  readonly changed_only: boolean
+  readonly until: PlanGroupUntil
+  readonly if_missing: PlanGroupMissing
+  readonly afterwards: PlanGroupAfterwards
+}
+
+export type PlanGroupAfterwards = "close" | "keep"
+
+export type PlanGroupMissing = "skip" | "stop"
+
+export type PlanGroupUntil = "all" | "changed"
+
+export type PlanGroupWhat = "date" | "price" | "word" | "changes"
+
 export type PlanId = string
 
 export interface PlanInputRef {
@@ -1702,7 +1726,7 @@ export interface PlanManualTrigger {
 
 export type PlanMissedPolicy = "skip" | "keep_one"
 
-export type PlanNode = PlanStart | PlanObserve | PlanTransform | PlanBranch | PlanRepeat | PlanWait | PlanConsult | PlanParallel | PlanStage | PlanRequestApproval | PlanWrite | PlanNotify | PlanEnd
+export type PlanNode = PlanStart | PlanObserve | PlanGroup | PlanTransform | PlanBranch | PlanRepeat | PlanWait | PlanConsult | PlanParallel | PlanStage | PlanRequestApproval | PlanWrite | PlanNotify | PlanEnd
 
 export interface PlanNotify {
   readonly kind: "notify"
@@ -1787,7 +1811,7 @@ export interface PlanResource {
   readonly ports: ReadonlyArray<PlanPort>
 }
 
-export type PlanResourceKind = "tab" | "file" | "workspace" | "signal" | "agent" | "approved_event" | "goal"
+export type PlanResourceKind = "tab" | "tab_group" | "file" | "workspace" | "signal" | "agent" | "approved_event" | "goal"
 
 export interface PlanRevision {
   readonly protocol_version: 3

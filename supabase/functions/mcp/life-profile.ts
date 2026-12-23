@@ -152,6 +152,8 @@ export interface LifeProfile {
   allowedOrigins?: readonly string[];
   verify(token: string): Promise<unknown>;
   registered(caller: OAuthCaller, signal: AbortSignal): Promise<boolean>;
+  lineTurn?(caller:OAuthCaller,key:string,tool:LifeTool,args:JsonObject,signal:AbortSignal,
+    dispatch:()=>Promise<LifeCallResult>):Promise<LifeCallResult>;
   lineEnabled?(caller: OAuthCaller, signal: AbortSignal): Promise<boolean>;
   browserV3Enabled?(caller: OAuthCaller, signal: AbortSignal): Promise<boolean>;
   driveTasksEnabled?(caller: OAuthCaller, signal: AbortSignal): Promise<boolean>;
@@ -213,7 +215,7 @@ function nameHeader(value: string | null) {
 
 function toolAuditOperation(tool: LifeTool, args?: JsonObject): LifeAuditOperation {
   // Reuse the existing propose and workspace offer admissions. No new grant.
-  if (tool === 'point') return {tool:'propose',operation:null};
+  if (tool === 'point' || tool === 'line') return {tool:'propose',operation:null};
   if (tool === 'drive_add_source_line') return {tool:'drive_workspace',operation:'offer'};
   if (!args) return {tool,operation:null};
   const operation = tool === 'browser_act' ? 'act' : tool === 'access' && args.op === 'request' ? args.kind :
@@ -369,6 +371,7 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
       else pages.push({cursor:'line-browser',tools:[browser]});
       pages.push({cursor:'line-tools',tools:[
         {name:'point',...lineTools.point},
+        {name:'line',...lineTools.line},
         ...(drive ? [{name:'drive_add_source_line',...lineTools.drive_add_source_line}] : []),
       ]});
     }
@@ -424,7 +427,7 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   }
   if (method !== 'tools/call') return fail(-32601, 'Method not found', modern ? 404 : 200);
   if (typeof params.name !== 'string' || !(Object.hasOwn(lifeTools, params.name) ||
-      isLineTool(params.name) && await canLine() && (params.name === 'point' || await canDrive()) || isDriveTool(params.name) && await canDrive() ||
+      isLineTool(params.name) && await canLine() && (params.name !== 'drive_add_source_line' || await canDrive()) || isDriveTool(params.name) && await canDrive() ||
       isWorkflowTool(params.name) && await canWorkflow() || params.name==='widget.propose' && await canPropose())) return fail(-32602, 'Unknown Life tool');
   const name = params.name as LifeTool;
   const args = params.arguments === undefined ? {} : params.arguments;
@@ -462,7 +465,9 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     if (admission === 'invalid_arguments') return result(toolContent({code:'invalid_arguments',
       message:impreciseNumbers?.message ?? 'Invalid tool arguments. Check the tool input schema.'},true));
     if (!validArguments) throw new Error('Invalid Life admission receipt');
-    const outcome = await profile.call(caller, key, name, args, req.signal);
+    const execute = () => profile.call(caller, key, name, args, req.signal);
+    const outcome = name!=='line' && profile.lineTurn
+      ? await profile.lineTurn(caller,key,name,args,req.signal,execute) : await execute();
     if ('code' in outcome && (outcome.code === 'denied' || outcome.code === 'expired')) {
       await recordDenial(key,auditOperation,outcome.code);
     }
@@ -483,7 +488,8 @@ function toolOutput(outcome: LifeCallResult, allowImage = false) {
   // A free-form field in an error must never override the server's wording.
   const value = 'value' in outcome ? outcome.value : {...outcome.details,code:outcome.code,
     message:outcome.code === 'refused' && outcome.details?.update_hint === unsupportedStepMessage
-      ? unsupportedStepMessage : lifeErrors[outcome.code]};
+      ? unsupportedStepMessage : outcome.code==='refused' && outcome.details?.reason==='not from here'
+        ? 'not from here' : lifeErrors[outcome.code]};
   const output = toolContent(value, 'code' in outcome);
   if ('value' in outcome && outcome.image) {
     const {mimeType,data} = outcome.image;

@@ -25,6 +25,7 @@ export function blankPlan(name: string): PlanRevision {
 }
 
 export function resource(alias: string, kind: PlanResourceKind): PlanResource {
+  if (kind === 'tab_group') return {alias, kind, version: 1, grant_ref: alias, ports: [port('pages','table')]}
   return {alias, kind, version: 1, grant_ref: 'grant_' + alias, ports: [port('value')]}
 }
 
@@ -54,6 +55,7 @@ export function choices(plan: PlanRevision, target: PlanNode | undefined): Choic
         const found = walk(child, scoped)
         if (found) return found
       }
+      if (node.kind === 'group') output(node.node_id, port('pages','table'))
       if (node.kind === 'observe' || node.kind === 'consult') node.outputs.forEach(p => output(node.node_id, p))
       if (node.kind === 'transform') output(node.node_id, node.output)
       if (node.kind === 'parallel') node.assignments.forEach(a => output(a.assignment_id, a.output))
@@ -72,7 +74,7 @@ export function condition(values: Choice[]): PlanPredicate {
 }
 
 export const stepNames = {
-  observe: 'Observe', transform: 'Transform', branch: 'If / otherwise', repeat: 'Repeat',
+  group: 'A group of pages', observe: 'Observe', transform: 'Transform', branch: 'If / otherwise', repeat: 'Repeat',
   wait: 'Wait', consult: 'Ask agent', parallel: 'Parallel assignments', stage: 'Stage document',
   request_approval: 'Request approval', write: 'Write approved version', notify: 'Notify', end: 'End path',
 } as const
@@ -88,11 +90,13 @@ export function newStep(kind: Step, plan: PlanRevision, before?: PlanNode): Plan
   while (nodes.some(node => node.node_id.startsWith('step' + n + '_'))) n++
   const node_id = 'step' + n + '_' + kind
   const alias = (type: PlanResourceKind) => plan.resources.find(r => r.kind === type)?.alias ?? 'missing'
-  const data = plan.resources.find(r => r.kind !== 'agent' && r.ports.length)
+  const data = plan.resources.find(r => r.kind !== 'agent' && r.kind !== 'tab_group' && r.ports.length)
   const file = plan.resources.find(r => ['file', 'workspace'].includes(r.kind))
   const stage = [...nodes].reverse().find(node => node.kind === 'stage')
   const agent = {alias: alias('agent'), inputs: [binding(values[0])], timeout_ms: 30_000}
   switch (kind) {
+    case 'group': return {kind, node_id, effect: 'read', alias: alias('tab_group'),
+      what: 'date', changed_only: true, until: 'all', if_missing: 'skip', afterwards: 'close'}
     case 'wait': return wait(node_id)
     case 'branch': return {kind, node_id, effect: 'none', predicate: condition(values),
       then_block: {nodes: [wait(node_id + '_yes')]}, else_block: {nodes: [wait(node_id + '_no')]}}
@@ -131,7 +135,12 @@ export function replaceRows(plan: PlanRevision, target: PlanBlock, nodes: readon
   const root = visit(plan.root)
   const permitted = new Set<PlanOperation>()
   for (const node of rows(root)) if (node.effect !== 'none' && node.effect !== 'wait') permitted.add(node.effect)
-  return {...plan, root, permitted_operations: [...permitted]}
+  const groups = new Set(rows(root).flatMap(n => n.kind === 'group' ? [n.alias] : []))
+  const resources = plan.resources.filter(r => r.kind !== 'tab_group' || groups.has(r.alias))
+  for (const alias of groups) {
+    if (!resources.some(r => r.alias === alias)) resources.push(resource(alias,'tab_group'))
+  }
+  return {...plan, root, resources, permitted_operations: [...permitted]}
 }
 
 export function problem(plan: PlanRevision) {

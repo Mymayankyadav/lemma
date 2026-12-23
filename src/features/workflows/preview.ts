@@ -28,6 +28,7 @@ export function preview(plan: PlanRevision, scenario: Scenario, inputs = sampleV
   }
   for (const op of program.instructions) {
     switch (op.kind) {
+      case 'group': supply(op.node_id, op.outputs); break
       case 'observe':
       case 'consult': supply(op.node_id, op.outputs); break
       case 'transform': supply(op.node_id, [op.output]); break

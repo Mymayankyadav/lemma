@@ -128,6 +128,16 @@ function checkBindings(plan: PlanRevision) {
         case 'start':
           requirePlan(node === plan.root.nodes[0], id, 'Start is only valid at entry')
           break
+        case 'group': {
+          const group = resource(node.alias, id, 'tab_group')
+          const port = group.ports[0]
+          requirePlan(group.ports.length === 1 && port.name === 'pages' && port.value_type === 'table',
+            id, 'A group returns a single pages table')
+          requirePlan(node.what === 'word' ? !!node.word?.trim() : node.word === undefined,
+            id, 'Enter a word only for a word search')
+          outputs.set(id, ports(group.ports, id))
+          break
+        }
         case 'observe': {
           const capture = node.effect === 'capture'
           const source = capture

@@ -3,6 +3,8 @@ import {ChevronRight, Plus} from 'lucide-react'
 import type {PlanBlock, PlanNode, PlanRevision} from '../../contracts'
 import {children, newStep, replaceRows, stepNames, type Change, type Step} from './outline'
 import {Act, stepDetail, stepTitle} from './Look'
+import {lineOn} from '../../ui/line/flag'
+import {GroupStep} from './GroupStep'
 import {StepEditor} from './StepEditor'
 
 type Issue = {row: string; message: string}
@@ -11,7 +13,7 @@ type Props = {plan: PlanRevision; block: PlanBlock; change: Change; issue?: Issu
 function Insert({label, add, small = false}: {label: string; add: (kind: Step) => void; small?: boolean}) {
   const [open, show] = useState(false)
   return open ? <fieldset className="wf-form wf-kinds"><legend>{label}</legend>
-    <div>{(Object.keys(stepNames) as Step[]).map(kind =>
+    <div>{(Object.keys(stepNames) as Step[]).filter(k => k !== 'group' || lineOn()).map(kind =>
       <Act key={kind} onClick={() => { show(false); add(kind) }}>{stepNames[kind]}</Act>)}</div>
     <Act look="quiet" onClick={() => show(false)}>Cancel insertion</Act>
   </fieldset> : small ? <button type="button" className="wf-insert" aria-label={label} title={label} onClick={() => show(true)}><Plus aria-hidden="true"/></button> :
@@ -24,6 +26,12 @@ export function Outline({plan, block, change, issue, parent}: Props) {
     const next = [...nodes]
     next.splice(index, count, ...(replacement ? [replacement] : []))
     change(replaceRows(plan, block, next))
+  }
+  const [draft, setDraft] = useState<{index: number; node: Extract<PlanNode, {kind:'group'}>}>()
+  function insert(index:number, kind: Step) {
+    const node = newStep(kind, plan, nodes[index])
+    if (node.kind === 'group') setDraft({index,node})
+    else update(index, 0, node)
   }
   function move(index: number, to: number) {
     const next = [...nodes]
@@ -50,7 +58,7 @@ export function Outline({plan, block, change, issue, parent}: Props) {
       const movable = index >= first && index <= last
       const issueHere = issue?.row === id
       return <li key={id}>
-        {index >= first && <Insert small={!!parent || index <= last} label={'Insert before ' + id} add={kind => update(index, 0, newStep(kind, plan, node))}/>}
+        {index >= first && <Insert small={!!parent || index <= last} label={'Insert before ' + id} add={kind => insert(index,kind)}/>}
         <div className="workflow-row" id={'step-' + id} data-invalid={issueHere || undefined}>
           <details>
             <summary aria-keyshortcuts={movable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
@@ -84,7 +92,9 @@ export function Outline({plan, block, change, issue, parent}: Props) {
       </li>
     })}
     {last === nodes.length - 1 && <li>
-      <Insert label={'Append to ' + (parent?.node_id ?? 'workflow')} add={kind => update(nodes.length, 0, newStep(kind, plan))}/>
+      <Insert label={'Append to ' + (parent?.node_id ?? 'workflow')} add={kind => insert(nodes.length,kind)}/>
     </li>}
+    {draft && <li><GroupStep node={draft.node} close={()=>setDraft(undefined)}
+      save={value=>{update(draft.index,0,value);setDraft(undefined)}}/></li>}
   </ol>
 }

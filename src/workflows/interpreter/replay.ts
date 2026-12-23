@@ -56,7 +56,7 @@ export function simulate(program: Program, inputs: Values, samples: Samples = {}
   }
   // Each instruction consumes a step. Each step may also produce a wait or
   // reply. Parallel joins add at most the bounded number of agent replies.
-  const limit = 2 * program.budgets.steps + program.budgets.agent_calls
+  const limit = 2 * program.budgets.steps + program.budgets.agent_calls + program.maximum.reads
   while (trace.length < limit && cp.pc !== null) {
     const op = program.instructions[cp.pc]
     const due = Math.min(cp.deadline_ms, ...cp.frames.map(frame => frame.deadline_ms),
@@ -65,7 +65,14 @@ export function simulate(program: Program, inputs: Values, samples: Samples = {}
     if (cp.status === 'waiting' && cp.wait) {
       const { signal, alias, source_version, until_ms } = cp.wait
       const wake = signal === 'interval' || signal === 'time' ? undefined : sample(op.node_id)
-      if (wake?.kind === 'signal' && signal !== 'interval') {
+      if (op.kind === 'group') {
+        if (!wake || wake.kind === 'signal' || !alias || !source_version) break
+        // A preview uses only invented handles. Keep the supplied table
+        // sample for the reply after the simulated Start.
+        offsets.set(op.node_id, offsets.get(op.node_id)! - 1)
+        action = {kind:'group_start',alias,source_version,visible:true,
+          pages:[{private:false}]}
+      } else if (wake?.kind === 'signal' && signal !== 'interval') {
         clock.set(Math.min(due, until_ms, cp.at_ms + wake.after_ms))
         action = { kind: 'signal', signal, alias, source_version }
       } else {

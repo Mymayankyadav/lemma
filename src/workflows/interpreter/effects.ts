@@ -56,6 +56,9 @@ export function issue(program: Program, cp: Checkpoint, op: Instruction): Intent
   }
   const receipt = (id: string) => cp.receipts[operationKey(cp, id, 0)] ?? null
   switch (op.kind) {
+    case 'group':
+      if (spend(program, cp, 'reads', 5)) add({}, op.outputs)
+      break
     case 'observe':
       if (spend(program, cp, op.effect === 'capture' ? 'captures' : 'reads')) add({}, op.outputs)
       break

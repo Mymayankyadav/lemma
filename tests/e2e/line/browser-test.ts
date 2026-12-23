@@ -26,6 +26,9 @@ export const test=base.extend<{show:(view:string,night?:boolean)=>Promise<void>}
         <html data-v7 data-v8 data-v12 data-line><head><meta charset="utf-8"><link rel="stylesheet" href="/styles.css">
         <style>body{margin:0;padding-bottom:var(--dock-safe-area)}*{box-sizing:border-box}</style></head>
         <body><div id="app"></div><script type="module" src="/${bundle.get('entry')}"></script></body></html>`});
+      if (/^\/lemma\/fonts\/line\/(?:fonts\.css|(?:anek-latin|stix-two-text|noto-sans-math)\.woff2)$/.test(path)) {
+        return route.fulfill({path:fileURLToPath(new URL('../../../public/'+path.slice(7),import.meta.url))});
+      }
       if (!bundle.has(path)) return route.abort();
       await route.fulfill({contentType:path.endsWith('.js')?'text/javascript':'text/css',body:bundle.get(path)});
     });
