@@ -63,6 +63,7 @@ test('every flag combination retains bounded, nonempty catalogue pages and curre
     assert.equal(new Set(tools.map(t=>t.name)).size,tools.length);
     assert.equal(tools.some(t=>t.name==='drive_add_source_line'),line && drive);
     assert.equal(tools.some(t=>t.name==='point'),line);
+    assert.equal(tools.some(t=>t.name==='private_answer'),line);
     const act = tools.find(t=>t.name==='browser_act');
     assert.equal(act.description.includes('Never give words for a password, a code or a card.'),line);
     for (const field of ['guide','boxes','progress']) assert.equal(JSON.stringify(act.inputSchema).includes(field),line);
@@ -181,5 +182,29 @@ test('finding is optional, stays out of the public lookup, and travels only with
       signal,{resolve:async()=>['93.184.216.34'],request:async()=>({status:200,mime:'text/html',body:'<p>First edition.</p>'})});
     assert.deepEqual(final,[withFinding?'life_research_finding':'life_research_mcp']);
     assert.equal(response.value.source.status,'read');
+  }
+});
+
+test('Private answers use only a claimed Private code, cursor and short text',async()=>{
+  const request={code:'IAB-AAA',since:'9026-12-08T10:00:00.123456Z',text:'One reply.'};
+  const on=gateway({line:true}),off=gateway({line:false});
+  for(const invalid of [{...request,code:'AAB-AAA'},{...request,since:null},{...request,text:'  '},
+      {...request,text:'a'.repeat(4001)},{...request,session},{...request,call_id:session}])
+    await on.invoke('private_answer',invalid);
+  await off.invoke('private_answer',request);
+  assert.equal(on.calls.length,0);
+  assert.equal(off.calls.length,0);
+  await on.invoke('private_answer',request);
+  assert.deepEqual(on.calls,[{name:'private_answer',args:request}]);
+  for(const receipt of [{answered:true},{code:'refused'},{answered:true,unexpected:'ignored'}]){
+    const calls=[];
+    const db={rpc:async(name,p)=>{calls.push({name,p});return {data:receipt,error:null};}};
+    const result=await callLine(db,caller,key,'private_answer',request,signal);
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].name,'private_companion_answer');
+    assert.equal(calls[0].p.p_auth_session,authSession);
+    assert.equal(calls[0].p.p_code,request.code);
+    assert.equal(calls[0].p.p_since,request.since);
+    assert.deepEqual(result,receipt.answered && !receipt.unexpected?{value:{answered:true}}:{code:'refused'});
   }
 });

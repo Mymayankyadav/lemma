@@ -8,6 +8,13 @@ import {driveRef} from './drive/refs.ts';
 const ref: InputSchema = {type:'string',pattern:'^[A-Za-z0-9_-]{8,96}$'};
 export const lineTools = {
   line:lineSessionTool,
+  private_answer: {
+    description: 'Answer only your claimed Private turn. Use its code and original since cursor from browser_read. One reply. Never request secrets.',
+    inputSchema: {type:'object',additionalProperties:false,required:['code','since','text'],
+      properties:{code:{type:'string',pattern:'^[IO01][A-HJ-NP-Z2-9]{2}-[A-HJ-NP-Z2-9]{3}(?![\\s\\S])'},
+        since:{type:'string',format:'date-time',maxLength:32},
+        text:{type:'string',minLength:1,maxLength:4000,pattern:'\\S'}}},
+  },
   point: {
     description: 'Point to a Lemma destination. Only the owner can open it.',
     inputSchema: {type:'object',additionalProperties:false,required:['button'],
@@ -27,6 +34,13 @@ export const isLineTool = (name: string): name is LineTool => Object.hasOwn(line
 
 export async function callLine(db: LifeDatabase, caller: OAuthCaller, key: string, tool: LineTool,
   args: JsonObject, signal: AbortSignal): Promise<LifeCallResult> {
+  if (tool === 'private_answer') {
+    // This is a claimed code only. There is no call, personal post, wake,
+    // durable transcript or retry if that page is no longer available.
+    const result = await lifeRpc(db,'private_companion_answer',{...lifeCallerArgs(caller),p_request_key:key,
+      p_code:args.code,p_since:args.since,p_text:args.text},signal);
+    return result.answered===true && Object.keys(result).length===1 ? {value:{answered:true}} : {code:'refused'};
+  }
   if (tool === 'line') return exchangeLine(db,caller,key,args,signal);
   if (tool === 'point') {
     const result = await lifeRpc(db,'life_line_point',{...lifeCallerArgs(caller),p_request_key:key,p_button:args.button},signal);

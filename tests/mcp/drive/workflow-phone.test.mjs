@@ -143,3 +143,55 @@ test('calendar discovery fails silent on an invalid quiet zone and rejects clien
   const receipt={run_id:randomUUID()}
   assert.deepEqual(await relay(receipt).send('workflow_schedule_start',args),receipt)
 })
+
+test('an attended group capability names only a compiled, versioned group resource',async()=>{
+  const alias='g_'+randomUUID()
+  const step={node_id:'read_group',kind:'group',effect:'read',alias,what:'date',
+    changed_only:false,until:'all',if_missing:'skip',afterwards:'close'}
+  const source={alias,kind:'tab_group',version:2,grant_ref:alias,ports:[{name:'pages',value_type:'table',unit:'none'}]}
+  const candidate={...plan,resources:[source],trigger:{kind:'manual'},permitted_operations:['read'],output_schema:[],
+    root:{nodes:[plan.root.nodes[0],step,{kind:'end',node_id:'finish',effect:'none',outputs:[]}]}}
+  const row={...context,plan:candidate,versions:{[alias]:2},capabilities:['group']}
+  const info=await relay(row).send('workflow_context',pick)
+  assert.deepEqual(info.versions,{[alias]:2})
+  assert.deepEqual(info.capabilities,['group'])
+  assert.deepEqual(JSON.parse(info.program).instructions[1].outputs,source.ports)
+  for (const change of [{plan},{versions:{}},{versions:{[alias]:3}},{capabilities:['group','group']},
+    {capabilities:['group','type']},{capabilities:['group','press']},{capabilities:['group','save']}]) {
+    assert.equal(await relay({...row,...change}).send('workflow_context',pick),null)
+  }
+})
+
+test('signed group evidence is accepted only beside a single bounded read or receipt',async()=>{
+  const pages=Array.from({length:5},()=>({ref:randomUUID(),private:false}))
+  const group={phase:'start',alias:'g_'+randomUUID(),source_version:1,visible:true,cookies:false,pages}
+  const delivery_id=randomUUID()
+  const receipt={run_id:pick.run_id,event_id:batch.event_id,version:1,epoch:0,deliveries:[delivery_id]}
+  const {send,calls}=relay(receipt)
+  assert.deepEqual(await send('workflow_advance',{batch,group}),receipt)
+  assert.deepEqual(calls.at(-1).params.p_statement.args.group,group)
+  const returned={...batch,requests:[],receipts:[{delivery_id,result_ref:randomUUID()}]}
+  const finish={...group,phase:'finish',completed:3}
+  const confirmed={...receipt,deliveries:[]}
+  assert.deepEqual(await relay(confirmed).send('workflow_advance',{batch:returned,group:finish}),confirmed)
+  const present={...group,phase:'present'}
+  const target=relay(null)
+  assert.equal(await target.send('workflow_claim',{...grant,group:present}),null)
+  assert.deepEqual(target.calls.at(-1).params.p_statement.args.group,present)
+  const blocked=relay(null)
+  for (const change of [{phase:'present'},{visible:false},{source_version:0},{pages:[]},{pages:[...pages,pages[0]]},
+    {pages:[pages[0],pages[0]]},{pages:[{...pages[0],private:true}]},{pages:[{...pages[0],title:'omit'}]},
+    {cookies:true},{press:'submit'},{form:true},{save:true},{type:'text'},{completed:1}]) {
+    assert.equal(await blocked.send('workflow_advance',{batch,group:{...group,...change}}),null)
+  }
+  for (const operation of ['write','notify','stage','approval','transform','capture']) {
+    const requests=[{...batch.requests[0],operation}]
+    assert.equal(await blocked.send('workflow_advance',{batch:{...batch,requests},group}),null)
+  }
+  for (const completed of [-1,6,'1',null]) {
+    assert.equal(await blocked.send('workflow_advance',{batch:returned,group:{...finish,completed}}),null)
+  }
+  assert.equal(await blocked.send('workflow_claim',{...grant,group}),null)
+  assert.equal(await blocked.send('workflow_context',{...pick,group:present}),null)
+  assert.deepEqual(blocked.calls,[])
+})
