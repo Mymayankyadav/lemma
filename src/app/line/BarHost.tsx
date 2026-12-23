@@ -1,3 +1,9 @@
+import {useState, useSyncExternalStore} from 'react';
+import {authGeneration, authOwner, onAccountChange} from '../../data/authBoundary';
+import {getMode} from '../../data/mode';
+import {useLineFrameRequest} from './frameState';
+import {useDoneCard} from './doneCard';
+import {type BarAssistant} from '../../ui/line/Bar';
 import {useEffect,useRef} from 'react';
 import {useLocation} from 'react-router';
 import {Bar,Button,type BarProps} from '../../ui/line';
@@ -6,6 +12,58 @@ import {linePlaceFor} from './places';
 import {useCall,useConnection} from './useCall';
 import {Who,appName} from './Who';
 import './call.css';
+
+// Ask the phone for the active session first. A synced row may belong to a different device.
+async function currentAssistant(generation: number) {
+  const {platformPort} = await import('../../platform/port');
+  if (!platformPort.life.supports('browserSessions')) return;
+  const local = await platformPort.life.browserSessions();
+  if (!local.ok || authGeneration() !== generation) return;
+  const sessions = local.sessions.filter(session => session.state === 'active' && Date.parse(session.endsAt) > Date.now());
+  if (sessions.length !== 1) return;
+  const [{id, endsAt}] = sessions;
+  const {liveClient} = await import('../../data/live/client');
+  if (authGeneration() !== generation) return;
+  const client = liveClient();
+  const {data: session, error} = await client.from('life_browser_sessions').select('device_id')
+    .eq('id', id).eq('state', 'active').maybeSingle();
+  if (error || !session?.device_id || authGeneration() !== generation) return;
+  const answer = await client.rpc('life_browser_assistant', {p_session: id, p_device: session.device_id});
+  const name = answer.data;
+  if (!answer.error && (name === 'claude' || name === 'chatgpt' || name === 'other')) {
+    return {name: name as BarAssistant, expires: Date.parse(endsAt), generation};
+  }
+}
+
+function useAssistant(call: BarProps['call']) {
+  const generation = useSyncExternalStore(onAccountChange, authGeneration);
+  const [joined, setJoined] = useState<Awaited<ReturnType<typeof currentAssistant>>>();
+  useEffect(() => {
+    if (getMode() !== 'live' || !authOwner()) return;
+    let epoch = 0, expiry: number | undefined;
+    const refresh = () => {
+      const read = ++epoch;
+      window.clearTimeout(expiry);
+      setJoined(undefined);
+      if (document.hidden) return;
+      void currentAssistant(generation).then(answer => {
+        if (read !== epoch || !answer || answer.expires <= Date.now() || authGeneration() !== generation) return;
+        setJoined(answer);
+        expiry = window.setTimeout(() => setJoined(undefined), answer.expires - Date.now());
+      }).catch(() => { /* No verified session means no disc. */ });
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('line:assistant-change', refresh);
+    return () => {
+      ++epoch;
+      window.clearTimeout(expiry);
+      document.removeEventListener('visibilitychange', refresh);
+      document.removeEventListener('line:assistant-change', refresh);
+    };
+  }, [generation, call?.state]);
+  return joined?.generation === generation ? joined.name : undefined;
+}
 
 type Props=Pick<BarProps,'placeholder'|'end'|'assistant'|'asking'|'aside'> & {subject?:string;web?:boolean};
 export function startPrompt(words:string) {
@@ -52,10 +110,19 @@ function DraftBar({subject,web,port,...props}:Props & {port?:Calls}) {
   const status=waiting?'Waiting for '+appName(line.expected):queued?'After this step':
     call.status==='nobody'?'Not here yet':line.notice;
   const assistant=port?joined:props.assistant;
+  const frame = useLineFrameRequest();
+  const card = useDoneCard();
+  const connected = useAssistant(call.status === 'waiting' || call.status === 'joined' || call.status === 'nobody'
+    ? {state: call.status, name: appName(joined ?? line.expected), onCancel: line.cancel} : undefined);
+  const presence: BarProps['call'] = waiting || call.status === 'nobody' || joined
+    ? {state: waiting ? 'waiting' : joined ? 'joined' : 'nobody', name: appName(joined ?? line.expected), onCancel: () => void line.cancel()}
+    : frame.call;
   const attention=waiting||queued;
   const submit=()=>{if (joined) void send(prompt);else hold();};
   return <>
     <Bar {...props} assistant={assistant} asking={port?!!joined:props.asking} waiting={waiting} queued={!!queued}
+      ownPage connected={connected} call={presence} live={frame.live} stop={frame.stop || attention}
+      card={card} onUndo={card?.undo} onChange={card?.change} fault={card?.fault} undoLabel={card?.undoLabel}
       onHold={port?hold:undefined} onOpen={event=>searchFor(event.currentTarget)}
       onMark={event=>editing?hold():searchFor(event.currentTarget)}
       markLabel={editing?'Who should answer?':'Search'} text={editing?text:undefined} inputRef={field}
