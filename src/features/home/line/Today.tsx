@@ -1,5 +1,9 @@
 import {useEffect, useRef, useState} from 'react';
-import {useLocation, useSearchParams} from 'react-router';
+import {useLocation, useNavigate, useSearchParams} from 'react-router';
+import {isFlagOn} from '../../../flags';
+import {lastMorning,morningDue,morningPref} from './morningLines';
+import {shouldAsk} from './aims';
+import {FirstDay} from './FirstDay';
 import {openBar} from '../../../app/line/barText';
 import {LinePage} from '../../../app/line/Page';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
@@ -131,7 +135,9 @@ export function TodayView({facts, actions}: TodayProps) {
 }
 
 export default function Today() {
-  const {facts,actions,blank,quick} = useDayFacts();
+  const {facts,actions,blank,quick,firstDay,starting,ready,morning,entry} = useDayFacts();
+  const go=useNavigate();
+  const considered=useRef(false);
   const [params, setParams] = useSearchParams();
   const [open,setOpen] = useState(false);
   const used = useRef('');
@@ -158,7 +164,18 @@ export default function Today() {
       else actions.retry();
     } else if (focus) actions.go('/focus');
   },[params,setParams,blank,facts,actions,state]);
-  if (blank) return null;
+  useEffect(()=>{
+    if(considered.current||blank||starting||!ready||facts.loading||facts.waiting)return;
+    considered.current=true;
+    if(firstDay||entry||params.toString()||state?.lineQuickFocus||state?.lineBack||open||facts.offline||
+      facts.unavailable||facts.failed||facts.closed||facts.rest||facts.timer||facts.reading||
+      document.hidden||document.querySelector('.ln-bar[data-open],dialog[open]'))return;
+    const pref=morningPref();
+    if(morningDue(facts,pref,lastMorning()))void go('/?view=morning',{replace:true});
+    else if(!pref.on&&shouldAsk(facts))void go('/?view=aim',{replace:true});
+  },[go,blank,ready,firstDay,starting,entry,params,state,open,facts]);
+  if (blank||starting) return null;
+  if(firstDay)return <FirstDay facts={facts} actions={actions} money={morning.moneyOn}/>;
   return <>
     <TodayView facts={facts} actions={actions}/>
     {open && <Sheet title="Quick focus" open onClose={() => setOpen(false)}>

@@ -77,6 +77,7 @@ export type DayFacts = {
   behind?: number;
   rest?: boolean;
   firstStep?: string;
+  intention?: string;
   held?: {item:Thing;index:number};
   yesterdayOpen?: boolean;
   openThoughts?: readonly DayItem[];

@@ -4,5 +4,7 @@ import type {LinePages} from '../../../app/line/registry';
 export const pages: LinePages = {
   '/': () => import('./Today'),
   '/?view=thing': () => import('./Thing'),
+  '/?view=aim': () => import('./Aim'),
+  '/?view=morning': () => import('./Morning'),
   '/?view=list': () => import('./DayList'),
 };
