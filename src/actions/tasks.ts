@@ -36,7 +36,7 @@ const read = async (known: KnownTask) => {
 
 export const taskAdd = defineAction<TaskValues>({
   name: 'Add a task', area: 'tasks', says: ['buy graph paper friday', 'remind me to call the library before six', 'task finish problem 4 30 min high'],
-  class: 'one-yes', undo: 'none', leaves: 'account', knows: ['paths'],
+  class: 'one-yes', undo: 'tested', offline: 'waits', leaves: 'account', knows: ['paths'],
   reads: {
     cues: [
       ...['^remind me to', '^remind me', '^remind me about', '^task', '^todo', '^to do', '^add task', '^add a task', '^add a task to', '^new task', '^i need to', '^i have to',
@@ -72,17 +72,17 @@ export const taskAdd = defineAction<TaskValues>({
     const {getTaskApi} = await import('../data/tasks');
     const when = await due(values.date, values.time, context.zone);
     context.assertCurrent();
-    const input: NewTask = {title: values.title, estimateMinutes: values.minutes, priority: values.priority, due: when!,
+    const input: NewTask = {operationId:context.operationId, title: values.title, estimateMinutes: values.minutes, priority: values.priority, due: when!,
       ...(values.path && {projectId: values.path.id, subjectId: values.path.subjectId})};
-    const api = getTaskApi(), {record} = await api.createTask(input);
+    const api = getTaskApi(), {record,actionNo} = await api.createTask(input);
     context.invalidate?.(KEYS);
-    return {message: 'Task added', undo: async () => {await api.deleteTask(record.id, record.version); context.invalidate?.(KEYS);}};
+    return {actionNo, message: 'Task added', undo: async () => {await api.deleteTask(record.id, record.version); context.invalidate?.(KEYS);}};
   },
 });
 
 export const taskDone = defineAction<TaskPick>({
   name: 'Mark a task done', area: 'tasks', says: ['problem set 6 done', 'finished the reading notes', 'graph paper ho gaya'],
-  class: 'one-yes', undo: 'none', leaves: 'account', knows: ['tasks'],
+  class: 'one-yes', undo: 'tested', offline: 'waits', leaves: 'account', knows: ['tasks'],
   reads: {
     cues: ['done$', '^done', '^done with', 'is done$', '^finished', '^completed', 'finished$', 'completed$', '^tick', '^tick off', '^mark', 'as done$', 'ho gaya$', 'ho gayi$', 'kar liya$', 'kar li$', 'khatam$',
       '^i finished', '^i did', 'complete$'].map(words => ({words, weight: .62})),
@@ -96,9 +96,9 @@ export const taskDone = defineAction<TaskPick>({
     const {getTaskApi} = await import('../data/tasks');
     const before = await read(values.task);
     context.assertCurrent();
-    const api = getTaskApi(), {record} = await api.updateTask(before.id, before.version, {status: 'completed'});
+    const api = getTaskApi(), {record,actionNo} = await api.updateTask(before.id, before.version, {status: 'completed'});
     context.invalidate?.(KEYS);
-    return {message: '“' + before.title + '” is done', undo: async () => {
+    return {actionNo, message: '“' + before.title + '” is done', undo: async () => {
       await api.updateTask(record.id, record.version, {status: before.status}); context.invalidate?.(KEYS);
     }};
   },
@@ -106,7 +106,7 @@ export const taskDone = defineAction<TaskPick>({
 
 export const taskMove = defineAction<TaskMoveValues>({
   name: 'Move a task to another day', area: 'tasks', says: ['problem set 6 to thursday', 'move the reading notes to tomorrow'],
-  class: 'one-yes', undo: 'none', leaves: 'account', knows: ['tasks'],
+  class: 'one-yes', undo: 'tested', offline: 'waits', leaves: 'account', knows: ['tasks'],
   reads: {
     cues: [...['^move', '^shift', '^push', '^postpone', '^reschedule', '^delay', 'moved to', '^put', '^make', 'shift karo$', 'kar do$'].map(words => ({words, weight: .5})),
       {words: 'to', weight: .3}, {words: 'due', weight: .4}],
@@ -126,9 +126,9 @@ export const taskMove = defineAction<TaskMoveValues>({
     const {getTaskApi} = await import('../data/tasks');
     const before = await read(values.task), when = await due(values.date, values.time, context.zone);
     context.assertCurrent();
-    const api = getTaskApi(), {record} = await api.updateTask(before.id, before.version, {due: when!});
+    const api = getTaskApi(), {record,actionNo} = await api.updateTask(before.id, before.version, {due: when!});
     context.invalidate?.(KEYS);
-    return {message: '“' + before.title + '” moved', undo: async () => {
+    return {actionNo, message: '“' + before.title + '” moved', undo: async () => {
       await api.updateTask(record.id, record.version, {due: before.due}); context.invalidate?.(KEYS);
     }};
   },
@@ -136,7 +136,7 @@ export const taskMove = defineAction<TaskMoveValues>({
 
 export const taskRemove = defineAction<TaskPick>({
   name: 'Delete a task', area: 'tasks', says: ['delete the task graph paper'],
-  class: 'own-yes', undo: 'none', leaves: 'account', knows: ['tasks'],
+  class: 'own-yes', undo: 'tested', offline: 'needs', leaves: 'account', knows: ['tasks'],
   reads: {
     cues: ['^delete', '^delete the task', '^delete task', '^remove', '^remove the task', '^remove task', '^trash', 'hata do$', 'delete kar do$', 'delete karo$'].map(words => ({words, weight: .6})),
     slots: {task: 'needs'}, text: 'none', make: ({values}) => values.task ? {values: {task: values.task}, surer: .24} : null,
@@ -150,7 +150,7 @@ export const taskRemove = defineAction<TaskPick>({
     context.assertCurrent();
     const api = getTaskApi(), receipt = await api.deleteTask(before.id, before.version);
     context.invalidate?.(KEYS);
-    return {message: '“' + before.title + '” deleted', undo: !api.restoreDeletedTask ? null : async () => {
+    return {actionNo:receipt.actionNo, message: '“' + before.title + '” deleted', undo: !api.restoreDeletedTask ? null : async () => {
       await api.restoreDeletedTask!(before, receipt.actionNo); context.invalidate?.(KEYS);
     }};
   },

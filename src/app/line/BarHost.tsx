@@ -12,6 +12,9 @@ import {linePlaceFor} from './places';
 import {useCall,useConnection} from './useCall';
 import {Who,appName} from './Who';
 import './call.css';
+import {useLayoutEffect, type Dispatch, type SetStateAction} from 'react';
+import {lineOn} from '../../ui/line/flag';
+import {barModule, blank, registerBar, type BarText} from './barText';
 
 // Ask the phone for the active session first. A synced row may belong to a different device.
 async function currentAssistant(generation: number) {
@@ -119,6 +122,18 @@ function DraftBar({subject,web,port,...props}:Props & {port?:Calls}) {
     : frame.call;
   const attention=waiting||queued;
   const submit=()=>{if (joined) void send(prompt);else hold();};
+  if (lineOn() && !subject && !web && !props.asking && !editing && !attention && !reply && !status) {
+    const ask = (words:string) => {
+      if (words) setText(words);
+      hold();
+    };
+    return <>
+      <LocalBar page={pathname+search} ask={ask} frame={{...props, ownPage:true, connected, call:presence,
+        live:frame.live, stop:frame.stop, card, onUndo:card?.undo, onChange:card?.change, fault:card?.fault,
+        undoLabel:card?.undoLabel, onMark:hold, onHold:port ? hold : undefined}}/>
+      <Who line={line} prompt={prompt} enabled={!!port}/>
+    </>;
+  }
   return <>
     <Bar {...props} assistant={assistant} asking={port?!!joined:props.asking} waiting={waiting} queued={!!queued}
       ownPage connected={connected} call={presence} live={frame.live} stop={frame.stop || attention}
@@ -134,4 +149,43 @@ function DraftBar({subject,web,port,...props}:Props & {port?:Calls}) {
       result={status && !sheet && (!waiting||text)?{title:status}:undefined}/>
     <Who line={line} prompt={prompt} enabled={!!port}/>
   </>;
+}
+
+type LocalProps = {page:string; frame:BarProps; ask:(words:string) => void};
+export type LineInput = LocalProps & {value:BarText; update:Dispatch<SetStateAction<BarText>>};
+
+/** The first keystroke can arrive before the search code. The field owns it even while the chunk is in flight. */
+function LocalBar(props:LocalProps) {
+  const [value,update] = useState(blank);
+  const [module,loaded] = useState(barModule.peek);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const page = useRef(props.page);
+  useLayoutEffect(() => registerBar((query,moneyOnly) => {
+    update(draft => ({...draft,open:true,pulled:false,scope:moneyOnly ? 'money' : undefined,
+      ...(query !== undefined && {text:query,source:'shared' as const,touched:true})}));
+  }),[]);
+  useLayoutEffect(() => {
+    if (page.current === props.page) return;
+    page.current = props.page;
+    update(blank);
+  }, [props.page]);
+  useEffect(() => {
+    if (module) return;
+    let mounted = true;
+    const load = () => { void barModule.read().then(next => { if (mounted) loaded(next); }, () => {}); };
+    const delay = window.setTimeout(load,value.open ? 0 : 1800);
+    return () => { mounted = false; clearTimeout(delay); };
+  },[module,value.open]);
+  useLayoutEffect(() => {
+    if (value.open && !module) field.current?.focus();
+  },[value.open,module]);
+  if (module) return <module.LineBar {...props} value={value} update={update}/>;
+  if (!value.open) return <Bar {...props.frame} onOpen={() => update(v => ({...v,open:true}))}/>;
+  return <div onPasteCapture={() => update(v => ({...v,source:'pasted'}))}
+    onKeyDownCapture={event => {
+      if (event.key === 'Escape') update(v => ({...v,open:false}));
+    }}>
+    <Bar {...props.frame} inputRef={field} text={value.text}
+      onText={text => update(v => ({...v,text,touched:true}))} action={{label:'Search',state:'busy'}}/>
+  </div>;
 }

@@ -2,7 +2,9 @@ export {day as dayWords, length as lengthWords} from '../ui/line/words';
 import {civilTimeParts} from '../lib/calendar';
 import {civilInstant, monthPattern, readCivilDay, shiftDay} from '../features/search/dates';
 import {parseMoney} from '../data/money/value';
-import type {ReadContext, Tense} from './types';
+import {rankSearchRows} from '../features/search/ranking';
+import type {SearchRow} from '../features/search/types';
+import type {ReadContext, Tense, KnownNames, PathValue, SlotValues} from './types';
 
 export {shiftDay as addDays};
 export const joined = (...parts: (string | null | undefined | false | 0)[]) => parts.filter(Boolean).join(', ');
@@ -97,4 +99,39 @@ export function readAmount(text: string, labels: readonly string[] = []): Word<n
     const minor = parseMoney(/^\d/.test(m[1]) ? m[1] : String(quantity(m[1])));
     return minor > 0 ? word(m, minor) : null;
   } catch {return null;}
+}
+
+type NameSlot = 'path' | 'place' | 'task' | 'block';
+type Named = {field: NameSlot; label: string; value: SlotValues[NameSlot]};
+const tokens = (s: string) => s.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)
+  ?.filter(w => !['a','an','the','my','of','for','on','to','please'].includes(w)) ?? [];
+
+function names(known: KnownNames, field: NameSlot): Named[] {
+  if (field === 'task') return (known.tasks ?? []).map(value => ({field, label: value.title, value}));
+  if (field === 'block') return (known.blocks ?? []).map(value => ({field, label: value.title, value}));
+  if (field === 'place') return (known.places ?? []).map(value => ({field, label: value.title, value}));
+  const paths: Named[] = [];
+  for (const p of known.paths ?? []) {
+    if (!p.slug || /[/\\]|^\.\.?$/.test(p.slug)) continue;
+    const value: PathValue = {title: p.title, slug: p.slug, id: p.id, subjectId: p.subjectId ?? null, step: null};
+    paths.push({field, label:p.title, value});
+    for (const s of p.steps ?? []) paths.push({field, label:s.title, value: {...value, step:{title:s.title, code:s.code, id:s.id ?? null}}});
+  }
+  return paths;
+}
+
+/** Match beginnings of words only. Search decides order, including its exact-title bonus. */
+export function matchNames(query: string, field: NameSlot, c: ReadContext): Named[] {
+  const keys = tokens(query);
+  if (!keys.length) return [];
+  const pronoun = /^it$/i.test(query) && (field === 'block' || field === 'task');
+  const found = names(c.known, field), rows: SearchRow[] = [];
+  found.forEach(({label}, i) => {
+    const words = tokens(label);
+    if (!pronoun && !keys.every(key => words.some(w => w.startsWith(key)))) return;
+    const score = keys.join(' ') === words.join(' ') ? 1 : words[0]?.startsWith(keys[0]) ? .83 : .78;
+    rows.push({id: String(i), title: label, score, group:'Lemma', action:{type:'copy', text:label}});
+  });
+  const ranked = rankSearchRows(rows, query, {now:c.now});
+  return ranked.filter(r => ranked[0].score-r.score < .1).map(row => found[Number(row.id)]);
 }

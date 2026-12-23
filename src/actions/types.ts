@@ -19,6 +19,8 @@ export interface KnownBill {id: string; label: string; dueOn: string; amountMino
 export interface KnownSupply {id: string; label: string}
 export interface KnownPerson {id: string; name: string}
 export interface KnownNames {
+  money?: {enabled:boolean; locked:boolean; supplies?:boolean; usualAccount?:string; hidden?:boolean};
+  timer?: {id:string; version:number; status:'running'|'paused'; title:string} | null;
   paths?: readonly KnownPath[]; tasks?: readonly KnownTask[]; blocks?: readonly KnownBlock[]; goals?: readonly KnownGoal[];
   places?: readonly PlaceValue[]; shops?: readonly string[];
   accounts?: readonly KnownAccount[]; categories?: readonly KnownCategory[]; bills?: readonly KnownBill[];
@@ -113,13 +115,42 @@ export interface ActionContext {
   openAddress?: (url: string) => Promise<void> | void;
   /** Money is locked or switched off: no Money action may read or write. */
   moneyLocked?: boolean;
+  moneyHidden?: boolean;
+  online?: boolean;
+  /** A destructive request needs its own explicit button, and deletion also needs the named confirmation. */
+  confirmed?: boolean;
+  deleteConfirmed?: boolean;
+  current?: () => boolean;
+  operationId?: string;
+  queue?: (part: import('./index').Part, id:string) => Promise<Done>;
+  private?: boolean;
+  text?: string;
 }
-export type RunContext = ActionContext & {assertCurrent: () => void};
+export type RunContext = ActionContext & {operationId: string; assertCurrent: () => void};
 export type Check = {ok: true; /** Something to know first, for example a clash. */ note?: string} | {ok: false; why: Stop; says: string};
 export type Stop = 'missing' | 'changed' | 'gone' | 'busy' | 'locked' | 'offline' | 'private' | 'not-allowed';
-export interface Done {message: string; undo: (() => Promise<void>) | null; /** Rows for a search. */ found?: readonly unknown[]}
+export interface Done {
+  message: string;
+  detail?: string;
+  actionNo?: number | null;
+  undo: (() => Promise<void>) | null;
+  /** A timed Money receipt becomes an Open link at this absolute deadline. */
+  undoUntil?: number;
+  open?: () => void;
+  /** Rows for a search. */
+  found?: readonly unknown[];
+}
 
+export interface Parsed<V extends object> {
+  values: Partial<V>;
+  sure?: number;
+  marks?: Mark[];
+  choices?: Choice[];
+  assumed?: string[];
+  asks?: string[];
+}
 export interface ActionSpec<V extends object> {
+  parse?: (line:string, c:ReadContext) => Parsed<V> | null;
   /** Plain name for a list of what the bar understands. */
   name: string;
   area: Area;
@@ -128,6 +159,7 @@ export interface ActionSpec<V extends object> {
   class: Exclude<ActionClass, 'never'>;
   undo: UndoState;
   leaves: Leaves;
+  offline: 'works' | 'waits' | 'needs';
   /** Which names it must know before it can read a line in full. */
   knows: readonly KnownKind[];
   reads: Reads<V>;
@@ -143,3 +175,9 @@ export interface ActionSpec<V extends object> {
   run: (values: V, context: RunContext) => Promise<Done>;
 }
 export function defineAction<V extends object>(spec: ActionSpec<V>): ActionSpec<V> {return spec;}
+
+type ParsedSpec<V extends object> = Omit<ActionSpec<V>, 'reads'|'needs'|'knows'> &
+  Pick<Partial<ActionSpec<V>>, 'needs'|'knows'> & Required<Pick<ActionSpec<V>, 'parse'>>;
+export function parsedAction<V extends object>(spec: ParsedSpec<V>): ActionSpec<V> {
+  return {knows:[],needs:[],reads:{cues:[],slots:{},make:() => null}, ...spec};
+}

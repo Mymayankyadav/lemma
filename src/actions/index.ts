@@ -1,3 +1,7 @@
+import {spend, income, billPaid, buy} from './money';
+import {quietUntil} from './app';
+import {quietMinute, quiz, teach, review} from './learn';
+import {timerStart, timerPause, timerResume, timerStop, timeStudied} from './focus';
 import {open, openAddress} from './open';
 import {searchLemma, searchWeb} from './search';
 import {note, thought} from './notes';
@@ -9,6 +13,8 @@ import type {ActionSpec, Choice, Mark, LineSource} from './types';
 export const actions = Object.freeze({
   open, openAddress, searchLemma, searchWeb, note, thought,
   taskAdd, taskDone, taskMove, taskRemove, blockAdd, blockMove, blockRemove, deadlineAdd,
+  spend, income, billPaid, buy, timerStart, timerPause, timerResume, timerStop, timeStudied,
+  quietUntil, quietMinute, quiz, teach, review,
 });
 export type Action = keyof typeof actions;
 export type Values<K extends Action> = (typeof actions)[K] extends ActionSpec<infer V> ? V : never;
