@@ -46,7 +46,7 @@ export const aimLines = [
   'Aaj ek proof','Dheere se padhna','Aaj revision karna hai','Bas do sawaal',
 ];
 
-/** Each group has 16 English examples followed by four with Hindi words. */
+/** Each natural-language group has 16 English examples followed by four with Hindi words. */
 export const lines = {
   open: phrases(['_','open _','show my _','take me to _','_ kholo'],paths),
   openAddress: phrases(['_.example','https://_.example','http://_.example/a','https://_.example/p?q=x','https://_.example/kholo'],places),
@@ -82,6 +82,11 @@ export const lines = {
   review: phrases(['review _','/review _','review my _','review the _','review _ karo'],paths),
   quietMinute: [...phrases(['_quiet minute','_a quiet minute','_one quiet minute'],['','start ','take ','open ','show me ','please ']).slice(0,16),
     'ek quiet minute','start ek quiet minute','take ek quiet minute','please ek quiet minute'],
+  morningLength: briefLengthLines,
+  // The two explicit task and calendar commands from aimLines are checked
+  // separately as alternative aims. Keep twenty primary readings here too.
+  todayAim: [...aimLines.slice(0,14),'An uninterrupted study session','Take a walk and read outside',
+    'Aaj ek proof','Dheere se padhna','Padhai pe dhyan','Bas do sawaal'],
   todayLimit: phrases(['I only have _ hours','I have _ minutes today','_ hours is all','I have _ hours today','I only have _ ghante'],['one','two','three','four']),
   takeTodayOff: [...phrases(['_','please _','_ please'],['take today off','take the day off today','make today a rest day','mark today as a rest day','set today as a rest day']),
     'please, take today off','aaj rest day rakho','aaj rest day karo','aaj chhutti lo','aaj chhutti rakho'],

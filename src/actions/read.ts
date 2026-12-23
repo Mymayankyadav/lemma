@@ -1,3 +1,4 @@
+import {morningView} from './morning';
 import {searchAddress} from '../features/search/intent';
 import {actions, type Action, type Part, type Reading} from './index';
 import type {Choice, Cue, Found, Mark, PathValue, ReadContext, ReadInput, SlotName, SlotValues} from './types';
@@ -188,6 +189,10 @@ function one(raw: string, c: ReadContext, from: number): Part | null {
   const text = raw.trim();
   if (!text) return null;
   const start = from+raw.indexOf(text);
+  if (/^good morning[.!]?$/i.test(text)) return {
+    action:'open',values:{title:'Good morning',to:'/?view=morning',path:null},start,end:start+text.length,
+    marks:[{field:'place',start,end:start+text.length}],asks:[],choices:[],assumed:[],sure:1,
+  };
   const url = !/\s/.test(text) && searchAddress(text);
   if (url) {
     const parsed = new URL(url);
@@ -243,7 +248,18 @@ export function read(line: string, input: ReadInput): Reading {
   const now = new Date(input.clock);
   const {date:today,time:clock} = wall(now,input.zone);
   const context: ReadContext = {now,today,clock,zone:input.zone,known:input.known,page:input.page};
-  const result: Reading = {kind:'find',line,rest:line,source:input.source,parts:[],offers:[]};
+  const view = morningView(input.page);
+  const pagePart = view && candidate(view === 'aim' ? 'todayAim' : 'morningLength',line,context);
+  const normal = readLine(line,context,input.source);
+  if (!pagePart || normal.kind === 'unread') return normal;
+  // A clear command keeps its own reading. The alternative always contains the
+  // complete original line and selecting it still leaves a yes to give.
+  if (view === 'aim' && normal.parts.length) return {...normal,offers:[pagePart,...normal.offers]};
+  return {line,source:input.source,kind:'steps',parts:[pagePart],offers:[],rest:''};
+}
+
+function readLine(line:string,context:ReadContext,source:ReadInput['source']):Reading {
+  const result: Reading = {kind:'find',line,rest:line,source,parts:[],offers:[]};
   const text = line.trim();
   if (!text) return {...result,kind:'unread'};
   if (!text.startsWith('/')) {

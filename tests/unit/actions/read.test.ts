@@ -17,7 +17,8 @@ describe('on-device line reader', () => {
       const errors: string[] = [];
       for (const [action,rows] of Object.entries(lines)) {
         rows.forEach((line,i) => {
-          const {parts} = read(line,input);
+          const page=action==='todayAim'?'/?view=aim':action==='morningLength'?'/?view=morning':input.page;
+          const {parts} = read(line,{...input,page});
           if (parts.length !== 1 || parts[0].action !== action) errors.push(action+' '+i+' -> '+parts[0]?.action);
         });
       }
