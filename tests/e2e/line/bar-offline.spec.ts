@@ -7,6 +7,8 @@ test('offline notes can be taken back and the remaining note is written once on 
   const card=page.locator('.ln-bar-result');
   await open();
   await expect(field).toBeVisible();
+  // The first-keystroke field is usable while the local bar module is still loading.
+  await expect(page.locator('.ln-write-idle')).toBeVisible();
   await context.setOffline(true);
   await expect(page.getByText('You’re offline. It still works.',{exact:true})).toBeVisible();
   const write=async (body:string)=>{
