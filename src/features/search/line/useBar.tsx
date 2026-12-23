@@ -200,7 +200,7 @@ function PageBar(input:LineInput) {
     document.addEventListener('paste',paste);
     return ()=>document.removeEventListener('paste',paste);
   },[draft,withFiles,value.open]);
-  const money = value.scope==='money' || !!readAmount(value.text) || moneyQuestion(value.text) || looksLikeMoneyQuery(value.text) || /\b(?:cash|upi|paid|got)\b/i.test(value.text);
+  const money = value.scope==='money' || !!readAmount(value.text) || moneyQuestion(value.text) || looksLikeMoneyQuery(value.text) || /\b(?:cash|upi|paid|got|owes?)\b|\b(?:has|mein|ko|se)\s+(?:₹\s*|rs\.?\s*|inr\s*)?\d/i.test(value.text);
   const left=useLeft(input,intake,withFiles,locked,money);
   const {clear}=left;
   if (withFiles && draft.current()&&state.items.length>0 && value.open)

@@ -206,3 +206,20 @@ it('only offers local note search for the explicit notes prefix',async()=>{
     expect(bar.ask).not.toHaveBeenCalled();
   }finally{bar.close();}
 });
+
+it('reads a debt for a new person and shows the old and reported amount before a balance change',async()=>{
+  const {preview}=await import('../../../src/features/search/line/readingWords');
+  const accounts=[{id:'bank1',version:3,kind:'bank',label:'Bank',balanceMinor:115000}];
+  const input={clock:at,page:'/',source:'typed' as const,zone:'UTC',known:{...known,accounts}};
+  const debt=preview(read('arjun owes 400',input),input);
+  expect(debt.rows[0]).toMatchObject({title:'Arjun owes you ₹400',detail:'Owed to me'});
+  const text='bank has 22,720';
+  const bank=preview(read(text,input),input);
+  expect(bank.rows[0].title).toBe('Bank · ₹1,150 to ₹22,720');
+  expect(bank.rows[0].detail).toContain('This can’t be undone.');
+  expect(bank.canEnter).toBe(false);
+  const hidden={...input,known:{accounts,money:{enabled:true,locked:false,hidden:true}}};
+  const masked=preview(read(text,hidden),hidden);
+  expect(masked.rows[0].title).not.toMatch(/\d/);
+  expect(masked.disabled).toBe(true);
+});

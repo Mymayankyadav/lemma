@@ -37,7 +37,7 @@ const cases = {
   morningLength:'shorter tomorrow',todayAim:'One proof, slowly',
   note:'note a useful idea',thought:'later: look up the definition',quietUntil:'quiet for two hours',
   timerStart:'25 min',timerPause:'pause',timerResume:'go on',timeStudied:'studied 40 min yesterday',
-  spend:'chai 40 cash',income:'got 2000 from dad',billPaid:'electricity paid',buy:'buy milk',
+  owes:'arjun owes 400',spend:'chai 40 cash',income:'got 2000 from dad',billPaid:'electricity paid',buy:'buy milk',
 } satisfies Partial<Record<Action,string>>;
 const previous = location.href;
 const now = new Date('2026-12-23T11:00:00Z');
@@ -231,6 +231,8 @@ async function setup(mock:boolean,action:string) {
   }
   const account = snapshot.accounts.find(row => row.kind === 'cash')!;
   account.label = 'Cash';
+  if(action==='owes')snapshot.accounts.push({...account,id:crypto.randomUUID(),label:'Owed to me',kind:'receivable',
+    balanceMinor:0,availableMinor:0,includeInAvailable:false,archived:false,version:1});
   const bill = snapshot.obligations.find(row => row.status === 'scheduled')!;
   bill.label = 'Electricity';
   const supply = snapshot.supplies.find(row => !row.archived)!;
@@ -263,7 +265,7 @@ async function setup(mock:boolean,action:string) {
   const active = await studyApi.activeStudyEntry();
   const known:KnownNames = {
     tasks:[{id:task.id,title:task.title,version:task.version,due}],blocks:[block],
-    money:{enabled:true,locked:false,supplies:true},accounts:[account],bills:[bill],supplies:[supply],
+    money:{enabled:true,locked:false,supplies:true},accounts:action==='owes'?[snapshot.accounts.at(-1)!]:[account],bills:[bill],supplies:[supply],
     timer:active ? {id:active.id,version:active.version,status:active.status==='running'?'running':'paused',title:active.intent} : null,
   };
   if(action==='undoLast'){
@@ -314,7 +316,7 @@ for (const mock of [false,true]) describe(mock ? 'live contract mock' : 'demo re
     const result = await run(part,{getLocation:() => page,navigate:vi.fn(),zone,now:() => now,moneyLocked:false,confirmed:true,deleteConfirmed:true});
     expect(result.undo).toBeTypeOf('function');
     expect(JSON.stringify(await state()) !== JSON.stringify(before)).toBe(true);
-    const ledgerEntry = !mock && (action === 'spend' || action === 'income');
+    const ledgerEntry = !mock && (action === 'spend' || action === 'income' || action === 'owes');
     const original = ledgerEntry ? (await money.getMoneyApi().snapshot()).entries.find(e => e.id === result.id) : null;
     if (ledgerEntry) expect(original?.status).toBe('posted');
     vi.setSystemTime(now.getTime()+4999);
@@ -334,7 +336,7 @@ for (const mock of [false,true]) describe(mock ? 'live contract mock' : 'demo re
   });
 });
 
-for (const action of ['spend','income','buy','billPaid'] as const) it('opens '+action+' at receipt expiry and disallows stale Undo', async () => {
+for (const action of ['spend','income','buy','billPaid','owes'] as const) it('opens '+action+' at receipt expiry and disallows stale Undo', async () => {
   const {known,state} = await setup(true,action);
   const navigate = vi.fn();
   const part = read(cases[action],{page:'/',clock:now,zone,source:'typed',known}).parts[0];
@@ -348,4 +350,45 @@ for (const action of ['spend','income','buy','billPaid'] as const) it('opens '+a
   if (action === 'billPaid') expect(navigate).toHaveBeenCalledWith('/money/bills',{state:{lineBillId:known.bills![0].id}});
   else if (action === 'buy') expect(navigate).toHaveBeenCalledWith('/money/supplies/list');
   else expect(navigate).toHaveBeenCalledWith('/money/spend/e/'+result.id);
+});
+
+for(const [line,kind,amount] of [['arjun owes 400','receivable',40000],['i owe meera 150','payable',-15000]] as const)
+  it('creates a new '+kind+' once, posts the signed amount, then reverses and archives it',async()=>{
+    const {known}=await setup(false,'spend');
+    const api=money.getMoneyApi();
+    const previous=(await api.snapshot()).accounts.filter(row=>!row.archived).map(row=>row.id);
+    const part=read(line,{page:'/',clock:now,zone,source:'typed',known}).parts[0];
+    expect(part.action).toBe('owes');
+    const result=await run(part,{getLocation:()=>'/',navigate:vi.fn(),moneyLocked:false,zone});
+    const ledger=await api.snapshot();
+    const fresh=ledger.accounts.filter(row=>!previous.includes(row.id)&&!row.archived);
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0]).toMatchObject({kind,balanceMinor:amount,includeInAvailable:false});
+    expect(ledger.entries.find(row=>row.id===result.id)).toMatchObject({accountId:fresh[0].id,amountMinor:amount});
+    await result.undo!();
+    const after=await api.snapshot();
+    expect(after.entries.find(row=>row.id===result.id)?.status).toBe('reversed');
+    expect(after.accounts.filter(row=>!row.archived).map(row=>row.id)).toEqual(previous);
+    expect(after.accounts.find(row=>row.id===fresh[0].id)).toMatchObject({archived:true,balanceMinor:0});
+  });
+
+it('records a manual balance as evidence alone, after explicit confirmation, with no Undo',async()=>{
+  const {known}=await setup(false,'spend');
+  const api=money.getMoneyApi();
+  const command=vi.spyOn(api,'command');
+  const part=read('cash has 22,720',{page:'/',clock:now,zone,source:'typed',known}).parts[0];
+  expect(part.action).toBe('balance');
+  const context={getLocation:()=>'/',navigate:vi.fn(),moneyLocked:false,zone,now:()=>now};
+  await expect(run(part,context)).rejects.toMatchObject({why:'not-allowed'});
+  expect(command).not.toHaveBeenCalled();
+  const before=await api.snapshot();
+  const result=await run(part,{...context,confirmed:true});
+  expect(result.undo).toBeNull();
+  expect(command).toHaveBeenCalledWith(expect.objectContaining({
+    resource:'money_accounts',operation:'observe_balance',
+    patch:{ledgerMinor:2272000,source:'manual',asOf:now.toISOString()},
+  }));
+  const after=await api.snapshot();
+  expect(after.entries).toEqual(before.entries);
+  expect(after.evidence.length).toBe(before.evidence.length+1);
 });

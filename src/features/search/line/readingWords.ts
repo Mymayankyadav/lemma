@@ -1,3 +1,4 @@
+import {debtWords,balanceWords} from '../../../actions/accounts';
 import {undoLastWords} from '../../../actions/undoLast';
 import {textSizeWords,dayNightWords} from '../../../actions/deviceLook';
 import {taskEveryWords} from '../../../actions/taskEvery';
@@ -124,6 +125,11 @@ export function describePart(part:Part,input:PreviewInput,compact=false):PartWor
     return {tone:'tint',title:'Money is locked',button:'Unlock'};
   }
   switch (part.action) {
+    case 'balance':
+      return {tone:'lotus',...balanceWords(part.values,money?.hidden)};
+    case 'owes':
+      return {tone:'lotus',title:debtWords(part.values,money?.hidden),button:'Log it',
+        detail:part.values.account?.label??(part.values.kind==='receivable'?'Owed to me':'I owe')};
     case 'spend':
     case 'income': {
       const {what,amount,account,date}=part.values;

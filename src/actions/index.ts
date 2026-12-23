@@ -1,3 +1,4 @@
+import {owes,balance} from './accounts';
 import {undoLast} from './undoLast';
 import {textSize,dayNight} from './deviceLook';
 import {taskEvery} from './taskEvery';
@@ -20,7 +21,7 @@ import type {ActionSpec, Choice, Mark, LineSource} from './types';
 export const actions = Object.freeze({
   open, openAddress, searchLemma, searchWeb, sum, studyTime, freeTime, spent, note, thought,
   taskEvery, tasksLate, taskAdd, taskDone, taskMove, taskRemove, blockAdd, blockMove, blockRemove, deadlineAdd,
-  spend, income, billPaid, buy, timerStart, timerPause, timerResume, timerStop, timeStudied,
+  owes, balance, spend, income, billPaid, buy, timerStart, timerPause, timerResume, timerStop, timeStudied,
   textSize, dayNight, undoLast, quietUntil, quietMinute, quiz, teach, review, todayLimit, takeTodayOff, morningLength, todayAim,
 });
 export type Action = keyof typeof actions;
