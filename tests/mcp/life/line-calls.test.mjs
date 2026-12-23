@@ -207,3 +207,12 @@ test('research continuation checks its exact run without taking any turn lease',
   assert.deepEqual(await request(ordinary,'status'),ok);
   assert.deepEqual(await withLineTurn(ordinary,caller,randomUUID(),'research',{op:'start'},signal,async()=>ok),ok);
 });
+
+test('a joined call cannot submit Private answers for any of its places',async()=>{
+  for(const place of ['today','life','web','task','tutor','research','widget']){
+    const {turn,calls}=standIn(place,{session});
+    assert.deepEqual(await turn('private_answer',{code:'IAB-ABC',since:'9026-01-01T00:00:00.000000Z',
+      text:'No cross-over.'}),refused);
+    assert.equal(calls.length,0);
+  }
+});
