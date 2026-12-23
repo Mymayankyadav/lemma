@@ -9,6 +9,8 @@ export function Sheet({title, sub, className, children, ...rest}: Omit<SheetProp
   useLayoutEffect(() => {
     if (!rest.open) return;
     const frame = document.querySelector<HTMLElement>('[data-part="frame"]');
+    // The bar can host its own modal. Never hide an ancestor of the dialog from assistive technology.
+    if (frame?.querySelector('dialog[open]')) return;
     if (!frame || frame.hasAttribute('inert')) return;
     const previous = frame.getAttribute('aria-hidden');
     frame.setAttribute('inert', '');
