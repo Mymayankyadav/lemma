@@ -91,3 +91,24 @@ test('opening one task keeps the exact whole-day list position on Back',async({p
   await expect(page.getByRole('heading',{name:'All of today'})).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(y);
 });
+
+test('first use opens a draft, then a saved task gives Today its first dot',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-12-23T14:00:00Z'));
+  await page.setViewportSize({width:390,height:844});
+  const fresh=root.replace('demo=1','demo=first-use');
+  await page.goto(fresh);
+  await expect(page.getByRole('heading',{name:'One line gives the day its first dot.'})).toBeVisible();
+  await page.getByRole('button',{name:'seminar at 8 tonight'}).click();
+  await expect(page.locator('.ln-bar textarea')).toHaveValue('seminar at 8 tonight');
+  await page.keyboard.press('Escape');
+  await page.goto(fresh+'tasks?new=1');
+  const editor=page.getByRole('dialog',{name:'New task'});
+  await editor.getByLabel('Title',{exact:true}).fill('Read a proof');
+  await editor.getByRole('button',{name:'Due: None',exact:true}).click();
+  await page.getByRole('dialog',{name:'Due',exact:true}).getByRole('radio',{name:'Date',exact:true}).click();
+  await editor.getByRole('button',{name:'Save task'}).click();
+  await expect(editor).toHaveCount(0);
+  await page.goto(fresh);
+  await expect(page.locator('.ln-day-count')).toHaveText('1 thing today');
+  await expect(page.getByRole('heading',{name:'One line gives the day its first dot.'})).toHaveCount(0);
+});

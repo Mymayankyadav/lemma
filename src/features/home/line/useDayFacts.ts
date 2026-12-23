@@ -339,7 +339,7 @@ export function useDayFacts() {
       name:projects.find(project => project.subject.id === p.id)?.subject.name ?? 'Other'})),
     held,old:oldTasks.length,windowLeft,free:beforePhoneBusy(phoneBusy.data,now),rest:rests,examCards,examMinutes:examMinutes??undefined,
     capacity:capacity.data?.[day] ?? (currentPlan?.capacityMinutes||undefined),
-    firstStep,examStep:nextCode&&items.find(item=>item.title===firstStep)?.key,
+    firstStep,intention:currentPlan?.intention,examStep:nextCode&&items.find(item=>item.title===firstStep)?.key,
     behind:examProject?.stageProgress?.reduce((n,step)=>n+step.overdue,0)??0,
     bedtime:typeof bedtime==='string'?bedtime:undefined,
     targets:targetRows({focus:data?.logged ?? 0,focusGoal:settings.data?.planning?.daily_minimum_minutes ?? 20,
@@ -483,5 +483,21 @@ export function useDayFacts() {
     } catch { if (current()) done({title:'The timer didn’t start. Try again.',fault:true}); }
     finally { busy.current = false; }
   }
-  return {facts,actions,blank:phase === 'blank',records,plan:plan.data,entry,quick};
+  const bill=records.bills.find(row=>row.id===items.find(item=>item.kind==='bill')?.id);
+  const showAmounts=moneyEnabled&&!locked&&!facts.hidden&&!facts.blurAmounts;
+  const morning={due,moneyOn:moneyEnabled,billMinor:showAmounts?bill?.amountMinor:undefined,
+    safe:showAmounts&&money?.safeToSpend&&!['missing','stale'].includes(money.safeToSpend.grade)?
+      money.safeToSpend.value??undefined:undefined,
+    firstHref:examProject&&firstStep?'/p/'+encodeURIComponent(examProject.slug):undefined};
+  const possibleFirst=ready&&!home.data?.projects.length&&!blocks.length&&!tasks.length&&!due&&!data?.answered&&
+    !entry&&!facts.closed&&!facts.rest&&!facts.cards&&!facts.question&&!facts.reading;
+  const started=useQuery({...options,enabled:possibleFirst,queryKey:[...key,'has-work'],queryFn:async()=>{
+    const [cards,anyTask]=await Promise.all([getApi().searchCardsPage({query:''}),
+      getTaskApi().listTasks({status:['backlog','in_progress','completed','cancelled'],limit:1})]);
+    return !!cards.rows.length||anyTask.total>0;
+  }});
+  return {facts,actions,blank:phase === 'blank',records,plan:plan.data,entry,quick,morning,
+    firstDay:possibleFirst&&started.data===false,starting:possibleFirst&&started.isPending,
+    ready:ready&&plan.isSuccess&&!entry&&!home.data?.resume?.sessionNumber};
+
 }
