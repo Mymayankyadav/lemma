@@ -37,7 +37,7 @@ create table lemma_life.line_calls (
   status text not null default 'waiting' check(status in ('waiting','joined','left','nobody','cancelled','often','uncertain','unavailable')),
   assistant text,
   heartbeat timestamptz,
-  at_place text not null check(at_place in ('today','tutor','life','web','widget','routine','task')),
+  at_place text not null check(at_place in ('today','tutor','life','web','widget','routine','task','research')),
   driving uuid,
   driving_task text,
   work_paused boolean not null default false,
@@ -55,9 +55,12 @@ create table lemma_life.line_messages (
   call_id uuid not null,
   id uuid not null default gen_random_uuid(),
   sent_at timestamptz not null default clock_timestamp(),
-  place text not null check(place in ('today','tutor','life','web','widget','routine','task')),
+  place text not null check(place in ('today','tutor','life','web','widget','routine','task','research')),
   words text not null check(char_length(words) between 1 and 2000),
   browser_id uuid, event_id uuid, attachment_version bigint, task_ref text,
+  research jsonb,
+  run_id uuid unique,
+  check (place='research' or (run_id is null and research is null)),
   taken_at timestamptz,
   answered_at timestamptz,
   reply jsonb,
@@ -153,7 +156,8 @@ revoke all on function lemma_life.line_browser(uuid,uuid,uuid,uuid,uuid,boolean)
 
 
 create function public.life_line_owner(p_op text,p_call uuid default null,p_place text default null,p_words text default null,
-  p_listener uuid default null,p_browser uuid default null,p_event uuid default null,p_task text default null)
+  p_listener uuid default null,p_browser uuid default null,p_event uuid default null,p_task text default null,
+  p_research jsonb default null,p_message uuid default null)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare
   who uuid:=lemma_life.first_party_owner();
@@ -171,8 +175,26 @@ begin
   select * into call_row from lemma_life.line_calls where user_id=who and
     (id=p_call or (p_call is null and status in ('waiting','joined')));
   select * into wake from lemma_life.line_wakes where user_id=who;
-  if p_place is not null and p_place not in ('today','tutor','life','web','widget','routine','task') then return denied; end if;
+  if p_place is not null and p_place not in ('today','tutor','life','web','widget','routine','task','research') then return denied; end if;
   if p_words is not null and (char_length(p_words)>2000 or btrim(p_words)='') then return denied; end if;
+  if p_message is not null and (p_op is distinct from 'status' or p_call is null) then return denied; end if;
+  if p_research is not null and p_place is distinct from 'research' then return denied; end if;
+  if p_place='research' then
+    -- Only an explicit Start on an existing call from the choosing Owner session.
+    if p_op is distinct from 'send' or p_call is null or p_words is null or char_length(p_words)>1000
+      or p_listener is not null or p_browser is not null or p_event is not null or p_task is not null
+      or not lemma_life.research_enabled(who) then return denied; end if;
+    if p_research is not null then
+      if not public.reader_object(p_research,array['depth','prefer','avoid','visible','sub_questions'],array['depth'])
+        or lemma_life.research_budget(p_research->>'depth') is null
+        or not lemma_life.research_string_list(coalesce(p_research->'prefer','[]'),20,267)
+        or not lemma_life.research_string_list(coalesce(p_research->'avoid','[]'),20,267)
+        or not lemma_life.research_string_list(coalesce(p_research->'sub_questions','[]'),6,300)
+        or (p_research ? 'visible' and jsonb_typeof(p_research->'visible') is distinct from 'boolean') then return denied; end if;
+      if not lemma_life.research_origins(array(select jsonb_array_elements_text(p_research->'prefer')))
+        or not lemma_life.research_origins(array(select jsonb_array_elements_text(p_research->'avoid'))) then return denied; end if;
+    end if;
+  end if;
   if p_op in ('use','cloud') then
     if p_call is not null or p_place is null or p_place='task' or p_browser is not null or p_event is not null
       or p_task is not null then return denied; end if;
@@ -265,8 +287,8 @@ begin
       work_paused=case when p_place='task' then false when driving is not null then true else work_paused end
       where user_id=who and id=p_call returning * into call_row;
     if p_op<>'place' then
-      insert into lemma_life.line_messages(user_id,call_id,place,words,browser_id,event_id,attachment_version,task_ref)
-        values(who,p_call,p_place,p_words,p_browser,p_event,version_no,p_task);
+      insert into lemma_life.line_messages(user_id,call_id,place,words,browser_id,event_id,attachment_version,task_ref,research)
+        values(who,p_call,p_place,p_words,p_browser,p_event,version_no,p_task,p_research);
     end if;
   else return denied;
   end if;
@@ -279,13 +301,14 @@ begin
       from lemma_life.line_listeners l where l.user_id=who and l.until_at>clock_timestamp()),'[]'::jsonb));
   if call_row.owner_session=own_session then
     state:=state||jsonb_build_object('line',(select jsonb_build_object('id',m.id,'words',m.words,
-      'taken',m.taken_at is not null,'reply',m.reply,'place',m.place) from lemma_life.line_messages m
-      where m.user_id=who and m.call_id=call_row.id order by m.sent_at desc limit 1));
+      'taken',m.taken_at is not null,'reply',m.reply,'place',m.place,'run_id',m.run_id) from lemma_life.line_messages m
+      where m.user_id=who and m.call_id=call_row.id and (p_message is null or m.id=p_message)
+      order by m.sent_at desc,m.id desc limit 1));
   end if;
   return jsonb_strip_nulls(state);
 end $$;
-revoke all on function public.life_line_owner(text,uuid,text,text,uuid,uuid,uuid,text) from public,anon,authenticated,service_role;
-grant execute on function public.life_line_owner(text,uuid,text,text,uuid,uuid,uuid,text) to authenticated;
+revoke all on function public.life_line_owner(text,uuid,text,text,uuid,uuid,uuid,text,jsonb,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.life_line_owner(text,uuid,text,text,uuid,uuid,uuid,text,jsonb,uuid) to authenticated;
 
 -- The edge verifies the Owner JWT. Only that Owner's live first-party
 -- session can provision the ciphertext or atomically claim a selected call.
@@ -428,7 +451,7 @@ begin
     or (msg.place='task' and (chosen.work_paused or chosen.driving is distinct from msg.browser_id))) then return denied; end if;
   update lemma_life.line_messages set taken_at=coalesce(taken_at,stamp) where user_id=p_owner and call_id=p_call and id=msg.id;
   return jsonb_strip_nulls(jsonb_build_object('status','line','message_id',msg.id,'place',msg.place,
-    'text',msg.words,'session',msg.browser_id,'task_ref',msg.task_ref,'untrusted',true));
+    'text',msg.words,'research',msg.research,'run_id',msg.run_id,'session',msg.browser_id,'task_ref',msg.task_ref,'untrusted',true));
 end $$;
 revoke all on function public.life_line_exchange(uuid,uuid,uuid,bigint,uuid,text,uuid,uuid,jsonb,boolean) from public,anon,authenticated,service_role;
 grant execute on function public.life_line_exchange(uuid,uuid,uuid,bigint,uuid,text,uuid,uuid,jsonb,boolean) to service_role;
@@ -476,7 +499,8 @@ begin
   if msg.place='task' and (chosen.work_paused or chosen.driving is distinct from msg.browser_id) then return denied; end if;
   update lemma_life.line_calls set busy=p_request_key,busy_until=clock_timestamp()+interval '2 minutes',
     heartbeat=clock_timestamp()+interval '2 minutes' where user_id=p_owner and id=chosen.id;
-  return jsonb_strip_nulls(jsonb_build_object('status','taken','place',msg.place,'session',msg.browser_id,'task_ref',msg.task_ref,
+  return jsonb_strip_nulls(jsonb_build_object('status','taken','place',msg.place,
+    'research_message',case when msg.place='research' and msg.run_id is null then msg.id end,'session',msg.browser_id,'task_ref',msg.task_ref,
     'captures',(select payload->'capture_ids' from public.life_browser_events
       where user_id=p_owner and session_id=msg.browser_id and id=msg.event_id)));
 end $$;
@@ -693,3 +717,82 @@ begin
     'browser_read','next',p_session,'{}'::jsonb,p_wait_ms);
 end
 $$;
+
+-- A Start must still own the exact taken line when the run is created.
+-- The existing gateway checks grants and writes the research receipt in
+-- this same transaction. Follow-up reads never hold the turn lease.
+create function public.life_line_research(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
+  p_request_key uuid,p_operation text,p_args jsonb,p_message uuid default null)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare
+  actor public.life_clients;
+  chosen lemma_life.line_calls;
+  msg lemma_life.line_messages;
+  linked lemma_life.line_calls;
+  options jsonb;
+  result jsonb;
+  run uuid;
+  denied constant jsonb:='{"ok":false,"code":"refused"}';
+begin
+  if current_setting('role',true) is distinct from 'service_role' or p_request_key is null
+    or not lemma_life.research_external_operation(p_operation) then return denied; end if;
+  -- Even a caller without the new look cannot claim another Owner's run.
+  if p_operation<>'start' then
+    if p_message is not null or coalesce(p_args->>'run_id','') !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+      then return denied; end if;
+    run:=(p_args->>'run_id')::uuid;
+    select c.* into linked from lemma_life.line_messages m join lemma_life.line_calls c
+      on (c.user_id,c.id)=(m.user_id,m.call_id) where m.run_id=run;
+    if linked.user_id<>p_owner then return denied; end if;
+  end if;
+  if not lemma_life.line_on(p_owner) then
+    if p_operation='start' then return denied; end if;
+    return '{"status":"ordinary"}';
+  end if;
+  perform lemma_life.line_refresh(p_owner);
+  select c.* into chosen from lemma_life.line_calls c join lemma_life.line_listeners l
+    on (l.user_id,l.id)=(c.user_id,c.listener)
+    where c.user_id=p_owner and l.auth_session=p_auth_session and c.status='joined';
+  if p_operation<>'start' then
+    if linked.id is null then
+      -- An ordinary, unrelated search keeps its previous grants. The usual
+      -- turn check also handles the final heartbeat of a departed session.
+      if chosen.id is null then return '{"status":"ordinary"}'; end if;
+      return denied;
+    end if;
+    if (chosen.id is not null and chosen.id<>linked.id)
+      or not exists(select 1 from public.life_research_runs r where r.id=run and r.owner_id=p_owner)
+      or not exists(select 1 from lemma_life.line_listeners l join public.life_clients a
+        on (a.user_id,a.id)=(l.user_id,l.client_id)
+        where (l.user_id,l.id,l.auth_session,a.oauth_client_id)=(p_owner,linked.listener,p_auth_session,p_oauth_client))
+      then return denied; end if;
+    -- Departure does not stop previously started reading. The research
+    -- gateway still applies every grant, budget and Stop on every operation.
+    return jsonb_build_object('status','continue','run_id',run);
+  end if;
+
+  if chosen.id is null or chosen.busy is distinct from p_request_key or chosen.at_place<>'research'
+    or p_message is null or not lemma_life.research_enabled(p_owner) then return denied; end if;
+  actor:=lemma_life.mcp_actor(p_owner,p_oauth_client,p_auth_session,p_expires_at);
+  if actor.status is distinct from 'active'
+    or chosen.assistant is distinct from lemma_life.line_assistant(p_owner,p_oauth_client)
+    or not exists(select 1 from lemma_life.line_listeners l
+      where (l.user_id,l.id,l.client_id)=(p_owner,chosen.listener,actor.id)) then return denied; end if;
+  select * into msg from lemma_life.line_messages where user_id=p_owner and call_id=chosen.id
+    and id=p_message and place='research' and taken_at is not null and answered_at is null and run_id is null for update;
+  if not found or p_args->>'question' is distinct from msg.words then return denied; end if;
+  if msg.research is not null then
+    options:='{"prefer":[],"avoid":[],"visible":false}';
+    if (options||(msg.research-'sub_questions')) is distinct from (options||(p_args-'question')) then return denied; end if;
+  end if;
+  result:=public.life_research_mcp(p_owner,p_oauth_client,p_auth_session,p_expires_at,p_request_key,'start',p_args);
+  if result->'ok'='true'::jsonb then
+    run:=(result#>>'{run,run_id}')::uuid;
+    if not exists(select 1 from public.life_research_runs r where r.id=run and r.owner_id=p_owner)
+      then raise exception 'Missing research run'; end if;
+    update lemma_life.line_messages set run_id=run where user_id=p_owner and call_id=chosen.id and id=msg.id;
+  end if;
+  return result;
+end $$;
+revoke all on function public.life_line_research(uuid,uuid,uuid,bigint,uuid,text,jsonb,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.life_line_research(uuid,uuid,uuid,bigint,uuid,text,jsonb,uuid) to service_role;
