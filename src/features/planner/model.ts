@@ -382,3 +382,30 @@ export function planTaskPlacements(input:PlannerInput):PlannerResult{
  }
  return {placements,days:states.map(x=>x.day),unplaced,placedTaskIds};
 }
+
+/** Known planner availability, before reserving any new tasks. Missing calendars
+ * must be supplied as null by the caller, never inferred from visible gaps. */
+export type PlannerAvailability = Omit<PlannerInput,'tasks'>;
+export interface FreeWindow {start:string;end:string}
+export type FreeTime = {status:'available';placement:PlannerPlacement}|{status:'full'|'unknown'};
+
+export function freeWindows(input:PlannerAvailability|null):readonly FreeWindow[]|null{
+ if(!input)return null;
+ const state:PlannerInput={...input,tasks:[]};
+ const days=makeDays(state,formatter(input.timeZone),config(input.planning),occupancy(state));
+ if(days.some(day=>day.day.capacityMinutes===null))return null;
+ return days.flatMap(day=>day.free.map(([start,end])=>({
+  start:new Date(start).toISOString(),end:new Date(end).toISOString(),
+ })));
+}
+
+/** A single uninterrupted suggestion using exactly the planner's scheduling rules. */
+export function findFreeTime(input:PlannerAvailability|null,minutes:number):FreeTime{
+ if(!input)return {status:'unknown'};
+ const proposal=planTaskPlacements({...input,tasks:[{
+  id:'free-time',priority:'normal',due:{kind:'none'},estimateMinutes:minutes,allowSplit:false,
+ }]});
+ const placement=proposal.placements[0];
+ if(placement)return {status:'available',placement};
+ return {status:proposal.days.some(day=>day.capacityMinutes===null)?'unknown':'full'};
+}

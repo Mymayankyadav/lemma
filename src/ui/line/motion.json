@@ -13,6 +13,7 @@
     "say": {"parts":[{"part":"msg.h","start":0,"ms":200,"curve":"rise"}]},
     "unsay": {"parts":[{"part":"msg.h","start":60,"ms":180,"curve":"leave"}]},
     "bar.type": {"parts":[{"part":"ln","start":0,"ms":130,"curve":"rise"}]},
+    "word": {"parts":[{"part":"*","start":0,"ms":140,"curve":"line"}]},
     "bar.ell": {"parts":[{"part":"l.draw","start":0,"ms":320,"curve":"line"}]},
     "sign.comes": {"parts":[{"part":"l.disc","start":0,"ms":200,"curve":"rise"}]},
     "sign.switch": {"parts":[{"part":"who.*","start":0,"ms":200,"curve":"go"}]},
