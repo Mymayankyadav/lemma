@@ -45,6 +45,12 @@ export interface PartWords {
  * next morning for an elapsed time, takes precedence. Keep the typed line intact. */
 export function readForBar(line:string,input:ReadInput):Reading {
   const reading = read(line,input);
+  if(input.page.split('?')[0]==='/more/notebook'&&reading.kind==='find'&&!reading.parts.length&&!reading.offers.length&&
+    line.trim()&&!/^find in notes:/i.test(line.trimStart())) {
+    const text=line.trim(),start=line.indexOf(text);
+    return {...reading,kind:'steps',rest:'',parts:[{action:'thought',values:{text},sure:1,
+      start,end:start+text.length,marks:[],assumed:[],choices:[],asks:[]}]};
+  }
   if (input.page.split('?')[0]!=='/' || new URLSearchParams(input.page.split('?')[1]).get('view')!=='list') return reading;
   const today = dateOf(input.clock,input.zone);
   return {...reading,parts:reading.parts.map(part => {

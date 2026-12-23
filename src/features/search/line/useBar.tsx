@@ -45,7 +45,7 @@ import type {KnownNames,LineSource} from '../../../actions/types';
 import {resolveSearchIntent,startSearch,webSearchUrl} from '../engine';
 import {looksLikeMoneyQuery} from '../intent';
 import {browserSearchProviders} from '../browserProviders';
-import {rememberSearchRow,pinnedAnswers} from '../history';
+import {rememberBarLine,rememberSearchRow,pinnedAnswers} from '../history';
 import type {SearchOptions} from '../types';
 import {areaOf,carryOn,choices,mergeRows,results,type Area,type FoundModel,type IdleFacts,type Row} from './rows';
 import {Panel} from './Panel';
@@ -285,11 +285,14 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
   },[ledger,intent.privateMoney,key,query,options]);
   const searchOptions = useMemo(() => privateMoney ? {...options,privateMoneyHint:true} : options,[options,privateMoney]);
   const sensitive = looksLikeBrowserSearchSecret(query);
-  const eligible = value.open && !sensitive && !value.text.startsWith('/') && (reading.kind==='find'||!!path && !privateMoney);
+  const inNotes=/^\s*find in notes:\s*([\s\S]*)$/i.exec(value.text)?.[1].trim();
+  const eligible = inNotes===undefined && value.open && !sensitive && !value.text.startsWith('/') && (reading.kind==='find'||!!path && !privateMoney);
   const found = useFind(eligible ? query : '',searchOptions,privateMoney ? undefined : path);
   const model:FoundModel = {query,scope:request.scope,hits:found.hits,failed:found.failed,loading:found.loading,
     privateMoney:!!privateMoney || sensitive || options.deferExternal,web:!privateMoney && ['all','web'].includes(request.scope),
     assistant:frame.connected==='claude'?'Claude':frame.connected==='chatgpt'?'ChatGPT':undefined};
+  const remember=(text:string,kind:'web'|'answer')=>rememberBarLine(text,kind,
+    {session,private:frame.tone==='private',money:!!model.privateMoney});
   const answer = !privateMoney && !sensitive ? reading.answer : undefined;
   const [selected,select] = useState<string>();
   const {rows,best} = choices(model,value.pulled);
@@ -328,9 +331,12 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
     try {
       const action = row.search?.action;
       if (!waiting.online&&(row.id==='web'||action?.type==='browser')) return;
-      if (row.id==='web' && model.web && !model.privateMoney) await openPage(webSearchUrl(query));
+      if (row.id==='web' && model.web && !model.privateMoney) {
+        await openPage(webSearchUrl(query));
+        void remember(query,'web');
+      }
       else if (action?.type==='navigate') {
-        if (row.search && !model.privateMoney) rememberSearchRow(row.search,session);
+        if (row.search && !model.privateMoney && frame.tone!=='private') rememberSearchRow(row.search,session);
         void navigate(action.to,{state:action.state});
       } else if (action?.type==='browser' && !model.privateMoney) await openPage(action.url);
       else if (action?.type==='copy') await navigator.clipboard.writeText(action.text);
@@ -358,6 +364,7 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
         const result = copyNumber(answer);
         await navigator.clipboard.writeText(result);
         if (alive.current) done({title:result+' copied'});
+        void remember(value.text,'answer');
       } else if (direct && lead) {
         await run(lead,{getLocation:()=>input.page,zone:context.zone,navigate,openAddress:openPage,current:()=>recentSession()===session});
       }
@@ -368,11 +375,11 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
   };
   const pageReading = usePageReading({reading,context,session,clear,
     visible:value.open && !sensitive && !privateMoney});
-  const localAnswer=useAnswer({input,session,lead,context,clear,alternative:pageReading.alternative,
+  const localAnswer=useAnswer({input:{...input,ask},session,lead,context,clear,alternative:pageReading.alternative,
     visible:value.open && !sensitive && !pageReading.bar && reading.parts.length===1 && !reading.rest.trim()});
-  const primary = !eligible && !!lead && !answer && !sensitive && (!privateMoney || ledger)
+  const primary = inNotes===undefined && !eligible && !!lead && !answer && !sensitive && (!privateMoney || ledger)
     && (action?.class!=='runs' || action.undo==='tested' || lead.choices.length>0 || reading.parts.length>1);
-  const readingUI=useActionReading({input,session,reading,context,money:ledger,clear,openPage,
+  const readingUI=useActionReading({input:{...input,ask},session,reading,context,money:ledger,clear,openPage,
     enabled:value.open && primary && !pageReading.bar,alternative:pageReading.alternative});
   const panel = waiting.panel ?? (idle ? <Idle facts={facts} pulled={value.pulled} suggestions={examples(context)} pick={pick} write={write}
       all={() => {clear(); void navigate('/?view=understands');}}/> :
@@ -394,6 +401,17 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
       update(v => ({...v,source:'said'}));
     },() => {}).finally(()=>{speech.current=false;});
   } : undefined;
+  if(inNotes!==undefined){
+    const allowed=!!inNotes&&!sensitive&&!privateMoney&&frame.tone!=='private';
+    const searchNotes=()=>{
+      if(!allowed||session!==recentSession())return;
+      clear();
+      void navigate('/more/notebook?q='+encodeURIComponent(inNotes));
+    };
+    return <BarSurface {...input} ask={()=>{}} say={say} label="Search notes" button="Find"
+      allowEnter={value.source==='typed'} disabled={!allowed} submit={searchNotes}
+      panel={<div className="ln-write-scroll"><ReadingRow title="Search notes" sub={inNotes}/></div>}/>;
+  }
   if (pageReading.bar) return <BarSurface {...input} {...pageReading.bar} say={say}/>;
   if (localAnswer?.dialog) return localAnswer.dialog;
   if (localAnswer?.bar) return <BarSurface {...input} {...localAnswer.bar} say={say}/>;

@@ -182,3 +182,27 @@ it('disables Enter and asks about a change without a receipt on this device',asy
   const local={...input,known:{...known,lastChange:{...change,onDevice:true}}};
   expect(preview(read('undo that',local),local).canEnter).toBe(true);
 });
+
+it('keeps plain notebook prose as a thought without taking over a recognized action',async()=>{
+  const {readForBar}=await import('../../../src/features/search/line/readingWords');
+  const input={known,clock:at,zone:'Asia/Kolkata',source:'typed' as const,page:'/more/notebook?q=proof'};
+  expect(readForBar('A proof can use fewer words',input).parts[0]).toMatchObject({
+    action:'thought',values:{text:'A proof can use fewer words'},
+  });
+  expect(readForBar('25 min',input).parts[0].action).toBe('timerStart');
+  expect(readForBar('find in notes: proof',input).parts[0].action).toBe('searchLemma');
+  expect(readForBar('A proof can use fewer words',{...input,page:'/'}).parts).toEqual([]);
+});
+
+it('only offers local note search for the explicit notes prefix',async()=>{
+  const bar=ui();
+  try{
+    await bar.show('find in notes: proof & topology');
+    expect(bar.host.textContent).toContain('Search notes');
+    expect(bar.host.textContent).toContain('proof & topology');
+    expect(bar.host.textContent).not.toContain('Search the web');
+    expect(bar.host.textContent).not.toContain('Ask Claude');
+    await bar.click('Find');
+    expect(bar.ask).not.toHaveBeenCalled();
+  }finally{bar.close();}
+});
