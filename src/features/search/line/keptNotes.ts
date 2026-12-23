@@ -1,6 +1,7 @@
 import type {ParkedThought} from '../../../data/parked-thoughts/contract';
 import type {QuickCapture} from '../../../data/quick-captures/contract';
 import type {LineIconName} from '../../../ui/line/Icon';
+import {newestNoteFirst} from '../../../data/notePaging';
 
 export type KeptNote={id:string;sourceId:string;kind:'thought'|'note'|'capture';title:string;text:string;createdAt:string;
   detail:string;sign:LineIconName;version:number;thought?:ParkedThought;capture?:QuickCapture};
@@ -34,5 +35,5 @@ export function captureNote(capture:QuickCapture,now:Date,zone:string):KeptNote{
 export function mergeKeptNotes(...pages:readonly (readonly KeptNote[])[]):KeptNote[]{
   const rows=new Map<string,KeptNote>();
   for(const page of pages)for(const row of page)rows.set(row.id,row);
-  return [...rows.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.id.localeCompare(a.id));
+  return [...rows.values()].sort(newestNoteFirst);
 }
