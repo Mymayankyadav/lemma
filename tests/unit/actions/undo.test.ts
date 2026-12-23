@@ -30,6 +30,7 @@ const cases = {
   taskAdd:'task buy fruit tomorrow',taskDone:'graph paper done',taskMove:'graph paper to friday',taskRemove:'delete task graph paper',
   blockAdd:'dentist friday at 4',blockMove:'seminar to 9',blockRemove:'cancel seminar',deadlineAdd:'assignment due Monday',
   todayLimit:'I only have two hours',takeTodayOff:'Take today off',
+  morningLength:'shorter tomorrow',todayAim:'One proof, slowly',
   note:'note a useful idea',thought:'later: look up the definition',quietUntil:'quiet for two hours',
   timerStart:'25 min',timerPause:'pause',timerResume:'go on',timeStudied:'studied 40 min yesterday',
   spend:'chai 40 cash',income:'got 2000 from dad',billPaid:'electricity paid',buy:'buy milk',
@@ -121,10 +122,22 @@ function mockLive(snapshot: ReturnType<typeof moneyScreenFixture>) {
     return {status:'applied',operationId:cmd.operationId,changed:[{id,resource:cmd.resource,version:1}],actionNo:1};
   }};
   const dayPlans=records(),capacities=records();
+  const oldAim = new Map<number, {id:string;version:number;intention:unknown}>();
   const days={
     mode:'live',getPlan:dayPlans.get,
     listPlans:async()=>({items:dayPlans.all(),total:dayPlans.all().length,nextCursor:null}),
     createPlan:(input:object)=>dayPlans.create({status:'draft',ritual:{},...input}),
+    setIntention:async(id:string,expected:number,intention:string)=>{
+      const plan=await dayPlans.get(id);
+      const receipt=await dayPlans.update(id,expected,{intention});
+      oldAim.set(receipt.actionNo,{id,version:receipt.record.version,intention:plan?.intention});
+      return receipt;
+    },
+    undoPlacements:async(actionNo:number)=>{
+      const prior=oldAim.get(actionNo);
+      if (!prior) throw Error('No matching receipt.');
+      return dayPlans.update(prior.id,prior.version,{intention:prior.intention});
+    },
     setRestDay:async(id:string,expected:number,value:boolean|null)=>{
       const plan=await dayPlans.get(id);
       const ritual={...plan?.ritual as Record<string,unknown>};
@@ -196,10 +209,10 @@ async function setup(mock:boolean,action:string) {
     vi.spyOn(presets,'getPresetApi').mockReturnValue(createDemoPresetApi());
     vi.spyOn(money,'getMoneyApi').mockReturnValue(createDemoMoneyApi({storage:{getItem:() => JSON.stringify({state:snapshot}),setItem:() => {}}}));
   }
-  const checkingDay=action==='todayLimit' || action==='takeTodayOff';
+  const checkingDay=action==='todayLimit' || action==='takeTodayOff' || action==='todayAim';
   const today='2026-12-23';
   if (checkingDay) await plans.getDayPlanApi().createPlan({planDate:today,timeZone:zone,
-    ritual:{morning:'already planned'},intention:'Study topology'});
+    ritual:{morning:'already planned'},intention:action==='todayAim'?'':'Study topology'});
   const studyApi = study.getStudyApi(), tasksApi = tasks.getTaskApi();
   const {record:task} = await tasksApi.createTask({title:'Graph paper',due:{kind:'date',date:'2026-12-24'}});
   const {record:block} = await studyApi.createCalendarBlock({title:'Seminar',startsAt:'2026-12-25T14:30:00Z',endsAt:'2026-12-25T15:30:00Z',timeZone:zone,kind:'busy'});
@@ -221,6 +234,7 @@ async function setup(mock:boolean,action:string) {
     const ledger = await money.getMoneyApi().snapshot();
     const plan=checkingDay ? await readDayPlan(today) : null;
     return {
+      morning:localStorage.getItem('lemma.android.morningLines'),
       day:plan && [plan.id,plan.status,plan.intention,plan.ritual,await readCapacityOverrides(today,today)],
       tasks:(await tasksApi.listTasks()).items.map(t => [t.id,t.title,t.status,t.due]),
       blocks:(await studyApi.listCalendarBlocks(range)).map(b => [b.id,b.title,b.startsAt,b.endsAt,b.timeZone]),
@@ -249,9 +263,10 @@ for (const mock of [false,true]) describe(mock ? 'live contract mock' : 'demo re
   for (const [action,line] of Object.entries(cases)) it('restores '+action,async () => {
     const {known,state} = await setup(mock,action);
     const before = await state();
-    const part = read(line,{page:'/',clock:now,zone,source:'typed',known}).parts[0];
+    const page=action==='todayAim'?'/?view=aim':action==='morningLength'?'/?view=morning':'/';
+    const part = read(line,{page,clock:now,zone,source:'typed',known}).parts[0];
     expect(part?.action).toBe(action);
-    const result = await run(part,{getLocation:() => '/',navigate:vi.fn(),zone,now:() => now,moneyLocked:false,confirmed:true,deleteConfirmed:true});
+    const result = await run(part,{getLocation:() => page,navigate:vi.fn(),zone,now:() => now,moneyLocked:false,confirmed:true,deleteConfirmed:true});
     expect(result.undo).toBeTypeOf('function');
     expect(JSON.stringify(await state()) !== JSON.stringify(before)).toBe(true);
     const ledgerEntry = !mock && (action === 'spend' || action === 'income');
