@@ -1,3 +1,5 @@
+import {ThingView} from '../../../../src/features/home/line/Thing';
+import type {TaskRecord} from '../../../../src/data/tasks/contract';
 import {useNavigate} from 'react-router';
 import {useEffect, useState, type ComponentType} from 'react';
 import {DayListView} from '../../../../src/features/home/line/DayList';
@@ -144,9 +146,24 @@ const crowded=fixture({items:busyItems,now:Date.parse(at('10:30',friday)),
 const rest=fixture({items:[dayItems[3]],now:Date.parse(at('09:20','2026-12-27')),rest:true});
 const emptyDay=fixture({items:[],exam:{subject:'Analysis',date:'2026-12-26'},firstStep:'Diagonalization'});
 
+function OneThing(){
+  const go=useNavigate();
+  const [task,set]=useState<TaskRecord>({id:'set',version:1,title:'Problem set 6',estimateMinutes:80,position:0,
+    body:'',createdAt:morning,updatedAt:morning,priority:'normal',due:{kind:'date',date:friday},
+    status:'backlog',completedAt:null,link:'https://coursework.example/',
+    parts:Array.from({length:5},(_,i)=>({id:String(i),title:'Problem '+(i+1),done:i<3}))});
+  return <ThingView facts={{task,zone,now:Date.parse(morning),
+    item:{kind:'task',key:'set',id:'set',title:task.title,due:friday,subject:'Real Analysis',minutes:80},
+    origin:{text:'A mail on Monday, 4:10',href:'/life/mail?message=one'},
+    file:{id:'sheet',title:'The sheet',pages:2}}}
+    actions={{go,part:id=>set({...task,parts:task.parts?.map(p=>p.id===id?{...p,done:!p.done}:p)}),
+      act:command=>{if(command==='back')void go('/?view=list');}}}/>;
+}
+
 export const DayOne = fixture({cards:dayStates.cards});
 export const screens = {
   '1': DayOne,
+  '6': {view:OneThing,path:'/?view=thing&kind=task&id=set',now:morning},
   '5': {view:ListExample,path:'/?view=list',now:morning},
   'list-tick': {view:()=> <ListExample ticked/>,path:'/?view=list',now:morning},
   'list-big': {view:ListExample,path:'/?view=list',now:morning},

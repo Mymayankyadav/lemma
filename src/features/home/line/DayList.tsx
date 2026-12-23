@@ -1,4 +1,6 @@
-import {useRef, useState} from 'react';
+import {useLayoutEffect,useRef, useState} from 'react';
+import {useNavigate} from 'react-router';
+import {recentSession} from '../../../ui/v7/recentScope';
 import {LinePage} from '../../../app/line/Page';
 import {Button, Check, Field, IconButton, PageHead} from '../../../ui/line';
 import {subjectClass} from '../../../ui/line/subjects';
@@ -85,7 +87,18 @@ export function DayListView({facts,actions}:TodayProps) {
   </LinePage>;
 }
 
+let backTo:{scope:string;position:number}|undefined;
 export default function DayList() {
+  const navigate=useNavigate();
   const {facts,actions,blank} = useDayFacts();
-  return blank ? null : <DayListView facts={facts} actions={actions}/>;
+  useLayoutEffect(()=>{
+    if(blank||facts.loading||!backTo)return;
+    const prior=backTo;backTo=undefined;
+    if(prior.scope===recentSession())window.scrollTo({top:prior.position,behavior:'instant'});
+  },[blank,facts.loading]);
+  return blank ? null : <DayListView facts={facts} actions={{...actions,go:href=>{
+    if(!href.startsWith('/?view=thing&'))return actions.go(href);
+    backTo={scope:recentSession(),position:window.scrollY};
+    void navigate(href,{state:{fromList:true}});
+  }}}/>;
 }

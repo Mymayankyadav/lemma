@@ -67,3 +67,27 @@ test('places keep spoken names and due counts when large text switches to signs'
     for(let i=0;i<4;i++)await expect(links.nth(i)).toHaveAccessibleName(names[i]!);
   }
 });
+
+test('opening one task keeps the exact whole-day list position on Back',async({page})=>{
+  await page.addInitScript(()=>{
+    const now=new Date().toISOString(),date=now.slice(0,10);
+    const tasks=Array.from({length:35},(_,position)=>({
+      id:'today-item-'+position,title:'Read chapter '+(position+1),position,
+      createdAt:now,updatedAt:now,completedAt:null,status:'backlog',version:1,
+      priority:'normal',body:'',estimateMinutes:25,due:{kind:'date',date},
+      subjectId:null,projectId:null,checkpointId:null,
+    }));
+    sessionStorage.setItem('lemma.v6.demo.tasks.v1',JSON.stringify({schema:1,tasks}));
+  });
+  await openToday(page);
+  await page.locator('.ln-day-count').click();
+  const item=page.getByRole('button',{name:/^Read chapter 23\b/});
+  await item.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
+  const y=await page.evaluate(()=>window.scrollY);
+  expect(y).toBeGreaterThan(200);
+  await item.click();
+  await expect(page.getByRole('heading',{name:'Read chapter 23'})).toBeVisible();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'All of today'})).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(y);
+});
