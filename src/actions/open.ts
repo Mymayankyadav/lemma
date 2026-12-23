@@ -1,7 +1,7 @@
 import {getMode} from '../data/mode';
 import {defineAction, type PathValue, type PlaceValue, type RunContext} from './types';
 
-export interface OpenValues {to: string; title: string; path: PathValue | null}
+export interface OpenValues {command?:string; to: string; title: string; path: PathValue | null}
 export interface AddressValues {url: string; host: string}
 
 /** The page a path or one of its steps lives on. */
@@ -32,7 +32,7 @@ function goTo(to: string, title: string, context: RunContext) {
 
 export const open = defineAction<OpenValues>({
   name: 'Open something', area: 'open', says: ['compactness', 'open topology', 'show my calendar', 'settings privacy'],
-  class: 'runs', undo: 'none', leaves: 'nothing', knows: ['paths'],
+  class: 'runs', undo: 'none', offline: 'works', leaves: 'nothing', knows: ['paths'],
   reads: {
     cues: [{words: '^open', weight: .72}, {words: '^open up', weight: .72}, {words: '^go to', weight: .72}, {words: '^show', weight: .62},
       {words: '^show me', weight: .62}, {words: '^take me to', weight: .72}, {words: '^kholo', weight: .72}, {words: 'kholo$', weight: .72},
@@ -44,13 +44,28 @@ export const open = defineAction<OpenValues>({
     },
   },
   needs: [], touches: () => null, button: () => 'Open', tells: values => values.title,
-  async check(values) {return await checkPath(values.path) ?? {ok: true};},
-  async run(values, context) {return goTo(values.to, values.title, context);},
+  async check(values,c) {
+    if (values.command) {
+      if (!/^\/(settings|research|read)(?:\s|$)/i.test(values.command)) return {ok:false,why:'not-allowed',says:'Unknown command.'};
+      const {previewSearchCommands} = await import('../features/search/commands');
+      return previewSearchCommands(values.command)[0]?.execute ? {ok:true} : {ok:false,why:'not-allowed',says:'This page isn’t available.'};
+    }
+    if (!/^\/(?![/\\])/.test(values.to) || /[\u0000-\u001f\\]/.test(values.to)) return {ok:false,why:'not-allowed',says:'Unknown page.'};
+    return c.online === false ? {ok:true} : await checkPath(values.path) ?? {ok:true};
+  },
+  async run(values, context) {
+    if (values.command) {
+      const {previewSearchCommands,runSearchCommand} = await import('../features/search/commands');
+      context.assertCurrent();
+      return runSearchCommand(previewSearchCommands(values.command)[0],context);
+    }
+    return goTo(values.to, values.title, context);
+  },
 });
 
 export const openAddress = defineAction<AddressValues>({
   name: 'Open a web page', area: 'open', says: ['topology.example', 'https://arxiv.org/abs/1234.5678'],
-  class: 'runs', undo: 'none', leaves: 'web', knows: [],
+  class: 'runs', undo: 'none', offline: 'needs', leaves: 'web', knows: [],
   reads: {cues: [{words: '^open', weight: .3}, {words: '^go to', weight: .3}], bare: .97, bareNeeds: ['url'], slots: {url: 'needs'}, text: 'none',
     make({values}) {return values.url ? {values: {url: values.url, host: new URL(values.url).host}} : null;}},
   needs: [], touches: () => null, button: () => 'Go', tells: values => values.host,

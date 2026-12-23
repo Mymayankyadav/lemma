@@ -44,7 +44,7 @@ const noSuchTime = {ok: false, why: 'not-allowed', says: 'That time does not exi
 
 export const blockAdd = defineAction<BlockValues>({
   name: 'Put something in the calendar', area: 'calendar', says: ['dentist friday at 4', 'compactness at 7', 'gym kal shaam 6 baje', 'block 2 hours for analysis thursday 5 to 7'],
-  class: 'one-yes', undo: 'none', leaves: 'account', knows: ['paths', 'blocks'],
+  class: 'one-yes', undo: 'tested', offline: 'needs', leaves: 'account', knows: ['paths', 'blocks'],
   reads: {
     cues: [...['^block', '^block out', '^schedule', '^add block', '^plan', '^book', '^add to calendar', '^put in calendar', 'in my calendar$', 'in the calendar$', '^keep', '^reserve'].map(words => ({words, weight: .72})),
       ...['meeting', 'class', 'lecture', 'seminar', 'appointment', 'dinner', 'lunch', 'breakfast', 'gym', 'dentist', 'doctor', 'interview', 'party', 'movie', 'train', 'flight', 'viva', 'tutorial', 'lab', 'haircut']
@@ -73,17 +73,17 @@ export const blockAdd = defineAction<BlockValues>({
   async run(values, context) {
     const [{getStudyApi}, {quickInput}, startsAt] = await Promise.all([import('../data/study'), import('../features/calendar/v7/quickAddModel'), instant(values.date, values.time, context.zone)]);
     context.assertCurrent();
-    const api = getStudyApi(), {record} = await api.createCalendarBlock({
+    const api = getStudyApi(), {record,actionNo} = await api.createCalendarBlock({
       ...quickInput({title: values.title, kind: values.kind, startsAt: startsAt!, minutes: values.minutes, zone: context.zone, projectId: values.path?.id}),
       ...(values.path?.subjectId && {subjectId: values.path.subjectId})});
     refresh(context);
-    return {message: values.title + ' is in the calendar', undo: async () => {await api.deleteCalendarBlock(record.id, record.version); refresh(context);}};
+    return {actionNo, message: values.title + ' is in the calendar', undo: async () => {await api.deleteCalendarBlock(record.id, record.version); refresh(context);}};
   },
 });
 
 export const blockMove = defineAction<BlockMoveValues>({
   name: 'Move something in the calendar', area: 'calendar', says: ['seminar moved to 8', 'move dinner to 9', 'seminar to 9', 'push gym to tomorrow'],
-  class: 'one-yes', undo: 'none', leaves: 'account', knows: ['blocks'],
+  class: 'one-yes', undo: 'tested', offline: 'needs', leaves: 'account', knows: ['blocks'],
   reads: {
     cues: [...['^move', '^shift', '^push', '^postpone', '^reschedule', '^delay', '^make', 'moved to', 'moved', 'shifted to', 'pushed to', 'now at', 'is at', 'shift karo$', 'kar do$', 'shift kar do$'].map(words => ({words, weight: .52})),
       {words: 'to', weight: .3}, {words: 'ko', weight: .2}],
@@ -112,9 +112,9 @@ export const blockMove = defineAction<BlockMoveValues>({
     const before = await readBlock(values.block), startsAt = (await instant(values.date, values.time, context.zone))!;
     context.assertCurrent();
     const api = getStudyApi(), endsAt = new Date(Date.parse(startsAt) + length(before) * 60_000).toISOString();
-    const {record} = await api.updateCalendarBlock(before.id, before.version, {startsAt, endsAt, timeZone: context.zone});
+    const {record,actionNo} = await api.updateCalendarBlock(before.id, before.version, {startsAt, endsAt, timeZone: context.zone});
     refresh(context);
-    return {message: before.title + ' moved', undo: async () => {
+    return {actionNo, message: before.title + ' moved', undo: async () => {
       await api.updateCalendarBlock(record.id, record.version, {startsAt: before.startsAt, endsAt: before.endsAt, timeZone: before.timeZone}); refresh(context);
     }};
   },
@@ -122,7 +122,7 @@ export const blockMove = defineAction<BlockMoveValues>({
 
 export const blockRemove = defineAction<BlockPick>({
   name: 'Delete something from the calendar', area: 'calendar', says: ['delete the seminar', 'cancel dinner'],
-  class: 'own-yes', undo: 'none', leaves: 'account', knows: ['blocks'],
+  class: 'own-yes', undo: 'tested', offline: 'needs', leaves: 'account', knows: ['blocks'],
   reads: {
     cues: ['^delete', '^cancel', '^remove', '^drop', 'cancelled$', 'canceled$', 'is cancelled$', 'cancel karo$', 'cancel kar do$', 'hata do$', 'is off$'].map(words => ({words, weight: .6})),
     slots: {block: 'needs', date: 'takes'}, tense: 'future', text: 'none', make: ({values}) => values.block ? {values: {block: values.block}, surer: .24} : null,
@@ -136,7 +136,7 @@ export const blockRemove = defineAction<BlockPick>({
     context.assertCurrent();
     const api = getStudyApi(), receipt = await api.deleteCalendarBlock(before.id, before.version);
     refresh(context);
-    return {message: before.title + ' deleted', undo: async () => {await api.undoCalendarBlockDeletion(before.id, receipt.actionNo); refresh(context);}};
+    return {actionNo:receipt.actionNo, message: before.title + ' deleted', undo: async () => {await api.undoCalendarBlockDeletion(before.id, receipt.actionNo); refresh(context);}};
   },
 });
 
@@ -144,7 +144,7 @@ const kinds: readonly [RegExp, DeadlineKind][] = [[/\b(exam|test|quiz|midterm|en
   [/\b(assignment|homework|problem set|sheet|submission|report)\b/i, 'assignment']];
 export const deadlineAdd = defineAction<DeadlineValues>({
   name: 'Add an exam or a due date', area: 'calendar', says: ['topology exam on 12 jan', 'assignment 4 due monday', 'deadline for the report is 5 jan'],
-  class: 'one-yes', undo: 'none', leaves: 'account', knows: ['paths'],
+  class: 'one-yes', undo: 'tested', offline: 'needs', leaves: 'account', knows: ['paths'],
   reads: {
     cues: [...['due', 'deadline', '^deadline', '^deadline for', 'is due', 'last date', 'due on', 'due by'].map(words => ({words, weight: .66})),
       ...['exam', 'midterm', 'endsem', 'test'].map(words => ({words, weight: .6, keep: true as const}))],
@@ -165,11 +165,11 @@ export const deadlineAdd = defineAction<DeadlineValues>({
     const {getDeadlineApi} = await import('../data/deadlines');
     const at = values.time && await instant(values.date, values.time, context.zone);
     context.assertCurrent();
-    const api = getDeadlineApi(), {record} = await api.createDeadline({title: values.title, kind: values.kind, due: at ? {kind: 'instant', at} : {kind: 'date', date: values.date},
+    const api = getDeadlineApi(), {record,actionNo} = await api.createDeadline({title: values.title, kind: values.kind, due: at ? {kind: 'instant', at} : {kind: 'date', date: values.date},
       ...(values.path && {projectId: values.path.id, subjectId: values.path.subjectId})});
     const keys = ['deadlines', 'home', 'calendar'];
     context.invalidate?.(keys);
-    return {message: 'Date added', undo: async () => {await api.deleteDeadline(record.id, record.version); context.invalidate?.(keys);}};
+    return {actionNo, message: 'Date added', undo: async () => {await api.deleteDeadline(record.id, record.version); context.invalidate?.(keys);}};
   },
 });
 
