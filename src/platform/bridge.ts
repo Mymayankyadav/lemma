@@ -139,7 +139,7 @@ export interface NativeReminder {
   body: string;
   /** Route opened by a tap, e.g. `/review`. */
   route: string;
-  actions: {id: 'open' | 'later' | 'not_today' | 'snooze10' | 'start_block'; label: string; route?: string}[];
+  actions: {id: 'open' | 'later' | 'not_today' | 'snooze10' | 'start_block' | 'task_done'; label: string; route?: string}[];
   /** Lock-screen text when the content is private. */
   publicTitle: string;
 }
@@ -195,7 +195,8 @@ export interface LemmaNativePlugin {
   requestNotifications(): Promise<{permission: PermissionWord}>;
   openNotificationSettings(options: {channel?: string}): Promise<void>;
   openExactAlarmSettings(): Promise<void>;
-  remindersPending?(): Promise<{actions: PendingReminderAction[]}>;
+  /** Supported button IDs are explicit. A queue alone does not promise Done. */
+  remindersPending?(): Promise<{actions: PendingReminderAction[]; supportedActions?: string[]}>;
   remindersAck?(options: {ids: string[]}): Promise<void>;
   remindersSet(options: {
     items: NativeReminder[];

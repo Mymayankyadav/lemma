@@ -59,6 +59,7 @@ export interface ReminderInput {
   serverDue?: boolean;
   chosen?: readonly Pick<TaskRecord, 'id' | 'title' | 'version' | 'status' | 'remindAt'>[];
   restDays?: readonly string[];
+  phone?: {methods: readonly string[]; supportedActions?: readonly string[]};
 }
 
 function clockLabel(ms: number, zone: string, clock24h: boolean): string {
@@ -83,7 +84,7 @@ function afterQuiet(at: number, zone: string, quiet: NonNullable<ReminderInput['
 const openTask = (task: Pick<TaskRecord, 'status'>) => task.status === 'backlog' || task.status === 'in_progress';
 
 /** Give Android the alternatives it can install if a candidate expires or a delivery fills its day. */
-export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, serverDue, chosen, restDays}: ReminderInput): {
+export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, serverDue, chosen, restDays, phone}: ReminderInput): {
   items: NativeReminder[]; schedule: NativeReminderPlan;
 } {
   const schedule = {candidates: [] as NativeReminder[], maxPerDay: Math.max(1, Math.ceil(prefs?.maxPerDay ?? 5)), zone};
@@ -125,6 +126,8 @@ export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, s
       });
     }
   }
+  const done = phone && canFinishReminder(phone.methods) &&
+    Array.isArray(phone.supportedActions) && phone.supportedActions.includes('task_done');
   for (const task of chosen ?? []) {
     if (!openTask(task) || !task.remindAt) continue;
     const requested = Date.parse(task.remindAt);
@@ -136,7 +139,8 @@ export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, s
       id: 'chosen:' + task.id, kind: 'chosen', taskId: task.id, version: task.version,
       channel: 'calendar', at, route, title: task.title,
       body: 'You asked for this.', publicTitle: 'A reminder from Lemma',
-      actions: [{id: 'open', label: 'Open it', route}, {id: 'later', label: 'In an hour'}],
+      actions: [done ? {id: 'task_done', label: 'Done'} : {id: 'open', label: 'Open', route},
+        {id: 'later', label: 'In an hour'}],
     });
   }
   candidates.sort((a, b) => a.at - b.at);
@@ -172,7 +176,7 @@ export async function replayReminderActions(
   current: () => boolean,
 ) {
   if (!native.remindersPending || !native.remindersAck || !current()) return;
-  const {actions} = await native.remindersPending();
+  const {actions, supportedActions} = await native.remindersPending();
   if (!Array.isArray(actions) || !current()) return;
   const seen = new Set<string>();
   for (const action of actions) {
@@ -191,4 +195,5 @@ export async function replayReminderActions(
     }
     await native.remindersAck({ids: [action.id]});
   }
+  if (current() && Array.isArray(supportedActions)) return supportedActions;
 }

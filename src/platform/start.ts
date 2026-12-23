@@ -119,15 +119,15 @@ async function replayActions(): Promise<void> {
 }
 
 let reminderRequest = 0;
-let replayingReminders: {epoch: number; work: Promise<void>} | undefined;
+let replayingReminders: {epoch: number; work: ReturnType<typeof replayReminderActions>} | undefined;
 
 async function pendingReminders(epoch: number, current: () => boolean) {
   if (replayingReminders?.epoch === epoch) return replayingReminders.work;
   const work = import('../data/tasks').then(({getTaskApi}) => {
     if (current()) return replayReminderActions(native, getTaskApi(), current);
-  }).catch(() => { /* Unacknowledged entries stay on the phone. */ });
+  }).catch(() => undefined); // Unacknowledged entries stay on the phone.
   replayingReminders = {epoch, work};
-  try { await work; } finally {
+  try { return await work; } finally {
     if (replayingReminders?.work === work) replayingReminders = undefined;
   }
 }
@@ -146,8 +146,8 @@ async function scheduleReminders(): Promise<void> {
   const current = () => nativeReady(epoch) && getMode() === mode && lineOn() === line &&
     (mode === 'demo' ? getDemoProfile() === profile : sessions?.ready() === binding && authOwner() === binding?.ownerId);
   try {
-    const supportsDone = line && mode === 'live' && !!binding?.ownerId && canFinishReminder(platformPort.discover().methods);
-    if (supportsDone) await pendingReminders(epoch, current);
+    const methods = line && mode === 'live' && binding?.ownerId ? platformPort.discover().methods : [];
+    const supportedActions = canFinishReminder(methods) ? await pendingReminders(epoch, current) : undefined;
     if (line && (!current() || request !== reminderRequest)) return;
     const [settings, home] = await Promise.all([getApi().getSettings(), getApi().getHome()]);
     const zone = settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC', from = Date.now();
@@ -160,7 +160,7 @@ async function scheduleReminders(): Promise<void> {
       const [chosen, plans] = await Promise.all([readTasks(), getDayPlanApi().listPlans({
         from: zonedParts(from, zone).date, through: zonedParts(from + 7 * 86400000, zone).date, limit: 10,
       })]);
-      extra = {chosen, restDays: plans.items.filter(plan => plan.ritual.restDay === true).map(plan => plan.planDate)};
+      extra = {chosen, phone: {methods, supportedActions}, restDays: plans.items.filter(plan => plan.ritual.restDay === true).map(plan => plan.planDate)};
     }
     if (line && (!current() || request !== reminderRequest)) return;
     const input = {...extra, prefs: settings.notify, due: home.due, blocks, now: Date.now(), zone, clock24h: settings.clock24h ?? true, serverDue: serverDelivers()};
