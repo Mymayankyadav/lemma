@@ -2,6 +2,7 @@
 // No owner ID is accepted from callers: all reads and commands run through Supabase RLS.
 import {focusDurationAdjustment} from '../../lib/studyTime';
 import { LemmaError } from '../api';
+import {validStudyOperation} from './contract';
 import type {
   CalendarBlockPatch, CalendarBlockRecord, ClosedStudyIntervalInput, NewCalendarBlock,
   NewManualStudyEntry, NewStudyEntry, StudyApi, StudyCorrectionPatch, StudyEntryRecord,
@@ -493,7 +494,9 @@ export function createLiveStudyApi(): StudyApi {
       const patch=correctionPatch(input);
       // N51 always stores source=manual, status=saved and approximate=true;
       // never permit owner/source/approximate to be forged by an app envelope.
-      const result=await command('study_entries','create_manual',{patch});
+      const {operationId}=input;
+      if(operationId!==undefined&&!validStudyOperation(operationId))fail('invalid','Invalid operation identifier');
+      const result=await command('study_entries','create_manual',{patch,...(operationId?{operationId}:{})});
       const record=await readStudy(result.changed[0].id);
       if (record.source!=='manual'||record.status!=='saved'||record.approximate!==true)
         fail('invalid','Manual entry receipt does not match the saved server record');
