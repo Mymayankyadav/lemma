@@ -1,4 +1,3 @@
-import {parseSearchAnswer} from '../features/search/answers';
 import {searchAddress} from '../features/search/intent';
 import {actions, type Action, type Part, type Reading} from './index';
 import type {Choice, Cue, Found, Mark, PathValue, ReadContext, ReadInput, SlotName, SlotValues} from './types';
@@ -235,8 +234,10 @@ export function read(line: string, input: ReadInput): Reading {
   const text = line.trim();
   if (!text) return {...result,kind:'unread'};
   if (!text.startsWith('/')) {
-    const answer = parseSearchAnswer(text,new Date(today+'T12:00:00'));
-    if (answer) return {...result,kind:'answer',answer,rest:''};
+    const sum = candidate('sum',line,context);
+    if (sum?.action==='sum' && sum.values.answer) {
+      return {...result,kind:'answer',answer:sum.values.answer,parts:[sum],rest:''};
+    }
     if (/^(?:how|when|what|which|who|where|why)\b|\?$/i.test(text) && !searchAddress(text)) return result;
   }
   const found = partsOf(line,context);

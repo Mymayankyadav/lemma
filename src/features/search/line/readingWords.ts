@@ -217,6 +217,7 @@ export function describePart(part:Part,input:PreviewInput,compact=false):PartWor
         detail:path?.step ? path.title : undefined,button:part.action==='review'?'Start':'Open'};
     }
     case 'openAddress': return {tone:'neel',title:part.values.host ?? '',button:'Go'};
+    case 'sum': return {tone:'tint',title:part.values.answer?.title ?? '',detail:part.values.answer?.subtitle,button:'Copy'};
     case 'searchWeb':
     case 'searchLemma': return {tone:'tint',title:part.values.query ?? '',button:'Search'};
   }

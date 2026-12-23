@@ -1,4 +1,6 @@
-import {defineAction} from './types';
+import {defineAction, parsedAction} from './types';
+import {parseSearchAnswer, type SearchAnswer} from '../features/search/answers';
+import {dateOf} from '../ui/line/words';
 
 export interface QueryValues {query: string}
 const ask = [{field: 'query' as const, slot: 'text' as const, ask: 'What are you looking for?'}];
@@ -44,4 +46,23 @@ export const searchWeb = defineAction<QueryValues>({
     await context.openAddress!(webSearchUrl(values.query));
     return {message: 'Searching the web', undo: null};
   },
+});
+
+/** The same local grammar as Search. Copy is a separate, explicit panel action. */
+export const sum = parsedAction<QueryValues & {answer: SearchAnswer}>({
+  name: 'Sums and units', area: 'search', says: ['12% of 2400', '5 km in miles', 'days until 12 jan'],
+  class: 'runs', undo: 'none', offline: 'works', leaves: 'nothing',
+  parse(query, {today}) {
+    const answer = parseSearchAnswer(query,new Date(today+'T12:00:00'));
+    return answer ? {values: {query, answer}} : null;
+  },
+  needs: [...ask, {field: 'answer', slot: 'text', ask: 'What do you want to calculate?'}],
+  touches: () => null, button: () => 'Copy', tells: values => values.answer.title,
+  async check({query,answer}, context) {
+    const today = dateOf(context.now?.() ?? new Date(),context.zone);
+    const result = parseSearchAnswer(query,new Date(today+'T12:00:00'));
+    return result && result.title === answer.title && result.date === answer.date && result.subtitle === answer.subtitle
+      ? {ok:true} : {ok:false, why:'changed', says:'Check this line first.'};
+  },
+  async run({answer}) {return {message:answer.title,detail:answer.subtitle,undo:null};},
 });

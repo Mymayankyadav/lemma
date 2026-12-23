@@ -39,6 +39,11 @@ export const lines = {
   openAddress: phrases(['_.example','https://_.example','http://_.example/a','https://_.example/p?q=x','https://_.example/kholo'],places),
   searchLemma: phrases(['find _','search my _','look for _','search lemma for _','_ dhundo'],phrasesToKeep),
   searchWeb: phrases(['google _','search the web for _','look up _','_ on the web','_ google karo'],phrasesToKeep),
+  // Sums keep the existing calculator grammar. The final four use Indian digit grouping.
+  sum: ['12% of 2400','15 * 24','2 + 3 × (4 − 1)','sqrt(16) + 2^3','max(1, 2, 3)','20 / 4',
+    '5 km in miles','2 ounces in grams','32°F in Celsius','1h 20min in minutes','3 kg in grams',
+    'days until 12 jan','days between 2024-02-28 and 2024-03-01','weeks since 2026-11-24',
+    '3 days after 2026-12-31','2026-12-23','10% of 1,20,000','1,50,000 + 25','2,00,000 / 4','3,80,000 - 5,000'],
   note: phrases(['note _','jot down _','note to self _','/note _','_ likh lo'],phrasesToKeep),
   thought: phrases(['later: _','park this: _','thought _','park a thought _','_ baad mein sochna'],phrasesToKeep),
   taskAdd: phrases(['buy graph paper _','remind me at 5 to call home _','finish problem 4 _ 30 min high','/task order notebooks _','print the list _ karna hai'],days),
