@@ -56,8 +56,8 @@ function ColumnsView({days,series,today,tallest,onDay,selected,format=time}:Colu
 
 type Table=Pick<Columns,'days'|'series'|'today'> & {caption:string};
 export function WeekTable({days,series,today,caption}:Table) {
-  return <div className="ln-week-table"><table>
-    <caption className="ln-sr">{caption}</caption>
+  return <div className="ln-week-table"><table aria-label={caption}>
+    <caption className="ln-sr" aria-hidden="true"/>
     <thead><tr><th scope="col">Day</th>{series.map(s=><th scope="col" key={s.label}>{s.label}</th>)}<th scope="col">All</th></tr></thead>
     <tbody>{days.map(d=><tr key={d.date}>
       <th scope="row" data-today={d.date===today||undefined}>{d.date===today?'Today':weekday(d.date)}</th>

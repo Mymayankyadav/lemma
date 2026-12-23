@@ -124,7 +124,9 @@ it('reads again on Show, labels a real table, remembers the choice and offers Un
     expect(list).toHaveBeenCalledTimes(2);
     await click('As a table');
     expect([...host.querySelectorAll('th[scope=col]')].map(c=>c.textContent)).toEqual(['Day','Topology','All']);
-    expect(host.querySelector('caption')?.textContent).toBe('Minutes studied each day by subject');
+    expect(host.querySelector('table')?.getAttribute('aria-label')).toBe('Minutes studied each day by subject');
+    expect(host.querySelector('caption')?.textContent).toBe('');
+    expect(host.querySelector('caption')?.getAttribute('aria-hidden')).toBe('true');
     expect(host.querySelectorAll('tbody tr')).toHaveLength(7);
     expect(host.querySelectorAll('tbody tr:first-child td')[1].textContent).toBe('rest');
     expect(host.querySelector('tfoot td:last-child')?.textContent).toBe('42');

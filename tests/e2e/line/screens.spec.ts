@@ -117,3 +117,11 @@ for (const area of areas) test(`${area}: every registered screen fits its frame 
     expect(checks.small, context).toEqual([]);
   }
 });
+
+test('the study answer names the table without a second clipped text reading',async({page})=>{
+  await openHarness(page);
+  await show(page,'23');
+  const table=page.getByRole('table');
+  await expect(table).toHaveAccessibleName('Minutes studied each day by subject');
+  await expect(table.locator('caption')).toHaveText('');
+});
