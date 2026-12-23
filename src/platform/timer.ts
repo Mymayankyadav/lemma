@@ -8,7 +8,7 @@ import {timedPhase} from '../data/study/phase';
 import type {LemmaNativePlugin, NativeTimerState, PendingTimerAction} from './bridge';
 
 export {LINE_TIMER_CHANGED,deviceLineTimers,startOfflineTimer,readLineTimer,changeLineTimer,discardLineTimer,
-  parkLineThought,listLineTimers,keepLineTimers,replayLineTimers,watchLineTimerOwner} from './lineTimer';
+  parkLineThought,unparkLineThought,listLineTimers,keepLineTimers,replayLineTimers,watchLineTimerOwner} from './lineTimer';
 export type {LineTimerOverlap,OfflineStudyStart,LineTimerAction,WaitingLineTimer} from './lineTimer';
 
 function phaseMs(entry: StudyEntryRecord): number {
