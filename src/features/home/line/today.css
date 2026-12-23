@@ -112,3 +112,47 @@ html[data-line] .ln-day { font-family: var(--ln-app); font-size: 1.125rem; line-
   .ln-day-rows { padding: 14px 0 0; }
 }
 .ln-day .ln-day-cards .ln-button-primary { background: var(--ln-button); color: var(--ln-button-words); }
+
+/* The same page stays in its place as the owner returns in the evening. */
+.ln-day-sky[data-colour="night"] .ln-day-art { min-height: 230px; }
+.ln-day-body { flex: 1; display: flex; flex-direction: column; }
+.ln-day-body > * { flex-shrink: 0; }
+.ln-day-body .ln-day-close { display: flex; gap: 14px; align-items: center; margin: auto 20px 0; padding: 13px 0 6px; }
+.ln-day-close > span { flex: 1; font: 400 1.0625rem/1.35294 var(--ln-app); }
+.ln-day-close > .ln-button { padding-inline: 22px; }
+.ln-day .ln-day-band { gap: 12px; }
+.ln-day-band[data-colour="hibiscus"] .ln-button { background: var(--ln-field-button-light); color: var(--ln-on-gold); }
+.ln-day-band[data-colour="marigold"] .ln-button { color: var(--ln-button-words); }
+.ln-day-thoughts { margin: 0 20px; }
+.ln-day-thoughts article { padding: 13px 0 12px; }
+.ln-day-thoughts strong { display: block; font: 620 1.1875rem/1.26316 var(--ln-app); }
+.ln-day-thoughts article > div { display: flex; align-items: center; gap: 6px; margin-block-start: 2px; }
+.ln-day-thoughts article > div > span { flex: 1; margin-inline-end: -6px; font: 400 1rem/1.5 var(--ln-app); color: var(--ln-quiet); }
+.ln-day-thoughts article .ln-button { padding-inline: 16px; }
+.ln-day-tomorrow h2 { letter-spacing: -.01em; padding: 15px 20px 0; font: 640 1.125rem/1.2778 var(--ln-app); }
+.ln-day .ln-day-body button.ln-day-reopen { margin: auto 20px 8px; text-decoration: underline; text-underline-offset: 4px; font: 600 1.0625rem/1.294 var(--ln-app); }
+.ln-day-conflict { padding: 14px 20px 16px; background: var(--ln-marigold-pale); }
+.ln-day-conflict strong { display: block; font: 660 1.25rem/1.25 var(--ln-app); }
+.ln-day-conflict > span { display: block; font: 400 1.0625rem/1.29412 var(--ln-app); }
+.ln-day-yesterday { padding: 14px 16px 16px; margin-inline: 14px; }
+.ln-day-yesterday strong { display: block; font: 560 1.125rem/1.278 var(--ln-app); margin-bottom: 2px; }
+.ln-day-yesterday > span { color: var(--ln-quiet); display: block; font: 400 1rem/1.3125 var(--ln-app); }
+:is(.ln-day-yesterday, .ln-day-conflict) > div { display: flex; gap: 8px; flex-wrap: wrap; margin-block-start: 12px; }
+:is(.ln-day-yesterday, .ln-day-conflict) .ln-button { padding-inline: 18px; }
+.ln-day-timer { padding: 14px 20px 16px; font: 400 1rem/1.3125 var(--ln-app); }
+.ln-day-timer :is(header,div) { display: flex; gap: 10px; align-items: center; }
+.ln-day-timer header { margin-block-end: 2px; }
+.ln-day-timer header strong { flex: 1; font: 640 1.125rem/1.278 var(--ln-app); }
+.ln-day-timer time { flex: 1; font: 620 4.125rem/1.03 var(--ln-app); font-variant-numeric: tabular-nums; font-stretch: 84%; letter-spacing: -.025em; }
+.ln-day-timer time[data-paused] { opacity: .7; }
+.ln-day-timer .ln-icon-button { width: 56px; height: 56px; border-radius: 50%; color: var(--ln-brick-on-white); background: var(--ln-field-button-light); }
+.ln-day-timer .ln-icon-button:last-child { color: inherit; background: transparent; border: 2px solid currentColor; }
+.ln-day-timer .ln-kolam { margin: 8px -4px 0; width: calc(100% + 6px); max-width: none; height: 20px; }
+.ln-day-timer .ln-thread { stroke: var(--ln-white); }
+.ln-day-timer .ln-dot { fill: var(--ln-gold); }
+.ln-day-timer .ln-rest { fill: var(--ln-brick-dot); }
+@media (max-width: 359px) {
+  .ln-day-thoughts article > div { flex-wrap: wrap; }
+  .ln-day-thoughts article > div > span { flex-basis: 100%; }
+  .ln-day-timer time { font-size: 3.25rem; }
+}

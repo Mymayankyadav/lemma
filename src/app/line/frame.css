@@ -131,3 +131,7 @@ html[data-line] .ln-frame-foot [data-pulled] .ln-writing-field { padding-block-e
     color: var(--ln-button-words);
   }
 }
+
+/* A focus has its own field on Today and an accessible live button on the other pages. */
+html[data-line] .ln-session { display: none; }
+html[data-line]:has(.ln-session) .v7-shell > main { padding-block-end: 0; }

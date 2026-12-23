@@ -7,7 +7,7 @@ import {getTaskApi} from '../../../data/tasks';
 import type {TaskRecord} from '../../../data/tasks/contract';
 import {markTodayBillPaid, todayActionScope} from '../v7/todayNeedsYouActions';
 import type {TodayBill} from '../v7/todayNeedsYouModel';
-import type {DayThings, Thing} from './dayThings';
+import type {DayItem, DayThings, Thing} from './dayThings';
 
 export type DayActions = {
   go: (href: string) => void;
@@ -15,6 +15,10 @@ export type DayActions = {
   tick: (thing: Thing) => void;
   keep: () => void;
   retry: () => void;
+  thought?: (item: DayItem, tomorrow: boolean) => void;
+  reopen?: () => void;
+  yesterday?: (bring: boolean) => void;
+  resolve?: (here: boolean) => void;
   stop?: () => void;
   toggle?: () => void;
 };
