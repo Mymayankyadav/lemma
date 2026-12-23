@@ -200,6 +200,25 @@ export function createDemoDayPlanApi(readSources:SourceReader=defaultSourceReade
    save([...state.plans,row],state.items);
    return receipt(row);
   },
+  async removeDemoRestDraft(id,expected){
+   const row=plan(id);expectedVersion(row,expected);
+   const state=current();
+   if(row.status!=='draft'||row.version!==1||row.ritual.restDay!==true||
+      Object.keys(row.ritual).length!==1||row.intention||row.capacityMinutes||
+      row.tomorrowFirstTaskId||row.availability.sources.length||state.items.some(item=>item.planId===row.id))
+    return fail('conflict','The rest day changed.');
+   save(state.plans.filter(p=>p.id!==row.id),state.items);
+  },
+  async setRestDay(id,expected,value){
+   const row=plan(id);expectedVersion(row,expected);
+   if(row.status==='closed'||(value!==null&&typeof value!=='boolean'))
+    return fail('invalid','Choose an open day.');
+   const ritual={...row.ritual};
+   if(value===null)delete ritual.restDay;else ritual.restDay=value;
+   const next=bump(row,{ritual});
+   store(next);
+   return receipt(next);
+  },
   async updatePlan(id,expected,patch:DayPlanPatch){
    const row=plan(id);expectedVersion(row,expected);
    if(!['draft','previewed'].includes(row.status))
