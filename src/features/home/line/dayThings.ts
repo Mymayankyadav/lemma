@@ -57,7 +57,7 @@ export type DayFacts = {
   due?: {title: string; date: string; left?: number; total?: number; href?: string};
   free?: number;
   justDone?: {title: string; at: number};
-  week?: readonly {day: string; minutes: number}[];
+  week?: readonly {day: string; minutes: number; secondary?: number}[];
   subjects?: readonly {name: string; minutes: number}[];
   tomorrow?: readonly DayItem[];
   missed?: readonly DayItem[];

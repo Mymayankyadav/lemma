@@ -1,6 +1,9 @@
+import {useEffect, useRef, useState} from 'react';
+import {useSearchParams} from 'react-router';
+import {openBar} from '../../../app/line/barText';
 import {LinePage} from '../../../app/line/Page';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
-import {Button, Check, Field, Icon, IconButton, KolamLine, NotOpened} from '../../../ui/line';
+import {Button, Check, Field, Icon, IconButton, KolamLine, NotOpened, Sheet} from '../../../ui/line';
 import {clock, dateOf} from '../../../ui/line/words';
 import {localMinute} from '../v7/todayModel';
 import type {DayActions} from './actions';
@@ -8,6 +11,7 @@ import {bigDetail, dayRows, sessionText, weekday} from './dayRows';
 import {daySentence} from './daySentence';
 import {countWords, dayThings, itemEnd, itemTitle, type DayFacts} from './dayThings';
 import {WeekMinutes} from './WeekMinutes';
+import {useDayFacts} from './useDayFacts';
 import './today.css';
 
 export type TodayProps = {facts: DayFacts; actions: DayActions};
@@ -23,13 +27,13 @@ function Notice({facts, actions}: TodayProps) {
   const {offline, failed} = facts;
   if (offline) {
     const count = offline.waiting;
-    return <Field colour="sea" className="ln-day-band"><div>
+    return <Field colour="sea" className="ln-day-band"><button type="button" onClick={() => actions.go('/?view=lines&filter=offline')}>
       <strong>You’re offline</strong>
       <span>Your day as of {clock(offline.savedAt, facts)}.{count > 0 && (' ' + count + (count === 1 ? ' line waits.' : ' lines wait.'))}</span>
-    </div>{count > 0 && <Button small kind="gold" onClick={() => actions.go('/?view=lines&filter=offline')}>See them</Button>}</Field>;
+    </button>{count > 0 && <Button small kind="gold" onClick={() => actions.go('/?view=lines&filter=offline')}>See them</Button>}</Field>;
   }
   if (failed) return <section className="ln-day-band ln-day-error">
-    <div><strong>The {failed} didn’t come</strong><span>The rest is here. Nothing is lost.</span></div>
+    <button type="button" onClick={actions.retry}><strong>The {failed} didn’t come</strong><span>The rest is here. Nothing is lost.</span></button>
     <Button small onClick={actions.retry}>Try again</Button>
   </section>;
   return null;
@@ -45,6 +49,7 @@ export function TodayView({facts, actions}: TodayProps) {
   const rows = dayRows(facts, projection, tablet);
   const {big, parcel, supply} = rows;
   const list = () => actions.go('/?view=list');
+  const session = () => actions.go('/proposals?session=' + encodeURIComponent(cards?.session ?? ''));
   const colour = minute < 720 ? 'lotus' : 'marigold-field';
   const settings = update ? 'Settings. A new version is ready' : 'Settings';
   if (facts.unavailable) return <LinePage label="Today"><NotOpened title="Your day didn’t open"
@@ -54,18 +59,18 @@ export function TodayView({facts, actions}: TodayProps) {
     <Field colour={colour} className="ln-day-sky">
       <header>
         <button type="button" className="ln-day-date" onClick={() => actions.go('/calendar?view=day&date=' + date)}>
-          {weekday(date, narrow)} {Number(date.slice(-2))}{!tablet && <Icon name="next" size={20}/>}
+          {weekday(date, narrow) + ' ' + Number(date.slice(-2))}{!tablet && <Icon name="down"  size={20}/>}
         </button>
         {!loading && !waiting && <button type="button" className="ln-day-count" onClick={list}>{label}</button>}
         <div className="ln-day-settings" data-update={update || undefined}>
           <IconButton label={settings} icon="tune" size={24} onClick={() => actions.go('/settings')}/>
         </div>
       </header>
-      <button type="button" className="ln-day-art" aria-label={loading ? 'Today is loading' : label + '. See them as a list'}
+      <button type="button" className="ln-day-art" aria-label={loading || waiting ? 'Today is loading' : label + '. See them as a list'}
         onClick={list} disabled={loading}>
         {(projection.total > 0 || loading) && <KolamLine total={loading ? 13 : Math.min(60, projection.total)}
-          done={loading ? 0 : closed ? projection.total : projection.done} now={!loading && !closed && !!projection.now}
-          label={loading ? 'Today is loading' : projection.done + ' of ' + projection.total + ' things done'}
+          done={loading || waiting ? 0 : closed ? projection.total : projection.done} now={!loading && !waiting && !closed && !!projection.now}
+          label={loading || waiting ? 'Today is loading' : projection.done + ' of ' + projection.total + ' things done'}
           unit={tablet && projection.total < 18 ? 66 : undefined} width={tablet ? 440 : 300} height={tablet ? 400 : 236}/>}
       </button>
       {loading ? <div className="ln-day-loading" aria-hidden="true"><i/><i/><i/></div> :
@@ -81,9 +86,9 @@ export function TodayView({facts, actions}: TodayProps) {
           <button type="button" aria-label={'Start ' + big.title} onClick={() => actions.start(big)}><Icon name="play" size={28}/></button>
         </section>}
         {rows.cards && cards && <Field colour="tint" className="ln-day-cards">
-          <div>{sessionText(cards, facts)}{facts.offline && <small>You can answer when you’re back.</small>}</div>
+          <button type="button" onClick={session} disabled={!!facts.offline}>{sessionText(cards, facts)}{facts.offline && <small>You can answer when you’re back.</small>}</button>
           <Button small onClick={actions.keep} disabled={!!facts.offline}>Keep all</Button>
-          <Button small kind="outline" onClick={() => actions.go('/proposals?session=' + encodeURIComponent(cards.session))} disabled={!!facts.offline}>Look</Button>
+          <Button small kind="outline" onClick={session} disabled={!!facts.offline}>Look</Button>
         </Field>}
         {(parcel || supply) && <div className="ln-day-tiles">
           {[parcel, supply].map(tile => tile && <button type="button" key={tile.thing.key} onClick={() => actions.go(tile.thing.open)}
@@ -94,7 +99,7 @@ export function TodayView({facts, actions}: TodayProps) {
         {tablet && facts.week && <WeekMinutes week={facts.week} subjects={facts.subjects}/>}
         {waiting || facts.failed ? <div className="ln-day-remaining">
           {rows.remaining.map(item => <div key={item.key}>
-            <Check round checked={false} label={itemTitle(item)} onChange={() => actions.tick(item)}/>
+            <Check round colour={item.kind === 'cards' ? 'neel' : undefined} checked={false} label={itemTitle(item)} onChange={() => actions.tick(item)}/>
             <button type="button" onClick={() => actions.go(item.open)}>{itemTitle(item)}</button>
             <span>{itemEnd(item, facts)}</span>
           </div>)}
@@ -110,4 +115,34 @@ export function TodayView({facts, actions}: TodayProps) {
       </>}
     </div>
   </LinePage>;
+}
+
+export default function Today() {
+  const {facts,actions,blank,quick} = useDayFacts();
+  const [params, setParams] = useSearchParams();
+  const [open,setOpen] = useState(false);
+  const used = useRef('');
+  useEffect(() => {
+    const id = params.get('startBlock'), focus = params.get('focus') === 'open', showQuick = params.get('quick') === '1';
+    if (!id && !focus && !showQuick) { used.current = ''; return; }
+    if (id && (blank || facts.loading || facts.waiting)) return;
+    if (used.current === params.toString()) return;
+    used.current = params.toString();
+    const next = new URLSearchParams(params);
+    for (const key of ['startBlock','focus','quick']) next.delete(key);
+    setParams(next,{replace:true});
+    if (id) {
+      const block = dayThings(facts).things.find(item => item.kind === 'block' && item.id === id && item.state !== 'done');
+      if (block) actions.start(block);
+      else actions.retry();
+    } else if (focus) actions.go('/focus');
+    else if (showQuick && !openBar('25 min')) setOpen(true);
+  },[params,setParams,blank,facts,actions]);
+  if (blank) return null;
+  return <>
+    <TodayView facts={facts} actions={actions}/>
+    {open && <Sheet title="Quick focus" open onClose={() => setOpen(false)}>
+      <Button onClick={() => {setOpen(false); void quick();}}>Start focus</Button>
+    </Sheet>}
+  </>;
 }

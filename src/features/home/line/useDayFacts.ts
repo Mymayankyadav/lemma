@@ -1,0 +1,325 @@
+import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import {notifyManager, useQuery, useQueryClient} from '@tanstack/react-query';
+import {useNavigate} from 'react-router';
+import {done} from '../../../app/line/doneCard';
+import {focusClock, useActiveFocus, useNow} from '../../../app/v7/focus';
+import {useMinWidth} from '../../../app/v7/useMinWidth';
+import {authGeneration, authOwner, authSignedOut, onAccountChange} from '../../../data/authBoundary';
+import {useHome, useProposals, useSettings} from '../../../data/hooks';
+import {placesOf} from '../../../data/life/calendarDetails';
+import {lifeTodayRows} from '../../../data/life/today';
+import {getDemoProfile, getMode} from '../../../data/mode';
+import {getMoneyApi} from '../../../data/money';
+import {stockForecast} from '../../../data/money/stockUsage';
+import {getThoughtApi} from '../../../data/parked-thoughts';
+import {getStudyApi} from '../../../data/study';
+import {getTaskApi} from '../../../data/tasks';
+import type {TaskRecord} from '../../../data/tasks/contract';
+import type {HomeSummary, Proposal} from '../../../data/types';
+import {isFlagOn} from '../../../flags';
+import {dayBounds} from '../../../lib/effort';
+import {useDevicePrefValue} from '../../../platform/useDevicePref';
+import {clock, dateOf} from '../../../ui/line/words';
+import {useOnline, useSavedCopyAt} from '../../../ui/v7/savedCopy';
+import {currentPeriod} from '../../insights/v7/progressModel';
+import {useHideLifeOnToday} from '../../life/todayPreference';
+import {useAmountsRevealed} from '../../money/amountReveal';
+import {useMoneyLocked} from '../../money/appLock';
+import {effortSummary} from '../../progress-v6/model';
+import {useInboxDecisions} from '../../proposals/v7/useInboxDecisions';
+import {useReviewEstimate} from '../../review/v6/estimate';
+import {dueDay} from '../../tasks/v7/tasksModel';
+import {readDayPlan} from '../readDayPlan';
+import {practiceToday, targetRows} from '../v7/needsModel';
+import {localDay, todayLayoutStatus} from '../v7/todayModel';
+import {buildTodayNeedsYou} from '../v7/todayNeedsYouModel';
+import {stopTodayDrive, todayActionScope} from '../v7/todayNeedsYouActions';
+import {useTodayDay} from '../v7/useTodayDay';
+import {makeTicks, startBlock, writeTick, type DayActions} from './actions';
+import {dayThings, daysApart, type DayFacts, type DayItem, type Thing} from './dayThings';
+
+async function readFinished(day: string, zone: string) {
+  const current = todayActionScope(), tasks: TaskRecord[] = [];
+  const completedSince = dayBounds(day, zone).start;
+  let cursor: string | null = null;
+  const seen = new Set<string>();
+  do {
+    const page = await getTaskApi().listTasks({status:['completed'], completedSince, limit:50, cursor});
+    if (!current() || (page.nextCursor && seen.has(page.nextCursor))) throw Error('Reopen Today.');
+    tasks.push(...page.items);
+    cursor = page.nextCursor;
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  return tasks;
+}
+
+export function taskThing(task: TaskRecord, zone: string): DayItem {
+  return {key:'task:' + task.id, id:task.id, kind:'task', title:task.title, version:task.version,
+    due:dueDay(task, zone) ?? undefined, at:task.due.kind === 'instant' ? task.due.at : undefined,
+    minutes:task.estimateMinutes ?? undefined, doneAt:task.completedAt ?? undefined, cancelled:task.status === 'cancelled'};
+}
+
+function sessionOf(item: Proposal) {
+  return item.projectSlug + '/' + (item.sessionNumber ?? item.id);
+}
+
+async function readSupplies(day: string): Promise<DayItem[]> {
+  const snapshot = await getMoneyApi().snapshot();
+  return snapshot.supplies.flatMap(item => {
+    if (item.archived) return [];
+    const quantity = item.estimatedQuantity === '' ? null : Number(item.estimatedQuantity);
+    const {daysToEmpty} = stockForecast(item, day, quantity, null);
+    return daysToEmpty !== null && daysToEmpty <= 2 ?
+      [{key:'supply:' + item.id, kind:'supply', id:item.id, title:item.label, left:daysToEmpty}] : [];
+  });
+}
+
+function useWaiting(pending: boolean) {
+  const [phase,set] = useState<'blank' | 'loading' | 'waiting'>('blank');
+  useEffect(() => {
+    if (!pending) return;
+    set('blank');
+    const loading = setTimeout(() => set('loading'), 300);
+    const waiting = setTimeout(() => set('waiting'), 5000);
+    return () => { clearTimeout(loading); clearTimeout(waiting); };
+  }, [pending]);
+  return pending ? phase : undefined;
+}
+
+function useSavedHome(enabled: boolean) {
+  const client = useQueryClient();
+  const subscribe = useCallback((refresh: () => void) => enabled ?
+    client.getQueryCache().subscribe(notifyManager.batchCalls(event => {
+      if (event.query.queryKey.length === 1 && event.query.queryKey[0] === 'home') refresh();
+    })) : () => {}, [client,enabled]);
+  const read = useCallback(() => enabled ? client.getQueryState<HomeSummary>(['home']) : undefined, [client,enabled]);
+  return useSyncExternalStore(subscribe,read,read);
+}
+
+export function useDayFacts() {
+  const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration);
+  const mode = getMode(), demo = mode === 'demo', profile = demo ? getDemoProfile() : authOwner();
+  const primary = useHome(), settings = useSettings(), online = useOnline(), canLoad = online || demo;
+  const go = useNavigate(), client = useQueryClient();
+  const workspaceMode = isFlagOn('life') && !demo && primary.data?.todayWorkspace !== null;
+  const saved = useSavedHome(workspaceMode && primary.isError && !primary.data && !authSignedOut() && !!authOwner());
+  const home = saved?.data ? {...primary,data:saved.data,dataUpdatedAt:saved.dataUpdatedAt} : primary;
+  const compact = workspaceMode && !saved?.data;
+  const workspace = compact ? home.data?.todayWorkspace : null;
+  const focus = useActiveFocus(compact), entry = focus.loading && compact ? workspace?.active : focus.entry;
+  const now = useNow(entry ? 1000 : 30000);
+  const zone = workspace?.zone ?? settings.data?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const day = workspace?.day ?? localDay(zone, new Date(now));
+  const key = ['home','line-day',mode,profile,generation,day,zone];
+  const dayQuery = useTodayDay(day,zone,canLoad && !compact);
+  const data = compact ? workspace : dayQuery.data;
+  const failed = compact ? home.isError : dayQuery.isError;
+  const warm = !!home.data && !!data && home.dataUpdatedAt > 0 && home.dataUpdatedAt < performance.timeOrigin;
+  const status = todayLayoutStatus({hasHome:!!home.data,hasDay:!!data,
+    settingsPending:canLoad && !warm && !settings.data && settings.isPending,
+    focusPending:canLoad && !warm && !compact && focus.loading,
+    unavailable:!canLoad || failed || home.isError || settings.isError});
+  const phase = useWaiting(status === 'loading');
+  const savedAt = useSavedCopyAt(compact ? [home,settings] : [home,settings,dayQuery]);
+  const ready = canLoad && status === 'ready';
+  const due = home.data?.due ?? 0;
+  const estimate = useReviewEstimate(due,ready);
+  const hideLife = useHideLifeOnToday(), amountsRevealed = useAmountsRevealed();
+  const locked = useMoneyLocked(), moneyEnabled = isFlagOn('money');
+  const money = moneyEnabled ? home.data?.money : undefined;
+  const update = useDevicePrefValue<number|null>('updateAvailable',null);
+  const tablet = useMinWidth(900);
+  const options = {enabled: ready, retry:false};
+  const completed = useQuery({...options, queryKey:[...key,'completed'],queryFn:() => readFinished(day,zone)});
+  const blocks = data?.blocks ?? [];
+  const ids = blocks.map(b => b.id);
+  const places = useQuery({...options,queryKey:[...key,'places',ids], queryFn:() => placesOf(ids)});
+  const plan = useQuery({...options,queryKey:[...key,'plan'],queryFn:() => readDayPlan(day)});
+  const supplyEnabled = ready && online && moneyEnabled && !locked && !money?.hidden;
+  const supplies = useQuery({...options,enabled:supplyEnabled, queryKey:[...key,'supplies'],queryFn:() => readSupplies(day)});
+  const week = useQuery({...options, enabled:ready && tablet, queryKey:[...key,'week'],queryFn:async () => {
+    const date = new Date(now), period = currentPeriod('7',date,zone);
+    const entries = await getStudyApi().listStudyEntries(period.span);
+    const summary = effortSummary(entries,period,zone,date.toISOString());
+    const secondary = summary.parts[1]?.id;
+    if (!secondary) return summary;
+    const daily = summary.daily.map(row => {
+      const span = dayBounds(row.day,zone);
+      const split = effortSummary(entries,{...period,span,days:[row.day]},zone,date.toISOString());
+      return {...row,secondary:split.parts.find(p=>p.id === secondary)?.minutes};
+    });
+    return {...summary,daily};
+  }});
+  const thoughts = useQuery({...options,queryKey:[...key,'thoughts'],queryFn:() =>
+    getThoughtApi().listThoughts({status:['open','converted','dismissed'],limit:50})});
+  const proposals = useProposals();
+  const decisions = useInboxDecisions({onUndo:()=>{},onSettled:()=>{void proposals.refetch();}},done);
+  const pending = (proposals.data ?? []).filter(item => !decisions.held.has(item.id));
+  const cards = pending.filter(item => item.kind === 'card').sort((a,b) => b.createdAt.localeCompare(a.createdAt));
+  const session = cards[0] && sessionOf(cards[0]);
+  const pile = cards.filter(item => sessionOf(item) === session);
+
+  const tasks = [...(data?.tasks ?? []), ...(completed.data ?? [])];
+  const projects = home.data?.projects ?? [];
+  const items: DayItem[] = blocks.map(block => {
+    const saved = data?.entries.find(e => e.calendarBlockId === block.id && e.status === 'saved');
+    const project = projects.find(p => p.id === block.projectId);
+    return {key:'block:' + block.id, kind:'block', id:block.id, title:block.title,
+      subject:project?.subject.name, at:block.startsAt, until:block.endsAt, study:block.kind === 'study',
+      version:block.version, tutor:!!block.sessionId, cancelled:block.status === 'cancelled',
+      place:places.data?.[block.id]?.place || undefined,
+      minutes:Math.round((Date.parse(block.endsAt) - Date.parse(block.startsAt))/60000),
+      doneAt:saved?.savedAt ?? (block.status === 'done' ? block.endsAt : undefined)};
+  });
+  items.push(...tasks.map(task => taskThing(task,zone)));
+  if (data?.answered || due) items.push({kind:'cards', key:'review', title:'Review ' + (due || data?.answered) +
+    ((due || data?.answered) === 1 ? ' card' : ' cards'), minutes:estimate ?? undefined, saved:!due});
+  const practice = practiceToday(data?.topics ?? [],day,zone);
+  for (const topic of data?.topics ?? []) {
+    const at = topic.lastPracticedAt;
+    const finished = !!at && dateOf(at, zone) === day;
+    if (topic.archivedAt || !(finished || practice.due.includes(topic))) continue;
+    items.push({kind:'practice', key:'practice:' + topic.id, id:topic.id, title:'Practise ' + topic.title,
+      minutes:15, doneAt:finished ? at : undefined});
+  }
+  for (const cp of workspace?.checkpointSources?.checkpoints ?? []) {
+    if (!cp.needs_revisit || cp.proposed) continue;
+    const project = projects.find(p => p.id === cp.project_id);
+    items.push({kind:'checkpoint',key:'checkpoint:' + cp.id,title:'Look at ' + cp.title + ' again',
+      href:project && '/p/' + encodeURIComponent(project.slug) + '?checkpoint=' + encodeURIComponent(cp.code)});
+  }
+  const exams = (home.data?.exam?.sittings ?? []).filter(s => s.starts_at && s.status !== 'cancelled' && s.status !== 'finished')
+    .sort((a,b) => a.starts_at!.localeCompare(b.starts_at!));
+  for (const exam of exams) {
+    const at = exam.starts_at!;
+    items.push({kind:'exam', key:'exam:' + exam.id, title:exam.title, at,
+      until:new Date(Date.parse(at) + (exam.duration_minutes ?? 0) * 60000).toISOString(),
+      href:'/p/' + encodeURIComponent(exam.slug) + '?exam=' + encodeURIComponent(exam.id)});
+  }
+  const nextExam = exams.find(exam => dateOf(exam.starts_at!,zone) >= day);
+  const needs = home.data ? buildTodayNeedsYou(home.data,{now,zone,day,hideLife,moneyEnabled,moneyLocked:locked,
+    amountsRevealed,readerEnabled:isFlagOn('reader')}) : [];
+  for (const row of needs) {
+    if (row.kind === 'bill') items.push({kind:'bill',key:row.key,id:row.item.id,version:row.item.version,
+      title:row.title,due:row.item.dueOn});
+    if (row.kind === 'mail') items.push({kind:'mail',key:row.key,id:row.item.id,title:row.title,
+      due:row.item.scheduleDate ?? dateOf(row.item.at,zone)});
+  }
+  if (!hideLife) for (const row of lifeTodayRows(home.data?.life)) {
+    if (row.kind !== 'delivery') continue;
+    items.push({kind:'parcel',key:'parcel:' + row.id,id:row.id,title:row.title,second:row.detail,
+      due:row.schedule_date ?? (row.at ? dateOf(row.at,zone) : day), arrived:/arrived|delivered|ready/i.test(row.detail)});
+  }
+  if (supplyEnabled) items.push(...(supplies.data ?? []));
+  const openThoughts: DayItem[] = [];
+  for (const thought of thoughts.data?.items ?? []) {
+    const item: DayItem = {kind:'thought',key:'thought:' + thought.id,id:thought.id,title:thought.text,
+      at:thought.createdAt, version:thought.version, doneAt:thought.resolvedAt ?? undefined,
+      second:thought.studyEntryId ? 'Parked during focus' : 'Written at ' + clock(thought.createdAt,{zone})};
+    items.push(item);
+    if (thought.status === 'open' && daysApart(dateOf(thought.createdAt,zone),day) < 7) openThoughts.push(item);
+  }
+  if (plan.data?.status === 'committed' || plan.data?.status === 'closed') items.push({
+    kind:'plan',key:'plan',title:'Plan the day',doneAt:plan.data.createdAt});
+  const timed = entry && focusClock(entry,now);
+  const activeKey = entry?.calendarBlockId ? 'block:' + entry.calendarBlockId : 'focus';
+  if (entry && !items.some(item => item.key === activeKey)) items.push({kind:'block', key:activeKey, title:entry.intent,
+    study:true, tick:false, href:'/focus'});
+  const [changes,patch] = useState<Record<string,{complete:boolean;item:DayItem;time:number}>>({});
+  const [last,setLast] = useState<DayFacts['justDone']>();
+  const identity = JSON.stringify(key);
+  useEffect(() => { patch({}); setLast(undefined); }, [identity]);
+  for (const {item,complete,time} of Object.values(changes)) {
+    const index = items.findIndex(i => i.key === item.key);
+    if (index < 0 && !complete) continue;
+    const next = {...item,doneAt:complete ? new Date(time).toISOString() : undefined};
+    if (index < 0) items.push(next);
+    else items[index] = next;
+  }
+  const upcoming = items.filter(item=>item.kind === 'task' && item.due && item.due > day && !item.doneAt)
+    .sort((a,b) => a.due!.localeCompare(b.due!))[0];
+  const future = tasks.find(task=>task.id === upcoming?.id);
+  const question = needs.find(row => row.kind === 'approval');
+  const drive = needs.find(row => row.kind === 'drive');
+  const facts: DayFacts = {items,zone,now,clock24h:settings.data?.clock24h,openThoughts,
+    closed:data?.closed,logged:data?.logged,update:update !== null,hidden:money?.hidden, moneyLocked:locked,
+    blurAmounts:money?.blurAmounts && !amountsRevealed, justDone:last,
+    loading:phase === 'loading', unavailable:status === 'error' && !home.data && !data,
+    waiting:phase === 'waiting' ? (data ? 'tasks' : 'calendar') : undefined,
+    failed:failed && !data ? 'calendar' : home.isError && !home.data ? 'cards' : undefined,
+    offline:!online && !demo && savedAt ? {savedAt:new Date(savedAt).toISOString(),waiting:0} : undefined,
+    cards:session ? {name:cards[0].origin === 'claude' ? 'Claude' : cards[0].origin === 'chatgpt' ? 'ChatGPT' : 'An assistant',
+      count:pile.length, day:dateOf(cards[0].createdAt,zone),session} : undefined,
+    due:upcoming && {title:upcoming.title,date:upcoming.due!,left:future?.parts?.filter(p => !p.done).length,
+      total:future?.parts?.length, href:'/?view=thing&kind=task&id=' + encodeURIComponent(upcoming.id!)},
+    timer:timed && entry ? {key:activeKey,seconds:timed.seconds,end:timed.endsAt ?? undefined,
+      minutes:timed.mode === 'remaining' ? entry.config?.focus_minutes ?? 25 : undefined,paused:entry.status === 'paused'} : undefined,
+    exam:nextExam && {subject:nextExam.title.replace(/ exam$/i,''),date:dateOf(nextExam.starts_at!,zone),at:nextExam.starts_at!},
+    week:week.data?.daily, subjects:week.data?.parts.map(p => ({minutes:p.minutes,
+      name:projects.find(project => project.subject.id === p.id)?.subject.name ?? 'Other'})),
+    old:items.filter(i => i.kind === 'task' && !i.doneAt && i.due && daysApart(i.due,day) > 7).length,
+    targets:targetRows({focus:data?.logged ?? 0,focusGoal:settings.data?.planning?.daily_minimum_minutes ?? 20,
+      answered:data?.answered ?? 0,reviewsDue:due,practiceDone:practice.done,practiceDue:practice.due.length}),
+    question:question && {title:question.title,reason:question.detail ?? '',count:needs.filter(r => r.kind === 'approval').length + pending.length,
+      href:'/proposals?view=approval-rules'},
+    reading:drive && {name:settings.data?.connectorLastClient === 'chatgpt' ? 'ChatGPT' : 'Claude',progress:drive.title},
+  };
+
+  const retry = () => {
+    void client.invalidateQueries({queryKey:['home']});
+    if (settings.isError) void settings.refetch();
+    focus.refresh();
+  };
+  const records = {tasks,blocks,bills:home.data?.life?.needsYou?.bills ?? []};
+  const latest = useRef({facts,records,retry});
+  latest.current = {facts,records,retry};
+  const ticks = useMemo(() => makeTicks({open:go,read:()=>dayThings(latest.current.facts),
+    refresh:()=>latest.current.retry(),write:item=>writeTick(item,latest.current.records),
+    set:(item,complete)=>{
+      patch(existing=>({...existing,[item.key]:{item,complete,time:Date.now()}}));
+      setLast(complete ? {title:item.step ? 'Step ' + item.step : item.title,at:Date.now()} : undefined);
+    },
+  }), [go]);
+  const busy = useRef(false);
+  async function start(item: Thing) {
+    if (busy.current) return;
+    const block = item.kind === 'block' && blocks.find(value=>value.id === item.id);
+    if (!block || block.kind !== 'study') return go(item.open);
+    const current = todayActionScope();
+    busy.current = true;
+    try {
+      const next = await startBlock(day,zone,block);
+      if (current()) { focus.remember(next); void go('/focus'); }
+    } catch { if (current()) { done({title:'This changed on another device.',fault:true}); retry(); } }
+    finally { busy.current = false; }
+  }
+  const actions: DayActions = {go, retry, start, tick:ticks.tick,
+    keep:()=>{ if (online || demo) decisions.decide(pile,'approve'); },
+    stop:()=>{ if (drive) void stopTodayDrive(drive.item).then(retry, () => done({title:'It didn’t stop. Try again.',fault:true})); },
+    toggle:async()=>{
+      if (!entry || busy.current) return;
+      busy.current = true;
+      try {
+        const study = getStudyApi(), fresh = await study.activeStudyEntry();
+        if (!fresh || fresh.id !== entry.id) throw Error('Session changed');
+        const changed = fresh.status === 'paused' ? await study.resumeStudyEntry(fresh.id,fresh.version) :
+          await study.pauseStudyEntry(fresh.id,fresh.version);
+        focus.remember(changed.record);
+      } catch { done({title:'This changed on another device.',fault:true}); retry(); }
+      finally { busy.current = false; }
+    },
+  };
+  async function quick() {
+    if (busy.current) return;
+    busy.current = true;
+    const current = todayActionScope();
+    try {
+      const study = getStudyApi();
+      if (await study.activeStudyEntry()) { void go('/focus'); return; }
+      const next = await study.startStudyEntry({source:'timer',intent:'Focused study'});
+      if (current()) { focus.remember(next.record); void go('/focus'); }
+    } catch { if (current()) done({title:'The timer didn’t start. Try again.',fault:true}); }
+    finally { busy.current = false; }
+  }
+  return {facts,actions,blank:phase === 'blank',records,plan:plan.data,entry,quick};
+}
