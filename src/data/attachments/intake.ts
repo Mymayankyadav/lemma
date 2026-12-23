@@ -11,7 +11,8 @@ export type Item = Readonly<{
   ref: string; displayName: string; declaredType: string; size: number;
   source: 'share' | 'paste' | 'picker'; reason?: string;
 }>;
-type Resource = {read: () => Promise<File>; release?: (used: boolean) => void; localPhoto?: File};
+export type FileNext=Readonly<{kept:number;count:number;resume:(from:number)=>void}>;
+type Resource = {stopped?:FileNext;read: () => Promise<File>; release?: (used: boolean) => void; localPhoto?: File};
 export type Input = Omit<Item, 'ref'> & Resource;
 type State = Readonly<{items: readonly Item[]; revision: number; notice: string; incoming: boolean}>;
 export const image = (item: Item) => /^image\/(?:jpeg|png|webp)$/i.test(item.declaredType) ||
@@ -155,6 +156,31 @@ export class Intake {
     if (!this.state.items.length && !this.incoming.length) return;
     this.clear();
     this.publish([],'Files were cleared when Money locked. Pick again.');
+  }
+  /** A reader can report only committed pages, scoped to the selected
+   * resource. Replacing, locking or signing out releases the continuation. */
+  pausePages(ref:string,revision:number,progress:FileNext) {
+    const resource=this.resources.get(ref);
+    if (!this.current()||this.state.revision!==revision||!resource||
+        !Number.isSafeInteger(progress.kept)||!Number.isSafeInteger(progress.count)||
+        progress.kept<0||progress.kept>=progress.count) return;
+    resource.stopped={...progress};
+    this.publish(this.state.items,this.state.notice);
+  }
+  pausedPages(revision=this.state.revision) {
+    const paused=new Map<string,FileNext>();
+    if (revision===this.state.revision&&this.current()) for (const [key,value] of this.resources) {
+      if (value.stopped) paused.set(key,value.stopped);
+    }
+    return paused;
+  }
+  resumePages(ref:string,revision:number) {
+    const resource=this.resources.get(ref);
+    const stopped=resource?.stopped;
+    if (!this.current()||this.state.revision!==revision||!resource||!stopped) return;
+    delete resource.stopped;
+    this.publish(this.state.items,this.state.notice);
+    if (this.current()&&this.resources.get(ref)===resource) stopped.resume(stopped.kept+1);
   }
   async resolve(destination: Destination, revision: number, refs: readonly string[]) {
     const proposal = propose(this.state.items,destination);

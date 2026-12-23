@@ -139,6 +139,7 @@ function ReviewPage({review}:{review:Review}) {
     goBackToFiles();
   };
   const act=(item:FileProblem)=>{
+    if (item.kind==='stopped') {draft.resumePages(item.ref,state.revision);return;}
     if (item.kind==='pages'&&localSource(draft,item.ref)) {pick(item);return;}
     if (item.kind==='unknown'||item.kind==='picture') {
       void work.choose(item.kind==='unknown'?'capture':'tutor','',item.ref);

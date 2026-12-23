@@ -253,7 +253,13 @@ function FileWriting(input:LineInput&{draft:Intake;clear:()=>void}) {
       <button type="button" className="ln-write-row" key={path.slug} onClick={path.pick}>{path.title}</button>)}</div>:
       <Files draft={draft} choices={work.select?[]:work.choices} items={work.items} busy={work.busy} select={work.select}
         message={work.message} reasons={work.rows.length?()=>work.openProblems():undefined}
-        remove={ref=>{draft.remove(ref);if (!draft.get().items.length) clear();}}
+        remove={ref=>{
+          draft.remove(ref);
+          if (!draft.get().items.length) {
+            if (value.text) input.update(v=>({...v,pulled:false}));
+            else clear();
+          }
+        }}
         use={id=>id==='camera'?camera.current?.click():void work.choose(id,value.text)}/>}
   </>;
   const voice=useNativeVoice();

@@ -49,7 +49,7 @@ export function useFileWork({draft,origin,clear,inspect,target}:Options) {
   const access={money:isFlagOn('money')&&!locked,investment:isFlagOn('moneyInvest'),reader:isFlagOn('reader'),
     workflows:taskFilesOn(),camera:isNative(),tutor:isFlagOn('tutorScratch')&&isFlagOn('tutorThreads')};
   const choices=fileChoices(items,access,more);
-  const rows=useMemo(()=>problems(items,notice,target==='newPath'),[items,notice,target]);
+  const rows=useMemo(()=>problems(items,notice,target==='newPath',draft.pausedPages(revision)),[items,notice,target,draft,revision]);
   const selected=single?.revision===revision?single:undefined;
   const eligible=selected?items.filter(f=>selected.refs.includes(f.ref)):items;
   const openProblems=(target?:FileUse)=>{

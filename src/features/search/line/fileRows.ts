@@ -1,4 +1,4 @@
-import {byteLimit,image,propose,unknownType,type Destination,type Item} from '../../../data/attachments/intake';
+import {byteLimit,image,propose,unknownType,type Destination,type FileNext,type Item} from '../../../data/attachments/intake';
 import {isPdfFile} from '../../../pdf/validate';
 import type {LineIconName} from '../../../ui/line/Icon';
 
@@ -60,7 +60,6 @@ export const remedies:Record<ProblemKind,readonly [string,string]>={
   unknown:['Lemma can’t open this kind','Keep it as a note'],
   sixth:['That is the sixth file. The bar holds five.','Wait for its turn'],
 };
-export type FileNext={kept:number;count:number;resume:(from:number)=>void};
 export function problems(items:readonly Item[],notice:string,forSubject=false,stopped?:ReadonlyMap<string,FileNext>) {
   const rows:FileProblem[]=[];
   for (const item of items) {

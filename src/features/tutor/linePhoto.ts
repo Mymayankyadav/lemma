@@ -1,4 +1,6 @@
-import {onAccountChange} from '../../data/authBoundary';
+import {authOwner,authSignedOut,onAccountChange} from '../../data/authBoundary';
+import {readDeviceSession,subscribeDeviceSession} from '../../data/deviceSession';
+import {getMode} from '../../data/mode';
 import {fileBarEnabled} from '../../data/attachments/lineFiles';
 import {image,propose,type Intake} from '../../data/attachments/intake';
 import {isFlagOn} from '../../flags';
@@ -13,6 +15,12 @@ export function clearLinePhoto() {
   clearTimeout(expires);
 }
 onAccountChange(clearLinePhoto);
+function session(){
+  if (getMode()==='demo') return recentSession();
+  const device=readDeviceSession();
+  if (!authSignedOut()&&device&&device.ownerId===authOwner()) return recentSession()+':'+device.sessionId;
+}
+if (typeof window!=='undefined') subscribeDeviceSession(()=>{if (waiting?.owner!==session()) clearLinePhoto();});
 if (typeof window!=='undefined') {
   window.addEventListener('lemma:locked',clearLinePhoto);
   window.addEventListener('pagehide',clearLinePhoto);
@@ -25,20 +33,21 @@ export async function stageTutorPhoto(draft:Intake,revision:number,ref:string,sl
   const item=draft.get().items.find(row=>row.ref===ref);
   if (!permitted() || !slug || !step || !item || !image(item) || !propose([item],'localTab').acceptedRefs.length)
     throw Error('Pick a photo.');
-  const owner=recentSession();
+  const owner=session();
+  if (!owner) throw Error('Pick again.');
   const file=await draft.resolveOne('localTab',revision,ref);
-  if (!permitted() || !draft.current() || draft.get().revision!==revision || owner!==recentSession())
+  if (!permitted() || !draft.current() || draft.get().revision!==revision || owner!==session())
     throw Error('Pick again.');
   const path=tutorHref(slug,step),id=crypto.randomUUID();
   clearLinePhoto();
-  waiting={id,path,file,owner,current:draft.current,expires:Date.now()+60_000};
+  waiting={id,path,file,owner,current:()=>draft.current()&&draft.get().revision===revision,expires:Date.now()+60_000};
   expires=setTimeout(clearLinePhoto,60_000);
   return {to:path,state:{linePhoto:id} satisfies Token};
 }
 export function takeLinePhoto(state:unknown,path:string) {
   if (!waiting || !state || typeof state!=='object' || !('linePhoto' in state) ||
-      state.linePhoto!==waiting.id || path!==waiting.path) return;
+      state.linePhoto!==waiting.id) return;
   const next=waiting;
   clearLinePhoto();
-  if (permitted()&&next.owner===recentSession()&&next.current()&&next.expires>Date.now()) return next.file;
+  if (path===next.path&&permitted()&&next.owner===session()&&next.current()&&next.expires>Date.now()) return next.file;
 }
