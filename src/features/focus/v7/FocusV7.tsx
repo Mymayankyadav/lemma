@@ -323,6 +323,7 @@ export default function FocusV7(){
   <Sheet open={finishing} onClose={()=>setFinishing(false)} title="Log this session" eyebrow={eyebrow}
    footer={<Button variant="primary" disabled={busy} onClick={()=>{void save();}}>Save</Button>}>
    <div className="v7-focus-finish-form">
+    {localTimer?<p>{formatDuration(minutes)}</p>:<>
     <RulerSlider label="Focused time" value={minutes} min={1} max={1440} step={1} onChange={setMinutes} format={formatDuration}/>
     <Stepper label="Adjust focused time" unit="min" value={minutes} min={1} max={1440} onChange={setMinutes}/></>}
     <fieldset className="v7-focus-rating"><legend>How did it go?</legend>

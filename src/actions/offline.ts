@@ -42,6 +42,15 @@ export function waitForLine(site:Site) {
     const text=site.line.slice(part.start,part.end).trim();
     if (!text) throw offline();
     const current=()=>site.current()&&owner===outboxOwner();
+    if(part.action==='thought'&&part.values.text&&site.studyEntryId&&typeof indexedDB!=='undefined'){
+      const timer=await import('../platform/timer');
+      const local=await timer.readLineTimer();
+      if(!current())throw changed();
+      if(local&&local.id===site.studyEntryId){
+        await timer.parkLineThought(local.id,part.values.text,operationId);
+        return {message:'Kept for later',undo:()=>timer.unparkLineThought(local.id,operationId)};
+      }
+    }
     const entry:LineWaiting={owner,operationId,kind:'line',page:site.page,zone:site.zone,
       text,part,at:site.at,...(part.action==='thought'&&{studyEntryId:site.studyEntryId??null})};
     await enqueueWaiting(entry);
