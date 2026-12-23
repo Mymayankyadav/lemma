@@ -79,8 +79,9 @@ async function context() {
 async function syncTimer(): Promise<void> {
   const epoch=authGeneration();
   try {
-    const entry = await getStudyApi().activeStudyEntry();
-    const ctx = await context();
+    const local = lineOn() ? await (await import('./timer')).readLineTimer() : null;
+    const entry = local ?? await getStudyApi().activeStudyEntry();
+    const ctx = local&&!navigator.onLine ? cached??{projects:new Map<string,string>(),clock24h:true} : await context();
     const state = nativeTimerState(entry, Date.now(), entry?.projectId ? ctx.projects.get(entry.projectId) ?? '' : '', ctx.clock24h);
     if(!nativeReady(epoch))return;
     // The lock-screen timer is the payoff of notifications: a first running session is the moment to ask (once).
@@ -109,6 +110,15 @@ async function replayActions(): Promise<void> {
   if (replaying || !nativeReady(authGeneration())) return;
   replaying = true;
   try {
+    if(lineOn()){
+      const epoch=authGeneration();
+      const {saveLocalTimers}=await import('../features/search/line/timerReview');
+      if(!nativeReady(epoch))return;
+      const result=await saveLocalTimers(go,native);
+      if(!nativeReady(epoch))return;
+      if(result.saved||result.finish)announceFocusChange();
+      if(result.finish)go('/focus?finish=1');
+    }
     const outcomes = await replayTimerActions(native, getStudyApi(), (text, entryId) => getThoughtApi().createThought({text, studyEntryId: entryId}));
     if (outcomes.length) announceFocusChange();
     if (outcomes.includes('finish')) go('/focus?finish=1');

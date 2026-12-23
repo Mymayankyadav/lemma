@@ -9,6 +9,8 @@ import type {PlannerPlacement} from '../../planner/model';
 import type {Choice} from '../../../actions/types';
 import type {LineInput} from '../../../app/line/BarHost';
 import {getMode} from '../../../data/mode';
+import {useOnline} from '../../../ui/v7/savedCopy';
+import {needsConnection,waitForLine} from '../../../actions/offline';
 import {Button,Row,Sheet} from '../../../ui/line';
 import {dateOf} from '../../../ui/line/words';
 import {recentSession} from '../../../ui/v7/recentScope';
@@ -32,6 +34,8 @@ const failed='That didn’t go through';
 export function useActionReading({input,session,reading,context,enabled,money,clear,openPage,alternative}:Input) {
   const {update,page,value,frame,ask}=input;
   const {line}=reading;
+  const connected=useOnline();
+  const online=connected||money&&getMode()==='demo';
   const key=enabled ? JSON.stringify([session,page,value.source,line]) : '';
   const current=useRef('');
   const pending=useRef(false);
@@ -115,7 +119,9 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
       }
       const result=await runAll(todo,{
         getLocation:()=>live()?page:'',zone:context.zone,current:currentOwner,navigate,openAddress:openPage,
-        text:line,private:money,confirmed:true,deleteConfirmed,online:getMode()==='demo'||navigator.onLine,
+        text:line,private:money,confirmed:true,deleteConfirmed,online,
+        queue:online||frame.tone==='private'?undefined:waitForLine({page,zone:context.zone,at:Date.now(),line,
+          studyEntryId:context.known.timer?.id,current:currentOwner,moneyLocked:()=>!!locked(),navigate}),
         get moneyLocked(){return !!locked();},moneyHidden:hidden,
         invalidate:keys=>{for (const name of keys) void client.invalidateQueries({queryKey:[name]});},
       });
@@ -214,7 +220,8 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
     }
   }
   const own=parts.length>1 && parts.some(p=>actions[p.action].class==='own-yes'||p.action==='timerStart'&&p.values.timer);
-  const disabled=!ready || busy || view.disabled || own;
+  const unavailable=!online&&view.selected.parts.some(needsConnection);
+  const disabled=!ready || busy || view.disabled || own || unavailable;
   const submit=()=>{
     if (disabled || !live()) return;
     if (ambiguous) disambiguate(true);
@@ -237,6 +244,6 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
     <Button kind="quiet" onClick={()=>confirm(undefined)}>Keep it</Button>
   </Sheet>;
   return {bar:{frame:{...frame,marks},panel:<>{panel}{deletion}</>,selection,ask:protect,
-    disabled,button:fault?.retry?'Try again':view.button,label:view.rows[0]?.title??view.button,
+    disabled,button:unavailable?'This needs a connection.':fault?.retry?'Try again':view.button,label:view.rows[0]?.title??view.button,
     submit,allowEnter:!fault && (view.canEnter||view.enter==='choose')}};
 }

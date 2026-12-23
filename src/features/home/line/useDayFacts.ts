@@ -11,6 +11,10 @@ import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore}
 import {notifyManager, useQuery, useQueryClient} from '@tanstack/react-query';
 import {useNavigate} from 'react-router';
 import {done} from '../../../app/line/doneCard';
+import {openBar} from '../../../app/line/barText';
+import {useWaitingLines} from '../../search/line/LineSync';
+import {waitingTicks} from './waitingTicks';
+import {dayConflict,writeWaitingTick} from './dayWaiting';
 import {focusClock, useActiveFocus, useNow} from '../../../app/v7/focus';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
 import {authGeneration, authOwner, authSignedOut, onAccountChange} from '../../../data/authBoundary';
@@ -308,13 +312,16 @@ export function useDayFacts() {
   const nextCode=nextExam?.nextStudy?.code;
   const firstStep=nextExam?.nextStudy?.label ?? home.data?.resume?.checkpointTitle ?? examProject?.current?.title;
   const bedtime=settings.data?.planning?.bedtime;
-  const facts: DayFacts = {items,zone,now,missed,yesterdayOpen:!!missed.length,tomorrow:tomorrowItems,clock24h:settings.data?.clock24h,openThoughts,
+  const queued=useWaitingLines();
+  const projected=waitingTicks(queued.owner,items,queued.rows);
+  const conflict=online?dayConflict(queued.owner,queued.rows,tasks,now):undefined;
+  const facts: DayFacts = {items:projected.items,conflict:conflict?.conflict,zone,now,missed,yesterdayOpen:!!missed.length,tomorrow:tomorrowItems,clock24h:settings.data?.clock24h,openThoughts,
     closed:!afterClose && !!(data?.closed || currentPlan?.status === 'closed'),logged:data?.logged,update:update !== null,hidden:money?.hidden, moneyLocked:locked,
     blurAmounts:money?.blurAmounts && !amountsRevealed, justDone:last,
     loading:phase === 'loading', unavailable:status === 'error' && !home.data && !data,
     waiting:phase === 'waiting' ? (data ? 'tasks' : 'calendar') : undefined,
     failed:failed && !data ? 'calendar' : home.isError && !home.data ? 'cards' : undefined,
-    offline:!online && !demo && savedAt ? {savedAt:new Date(savedAt).toISOString(),waiting:0} : undefined,
+    offline:!online && savedAt ? {savedAt:new Date(savedAt).toISOString(),waiting:projected.count} : undefined,
     cards:session ? {name:cards[0].origin === 'claude' ? 'Claude' : cards[0].origin === 'chatgpt' ? 'ChatGPT' : 'An assistant',
       count:pile.length, day:dateOf(cards[0].createdAt,zone),session} : undefined,
     due:upcoming && {title:upcoming.title,date:upcoming.due!,left:future?.parts?.filter(p => !p.done).length,
@@ -342,16 +349,18 @@ export function useDayFacts() {
     focus.refresh();
   };
   const records = {tasks,blocks,bills:home.data?.life?.needsYou?.bills ?? []};
-  const latest = useRef({facts,records,retry});
-  latest.current = {facts,records,retry};
+  const latest = useRef({facts,records,retry,online,queued});
+  latest.current = {facts,records,retry,online,queued};
   const ticks = useMemo(() => makeTicks({open:go,read:()=>dayThings(latest.current.facts),
-    refresh:()=>latest.current.retry(),write:item=>writeTick(item,latest.current.records),
+    refresh:()=>{if(latest.current.online)latest.current.retry();},
+    write:item=>latest.current.online?writeTick(item,latest.current.records):writeWaitingTick(item,latest.current.queued.owner),
     hold:(item,index)=>{
       const next={item,index};
       hold(next);
       return ()=>hold(prior=>prior===next?undefined:prior);
     },
     set:(item,complete)=>{
+      if(!latest.current.online)return;
       patch(existing=>({...existing,[item.key]:{item,complete,time:Date.now()}}));
       setLast(complete ? {title:item.step ? 'Step ' + item.step : item.title,at:Date.now()} : undefined);
     },
@@ -397,7 +406,19 @@ export function useDayFacts() {
         onUndo:()=>{if(current())void saved.undo().then(retry,failure);}});
     } catch {failure();} finally {busy.current=false;}
   }
-  const actions: DayActions = {go, retry, start, tick:ticks.tick,
+  const actions: DayActions = {go:href=>{
+      if(href==='/?view=lines&filter=offline'&&!online&&openBar())return;
+      void go(href);
+    }, retry, start, tick:ticks.tick,
+    resolve:here=>{
+      if(!conflict||busy.current||scope!==recentSession())return;
+      busy.current=true;
+      void conflict.choose(here).then(()=>{
+        if(scope===recentSession()){retry();void client.invalidateQueries({queryKey:['tasks']});}
+      },()=>{
+        if(scope===recentSession()){retry();done({title:'This changed on another device.',fault:true});}
+      }).finally(()=>{busy.current=false;});
+    },
     move:items=>{void move(items);},
     defer:(item,toTomorrow)=>{
       if(toTomorrow){void move([item],true);return;}
@@ -449,6 +470,11 @@ export function useDayFacts() {
       if (!entry || busy.current) return;
       busy.current = true;
       try {
+        if(focus.local){
+          const {toggleLocal}=await import('../../../actions/localTimer');
+          await toggleLocal(entry);
+          return;
+        }
         const study = getStudyApi(), fresh = await study.activeStudyEntry();
         if (!fresh || fresh.id !== entry.id) throw Error('Session changed');
         const changed = fresh.status === 'paused' ? await study.resumeStudyEntry(fresh.id,fresh.version) :
