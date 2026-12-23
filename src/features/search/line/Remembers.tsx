@@ -4,7 +4,7 @@ import {openBar} from '../../../app/line/barText'
 import {done} from '../../../app/line/doneCard'
 import {browserAvailable,openBrowser} from '../../../platform/browser'
 import {recentSession,subscribeRecentSession} from '../../../ui/v7/recentScope'
-import {SEARCH_HISTORY_CHANGED} from '../history'
+import {SEARCH_HISTORY_CHANGED,setSuggestFromOpened,suggestFromOpened} from '../history'
 import {barMemories,forgetMemory,forgetSince,type BarMemory} from './barMemory'
 import {LinePage} from '../../../app/line/Page'
 import {Button,Icon,IconButton,PageHead,Row,SectionHead,Sheet} from '../../../ui/line'
@@ -61,6 +61,25 @@ export function Remembers({pins,recent,suggest,back,change,open,forget,clear}:Pr
   </LinePage>
 }
 
+function subscribeSuggestions(update:()=>void){
+  window.addEventListener(SEARCH_HISTORY_CHANGED,update)
+  window.addEventListener('storage',update)
+  return ()=>{
+    window.removeEventListener(SEARCH_HISTORY_CHANGED,update)
+    window.removeEventListener('storage',update)
+  }
+}
+
+export default function BarPrivacy(){
+  const session=useSyncExternalStore(subscribeRecentSession,recentSession,recentSession)
+  const suggest=useSyncExternalStore(subscribeSuggestions,()=>suggestFromOpened(session),()=>true)
+  function change(next:boolean){
+    if(session!==recentSession())return
+    if(!setSuggestFromOpened(next,session))done({title:'Couldn’t keep that setting on this device.',fault:true})
+  }
+  return <SessionMemory key={session} session={session} suggest={suggest} change={change}/>
+}
+
 type Preference=Pick<Props,'suggest'|'change'>
 export function MemorySettings(props:Preference){
   const session=useSyncExternalStore(subscribeRecentSession,recentSession)
@@ -79,13 +98,8 @@ function SessionMemory({session,suggest,change}:Preference&{session:string}){
       }).catch(()=>{})
     }
     load()
-    window.addEventListener(SEARCH_HISTORY_CHANGED,load)
-    window.addEventListener('storage',load)
-    return ()=>{
-      generation++
-      window.removeEventListener(SEARCH_HISTORY_CHANGED,load)
-      window.removeEventListener('storage',load)
-    }
+    const release=subscribeSuggestions(load)
+    return ()=>{generation++;release()}
   },[session])
   function failure(){
     if(session===recentSession())done({title:'Couldn’t change what the bar remembers.',fault:true})

@@ -11,7 +11,7 @@ type Site={page:string;zone:string;at:number;line:string;studyEntryId?:string|nu
 const waits=(part:Part)=>['note','thought','taskAdd','taskDone','taskMove','timeStudied'].includes(part.action);
 export function needsConnection(part:Part) {
   return actions[part.action].offline==='needs'||part.action==='billPaid'||part.action==='buy'||
-    (part.action==='owes'&&!part.values.account);
+    (part.action==='owes'&&!part.values.account&&!part.choices.length&&!part.asks.includes('unlock'));
 }
 const offline=()=>new ActionStopped('offline','This needs a connection.');
 const changed=()=>new ActionStopped('changed','This line has changed.');

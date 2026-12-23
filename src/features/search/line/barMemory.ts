@@ -1,10 +1,6 @@
-import {moneyQuestion} from '../../../actions/questions'
-import {readAmount} from '../../../actions/words'
 import {barMemoryStore as device,type WrittenLine} from '../../../data/line/lines'
-import {looksLikeBrowserSearchSecret} from '../../../platform/browser'
 import {recentSession} from '../../../ui/v7/recentScope'
-import {parseSearchIntent} from '../intent'
-import {canRememberSearchRow,forgetOpened,pinAnswer,pinnedAnswers,readSearchHistory,SEARCH_HISTORY_CHANGED,
+import {canRememberSearchRow,forgetOpened,safeBarText as safe,pinAnswer,pinnedAnswers,readSearchHistory,SEARCH_HISTORY_CHANGED,
   togglePinnedSearchRow,type BarResult,type BarScope} from '../history'
 import type {SearchRow} from '../types'
 import type {MemoryItem} from './Remembers'
@@ -14,11 +10,6 @@ export type BarMemory=MemoryItem&{pin?:'answer'|'row';row?:SearchRow}
 const changed=()=>window.dispatchEvent(new Event(SEARCH_HISTORY_CHANGED))
 function current(session:string){
   if(session!==recentSession())throw Error('Reopen the bar.')
-}
-function safe(text:string){
-  return !!text&&text.length<=300&&!looksLikeBrowserSearchSecret(text)&&!parseSearchIntent(text).privateMoney&&
-    !moneyQuestion(text)&&!readAmount(text)&&
-    !/\b(?:has|mein|se|ko)\s+(?:₹\s*|rs\.?\s*|inr\s*)?\p{Nd}/iu.test(text)
 }
 function same(a:WrittenLine,b:WrittenLine){return a.id===b.id||a.text.toLowerCase()===b.text.toLowerCase()}
 

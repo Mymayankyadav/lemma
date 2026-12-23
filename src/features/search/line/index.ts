@@ -5,4 +5,5 @@ export const pages: LinePages = {
   '/?view=understands':()=>import('./Understands'),
   '/?view=files':()=>import('./FilesNeedYou'),
   '/more/notebook':()=>import('./NotesPage'),
+  '/settings?section=privacy':()=>import('./Remembers'),
 };

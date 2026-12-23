@@ -1,11 +1,15 @@
 import {lineOn} from '../../ui/line/flag';
-import {questionOf} from '../../actions/questions';
+import {moneyQuestion,questionOf} from '../../actions/questions';
+import {readAmount} from '../../actions/words';
+import {looksLikeBrowserSearchSecret} from '../../platform/browser';
+import {parseSearchIntent} from './intent';
 import { canonicalSearchItem, type SearchItem } from '../../app/v7/searchModel';
 import { recentSession, recentStorageKey } from '../../ui/v7/recentScope';
 import { readRoomRecent, ROOM_RECENT_KEY } from '../../ui/v7/room';
 import type { SearchRow } from './types';
 
 const HISTORY_KEY = 'lemma.v7.search-history';
+const SUGGEST_OPENED_KEY = 'lemma.line.suggest-opened';
 const LEGACY_RECENT_KEY = 'lemma.v7.recent';
 const RECENT_LIMIT = 5;
 const COUNT_LIMIT = 500;
@@ -33,9 +37,18 @@ export function canRememberSearchRow(row: SearchRow): boolean {
       || (row.action.type === 'browser' && !row.action.tabId && safeLink(row.action.url)));
 }
 
+/** Apply the same check before either recent store can receive a line.
+ * A harmless search can open a result whose title itself is sensitive. */
+export function safeBarText(text:string){
+  return !!text&&text.length<=300&&!looksLikeBrowserSearchSecret(text)&&!parseSearchIntent(text).privateMoney&&
+    !moneyQuestion(text)&&!readAmount(text)&&
+    !/\b(?:has|mein|se|ko)\s+(?:₹\s*|rs\.?\s*|inr\s*)?\p{Nd}/iu.test(text);
+}
+
 function cleanRow(row: SearchRow): SearchRow | null {
   if (!row || typeof row.id !== 'string' || !row.id || row.id.length > 256 || typeof row.title !== 'string'
     || !row.title.trim() || !row.action || !canRememberSearchRow(row)) return null;
+  if (lineOn() && (!safeBarText(row.title) || (typeof row.subtitle==='string' && row.subtitle && !safeBarText(row.subtitle)))) return null;
   const action = row.action.type === 'navigate' ? { type: 'navigate' as const, to: row.action.to }
     : row.action.type === 'browser' ? { type: 'browser' as const, url: row.action.url } : null;
   if (!action) return null;
@@ -69,6 +82,28 @@ export function readSearchHistory(session = recentSession()): SearchHistory {
     if (!recents.has(row.id)) recents.set(row.id, row);
   }
   return { recents: [...recents.values()].slice(0, RECENT_LIMIT), pins: rowsFrom(history.pins), openCounts };
+}
+
+/** Device choice under the same owner and stale-session rules as search history.
+ * Disabling suggestions must never remove a pin, a recent line or a ranking count. */
+export function suggestFromOpened(session = recentSession()): boolean {
+  return readValue(recentStorageKey(SUGGEST_OPENED_KEY, session)) !== false;
+}
+
+export function setSuggestFromOpened(next: boolean, session = recentSession()): boolean {
+  if (!lineOn()) return false;
+  const key = recentStorageKey(SUGGEST_OPENED_KEY, session);
+  if (!key) return false;
+  try {
+    localStorage.setItem(key, JSON.stringify(next));
+    window.dispatchEvent(new Event(SEARCH_HISTORY_CHANGED));
+    return true;
+  } catch { return false; }
+}
+
+export function searchSuggestions(session = recentSession()): SearchHistory {
+  const history = readSearchHistory(session);
+  return lineOn() && !suggestFromOpened(session) ? { recents: [], pins: history.pins, openCounts: {} } : history;
 }
 
 function writeHistory(session: string, history: SearchHistory): void {
