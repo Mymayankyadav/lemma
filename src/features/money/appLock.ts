@@ -135,3 +135,6 @@ export async function setMoneyWebPin(pin: string | null, previous?: string): Pro
   grantAccess();
   return true;
 }
+
+// A delayed action or receipt may outlive the component that first showed it.
+export {isMoneyLocked};
