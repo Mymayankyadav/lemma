@@ -1,3 +1,4 @@
+import {lineOn} from '../../ui/line/flag';
 import {questionOf} from '../../actions/questions';
 import { canonicalSearchItem, type SearchItem } from '../../app/v7/searchModel';
 import { recentSession, recentStorageKey } from '../../ui/v7/recentScope';
@@ -88,6 +89,7 @@ export function rememberSearchRow(row: SearchRow, session = recentSession()): vo
     ...Object.entries(history.openCounts).filter(([id]) => id !== clean.id)].slice(0, COUNT_LIMIT));
   history.recents = [clean, ...history.recents.filter(item => item.id !== clean.id)].slice(0, RECENT_LIMIT);
   writeHistory(session, history);
+  if(lineOn())void import('./line/barMemory').then(({rememberOpened})=>rememberOpened(clean,session)).catch(()=>{});
 }
 
 export function togglePinnedSearchRow(row: SearchRow, session = recentSession()): boolean {
@@ -101,6 +103,7 @@ export function togglePinnedSearchRow(row: SearchRow, session = recentSession())
 }
 
 export function clearSearchHistory(session = recentSession()): void {
+  if(lineOn())void import('./line/barMemory').then(({clearBarMemory})=>clearBarMemory(session)).catch(()=>{});
   try {
     for (const base of [HISTORY_KEY, LEGACY_RECENT_KEY, ROOM_RECENT_KEY, ANSWER_KEY]) {
       const key = recentStorageKey(base, session);
@@ -135,4 +138,46 @@ export function pinAnswer(query:string,keep:boolean,session=recentSession()) {
     window.dispatchEvent(new Event(SEARCH_HISTORY_CHANGED));
     return true;
   } catch { return false; }
+}
+
+export type BarResult='nothing'|'web'|'note'|'answer';
+export type BarScope={session:string;private:boolean;money:boolean};
+/** Only explicit results reach this hook. Typing a query alone is not an event. */
+export async function rememberBarLine(text:string,result:BarResult,scope:BarScope):Promise<void>{
+  if(!lineOn()||scope.private||scope.money||scope.session!==recentSession())return;
+  try{
+    const {rememberResult}=await import('./line/barMemory');
+    await rememberResult(text,result,scope);
+  }catch{/* Storage can be unavailable. The original action has already finished. */}
+}
+
+/** The bar's Forget command keeps both kinds of pin. The existing settings
+ * command above intentionally still removes them. */
+export function forgetOpened(ids:readonly string[]|'all',session:string){
+  const key=recentStorageKey(HISTORY_KEY,session);
+  if(!key)throw Error('Reopen the bar.');
+  const history=readSearchHistory(session);
+  const remove=(id:string)=>ids==='all'||ids.includes(id);
+  const removed=history.recents.filter(row=>remove(row.id));
+  const counts=history.openCounts;
+  for(const base of [LEGACY_RECENT_KEY,ROOM_RECENT_KEY]){
+    const source=recentStorageKey(base,session);
+    if(!source)continue;
+    if(ids==='all'){localStorage.removeItem(source);continue;}
+    const rows=readValue(source);
+    if(!Array.isArray(rows))continue;
+    localStorage.setItem(source,JSON.stringify(rows.filter(item=>item&&typeof item.id==='string'&&
+      !remove(canonicalSearchItem(item).id))));
+  }
+  history.recents=history.recents.filter(row=>!remove(row.id));
+  history.openCounts=Object.fromEntries(Object.entries(counts).filter(([id])=>!remove(id)));
+  writeHistory(session,history);
+  return ()=>{
+    if(recentStorageKey(HISTORY_KEY,session)!==key)throw Error('Reopen the bar.');
+    const fresh=readSearchHistory(session);
+    const restore=removed.filter(row=>!fresh.recents.some(item=>item.id===row.id));
+    fresh.recents=[...restore,...fresh.recents].slice(0,RECENT_LIMIT);
+    for(const row of restore)if(Object.hasOwn(counts,row.id))fresh.openCounts[row.id]=counts[row.id];
+    writeHistory(session,fresh);
+  };
 }
