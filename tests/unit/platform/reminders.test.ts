@@ -28,7 +28,7 @@ describe('chosen task reminders', () => {
       id: 'chosen:task-1', kind: 'chosen', taskId: task.id, version: 4, channel: 'calendar',
       at: Date.parse(task.remindAt!), title: task.title, body: 'You asked for this.', route,
       publicTitle: 'A reminder from Lemma',
-      actions: [{id: 'open', label: 'Open it', route}, {id: 'later', label: 'In an hour'}],
+      actions: [{id: 'open', label: 'Open', route}, {id: 'later', label: 'In an hour'}],
     }]);
     expect(schedule.candidates).toEqual(items);
   });
@@ -38,6 +38,29 @@ describe('chosen task reminders', () => {
     expect(canFinishReminder(['remindersPending'])).toBe(false);
     expect(canFinishReminder(['remindersAck'])).toBe(false);
     expect(canFinishReminder(['remindersPending', 'remindersAck'])).toBe(true);
+  });
+
+  it('offers Done only with an explicit task_done capability in the owner queue response', async () => {
+    const methods = ['remindersPending', 'remindersAck'];
+    const api = {getTask: vi.fn<TaskApi['getTask']>(), updateTask: vi.fn<TaskApi['updateTask']>()};
+    const native = {
+      remindersPending: async () => ({actions: [], supportedActions: ['later', 'task_done']}),
+      remindersAck: vi.fn(async () => {}),
+    };
+    const supportedActions = await replayReminderActions(native, api, () => true);
+    const [alarm] = planReminders({...input, phone: {methods, supportedActions}});
+    expect(alarm.actions).toEqual([{id: 'task_done', label: 'Done'}, {id: 'later', label: 'In an hour'}]);
+    expect(alarm).toMatchObject({taskId: task.id, version: task.version});
+  });
+
+  it('still opens the task for incomplete or unreported action support', () => {
+    const methods = ['remindersPending', 'remindersAck'];
+    for (const phone of [{methods}, {methods, supportedActions: ['open', 'later']},
+      {methods: ['remindersPending'], supportedActions: ['task_done']},
+      {methods: ['remindersAck'], supportedActions: ['task_done']}]) {
+      const [alarm] = planReminders({...input, phone});
+      expect(alarm.actions[0]).toEqual({id: 'open', label: 'Open', route: alarm.route});
+    }
   });
 
   it('moves the same alarm on an edit and removes it when cleared, expired or closed', () => {
