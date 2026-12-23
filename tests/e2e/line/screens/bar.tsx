@@ -48,3 +48,99 @@ function frame(id:string):ComponentType {
   };
 }
 export const screens=Object.fromEntries(['16','17','bar-pulled','found-pulled','bar-load','bar-nothing','bar-left','bar-sum'].map(id=>[id,frame(id)]));
+
+import {Bar,Icon,LineMark,type BarAside} from '../../../../src/ui/line';
+import {ReadingView,type ExtraRow} from '../../../../src/features/search/line/Reading';
+import {preview,readForBar,whichOne,type PreviewInput} from '../../../../src/features/search/line/readingWords';
+import {Unsure} from '../../../../src/features/search/line/Unsure';
+
+const receipt={title:'₹40 for chai, cash',detail:'₹310 this month'};
+const bad={title:'That didn’t go through',detail:'Nothing was changed. Your line is still here.'};
+const keep:ExtraRow={id:'later',title:'Keep it for later',detail:'Only on this phone',icon:'pencil',pick:noop};
+const searchWeb:ExtraRow={id:'search',title:'Search the web',end:'“chai 40 cash”',icon:'search',pick:noop};
+const free:ExtraRow={id:'free',title:'Find 25 minutes tomorrow instead',icon:'cal',pick:noop};
+const only:ExtraRow={id:'only',title:'Only open diagonalization',icon:'book',pick:noop};
+
+// This future view has no assistant port or grant. It is only a made-up readout.
+function SplitPreview() {
+  return <div className="ln-read-preview">
+    <button type="button" disabled className="ln-write-row">
+      <span className="ln-write-sign" data-warm=""><LineMark size={26}/></span>
+      <span><strong>Give the rest to Claude</strong><small>Sent: 25 min on diagonal<br/>Stays here: chai 40 cash</small></span>
+    </button>
+    <button type="button" disabled aria-label="Choose who plans longer lines"><Icon name="tune"/></button>
+    <style>{`
+      .ln-read-preview { display:flex;align-items:center;gap:14px; }
+       .ln-read-preview + .ln-write-row { border-top: 1px solid var(--ln-line); }
+      .ln-read-preview button + button { display:grid;place-items:center;width:48px;flex:none; }
+    `}</style>
+  </div>;
+}
+
+function AsideButton({paused}:{paused:boolean}) {
+  return <div className="ln-read-seat" data-paused={paused||undefined}>
+    <button type="button" aria-label={paused?'Claude is paused. notes.example. Open the page':'topology.example, 7 pages open. Open the page'}>
+      <span>{paused?'N':'t'}</span><b>{paused?'':'7'}</b>
+    </button>
+    {paused && <button type="button" aria-label="Stop Claude"><i/></button>}
+    <style>{`
+      .ln-read-seat { display:flex; align-items:center; width:100%; height:48px; background:var(--ln-bar-disc); border-radius:24px; }
+      .ln-read-seat button { display:flex; position:relative; align-items:center; justify-content:center; width:100%; min-width:48px; height:48px; padding:0; border:0; color:var(--ln-bar-words); background:transparent; }
+      .ln-read-seat span { display:block; width:38px; height:38px; border-radius:50%; background:var(--ln-bar-face); color:var(--ln-bar); font:400 23px/38px var(--ln-maths); }
+      .ln-read-seat b { padding-inline:8px 9px; font-size:18px; line-height:18px; font-weight:680; }
+      .ln-read-seat[data-paused] { background:var(--ln-claude); }
+      .ln-read-seat[data-paused] span { color:var(--ln-on-gold); background:var(--ln-field-button-light); }
+      .ln-read-seat[data-paused] b { padding:0; position:absolute; left:28px; top:27px; border:2px solid var(--ln-claude-rim); width:18px; height:18px; border-radius:50%; background:var(--ln-field-button); display:grid; place-items:center; }
+      .ln-read-seat[data-paused] b::after { content:''; width:2px; height:7px; border-inline:2px solid var(--ln-claude); box-sizing:content-box; }
+      .ln-read-seat button + button { margin-inline-start:-5px; }
+      .ln-read-seat i { display:grid; place-items:center; width:38px; height:38px; background:var(--ln-field-button); border-radius:50%; }
+      .ln-read-seat i::before { content:''; width:14px; height:14px; border-radius:2px; background:var(--ln-claude); }
+    `}</style>
+  </div>;
+}
+
+function ReadSample({id}:{id:string}) {
+  useLineFrame({bar:false,places:false});
+  const timer=id==='19'||id.startsWith('today-');
+  const paste=id==='bar-paste';
+  const text=timer?'25 min on diagonal':id==='20'?'chai 40 cash, 25 min on diagonal':
+    id==='27'?'move it to 9':paste?'seminar to 9\nbuy graph paper friday\n25 min on compactness':
+    id==='bar-bad'?'seminar moved to 8':'chai 40 cash';
+  const [value,update]=useState<BarText>({...blank,text,open:true,source:paste?'pasted':'typed'});
+  const seminar={id:'a',title:paste?'Topology seminar':'The seminar',startsAt:'2026-12-23T14:30:00Z',endsAt:'2026-12-23T15:30:00Z',version:1};
+  const problems={id:'b',title:'Analysis problems',startsAt:'2026-12-24T04:20:00Z',endsAt:'2026-12-24T05:20:00Z',version:1};
+  const context:PreviewInput={page:'/',clock:'2026-12-23T04:11:00Z',zone:'Asia/Kolkata',source:value.source,
+    known:{blocks:id==='27'?[seminar,problems]:[seminar],money:{enabled:true,locked:false},
+      accounts:[{id:'cash',kind:'cash',label:'Cash'}],
+      paths:[{id:'linear',slug:'linear',title:'Linear algebra',steps:[{title:'Diagonalization',code:'diag'}]},
+        {id:'topology',slug:'topology',title:'Topology',steps:[{title:'Compactness',code:'compact'}]}]},
+    progress:{'linear/diag':{at:2,total:3,detail:'construct the argument'}},
+    ledger:{mode:'demo',entries:[{id:'tea',kind:'expense',status:'posted',valueOn:'2026-12-21',merchantText:'chai',amountMinor:-27000,reversesEntryId:null}]}};
+  const reading=readForBar(value.text,context);
+  const view=preview(reading,context);
+  const extras=timer?[free,only]:id==='20'||id==='bar-bad'?[keep]:paste?[]:[keep,searchWeb];
+  const fault=id==='bar-bad'?bad:undefined;
+  const paused=id==='today-paused-open';
+  const aside:BarAside|undefined=id.startsWith('today-')?{size:paused?'key':'count',button:<AsideButton paused={paused}/>}:undefined;
+  const frame={ownPage:true,onMark:noop,onAttach:noop,aside,marks:view.marks.map(mark=>({...mark,onTap:noop}))};
+  return <div className="ln-frame" data-page="today"><div className="ln-frame-foot">
+    {id==='30'?<>
+      <Bar ownPage onMark={noop} onAttach={noop} card={receipt} onChange={noop} onUndo={noop}/>
+      <Places places={LINE_PLACES} current={0}/>
+    </>:id==='27'?<Unsure model={whichOne(reading,reading.parts[0],context)} line={text}
+      choose={noop} clear={noop} neither={noop} close={noop} ask={noop} edit={noop}/>:
+      <BarSurface page="/" frame={frame} ask={noop} say={noop} label="Reading" value={value}
+        update={update} submit={noop} button={fault?'Try again':view.button}
+        panel={<ReadingView view={view} extras={extras} fault={fault} input={context} omit={noop} change={noop}
+          before={id==='20'?<SplitPreview/>:undefined}/>}/>}
+  </div></div>;
+}
+function readingFrame(id:string):ComponentType {
+  return function SampleReading() {
+    return <><div data-behind={id!=='30'||undefined}><DayOne/></div><ReadSample id={id}/></>;
+  };
+}
+
+for (const id of ['18','19','20','27','30','bar-paste','bar-bad','bar-big','today-page-open','today-paused-open']) {
+  screens[id]=readingFrame(id);
+}

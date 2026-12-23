@@ -23,7 +23,7 @@ export type BarResult = {title: ReactNode; detail?: ReactNode};
 export type BarAside = {size: 'disc' | 'count' | 'key'; pages?: number; button: ReactNode};
 
 export type BarCall = {state: 'waiting' | 'joined' | 'nobody'; name: string; onCancel: () => void};
-export type InteractiveMark = BarMark & {onTap?: () => void};
+export type InteractiveMark = BarMark & {onTap?: () => void; label?: string};
 export type BarProps = {
   /** The local panel places the hint beside the caret without changing the typed value. */
   panelHint?: boolean;
@@ -82,6 +82,7 @@ function Marked({text, marks}: {text: string; marks: readonly InteractiveMark[]}
     if (onTap) {
       parts.push(<span aria-hidden="true" key={'before' + start}>{text.slice(at, start)}</span>,
         <mark key={start} data-kind={mark.kind} role="button" tabIndex={0} onClick={onTap}
+          aria-label={mark.label}
           onKeyDown={event => {
             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onTap(); }
           }}>{text.slice(start, end)}</mark>);
