@@ -3,6 +3,10 @@ import {isFlagOn} from '../flags';
 import {BROWSER_SEARCH_LOCAL_LIMIT, type BrowserPeekContext, type BrowserPeekContextReady, type BrowserPeekOptions,
   type BrowserPeekSetOptions, type BrowserPeekState, type NativeBrowserAcknowledgement, type NativeBrowserMatch} from './bridge';
 import {browserPeekCapabilitySnapshot, canObserveBrowserPeekState, platformPort, subscribeBrowserPeekCapability} from './port';
+import type {NativeBrowserSite,NativeBrowserWayPage} from './bridge';
+import {lineOn} from '../ui/line/flag';
+import {recentSession} from '../ui/v7/recentScope';
+import {placesSessionReady} from './places';
 
 export {canObserveBrowserPeekState} from './port';
 
@@ -177,4 +181,28 @@ export async function openBrowserSearchSettings(): Promise<void> {
   } catch {
     // Settings availability may have changed since the bar opened.
   }
+}
+
+/** A partial or old host keeps only the ordinary Web place. */
+export function browserWayAvailable():boolean{
+  if(!lineOn()||!placesSessionReady())return false;
+  try{return platformPort.discover().methods.includes('placesSet')&&platformPort.life.supports('browserWay');}
+  catch{return false;}
+}
+export async function browserWaySites():Promise<readonly NativeBrowserSite[]>{
+  if(!browserWayAvailable())return [];
+  const session=recentSession();
+  try{
+    const reply=await platformPort.life.browserWay({action:'list'});
+    return recentSession()===session&&placesSessionReady()&&'sites' in reply?reply.sites:[];
+  }catch{return [];}
+}
+export async function openBrowserWay(page:NativeBrowserWayPage):Promise<BrowserOpenResult>{
+  if(!browserWayAvailable())return Promise.resolve('unsupported');
+  const session=recentSession();
+  const outcome=await browserAction(async()=>{
+    const result=await platformPort.life.browserWay({action:'open',page});
+    return 'ok' in result?result:{ok:false,error:'unavailable'};
+  });
+  return recentSession()===session&&placesSessionReady()?outcome:'failed';
 }
