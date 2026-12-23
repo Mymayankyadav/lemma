@@ -1,14 +1,14 @@
 import type {ShoppingItem} from '../../../data/money/contract';
 import type {NewTask,TaskPatch,TaskRecord} from '../../../data/tasks/contract';
 import type {CalendarBlockPatch,CalendarBlockRecord} from '../../../data/study/contract';
-import {clock,initial,length,number} from '../../../ui/line/words';
+import {clock} from '../../../ui/line/words';
 import {moveDueToDate} from '../../calendar/deadlines/moveDueToDate';
 import {blockTomorrow,nextDay,type LooseEnd} from '../../ritual/v7/closeModel';
 import {dueDay} from '../../tasks/v7/tasksModel';
 import {weekday} from './dayRows';
 
 export type FirstTomorrow={title:string;startsAt?:string;minutes?:number;suggested?:boolean};
-export type Results={minutes:number;reviews:number;proofs:number;total:number};
+export {closedWords,type Results} from '../../../ui/line/closedWords';
 export type Choice='tomorrow'|'task'|'undated'|'drop';
 export type CloseRow={key:string;end:LooseEnd;choices:Choice[];choice:Choice;note:string};
 export const answers:Record<Choice,string>={tomorrow:'Tomorrow',task:'A task',undated:'No date',drop:'Drop'};
@@ -62,20 +62,6 @@ export function tomorrowWords(first:FirstTomorrow|undefined,zone:string){
   if(!first)return '';
   const name=first.title.charAt(0).toLowerCase()+first.title.slice(1);
   return 'Tomorrow opens with '+name+(first.startsAt?' at '+clock(first.startsAt,{zone,in:'sentence'}):'')+'.';
-}
-
-export function closedWords({minutes,reviews,proofs,total}:Results) {
-  const cardinal=(n:number)=>number(n,{in:'sentence',through:20});
-  const parts=[
-    minutes>0?length(minutes)+' of focus':'',
-    reviews>0?reviews+(reviews===1?' review':' reviews'):'',
-    proofs>0?cardinal(proofs)+(proofs===1?' proof':' proofs')+' you wrote without help':'',
-  ].filter(Boolean);
-  if(!parts.length)return {first:'A quiet day.',second:'It is closed all the same.'};
-  const last=parts.pop()!;
-  const first=initial((parts.length?parts.join(', ')+' and ':'')+last)+'.';
-  const second=initial(cardinal(total))+(total===1?' thing':' things')+', one line.';
-  return {first,second};
 }
 
 /** Retry advances from the first unconfirmed answer. No earlier row writes twice. */
