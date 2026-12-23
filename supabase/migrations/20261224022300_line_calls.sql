@@ -451,7 +451,12 @@ begin
     on (l.user_id,l.id)=(c.user_id,c.listener)
     where c.user_id=p_owner and l.auth_session=p_auth_session and c.status='joined' for update of c;
   if not found then
-    if exists(select 1 from lemma_life.line_listeners where user_id=p_owner and auth_session=p_auth_session) then return denied; end if;
+    -- A listener alone has no call scope. Keep late requests from a departed
+    -- call inside its last heartbeat, then resume the ordinary grant checks.
+    if exists(select 1 from lemma_life.line_calls c join lemma_life.line_listeners l
+        on (l.user_id,l.id)=(c.user_id,c.listener)
+        where c.user_id=p_owner and l.auth_session=p_auth_session
+          and c.status in ('left','cancelled') and c.heartbeat>clock_timestamp()) then return denied; end if;
     return '{"status":"ordinary"}';
   end if;
   if p_finish then

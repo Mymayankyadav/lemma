@@ -54,14 +54,18 @@ try {
       [...as,uuid(),op,call,message,reply]));
   const fire=(op,id=null,trigger=null,cipher=null,sessionId=session)=>service(()=>value(
     'select public.life_line_fire($1,$2,$3,$4,$5,$6) as value',[owner,sessionId,op,id,trigger,cipher]));
-  const turn=(key,finish=false)=>service(()=>value('select public.life_line_turn($1,$2,$3,$4,$5,$6) as value',
-    [...actor,key,finish]));
+  const turn=(key,finish=false,who=actor)=>service(()=>value('select public.life_line_turn($1,$2,$3,$4,$5,$6) as value',
+    [...who,key,finish]));
+  const expireHeartbeat=id=>q(`update lemma_life.line_calls set heartbeat=clock_timestamp()-interval '1 second'
+    where user_id=$1 and id=$2`,[owner,id]);
   assert.equal((await caller('status')).status,'unavailable');
   await q(`update public.settings set flags=flags||'{"lineLook":true,"life":true}' where user_id=$1`,[owner]);
   assert.equal((await exchange('listen')).code,'denied');
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'no call, no new authority');
   const propose=await grant('life.propose');
   assert.equal((await caller('cloud',null,'today','pending')).status,'setup');
   assert.equal((await exchange('listen')).status,'listening');
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'listening alone does not start a call');
   const status=await caller('status');
   assert.equal(status.listeners[0].assistant,'claude');
   const listener=status.listeners[0].id;
@@ -72,6 +76,7 @@ try {
   assert.equal((await caller('use',null,'private','never',listener)).status,'unavailable');
   const first=await open();
   assert.equal(first.status,'waiting');
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'waiting for join');
   assert.equal(first.line.taken,false);
   assert.equal((await open()).status,'busy');
   assert.equal((await caller('status',first.id,null,null,null,null,null,other)).status,'unavailable');
@@ -80,6 +85,7 @@ try {
   assert.equal((await exchange('join',first.id)).status,'joined');
   assert.equal((await exchange('join',first.id)).code,'denied');
   assert.equal((await caller('status',first.id)).assistant,'claude');
+  assert.deepEqual(await turn(uuid(),false,sibling),{status:'ordinary'},'same client, different session');
   assert.equal((await turn(uuid())).status,'refused');
   const line=await exchange('next',first.id);
   assert.equal(line.text,'My line');
@@ -152,6 +158,10 @@ try {
   assert.equal((await exchange('leave',first.id)).status,'left');
   assert.equal((await next(drive)).code,'denied');
   assert.equal((await caller('status',first.id)).status,'left');
+  assert.deepEqual(await turn(uuid()),{status:'refused'},'late request after leave');
+  await expireHeartbeat(first.id);
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'leave heartbeat elapsed');
+  assert.equal((await next(drive)).code,'denied','an ended binding stays closed');
   // The replacement is a separate OAuth chat of the same client. It must
   // join and bind before it can take a new line, never the old chat's lines.
   assert.equal((await exchange('listen',null,null,null,sibling)).status,'listening');
@@ -169,6 +179,11 @@ try {
   assert.deepEqual((await next(drive,sibling)).value.payload.messages.map(m=>m.id),[secondEvent]);
   assert.equal((await caller('cancel',secondCall.id)).status,'cancelled');
   assert.equal((await exchange('next',secondCall.id,null,null,sibling)).code,'denied');
+  assert.deepEqual(await turn(uuid(),false,sibling),{status:'refused'},'late request after cancellation');
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'only the cancelled session is held');
+  await expireHeartbeat(secondCall.id);
+  assert.deepEqual(await turn(uuid(),false,sibling),{status:'ordinary'},'cancellation heartbeat elapsed');
+  assert.equal((await next(drive,sibling)).code,'denied','a cancelled binding stays closed');
   console.log('PASS call attach, private refusal, signed carrier, chat isolation, Drive Start, queue and pause');
 
   await exchange('listen');
@@ -178,6 +193,7 @@ try {
     where user_id=$1 and owner_session=$2`,[owner,session]);
   const nobody=await caller('status',missing.id);
   assert.equal(nobody.status,'nobody');
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'a missed call never joined');
   assert.equal(nobody.line.words,'My line');
   assert.equal(nobody.line.taken,false);
   assert.equal((await caller('status')).line.id,nobody.line.id);
@@ -198,8 +214,18 @@ try {
   assert.equal((await exchange('join',cloud.id)).status,'joined');
   assert.equal((await exchange('next',cloud.id)).text,'Cloud line');
   await q(`update lemma_life.line_calls set heartbeat=now()-interval '1 second' where id=$1`,[cloud.id]);
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'expired heartbeat ends a joined call');
   assert.equal((await caller('status',cloud.id)).status,'left');
   assert.equal((await caller('status')).line,undefined,'never restore an older draft after a newer choice');
+  const stale=await open();
+  assert.equal((await exchange('join',stale.id)).status,'joined');
+  await q(`update auth.sessions set not_after=now()-interval '1 second' where id=$1`,[session]);
+  assert.deepEqual(await turn(uuid()),{status:'refused'},'owner session expired inside heartbeat');
+  await q('update auth.sessions set not_after=null where id=$1',[session]);
+  assert.equal((await caller('status',stale.id)).status,'left');
+  await expireHeartbeat(stale.id);
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'owner expiry heartbeat elapsed');
+  console.log('PASS ordinary grants outside joined calls, late request hold and closed browser binding');
   const again=await caller('cloud',null,'today','Once');
   assert.equal((await fire('claim',again.id)).status,'claimed');
   assert.equal((await fire('often',again.id)).status,'often');
