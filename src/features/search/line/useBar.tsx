@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type MouseEvent,type ReactNode} from 'react';
 import {useNavigate} from 'react-router';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {blank} from '../../../app/line/barText';
@@ -309,6 +309,22 @@ export interface BarSurfaceProps extends LineInput {
   move?:(direction:number)=>void;
   submit:()=>void;
 }
+// Adjacent amounts and names can be closer than one fingertip. Keep the
+// larger padded targets, and give the letter nearest the tap the first say.
+function nearestWord(event:MouseEvent<HTMLDivElement>) {
+  if (!event.detail || !(event.target instanceof HTMLElement) || !event.target.matches('mark[role=button]')) return;
+  let nearest=event.target, distance=Infinity;
+  const range=document.createRange();
+  for (const mark of event.currentTarget.querySelectorAll<HTMLElement>('mark[role=button]')) {
+    range.selectNodeContents(mark);
+    for (const box of range.getClientRects()) {
+      const next=Math.hypot(Math.max(0,box.left-event.clientX,event.clientX-box.right),
+        Math.max(0,box.top-event.clientY,event.clientY-box.bottom));
+      if (next<distance) { distance=next; nearest=mark; }
+    }
+  }
+  if (nearest!==event.target) { event.stopPropagation(); nearest.click(); }
+}
 export function BarSurface({value,frame,update,ask,label,panel,button,disabled,allowEnter,submit,move,say}:BarSurfaceProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const next = useRef<LineSource>('typed');
@@ -325,7 +341,7 @@ export function BarSurface({value,frame,update,ask,label,panel,button,disabled,a
     wasOpen.current = value.open;
   },[value.open]);
   const [atEnd,setAtEnd] = useState(true);
-  const bar = <div className="ln-write-input" data-caret={atEnd || undefined}
+  const bar = <div className="ln-write-input" data-caret={atEnd || undefined} onClickCapture={nearestWord}
     onSelectCapture={() => {
       const node = field.current;
       setAtEnd(!!node && node.selectionStart===node.value.length && node.selectionEnd===node.value.length);

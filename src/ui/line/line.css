@@ -451,3 +451,9 @@ html[data-reduce-effects="true"] :is(.ln-live span, .ln-bar-disc, .ln-bar-result
 .ln-bar[data-call="waiting"][data-open] .ln-bar-end:has(.ln-call-cancel) { display: flex; }
 .ln-bar[data-call="waiting"][data-open] .ln-wait-row { flex: 1 1 auto; }
 .ln-bar[data-call="waiting"][data-open] .ln-bar-clip { display: none; }
+.ln-bar-result:has(.ln-bar-change) { inset-block-end: calc(100% + 22px); }
+.ln-bar-result:has(.ln-bar-change) .ln-bar-result-words > strong { text-wrap: balance; }
+.ln-bar-result:has(.ln-bar-change) .ln-bar-result-words > span { display: inline; }
+.ln-bar-result > .ln-bar-change { padding-inline: 16px; }
+.ln-bar-result > .ln-bar-change + .ln-bar-undo { color: var(--ln-personal-button-words); }
+html[data-line]:is([data-colour-theme="warm-paper"],:not([data-colour-theme]):not([data-theme="graph-night"])):not([data-ln-scene="night"]):not([data-contrast="high"]) .ln-bar-result > .ln-bar-change + .ln-bar-undo { color: var(--ln-light); }

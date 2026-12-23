@@ -18,6 +18,7 @@ export type PreviewInput = ReadInput & {
   ledger?: {mode:'live'|'demo';entries:readonly LocalEntry[]};
   timerSeconds?: number;
   clock24h?: boolean;
+  progress?: Readonly<Record<string,{at:number;total:number;detail?:string}>>;
 };
 export interface Chip {field:string;label:string;missing?:boolean}
 export interface PartWords {
@@ -147,7 +148,9 @@ export function describePart(part:Part,input:PreviewInput,compact=false):PartWor
         input.timerSeconds==null ? '' : length(Math.ceil(input.timerSeconds/60))+' left'),button:'Start this instead'};
       const amount=minutesText(minutes*60);
       if (compact) return {tone:'brick',title:amount,detail:name+', starts now',button:'Start'};
-      return {tone:'brick',title:name,detail:path?.step ? path.title : path ? undefined : 'Without a topic',
+      const step=path?.step && input.progress?.[path.slug+'/'+path.step.code];
+      const progress=step && joined('Step '+step.at+' of '+step.total,step.detail);
+      return {tone:'brick',title:name,detail:progress || (path?.step ? path.title : path ? undefined : 'Without a topic'),
         amount,until:'ends at '+when(input,new Date(input.clock).getTime()+minutes*60_000),button:'Start'};
     }
     case 'timerPause':
