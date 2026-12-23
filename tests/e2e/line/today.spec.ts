@@ -53,3 +53,17 @@ test('the whole-day list opens the same owner date by the hour',async({page})=>{
   await calendar.click();
   await expect(page).toHaveURL(new RegExp('#/calendar\\?view=day&date='+target!.split('date=')[1]));
 });
+
+test('places keep spoken names and due counts when large text switches to signs',async({page})=>{
+  await openToday(page);
+  const places=page.getByRole('navigation',{name:'Places'});
+  const links=places.getByRole('link');
+  await expect(links).toHaveCount(4);
+  const names=await links.evaluateAll(rows=>rows.map(link=>link.getAttribute('aria-label')));
+  expect(names.map(name=>name?.split(',')[0])).toEqual(['Today','Tutor','Life','Web']);
+  for(const scale of [100,200]){
+    await page.evaluate(size=>{document.documentElement.style.fontSize=size+'%';},scale);
+    await expect(places.locator('.ln-place-words').first()).toBeVisible({visible:scale===100});
+    for(let i=0;i<4;i++)await expect(links.nth(i)).toHaveAccessibleName(names[i]!);
+  }
+});

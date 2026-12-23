@@ -67,3 +67,18 @@ it('defers only this owner and date, and Undo leaves a different task alone',()=
   undo();
   expect(notToday(localStorage,'owner',today)).toEqual(new Set(['two']));
 });
+
+it.each(['100%','200%'])('keeps the full spoken Places names including the due count at %s',async scale=>{
+  const {Places}=await import('../../../src/ui/line/Places');
+  const host=document.createElement('div'),root=createRoot(host);
+  const previous=document.documentElement.style.fontSize;
+  try{
+    document.documentElement.style.fontSize=scale;
+    const places=[{to:'/',label:'Today'},{to:'/study',label:'Tutor',count:4},{to:'/life',label:'Life'},{to:'/browser',label:'Web'}];
+    act(()=>root.render(<MemoryRouter><Places places={places} current={0}/></MemoryRouter>));
+    expect(Array.from(host.querySelectorAll('a'),a=>a.getAttribute('aria-label'))).toEqual(['Today','Tutor, 4 due','Life','Web']);
+  }finally{
+    document.documentElement.style.fontSize=previous;
+    act(()=>root.unmount());
+  }
+});
