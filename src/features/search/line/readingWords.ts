@@ -22,6 +22,7 @@ type LocalEntry = Pick<Entry,'id'|'status'|'kind'|'merchantText'|'amountMinor'|'
 export type PreviewInput = ReadInput & {
   ledger?: {mode:'live'|'demo';entries:readonly LocalEntry[]};
   timerSeconds?: number;
+  historyError?: boolean;
   blurred?: boolean;
   clock24h?: boolean;
   progress?: Readonly<Record<string,{at:number;total:number;detail?:string}>>;
@@ -180,6 +181,7 @@ export function describePart(part:Part,input:PreviewInput,compact=false):PartWor
       return {tone:'tint',title:'Quiet until '+when(input,until!),detail:'Lemma’s own notices wait. Your other apps go on.',button:'Be quiet'};
     }
     case 'undoLast':
+      if(input.historyError)return {tone:'brick',title:'Could not check your last change.',button:'Undo',disabled:true};
       return {tone:'tint',...undoLastWords(part.values,input)};
     case 'textSize':
       return {tone:'tint',...textSizeWords(part.values,input)};

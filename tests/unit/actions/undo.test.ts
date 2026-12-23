@@ -2,6 +2,8 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {actions,type Action} from '../../../src/actions';
 import {run} from '../../../src/actions/run';
 import {read} from '../../../src/actions/read';
+import {readLastChange} from '../../../src/actions/undoLast';
+import * as auth from '../../../src/data/authBoundary';
 import type {KnownNames} from '../../../src/actions/types';
 import {createDemoTaskApi} from '../../../src/data/tasks/demo';
 import {createDemoStudyApi} from '../../../src/data/study/demo';
@@ -27,6 +29,7 @@ import * as pending from '../../../src/features/money/pendingMoneyChanges';
 import {moneyScreenFixture} from '../../fixtures/os-f6-money';
 
 const cases = {
+  textSize:'bigger text',dayNight:'dark',undoLast:'undo that',
   taskEvery:'every sunday, call home',tasksLate:'move the late ones',
   taskAdd:'task buy fruit tomorrow',taskDone:'graph paper done',taskMove:'graph paper to friday',taskRemove:'delete task graph paper',
   blockAdd:'dentist friday at 4',blockMove:'seminar to 9',blockRemove:'cancel seminar',deadlineAdd:'assignment due Monday',
@@ -157,14 +160,31 @@ function mockLive(snapshot: ReturnType<typeof moneyScreenFixture>) {
   vi.spyOn(presets,'getPresetApi').mockReturnValue(preset as unknown as presets.PresetApi);
   vi.spyOn(helpers,'owner').mockResolvedValue('owner');
   let repeating:{id:string;version:number}|undefined;
+  let taken:ReturnType<typeof n.all>[number]|undefined;
+  const journal={
+    select:()=>journal,eq:()=>journal,is:()=>journal,gt:()=>journal,lte:()=>journal,order:()=>journal,limit:()=>journal,
+    maybeSingle:async()=>({error:null,data:!taken&&n.all().length?{
+      no:71,user_id:'owner',source:'app',tool:null,summary:'A line to take back',created_at:now.toISOString(),
+      undoes:null,undone_by:null,action_changes:[{table_name:'quick_captures'}],
+    }:null}),
+  };
   const db = {
-    from:(table:string) => table!=='capacity_overrides' ? db : {select:()=>({
+    from:(table:string) => table==='actions'?journal:table!=='capacity_overrides' ? db : {select:()=>({
       eq:(_field:string,date:string)=>({maybeSingle:async()=>({error:null,data:capacities.all().find(row=>row.on_date===date)??null})}),
       gte:(_field:string,from:string)=>({lte:async(_key:string,to:string)=>({error:null,
         data:capacities.all().filter(row=>typeof row.on_date==='string' && row.on_date>=from && row.on_date<=to)})}),
     })},
     select:() => db,eq:() => db,maybeSingle:async () => ({data:null,error:null}),
     rpc:async (name:string,query:{p_no?:number;p?:{operationId:string;operation:string;target:{id:string};expectedVersion:number;patch:{until:string;title?:string;start_date?:string}}}) => {
+      if(name==='undo_action'&&query.p_no===71){
+        taken=n.all()[0];
+        await n.remove(taken.id,taken.version);
+        return {data:{undone:71,as:72},error:null};
+      }
+      if(name==='undo_action'&&query.p_no===72&&taken){
+        await n.create(taken);taken=undefined;
+        return {data:{undone:72,as:73},error:null};
+      }
       if(name==='task_series_command'){
         const {operationId,patch}=query.p!;
         expect(patch).toMatchObject({title:'Call home',start_date:'2026-12-27'});
@@ -243,11 +263,19 @@ async function setup(mock:boolean,action:string) {
     money:{enabled:true,locked:false,supplies:true},accounts:[account],bills:[bill],supplies:[supply],
     timer:active ? {id:active.id,version:active.version,status:active.status==='running'?'running':'paused',title:active.intent} : null,
   };
+  if(action==='undoLast'){
+    if(mock)vi.spyOn(auth,'authOwner').mockReturnValue('owner');
+    const previous=read('note A line to take back',{page:'/',clock:now,zone,source:'typed',known}).parts[0];
+    await run(previous,{getLocation:()=> '/',navigate:vi.fn(),zone,now:()=>now,confirmed:true});
+    known.lastChange=await readLastChange(now);
+    expect(known.lastChange?.title).toBe(mock?'A line to take back':'Kept as a note');
+  }
   /** Compare every owner-visible field touched by the command, excluding versions, tombstones and journal metadata. */
   const state = async () => {
     const ledger = await money.getMoneyApi().snapshot();
     const plan=checkingDay ? await readDayPlan(today) : null;
     return {
+      appearance:JSON.parse(localStorage.getItem('lemma.v8.appearance')??'{}'),
       morning:localStorage.getItem('lemma.android.morningLines'),
       day:plan && [plan.id,plan.status,plan.intention,plan.ritual,await readCapacityOverrides(today,today)],
       tasks:(await tasksApi.listTasks()).items.map(t => [t.id,t.title,t.status,t.due]),

@@ -24,6 +24,7 @@ import {browserAvailable,looksLikeBrowserSearchSecret,openBrowser} from '../../.
 import {useReviewEstimate} from '../../review/v6/estimate';
 import {libraryBooks,type LibraryData} from '../../reader/library/model';
 import {actions,type Reading} from '../../../actions';
+import {asksForUndo,readLastChange} from '../../../actions/undoLast';
 import {examples} from '../../../actions/examples';
 import {useLeft} from './left';
 import {useWaitingPanel} from './WaitingPanel';
@@ -63,6 +64,9 @@ function useFacts(input:LineInput,scope:Area) {
   const {page,value} = input;
   const client = useQueryClient(), session = recentSession(), zone = ownerZone();
   const home = useHome().data;
+  const lookingBack=value.open&&input.frame.tone!=='private'&&asksForUndo(value.text);
+  const lastChangeQuery=useQuery({queryKey:['lastChange',session,authGeneration(),lookingBack],
+    queryFn:()=>readLastChange(),enabled:lookingBack,gcTime:0,retry:false,meta:{persist:false}});
   const due = home?.due ?? 0;
   const minutes = useReviewEstimate(due);
   const {entry} = useActiveFocus();
@@ -89,6 +93,7 @@ function useFacts(input:LineInput,scope:Area) {
       invest:isFlagOn('moneyInvest'),chat:isFlagOn('moneyChat')},
   }),[scope,session,home,enabled,locked,snapshot.data,snapshot.isFetching,loading,hidden,bills,supplies]);
   const known = useMemo<KnownNames>(() => ({
+    lastChange:lookingBack&&!lastChangeQuery.isFetching?lastChangeQuery.data:undefined,
     places,paths:home?.projects.filter(p => !p.deletion && !p.system && p.status!=='archived').map(p => ({
       id:p.id,slug:p.slug,title:p.title,subject:p.subject.name,subjectId:p.subject.id,
       steps:p.current ? [{title:p.current.title,code:p.current.code,now:true}] : [],
@@ -98,7 +103,7 @@ function useFacts(input:LineInput,scope:Area) {
     money:{enabled,locked,hidden,supplies},accounts:money?.accounts.filter(a => !a.archived),
     shops:money?.entries.map(e => e.merchantText).filter(Boolean),categories:money?.categories.map(c => ({id:c.id,label:c.label})),
     bills:money && (bills ?? money.obligations).filter(row => row.status==='scheduled'),supplies:supplies ? money?.supplies.filter(s => !s.archived):undefined,
-  }),[home,tasks,blocks,entry,zone,enabled,locked,hidden,supplies,money,bills]);
+  }),[home,tasks,blocks,entry,zone,enabled,locked,hidden,supplies,money,bills,lookingBack,lastChangeQuery.data,lastChangeQuery.isFetching]);
   const resume = home?.resume;
   const active = entry && focusClock(entry,Date.now());
   const context = useMemo<PreviewInput>(() => {
@@ -109,10 +114,10 @@ function useFacts(input:LineInput,scope:Area) {
       const same=resume?.projectSlug===p.slug && resume.checkpointCode===step.code;
       progress[p.slug+'/'+step.code]={at:step.step,total:step.stepsTotal,detail:same?resume.objective??undefined:undefined};
     }
-    return {page,known,clock:new Date(),zone,source:value.source,progress,
+    return {page,known,clock:new Date(),zone,source:value.source,progress,historyError:lookingBack&&lastChangeQuery.isError,
       timerSeconds:active?.seconds,clock24h:client.getQueryData<{clock24h?:boolean}>(['settings'])?.clock24h,
       blurred:money?.settings.blurAmounts,ledger:money&&!hidden?{mode:getMode(),entries:money.entries}:undefined};
-  },[page,known,zone,value.source,value.text,minute,home,resume,active?.seconds,client,money,hidden]);
+  },[page,known,zone,value.source,value.text,minute,home,resume,active?.seconds,client,money,hidden,lastChangeQuery.isError,lookingBack]);
   const facts:IdleFacts = {due,minutes:minutes ?? undefined,unfinished:0};
   if (entry && active) facts.timer = {id:'timer',icon:'clock',title:entry.intent||'Focus',
     detail:length(Math.ceil(active.seconds/60))+(active.mode==='remaining'?' left':'')};
@@ -271,7 +276,7 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
   const intent = useMemo(() => resolveSearchIntent(query,options),[query,options]);
   const protectedTerms = useRef(new Set<string>());
   const key = query.trim().toLocaleLowerCase();
-  const ledger = reading.parts.some(part => actions[part.action].area==='money');
+  const ledger = reading.parts.some(part => actions[part.action].area==='money'||part.action==='undoLast'&&part.values.change?.money);
   const privateMoney = intent.privateMoney || ledger || moneyQuestion(query) || !!readAmount(query) || protectedTerms.current.has(key);
   useLayoutEffect(() => {
     if (ledger || intent.privateMoney && resolveSearchIntent(query,{...options,scope:'all'}).privateMoney) {
@@ -340,7 +345,7 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
   };
   const action = lead && actions[lead.action];
   const direct = !eligible && !sensitive && !privateMoney && reading.parts.length===1 && !!lead && lead.action!=='sum' &&
-    action?.class==='runs' && !lead.asks.length && !lead.choices.length;
+    action?.class==='runs' && action.undo!=='tested' && !lead.asks.length && !lead.choices.length;
   const needsNet=!waiting.online&&(chosen?.id==='web'||chosen?.search?.action.type==='browser'||direct&&lead?.action==='searchWeb');
   const button = needsNet?'This needs a connection.':answer?'Copy':direct ? action!.button(lead!.values as never):reading.parts.length===2?'Do both':chosen?.button ?? 'Search';
   const submit = async () => {
@@ -366,7 +371,7 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
   const localAnswer=useAnswer({input,session,lead,context,clear,alternative:pageReading.alternative,
     visible:value.open && !sensitive && !pageReading.bar && reading.parts.length===1 && !reading.rest.trim()});
   const primary = !eligible && !!lead && !answer && !sensitive && (!privateMoney || ledger)
-    && (action?.class!=='runs' || lead.choices.length>0 || reading.parts.length>1);
+    && (action?.class!=='runs' || action.undo==='tested' || lead.choices.length>0 || reading.parts.length>1);
   const readingUI=useActionReading({input,session,reading,context,money:ledger,clear,openPage,
     enabled:value.open && primary && !pageReading.bar,alternative:pageReading.alternative});
   const panel = waiting.panel ?? (idle ? <Idle facts={facts} pulled={value.pulled} suggestions={examples(context)} pick={pick} write={write}
