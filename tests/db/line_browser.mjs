@@ -151,7 +151,7 @@ try {
   const reference = await value('select reference_id as value from public.life_collection_rows where collection_id=$1 and position=1',[set]);
   for (const on of [true,false]) {
     await app(owner,() => q("select public.life_collection_reference_status($1,$2,'prepared',$3)",[set,reference,on]));
-    assert.deepEqual(await app(owner,() => q('select * from public.life_sets_ready()')),
+    assert.deepEqual(await app(owner,() => q('select id,title,pages::text,ready::text from public.life_sets_ready()')),
       [{id:set,title:'Limits',pages:'1',ready:on?'1':'0'}]);
   }
   assert.deepEqual(await app(other,() => q('select * from public.life_sets_ready()')),[]);
