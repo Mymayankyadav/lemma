@@ -1,5 +1,7 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {useNavigate} from 'react-router';
+import {registerMorningPrompt} from '../../../app/line/barText';
+import {narrativePrompt} from '../../life/brief/rules';
 import {isFlagOn} from '../../../flags';
 import {isNative} from '../../../platform/native';
 import {writeDevicePref} from '../../../platform/device';
@@ -73,6 +75,9 @@ export default function Morning(){
   const [editing,show]=useState(false);
   const day=dateOf(facts.now,facts.zone);
   const today=enabled&&brief?.today===day?brief:null;
+  useLayoutEffect(()=>{
+    if(today)return registerMorningPrompt(()=>narrativePrompt(today));
+  },[today]);
   const sleep=today?.sleepThrough===shiftDay(day,-1)?today.averageSleep:null;
   const view=morningLines(facts,{...morning,sleep,usual:today?.usualSleep,short});
   const spoken=[view.title,...view.lines.flatMap(line=>[line.title,line.note])].filter(Boolean).join('. ');
