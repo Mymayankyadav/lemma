@@ -19,6 +19,7 @@ export interface KnownBill {id: string; label: string; dueOn: string; amountMino
 export interface KnownSupply {id: string; label: string}
 export interface KnownPerson {id: string; name: string}
 export interface KnownNames {
+  lastChange?:import('./undoLast').LastChange|null;
   money?: {enabled:boolean; locked:boolean; supplies?:boolean; usualAccount?:string; hidden?:boolean};
   timer?: {id:string; version:number; status:'running'|'paused'; title:string} | null;
   paths?: readonly KnownPath[]; tasks?: readonly KnownTask[]; blocks?: readonly KnownBlock[]; goals?: readonly KnownGoal[];

@@ -1,3 +1,5 @@
+import {undoLastWords} from '../../../actions/undoLast';
+import {textSizeWords,dayNightWords} from '../../../actions/deviceLook';
 import {taskEveryWords} from '../../../actions/taskEvery';
 import {tasksLateWords} from '../../../actions/tasksLate';
 import {actions,type Part,type Reading} from '../../../actions';
@@ -177,6 +179,12 @@ export function describePart(part:Part,input:PreviewInput,compact=false):PartWor
       if (!(span>0 && span<=7*86_400_000)) return {tone:'tint',title:'Up to seven days at a time.',button:'Be quiet',disabled:true};
       return {tone:'tint',title:'Quiet until '+when(input,until!),detail:'Lemma’s own notices wait. Your other apps go on.',button:'Be quiet'};
     }
+    case 'undoLast':
+      return {tone:'tint',...undoLastWords(part.values,input)};
+    case 'textSize':
+      return {tone:'tint',...textSizeWords(part.values,input)};
+    case 'dayNight':
+      return {tone:'tint',...dayNightWords(part.values,input)};
     case 'taskEvery':
       return {tone:'mint',...taskEveryWords(part.values,input),disabled:!!part.values.at};
     case 'tasksLate':
@@ -260,7 +268,8 @@ export function preview(reading:Reading,input:PreviewInput,omitted:ReadonlySet<n
     return {...mark,index,label:name+', '+reading.line.slice(mark.start,mark.end)+', change'};
   }));
   const money=input.known.money;
-  const locked=(!money?.enabled || money.locked) && active.some(row=>actions[row.part.action].area==='money');
+  const locked=(!money?.enabled || money.locked) && active.some(({part})=>actions[part.action].area==='money'||
+    part.action==='undoLast'&&part.values.change?.money);
   const count=active.length;
   const button=locked?'Unlock':count===1 ? active[0].button : count===2 ? 'Do both' :
     count===0 ? 'Do it' : 'Do all '+number(count,{in:'sentence'});
@@ -268,7 +277,8 @@ export function preview(reading:Reading,input:PreviewInput,omitted:ReadonlySet<n
   const selected={...reading,parts};
   const ambiguous=parts.find(part=>part.choices.length>0);
   const enter=!disabled && !locked && ambiguous ? 'choose' :
-    !disabled && !locked && mayEnter(selected) ? 'apply' : 'focus';
+    !disabled && !locked && mayEnter(selected) &&
+    !parts.some(part=>part.action==='undoLast'&&!part.values.change?.onDevice) ? 'apply' : 'focus';
   return {rows,selected,marks,button,disabled,ambiguous,locked,canEnter:enter==='apply',enter};
 }
 

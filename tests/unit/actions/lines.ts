@@ -1,3 +1,4 @@
+import {textSizeLines,dayNightLines,undoLastLines} from './lookLines';
 import {taskEveryLines,tasksLateLines} from './taskLines';
 import type {Action} from '../../../src/actions';
 import type {KnownNames} from '../../../src/actions/types';
@@ -73,6 +74,7 @@ export const lines = {
     '3 days after 2026-12-31','2026-12-23','10% of 1,20,000','1,50,000 + 25','2,00,000 / 4','3,80,000 - 5,000'],
   note: phrases(['note _','jot down _','note to self _','/note _','_ likh lo'],phrasesToKeep),
   thought: phrases(['later: _','park this: _','thought _','park a thought _','_ baad mein sochna'],phrasesToKeep),
+  textSize:textSizeLines,dayNight:dayNightLines,undoLast:undoLastLines,
   taskEvery:taskEveryLines,
   tasksLate:tasksLateLines,
   taskAdd: phrases(['buy graph paper _','remind me at 5 to call home _','finish problem 4 _ 30 min high','/task order notebooks _','print the list _ karna hai'],days),
