@@ -8,7 +8,7 @@ import {lineOn} from '../../ui/line/flag';
 export type Place='today'|'tutor'|'life'|'web'|'widget'|'routine';
 export type Assistant='claude'|'chatgpt'|'other';
 export type Listener={id:string;assistant:Assistant};
-export type Line={id:string;words:string;taken:boolean;place:Place|'task';reply?:{text?:string;steps?:string[]}};
+export type Line={id:string;words:string;taken:boolean;place:Place|'task'|'research';run_id?:string;reply?:{text?:string;steps?:string[]}};
 export type Call={
   id?:string;assistant?:Assistant;configured?:boolean;retry_at?:string;limited?:boolean;listeners?:Listener[];
   busy?:boolean;work_paused?:boolean;line?:Line;

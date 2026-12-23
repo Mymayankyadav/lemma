@@ -152,3 +152,58 @@ test('theServerDecidesThePlace',async()=>{
   assert.equal(dispatched,false);
   assert.equal((await invoke('line',{op:'join',call_id:session})).allowed,true);
 });
+
+test('research Start rechecks the taken Owner line, uses normal origin validation and releases its turn',async()=>{
+  const message=randomUUID(),run_id=randomUUID(),key=randomUUID();
+  const calls=[];
+  const db={rpc:async(name,request)=>{
+    calls.push(name);
+    assert.equal(request.p_auth_session,authSession);
+    assert.equal(request.p_owner,owner);
+    assert.equal(request.p_request_key,key);
+    if (name==='life_line_turn') return {data:request.p_finish?{status:'finished'}:
+      {status:'taken',place:'research',research_message:message}};
+    assert.equal(name,'life_line_research');
+    assert.equal(request.p_message,message);
+    assert.equal(request.p_operation,'start');
+    assert.deepEqual(request.p_args,{question:'Tree cover?',depth:'quick',prefer:['https://example.org'],avoid:[]});
+    return {data:{ok:true,run:{run_id,state:'planned'}}};
+  }};
+  const start={op:'start',data:{question:'Tree cover?',depth:'quick',prefer:['https://EXAMPLE.org/']}};
+  const outcome=await withLineTurn(db,caller,key,'research',start,signal,async()=>assert.fail('ordinary start'));
+  assert.equal(outcome.value.run.run_id,run_id);
+  assert.deepEqual(calls,['life_line_turn','life_line_research','life_line_turn']);
+  for (const place of ['research','today','life','widget','routine','web','task','tutor']) {
+    const gate=standIn(place,{session});
+    assert.deepEqual(await gate.turn('research',start),refused);
+    assert.deepEqual(gate.calls,[]);
+  }
+  const chosen=standIn('research',{research_message:message,session});
+  for(const tool of ['life_get','lookup','browser_act','browser_read','widget.propose','drive_workspace']) {
+    assert.deepEqual(await chosen.turn(tool,{session,op:'snapshot'}),refused);
+  }
+  assert.deepEqual(chosen.calls,[]);
+});
+
+test('research continuation checks its exact run without taking any turn lease',async()=>{
+  const run_id=randomUUID();
+  let sent=0;
+  const db={rpc:async(name,request)=>{
+    assert.equal(name,'life_line_research');
+    assert.equal(request.p_auth_session,authSession);
+    assert.deepEqual(request.p_args,{run_id});
+    return {data:{status:'continue',run_id}};
+  }};
+  const request=(db,op)=>withLineTurn(db,caller,randomUUID(),'research',{op,run_id},signal,async()=>{
+    sent++;
+    return ok;
+  });
+  for(const op of ['plan','status','add_source','note','report','finish','stop']) assert.deepEqual(await request(db,op),ok);
+  assert.equal(sent,7);
+  assert.deepEqual(await request({rpc:async()=>({data:{status:'continue',run_id:randomUUID()}})},'status'),refused);
+  assert.deepEqual(await request({rpc:async()=>({data:{code:'refused'}})},'status'),refused);
+  assert.equal(sent,7);
+  const ordinary={rpc:async()=>({data:{status:'ordinary'}})};
+  assert.deepEqual(await request(ordinary,'status'),ok);
+  assert.deepEqual(await withLineTurn(ordinary,caller,randomUUID(),'research',{op:'start'},signal,async()=>ok),ok);
+});

@@ -54,14 +54,18 @@ try {
       [...as,uuid(),op,call,message,reply]));
   const fire=(op,id=null,trigger=null,cipher=null,sessionId=session)=>service(()=>value(
     'select public.life_line_fire($1,$2,$3,$4,$5,$6) as value',[owner,sessionId,op,id,trigger,cipher]));
-  const turn=(key,finish=false)=>service(()=>value('select public.life_line_turn($1,$2,$3,$4,$5,$6) as value',
-    [...actor,key,finish]));
+  const turn=(key,finish=false,who=actor)=>service(()=>value('select public.life_line_turn($1,$2,$3,$4,$5,$6) as value',
+    [...who,key,finish]));
+  const expireHeartbeat=id=>q(`update lemma_life.line_calls set heartbeat=clock_timestamp()-interval '1 second'
+    where user_id=$1 and id=$2`,[owner,id]);
   assert.equal((await caller('status')).status,'unavailable');
   await q(`update public.settings set flags=flags||'{"lineLook":true,"life":true}' where user_id=$1`,[owner]);
   assert.equal((await exchange('listen')).code,'denied');
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'no call, no new authority');
   const propose=await grant('life.propose');
   assert.equal((await caller('cloud',null,'today','pending')).status,'setup');
   assert.equal((await exchange('listen')).status,'listening');
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'listening alone does not start a call');
   const status=await caller('status');
   assert.equal(status.listeners[0].assistant,'claude');
   const listener=status.listeners[0].id;
@@ -72,6 +76,7 @@ try {
   assert.equal((await caller('use',null,'private','never',listener)).status,'unavailable');
   const first=await open();
   assert.equal(first.status,'waiting');
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'waiting for join');
   assert.equal(first.line.taken,false);
   assert.equal((await open()).status,'busy');
   assert.equal((await caller('status',first.id,null,null,null,null,null,other)).status,'unavailable');
@@ -80,6 +85,7 @@ try {
   assert.equal((await exchange('join',first.id)).status,'joined');
   assert.equal((await exchange('join',first.id)).code,'denied');
   assert.equal((await caller('status',first.id)).assistant,'claude');
+  assert.deepEqual(await turn(uuid(),false,sibling),{status:'ordinary'},'same client, different session');
   assert.equal((await turn(uuid())).status,'refused');
   const line=await exchange('next',first.id);
   assert.equal(line.text,'My line');
@@ -152,6 +158,10 @@ try {
   assert.equal((await exchange('leave',first.id)).status,'left');
   assert.equal((await next(drive)).code,'denied');
   assert.equal((await caller('status',first.id)).status,'left');
+  assert.deepEqual(await turn(uuid()),{status:'refused'},'late request after leave');
+  await expireHeartbeat(first.id);
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'leave heartbeat elapsed');
+  assert.equal((await next(drive)).code,'denied','an ended binding stays closed');
   // The replacement is a separate OAuth chat of the same client. It must
   // join and bind before it can take a new line, never the old chat's lines.
   assert.equal((await exchange('listen',null,null,null,sibling)).status,'listening');
@@ -169,6 +179,11 @@ try {
   assert.deepEqual((await next(drive,sibling)).value.payload.messages.map(m=>m.id),[secondEvent]);
   assert.equal((await caller('cancel',secondCall.id)).status,'cancelled');
   assert.equal((await exchange('next',secondCall.id,null,null,sibling)).code,'denied');
+  assert.deepEqual(await turn(uuid(),false,sibling),{status:'refused'},'late request after cancellation');
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'only the cancelled session is held');
+  await expireHeartbeat(secondCall.id);
+  assert.deepEqual(await turn(uuid(),false,sibling),{status:'ordinary'},'cancellation heartbeat elapsed');
+  assert.equal((await next(drive,sibling)).code,'denied','a cancelled binding stays closed');
   console.log('PASS call attach, private refusal, signed carrier, chat isolation, Drive Start, queue and pause');
 
   await exchange('listen');
@@ -178,6 +193,7 @@ try {
     where user_id=$1 and owner_session=$2`,[owner,session]);
   const nobody=await caller('status',missing.id);
   assert.equal(nobody.status,'nobody');
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'a missed call never joined');
   assert.equal(nobody.line.words,'My line');
   assert.equal(nobody.line.taken,false);
   assert.equal((await caller('status')).line.id,nobody.line.id);
@@ -198,8 +214,18 @@ try {
   assert.equal((await exchange('join',cloud.id)).status,'joined');
   assert.equal((await exchange('next',cloud.id)).text,'Cloud line');
   await q(`update lemma_life.line_calls set heartbeat=now()-interval '1 second' where id=$1`,[cloud.id]);
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'expired heartbeat ends a joined call');
   assert.equal((await caller('status',cloud.id)).status,'left');
   assert.equal((await caller('status')).line,undefined,'never restore an older draft after a newer choice');
+  const stale=await open();
+  assert.equal((await exchange('join',stale.id)).status,'joined');
+  await q(`update auth.sessions set not_after=now()-interval '1 second' where id=$1`,[session]);
+  assert.deepEqual(await turn(uuid()),{status:'refused'},'owner session expired inside heartbeat');
+  await q('update auth.sessions set not_after=null where id=$1',[session]);
+  assert.equal((await caller('status',stale.id)).status,'left');
+  await expireHeartbeat(stale.id);
+  assert.deepEqual(await turn(uuid()),{status:'ordinary'},'owner expiry heartbeat elapsed');
+  console.log('PASS ordinary grants outside joined calls, late request hold and closed browser binding');
   const again=await caller('cloud',null,'today','Once');
   assert.equal((await fire('claim',again.id)).status,'claimed');
   assert.equal((await fire('often',again.id)).status,'often');
@@ -209,6 +235,100 @@ try {
   assert.equal((await caller('remove')).configured,false);
   assert.equal((await caller('status')).configured,false);
   assert.equal((await caller('cloud',null,'life','Once')).status,'setup');
+  // A question is a separate Owner gesture in the chosen app. Attaching
+  // the returned run and creating it must succeed or fail together.
+  const question='How did tree cover change?';
+  const options={depth:'quick',prefer:['https://trees.example.org'],avoid:[],visible:false};
+  const startArgs={...options,question};
+  const searchLine=(id,plan=options)=>app(owner,()=>value(
+    "select public.life_line_owner('send',$1,'research',$2,p_research=>$3) as value",[id,question,plan]));
+  const searchStatus=(id,message,own=session)=>app(owner,()=>value(
+    "select public.life_line_owner('status',$1,p_message=>$2) as value",[id,message]),own);
+  const research=(op,args,key=uuid(),message=null,who=actor)=>service(()=>value(
+    'select public.life_line_research($1,$2,$3,$4,$5,$6,$7,$8) as value',[...who,key,op,args,message]));
+  assert.equal((await research('start',startArgs,uuid(),uuid())).code,'refused');
+  assert.equal((await caller('use',null,'research',question,listener)).status,'unavailable');
+  await exchange('listen');
+  const choice=await open();
+  assert.equal((await searchLine(choice.id)).status,'unavailable');
+  assert.equal((await exchange('join',choice.id)).status,'joined');
+  const ordinaryLine=await exchange('next',choice.id);
+  const otherKey=uuid();
+  assert.equal((await turn(otherKey)).place,'today');
+  assert.equal((await research('start',startArgs,otherKey,ordinaryLine.message_id)).code,'refused');
+  assert.equal((await turn(otherKey,true)).status,'finished');
+  await q(`update public.settings set flags=flags||'{"researchRuns":false}' where user_id=$1`,[owner]);
+  assert.equal((await searchLine(choice.id)).status,'unavailable');
+  await q(`update public.settings set flags=flags||'{"researchRuns":true}' where user_id=$1`,[owner]);
+  assert.equal((await searchLine(choice.id,{...options,prefer:['file:///dev/null']})).status,'unavailable');
+  assert.equal((await caller('place',choice.id,'research')).status,'unavailable');
+  assert.equal((await caller('send',choice.id,'research',question,null,drive,uuid())).status,'unavailable');
+  const request=await searchLine(choice.id);
+  assert.equal(request.status,'joined');
+  const message=request.line.id;
+  assert.equal(request.line.run_id,undefined);
+  assert.equal((await research('start',startArgs,uuid(),message)).code,'refused');
+  const picked=await exchange('next',choice.id);
+  assert.equal(picked.place,'research');
+  assert.equal(picked.text,question);
+  assert.equal(picked.message_id,message);
+  assert.deepEqual(picked.research,options);
+  const noGrant=uuid();
+  assert.equal((await turn(noGrant)).research_message,message);
+  assert.equal((await research('start',startArgs,noGrant,message)).code,'denied');
+  assert.equal((await turn(noGrant,true)).status,'finished');
+  await grant('life.lookup');
+  const startKey=uuid();
+  assert.equal((await turn(startKey)).research_message,message);
+  assert.equal((await research('start',startArgs,startKey,message,sibling)).code,'refused');
+  assert.equal((await research('start',startArgs,uuid(),message)).code,'refused');
+  assert.equal((await research('start',startArgs,startKey,uuid())).code,'refused');
+  assert.equal((await research('start',{...startArgs,depth:'deep'},startKey,message)).code,'refused');
+  assert.equal((await research('start',{...startArgs,question:'different'},startKey,message)).code,'refused');
+  const started=await research('start',startArgs,startKey,message);
+  assert.equal(started.ok,true);
+  const run_id=started.run.run_id;
+  assert.deepEqual(started.run.budget,{minutes:5,pages:10});
+  assert.equal((await research('start',startArgs,startKey,message)).code,'refused');
+  assert.equal((await turn(startKey,true)).status,'finished');
+  assert.equal((await searchStatus(choice.id,message)).line.run_id,run_id);
+  assert.equal((await searchStatus(choice.id,message,anotherOwnerSession)).line,undefined);
+  const secondKey=uuid();
+  assert.equal((await turn(secondKey)).research_message,undefined);
+  assert.equal((await research('start',startArgs,secondKey,message)).code,'refused');
+  assert.equal((await turn(secondKey,true)).status,'finished');
+  const elsewhere=await caller('send',choice.id,'life','Now plan');
+  assert.equal(elsewhere.line.run_id,undefined);
+  assert.equal((await searchStatus(choice.id,message)).line.run_id,run_id);
+  assert.equal((await exchange('next',choice.id)).place,'life');
+  const planKey=uuid();
+  assert.equal((await turn(planKey)).place,'life');
+  for(const op of ['plan','status','add_source','note','report','finish','stop']) {
+    assert.deepEqual(await research(op,{run_id}),{status:'continue',run_id});
+  }
+  assert.equal((await research('status',{run_id:uuid()})).code,'refused');
+  assert.equal((await research('status',{run_id},uuid(),null,sibling)).code,'refused');
+  assert.equal((await research('status',{run_id},uuid(),null,[other,oauth,thirdParty,actor[3]])).code,'refused');
+  assert.equal((await turn(planKey,true)).status,'finished');
+  assert.equal((await caller('status',choice.id)).busy,false);
+  assert.equal((await research('note',{run_id})).status,'continue');
+  assert.equal((await caller('status',choice.id)).busy,false);
+  assert.equal((await caller('cancel',choice.id)).status,'cancelled');
+  assert.equal((await research('start',startArgs,uuid(),message)).code,'refused');
+  assert.equal((await research('status',{run_id})).status,'continue');
+  assert.equal((await searchStatus(choice.id,message)).line.run_id,run_id);
+  await exchange('listen');
+  const newer=await open();
+  assert.equal((await exchange('join',newer.id)).status,'joined');
+  assert.equal((await research('status',{run_id})).code,'refused');
+  assert.equal((await caller('cancel',newer.id)).status,'cancelled');
+  const control=op=>service(()=>value('select public.life_research_control($1,$2,$3,$4) as value',
+    [owner,session,run_id,op]));
+  assert.equal((await control('stop')).ok,true);
+  assert.equal((await control('delete')).ok,true);
+  assert.equal((await research('status',{run_id})).code,'refused');
+  console.log('PASS chosen research Start, same-line binding, existing grant, independent continuation and owner Stop');
+
   await q('update public.life_grants set revoked_at=clock_timestamp() where id=$1',[propose]);
   assert.equal((await exchange('listen')).code,'denied');
   console.log('PASS nobody came, unclaimed words retained, removal, stale session, one fire and throttling');
