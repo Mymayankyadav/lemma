@@ -4,6 +4,9 @@ import {SURFACE_BETA_CHANGED} from '../app/surfaceBetaPreference';
 import {applyPaper} from '../ui/v7/paper';
 import {applyV8RouteGround,clearV8RouteGround} from '../ui/v7/grounds';
 import {applyShowArtwork} from '../ui/v12/Artwork';
+import {lineOn} from '../ui/line/flag';
+import {loadLineFonts} from '../app/shellFonts';
+import {syncThemeColour} from '../app/shellRoot';
 
 function address() {
   // A hash-router path is not a URL authority. Even unusual paths such as //[
@@ -35,6 +38,11 @@ export function syncV8Appearance(pathname?: string, search = '') {
   // V12: v12 builds on the v8 components, so it never applies without them.
   root.toggleAttribute('data-v12', enabled && isFlagOn('v12Look'));
   if (enabled && isFlagOn('v12Look')) applyShowArtwork();
+  // OS-L109: the new look re-points the v12 and v8 roles (src/styles/line-tokens.css) and brings its own typefaces.
+  const line = lineOn(), had = root.hasAttribute('data-line');
+  root.toggleAttribute('data-line', line);
+  if (line) loadLineFonts();
+  if (line !== had) syncThemeColour(root);
   applyPaper();
   if (enabled) {
     const route = pathname === undefined ? address() : {pathname, search};

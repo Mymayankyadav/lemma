@@ -30,6 +30,8 @@ export function syncThemeColour(root: Element = document.documentElement): void 
   const night = root.getAttribute('data-theme') === 'graph-night';
   const colours = root.hasAttribute('data-v7') ? V7_PAGE_COLOUR : V6_PAGE_COLOUR;
  const theme=colourThemes.find(item=>item.id===root.getAttribute('data-colour-theme'));
- const colour=theme?.preview.page??(night?colours.night:colours.day);
+ // OS-L109: the new look has its own ground in the warm themes.
+ const ground=root.hasAttribute('data-line')?getComputedStyle(root).getPropertyValue('--ln-ground').trim():'';
+ const colour=ground||(theme?.preview.page??(night?colours.night:colours.day));
  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.setAttribute('content',colour));
 }

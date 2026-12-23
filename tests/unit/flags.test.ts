@@ -3,6 +3,12 @@ import {FLAG_DEFAULTS,resolveFlags,isFlagOn,resolveEffectiveShell,currentEffecti
 import {setShellRoot} from '../../src/app/shellRoot'
 
 describe('feature flags',()=>{
+ it('OS-L109 keeps the new look off by default, on in Beta, and honors a permitted disable',()=>{
+  expect(FLAG_DEFAULTS.lineLook).toBe(false)
+  expect(resolveFlags({allowOverrides:false,search:'?flags=lineLook'}).lineLook).toBe(false)
+  expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-lineLook'}).lineLook).toBe(true)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-lineLook'}).lineLook).toBe(false)
+ })
  it('OS-L103 defaults Money view proposals off except in beta and respects a disable',()=>{
   expect(FLAG_DEFAULTS.moneyWidgetProposals).toBe(false)
   expect(resolveFlags({allowOverrides:false,betaTesting:true}).moneyWidgetProposals).toBe(true)
@@ -30,7 +36,7 @@ describe('feature flags',()=>{
  it('enables Build features for Beta devices and preserves explicit test overrides',()=>{
   const beta={workflows:true,workflowHosts:true,habitGoals:true,customViews:true,tutorWidgets:true,money:true,moneyWorkspace:true,moneyTerms:true,moneyEvidence:true,actionBarAgents:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true,universalSearch:true,actionBar:true,fileIntake:true,moneyWidgetProposals:true}
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-moneyExecute'}))
-   .toEqual({...FLAG_DEFAULTS,...beta,driveTasks:true,aiInbox:true,v8Look:true,v12Look:true,captureMenu:true,oauthConsent:true,reader:true,researchRuns:true,browserLinks:true,miniBrowser:true,phoneDataEntry:true,popOut:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
+   .toEqual({...FLAG_DEFAULTS,...beta,driveTasks:true,aiInbox:true,v8Look:true,v12Look:true,lineLook:true,captureMenu:true,oauthConsent:true,reader:true,researchRuns:true,browserLinks:true,miniBrowser:true,phoneDataEntry:true,popOut:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
   for(const name of Object.keys(beta))expect(FLAG_DEFAULTS[name as keyof typeof beta],name).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyExecute'}).moneyExecute).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyWorkspace'}).moneyWorkspace).toBe(false)
