@@ -117,7 +117,7 @@ function useFind(query:string,options:SearchOptions,first?:Row) {
 
 function readPath(reading:Reading,options:SearchOptions):Row|undefined {
   const part = reading.parts[0];
-  if (part?.action!=='open' || part.asks.length || part.choices.length || part.values.command || !part.values.to) return;
+  if (reading.parts.length!==1 || part?.action!=='open' || part.asks.length || part.choices.length || part.values.command || !part.values.to) return;
   const {title,path,to} = part.values;
   const current = options.onDevicePaths?.find(row => row.id===path?.id) as import('../../../data/types').ProjectSummary | undefined;
   const point = path?.step && current?.current;
@@ -188,7 +188,7 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
   const intent = useMemo(() => resolveSearchIntent(query,options),[query,options]);
   const protectedTerms = useRef(new Set<string>());
   const key = query.trim().toLocaleLowerCase();
-  const ledger = !!lead && actions[lead.action].area==='money';
+  const ledger = reading.parts.some(part => actions[part.action].area==='money');
   const privateMoney = intent.privateMoney || ledger || protectedTerms.current.has(key);
   useLayoutEffect(() => {
     if (ledger || intent.privateMoney && resolveSearchIntent(query,{...options,scope:'all'}).privateMoney) {
@@ -247,7 +247,8 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
     }
   };
   const action = lead && actions[lead.action];
-  const direct = !eligible && !!lead && action?.class==='runs' && !lead.asks.length && !lead.choices.length;
+  const direct = !eligible && !sensitive && !privateMoney && reading.parts.length===1 && !!lead && lead.action!=='sum' &&
+    action?.class==='runs' && !lead.asks.length && !lead.choices.length;
   const button = answer?'Copy':direct ? action!.button(lead!.values as never):reading.parts.length===2?'Do both':chosen?.button ?? 'Search';
   const submit = async () => {
     if (pending.current || session!==recentSession()) return;
