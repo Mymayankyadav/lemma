@@ -1,8 +1,9 @@
 import {actions,type Part,type Reading} from '../../../actions';
 import {read} from '../../../actions/read';
+import {pathPlace} from '../../../actions/open';
 import {limitTitle} from '../../../actions/today';
 import {mayEnter} from '../../../actions/run';
-import type {Choice,KnownBlock,Mark,ReadInput} from '../../../actions/types';
+import type {Choice,KnownBlock,Mark,PathValue,PlaceValue,ReadInput} from '../../../actions/types';
 import {addDays,first,joined} from '../../../actions/words';
 import type {Entry} from '../../../data/money/contract';
 import {clock,dateOf,day,length,number} from '../../../ui/line/words';
@@ -307,9 +308,15 @@ export function whichOne(reading:Reading,part:Part,input:PreviewInput) {
 }
 
 export function chooseOne(reading:Reading,part:Part,choice:Choice):Reading {
-  if (!part.choices.some(c=>c.field===choice.field && c.value===choice.value)) return reading;
+  const selected=part.choices.find(c=>c.field===choice.field && c.value===choice.value);
+  if (!selected) return reading;
+  // Use the candidate that was read, including its own date, time or destination.
+  const target=part.action==='open' && selected.field==='path' ? pathPlace(selected.value as PathValue) :
+    part.action==='open' && selected.field==='place' ? selected.value as PlaceValue : undefined;
+  const slot=selected.field==='block' && (part.action==='taskAdd' || part.action==='blockAdd') ||
+    selected.field==='place' ? {} : {[selected.field]:selected.value};
   return {...reading,parts:reading.parts.map(item=>item===part ? {
-    ...item,values:{...item.values,[choice.field]:choice.value},
+    ...item,values:{...item.values,...slot,...selected.timing,...target},
     choices:item.choices.filter(c=>c.field!==choice.field),asks:item.asks.filter(key=>key!==choice.field),
   } as Part : item)};
 }
