@@ -1,3 +1,4 @@
+import {WeekView} from '../../../../src/features/home/line/WeekPage';
 import {QuietView} from '../../../../src/features/home/line/Quiet';
 import {Closed,Closing} from '../../../../src/features/home/line/Closed';
 import {CloseView} from '../../../../src/features/home/line/CloseView';
@@ -214,6 +215,12 @@ export const screens = {
   '9': {view:EndExample,path:'/today/close',now:at('21:00')},
   '4': {view:ClosedExample,path:'/today/close',now:at('21:00')},
   'today-closing': {view:()=> <Closing total={13}/>,path:'/today/close',now:at('21:00')},
+  '10': {view:()=> <WeekView facts={{
+    dates:[17,18,19,20,21,22,23].map(n=>'2026-12-'+n),days:[true,true,false,true,true,true,true],
+    minutes:205,reviews:84,proofs:1,
+    lines:'Compact sets are closed, in your own words. Open sets came loose again, so they open tomorrow.',
+    exam:'Next week the exam is on Saturday. Five hours are held for it.',
+  }} back={()=>{}} share={()=>{}}/>,path:'/week'},
   '11': {view:()=> <QuietView choice={0} restart={0} choose={()=>{}} close={()=>{}} over={false} progress={.452}/>,path:'/mindful'},
   '7': {view:BriefExample,path:'/?view=morning',now:at('07:30')},
   '8': {view:AimExample,path:'/?view=aim',now:at('07:30')},

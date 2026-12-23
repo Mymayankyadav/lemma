@@ -1,5 +1,6 @@
 {
   "motions": {
+    "place": {"parts":[{"part":"pl.in","start":0,"ms":140,"curve":"rise"}]},
     "day.start": {"parts":[{"part":"k.a","start":160,"ms":240,"curve":"line"}]},
     "day.next": {"parts":[{"part":"k.w","start":0,"ms":180,"curve":"rise"}]},
     "day.minute": {"parts":[{"part":"min","start":0,"ms":420,"curve":"line"}]},

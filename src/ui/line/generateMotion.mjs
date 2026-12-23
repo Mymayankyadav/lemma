@@ -3,6 +3,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 // Extract just the timings used by the frame. Never bundle the design notes.
 const {motions,curves} = JSON.parse(readFileSync(new URL('./motion.json',import.meta.url),'utf8'));
 const source = {
+  'place':'pl.in',
   'day.start':'k.a',
   'day.next':'k.w',
   'day.minute':'min',

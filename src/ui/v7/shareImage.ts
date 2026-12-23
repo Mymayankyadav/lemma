@@ -1,3 +1,4 @@
+import {weekFigures,weekLine,type WeekCounts} from '../line/weekLine';
 import {closedWords,type Results} from '../line/closedWords';
 import {spiral,weave} from '../line/engine';
 import {ELL_MARK_PATH} from './marks';
@@ -15,6 +16,7 @@ export type ShareCard =
   | {kind: 'path'; title: string; subject: string; done: number; total: number; date: string}
   | {kind: 'day'; closed: Results & {date: string}}
   | {kind: 'day'; date: string; figure: string; line: string; aim: string}
+  | {kind: 'week'; counts: WeekCounts}
   | {kind: 'week'; minutes: number; reviews: number; demonstrated: number; days: readonly number[]; range: string};
 
 const PAPER = '#FAF9F5', GRID = '#E8E6DC', INK = '#141413', SECONDARY = '#5E5D59', ACCENT = '#A8476D';
@@ -26,6 +28,11 @@ function minutesText(minutes: number): string {
 }
 /** The words on a card: an eyebrow, a headline, a line of figures and a footer. */
 export function shareCardText(card: ShareCard): {eyebrow: string; headline: string; figures: string; footer: string; file: string} {
+  if (card.kind === 'week' && 'counts' in card) {
+    const {title,figures}=weekFigures(card.counts);
+    return {eyebrow:'',headline:title,figures:figures.map(row=>row.figure+' '+row.label).join(' · '),
+      footer:'',file:'lemma-week.png'};
+  }
   if (card.kind === 'day' && 'closed' in card) {
     const {date,minutes,reviews,proofs,total}=card.closed;
     const at=new Date(date+'T12:00:00Z');
@@ -85,6 +92,30 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, lines:
 /** Draw `card` on a 1200 × 630 context. */
 export function drawShareCard(ctx: CanvasRenderingContext2D, card: ShareCard, fonts = {serif: 'Georgia, serif', sans: 'system-ui, sans-serif'}) {
   const text = shareCardText(card);
+  if (card.kind === 'week' && 'counts' in card) {
+    const root=document.documentElement;
+    const family=fontOf(root,'--ln-app',fonts.sans);
+    const white=fontOf(root,'--ln-white',PAPER);
+    ctx.save();
+    ctx.fillStyle=fontOf(root,'--ln-sea',ACCENT);
+    ctx.fillRect(0,0,SHARE_W,SHARE_H);
+    ctx.save();
+    ctx.translate(110,16);ctx.scale(2.8,2.8);
+    ctx.strokeStyle=white;ctx.lineWidth=5;ctx.lineCap=ctx.lineJoin='round';
+    for(const path of weekLine(card.counts.days))ctx.stroke(new Path2D(path));
+    card.counts.days.forEach((active,i)=>{
+      ctx.fillStyle=fontOf(root,active?'--ln-marigold':'--ln-sea-rest',white);
+      ctx.beginPath();ctx.arc(28+i*49,48,4.5,0,Math.PI*2);ctx.fill();
+    });
+    ctx.restore();
+    ctx.fillStyle=white;ctx.textBaseline='top';ctx.textAlign='center';
+    ctx.font='640 64px '+family;
+    wrap(ctx,text.headline,1080,2).forEach((line,i)=>ctx.fillText(line,600,264+i*72,1080));
+    ctx.font='460 46px '+family;
+    ctx.fillText(text.figures,600,474,1080);
+    ctx.restore();
+    return;
+  }
   if (card.kind === 'day' && 'closed' in card) {
     const root=document.documentElement;
     const family=fontOf(root,'--ln-app',fonts.sans);

@@ -10,4 +10,5 @@ export const pages: LinePages = {
   '/today/close': () => import('./Close'),
   '/?view=quiet': () => import('./Quiet'),
   '/mindful': () => import('./Quiet'),
+  '/week': () => import('./WeekPage'),
 };
