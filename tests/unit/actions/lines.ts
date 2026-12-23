@@ -2,6 +2,12 @@ import type {Action} from '../../../src/actions';
 import type {KnownNames} from '../../../src/actions/types';
 
 export const known: KnownNames = {
+  money:{enabled:true,locked:false,supplies:true},
+  accounts:[{id:'a1',label:'Cash',kind:'cash'}],
+  bills:['Electricity','Rent','Internet','Water','Mobile','Library','Bus','College'].map((label,i) =>
+    ({id:'bill'+i,label,dueOn:'2026-12-24',version:1})),
+  supplies:['Milk','Rice','Soap','Tea','Bread','Apples','Pears','Eggs'].map((label,i) => ({id:'s'+i,label})),
+  timer:{id:'running1',version:1,status:'running',title:'Morning study'},
   paths: [{id:'p1', slug:'topology', title:'Topology', steps:[
     {title:'Compactness', code:'c1'}, {title:'Compact maps',code:'c2'}, {title:'Diagonalization',code:'d1'},
   ]}, {id:'p2',slug:'analysis',title:'Analysis'}],
@@ -20,6 +26,12 @@ const tasks = ['graph paper','problem set 6','reading notes','library books'];
 const blocks = ['seminar','dinner','gym','project meeting'];
 const phrasesToKeep = ['the first argument','two examples','questions for the group','a graph on five vertices'];
 const places = ['proofs','groups','finite','fields'];
+const bills = known.bills!.map(b => b.label);
+const supplies = known.supplies!.map(b => b.label);
+const timerPhrases = (verbs:string[],hindi:string) => [
+  ...phrases(['_','please _'],verbs.flatMap(verb => [' timer',' my timer',' the timer'].map(end => verb+end))).slice(0,16),
+  hindi, 'mera '+hindi, 'please '+hindi, 'mera '+hindi+' please',
+];
 const days = ['Monday','Tuesday','Friday','Sunday'];
 /** Each group has 16 English examples followed by four with Hindi words. */
 export const lines = {
@@ -37,6 +49,22 @@ export const lines = {
   blockMove: phrases(['_ moved to 8','move _ to 9','push _ to tomorrow','reschedule _ to Thursday','_ kal shift karo'],blocks),
   blockRemove: phrases(['cancel _','delete the _','drop _','_ is off','_ cancel karo'],blocks),
   deadlineAdd: phrases(['topology exam on _','assignment 4 due _','last date for the report _','deadline for project _','parso ka test _'],days),
+  spend: phrases(['chai _ cash','auto _','spent _ on tea','coffee _ cash','chai _ cash diya'],['40','1,240','1.2k','forty']),
+  income: phrases(['got _ from dad','received _','income _','salary _','_ mila'],['40','1,240','1.2k','forty']),
+  billPaid: [...phrases(['_ paid','_ paid today'],bills),...phrases(['_ bhar diya'],bills.slice(0,4))],
+  buy: [...phrases(['buy _','get _'],supplies),...phrases(['lana _'],supplies.slice(0,4))],
+  timerStart: phrases(['25 min on _','45 _','/timer 50 _','focus for an hour on _','25 min on _ abhi'],paths),
+  timerPause: [...phrases(['_','please _'],['pause','pause timer','pause my timer','pause the timer','hold','hold timer','hold my timer','hold the timer']),
+    'timer roko','mera timer roko','please timer roko','mera timer roko please'],
+  timerResume: timerPhrases(['resume','continue','go on'],'timer chalao'),
+  timerStop: timerPhrases(['stop','finish','end'],'timer band karo'),
+  timeStudied: phrases(['studied _ 40 min yesterday','studied _ 45 min','I studied _ 20 min','read for 35 min on _','padhai ki _ 30 min kal'],paths),
+  quiz: phrases(['quiz me on _','quiz me _','quiz on _','quiz _','quiz _ karo'],paths),
+  teach: phrases(['teach me _','teach _','teach me the _','teach my _','teach _ sikhao'],paths),
+  review: phrases(['review _','/review _','review my _','review the _','review _ karo'],paths),
+  quietMinute: [...phrases(['_quiet minute','_a quiet minute','_one quiet minute'],['','start ','take ','open ','show me ','please ']).slice(0,16),
+    'ek quiet minute','start ek quiet minute','take ek quiet minute','please ek quiet minute'],
+  quietUntil: phrases(['quiet for _ hours','quiet till _','quiet until _ pm','quiet for _ minutes','quiet for _ ghante'],['one','two','three','four']),
 } satisfies Record<Action,string[]>;
 
 export const negativeLines = [

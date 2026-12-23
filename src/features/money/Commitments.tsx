@@ -1,6 +1,7 @@
 import { CalendarClock, Plus, Repeat, Scale, Shield } from 'lucide-react';
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { useNavigate } from 'react-router';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+import { lineOn } from '../../ui/line/flag';
 import type { Envelope, MoneyPolicy, MoneySnapshot, Obligation, RecurringSeries } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { isFlagOn } from '../../flags';
@@ -216,6 +217,22 @@ function BillsV8({ snapshot }: { snapshot: MoneySnapshot }) {
   return <BillsView snapshot={snapshot} staged={actions}/>;
 }
 
+// The bar passes only an id. Resolve it against the current owner's snapshot, then consume the request even if the row has gone.
+function OpenBillFromLine({ rows, open }: { rows: readonly Obligation[]; open: (row: Obligation) => void }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const handled = useRef<string | null>(null);
+  useEffect(() => {
+    if (handled.current === location.key || typeof location.state?.lineBillId !== 'string') return;
+    handled.current = location.key;
+    const { lineBillId, ...state } = location.state;
+    const bill = rows.find(row => row.id === lineBillId);
+    void navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state });
+    if (bill) open(bill);
+  }, [location, navigate, rows, open]);
+  return null;
+}
+
 function BillsView({ snapshot, staged }: { snapshot: MoneySnapshot; staged?: ReturnType<typeof useBillActions> }) {
   const [selected, setSelected] = useState<Obligation | 'new' | null>(null);
   const [selectedSeries, setSelectedSeries] = useState<RecurringSeries | null>(null);
@@ -263,6 +280,7 @@ function BillsView({ snapshot, staged }: { snapshot: MoneySnapshot; staged?: Ret
     if (result) setSelectedSeries(null);
   }
   return <div className="money-stack">
+    {lineOn() && <OpenBillFromLine rows={snapshot.obligations} open={openBill}/>}
     {staged ? <BillsOverview actions={staged} edit={openBill} openSeries={openSeries} create={() => openBill('new')}
       toggleDisabled={action.busy} toggleAutopay={(row, value) => {void updateMoneyToggle(action, 'money_obligations', row, 'autopay', value,
         value ? 'Automatic payment recorded' : 'Manual payment recorded');}}/> : <>

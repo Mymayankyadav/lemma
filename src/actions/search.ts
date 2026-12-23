@@ -5,7 +5,7 @@ const ask = [{field: 'query' as const, slot: 'text' as const, ask: 'What are you
 
 export const searchLemma = defineAction<QueryValues>({
   name: 'Search Lemma', area: 'search', says: ['find comb space', 'search my notes for lindelof'],
-  class: 'runs', undo: 'none', leaves: 'account', knows: [],
+  class: 'runs', undo: 'none', offline: 'works', leaves: 'account', knows: [],
   reads: {
     cues: [{words: '^find', weight: .72}, {words: '^search', weight: .78}, {words: '^search for', weight: .78}, {words: '^search lemma for', weight: .9},
       {words: '^search in lemma', weight: .9}, {words: '^search my', weight: .84}, {words: '^look for', weight: .74}, {words: '^where is', weight: .7},
@@ -24,7 +24,7 @@ export const searchLemma = defineAction<QueryValues>({
 
 export const searchWeb = defineAction<QueryValues>({
   name: 'Search the web', area: 'search', says: ['google path lifting lemma', 'search the web for kettle reviews'],
-  class: 'runs', undo: 'none', leaves: 'web', knows: [],
+  class: 'runs', undo: 'none', offline: 'needs', leaves: 'web', knows: [],
   reads: {
     cues: [{words: '^google', weight: .92}, {words: '^search the web for', weight: .96}, {words: '^search the web', weight: .9}, {words: '^search web for', weight: .94},
       {words: '^search online for', weight: .94}, {words: '^web', weight: .6}, {words: '^look up', weight: .84}, {words: 'google karo$', weight: .9},

@@ -1,49 +1,13 @@
 import {parseSearchAnswer} from '../features/search/answers';
 import {searchAddress} from '../features/search/intent';
-import {rankSearchRows} from '../features/search/ranking';
-import type {SearchRow} from '../features/search/types';
 import {actions, type Action, type Part, type Reading} from './index';
-import type {Choice, Cue, Found, KnownNames, Mark, PathValue, ReadContext, ReadInput, SlotName, SlotValues} from './types';
-import {readDay, readLength, readTime, wall, type Word} from './words';
+import type {Choice, Cue, Found, Mark, PathValue, ReadContext, ReadInput, SlotName, SlotValues} from './types';
+import {readDay, readLength, readTime, wall, matchNames, type Word} from './words';
 
 export const CONFIDENT = .64;
 export const OFFER = .45;
 
 type NameSlot = 'path' | 'place' | 'task' | 'block';
-type Named = {field: NameSlot; label: string; value: SlotValues[NameSlot]};
-const tokens = (s: string) => s.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)
-  ?.filter(w => !['a','an','the','my','of','for','on','to','please'].includes(w)) ?? [];
-
-function names(known: KnownNames, field: NameSlot): Named[] {
-  if (field === 'task') return (known.tasks ?? []).map(value => ({field, label: value.title, value}));
-  if (field === 'block') return (known.blocks ?? []).map(value => ({field, label: value.title, value}));
-  if (field === 'place') return (known.places ?? []).map(value => ({field, label: value.title, value}));
-  const paths: Named[] = [];
-  for (const p of known.paths ?? []) {
-    if (!p.slug || /[/\\]|^\.\.?$/.test(p.slug)) continue;
-    const value: PathValue = {title: p.title, slug: p.slug, id: p.id, subjectId: p.subjectId ?? null, step: null};
-    paths.push({field, label:p.title, value});
-    for (const s of p.steps ?? []) paths.push({field, label:s.title, value: {...value, step:{title:s.title, code:s.code, id:s.id ?? null}}});
-  }
-  return paths;
-}
-
-/** Match beginnings of words only. Search decides order, including its exact-title bonus. */
-export function matchNames(query: string, field: NameSlot, c: ReadContext): Named[] {
-  const keys = tokens(query);
-  if (!keys.length) return [];
-  const pronoun = /^it$/i.test(query) && (field === 'block' || field === 'task');
-  const found = names(c.known, field), rows: SearchRow[] = [];
-  found.forEach(({label}, i) => {
-    const words = tokens(label);
-    if (!pronoun && !keys.every(key => words.some(w => w.startsWith(key)))) return;
-    const score = keys.join(' ') === words.join(' ') ? 1 : words[0]?.startsWith(keys[0]) ? .83 : .78;
-    rows.push({id: String(i), title: label, score, group:'Lemma', action:{type:'copy', text:label}});
-  });
-  const ranked = rankSearchRows(rows, query, {now:c.now});
-  return ranked.filter(r => ranked[0].score-r.score < .1).map(row => found[Number(row.id)]);
-}
-
 function cuePattern(cue: Cue) {
   const label = cue.words.replace(/^\^|\$$/g, '');
   const pattern = label.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&').replaceAll(' ', '\\s+');
@@ -166,6 +130,13 @@ function readSlots(w: Words, action: Action, c: ReadContext) {
 
 function candidate(action: Action, text: string, c: ReadContext): Part | null {
   const spec = actions[action], rule = spec.reads;
+  if (spec.parse) {
+    const match = spec.parse(text,c);
+    if (!match || (match.sure ?? 1) < OFFER) return null;
+    const asks = match.asks ?? spec.needs.filter(n => Reflect.get(match.values,n.field) == null).map(n => n.field);
+    return {action,values:match.values,marks:match.marks ?? [],choices:match.choices ?? [],sure:match.sure ?? 1,
+      asks,assumed:match.assumed ?? [],start:0,end:text.length} as Part;
+  }
   const relation = action === 'taskAdd' && /^.+? ke baad\s+(call|read|buy|write|finish|print|return)\b/i.exec(text);
   const cue = relation ? {cue:{words:relation[1],weight:.72,keep:true},label:relation[1],start:0,end:0} : whichCue(action,text);
   if (!cue && rule.bare == null) return null;
@@ -198,7 +169,8 @@ function candidate(action: Action, text: string, c: ReadContext): Part | null {
     assumed:made.assumed ?? [], start:0,end:text.length} as Part;
 }
 
-const areaOrder: readonly Action[] = ['searchWeb','searchLemma','note','thought','taskRemove','blockRemove','taskDone',
+const areaOrder: readonly Action[] = ['searchWeb','searchLemma','note','thought','quietMinute','quietUntil','timerPause','timerResume',
+  'timerStop','quiz','teach','review','billPaid','buy','spend','income','timeStudied','timerStart','taskRemove','blockRemove','taskDone',
   'taskMove','blockMove','deadlineAdd','taskAdd','blockAdd','open'];
 function one(raw: string, c: ReadContext, from: number): Part | null {
   const text = raw.trim();
@@ -213,7 +185,13 @@ function one(raw: string, c: ReadContext, from: number): Part | null {
   }
   if (/^(?:pay|order|purchase|transfer|send|grant|give access|delete (?:my |the )?(?:account|file|path)|(?:show|type|fill|read) (?:my )?(?:password|pin|otp|card))\b/i.test(text)) return null;
   const slash = /^\/(task|note)\b/i.exec(text);
-  if (text.startsWith('/') && !slash) return null;
+  const command = /^\/(settings|research|read)(?:\s|$)/i.exec(text);
+  if (command) {
+    const key = command[1].toLowerCase();
+    return {action:'open',values:{command:text,title:key,path:null},start,end:start+text.length,
+      marks:[{field:'command',start,end:start+text.length}],asks:[],choices:[],assumed:[],sure:1};
+  }
+  if (text.startsWith('/') && !slash && !/^\/(timer|log|review)(?:\s|$)/i.test(text)) return null;
   let offered: Part | null = null;
   for (const action of areaOrder) {
     const part = candidate(action,slash ? text.slice(1) : text,c);
