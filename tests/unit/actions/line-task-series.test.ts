@@ -1,4 +1,6 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {read as readLine} from '../../../src/actions/read';
+import {mayEnter} from '../../../src/actions/run';
 import {taskEvery,taskEveryWords,type TaskEveryValues} from '../../../src/actions/taskEvery';
 import {tasksLate,tasksLateWords,type TasksLateValues} from '../../../src/actions/tasksLate';
 import type {ReadContext,ReadInput,RunContext} from '../../../src/actions/types';
@@ -56,6 +58,8 @@ it('retains a requested time and refuses a date-only save instead of dropping th
   const v=every('every Wednesday at 8 am, call home');
   expect(v).toMatchObject({at:'08:00',start:'2026-12-30',title:'Call home'});
   expect(taskEveryWords(v,input).detail).toContain('08:00');
+  expect(taskEveryWords(v,input).detail).toContain('can’t keep the time yet');
+  expect(mayEnter(readLine('every Wednesday at 8 am, call home',input))).toBe(false);
   expect(await taskEvery.check(v,context)).toMatchObject({ok:false,why:'not-allowed'});
   await expect(taskEvery.run(v,context)).rejects.toThrow(/time/);
   expect(await list()).toHaveLength(0);

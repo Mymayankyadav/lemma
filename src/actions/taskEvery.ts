@@ -81,7 +81,7 @@ export function taskEveryWords(v:Partial<TaskEveryValues>,input:ReadInput) {
     ? (v.weekdays ?? []).map(n=>names[n-1]+'s').join(' and '):first(recurrence(v));
   const date=(d:string)=>dateLabel(d,input.clock,input.zone);
   const detail=(v.title ?? '')+(v.at?' at '+v.at:'')+(v.start?', from '+date(v.start):'')+(v.until?' until '+date(v.until):'');
-  return v.at ? {title,detail:detail+'. Leave out the time for a repeating task.',button:'Check time'} : {title,detail,button:'Add task'};
+  return v.at ? {title,detail:detail+'. I can’t keep the time yet.',button:'Check time'} : {title,detail,button:'Add task'};
 }
 function refused(v:TaskEveryValues, now:Date, zone:string) {
   if(!v.title?.trim() || v.title.length>200) return 'Give the task a title of up to 200 letters.';
