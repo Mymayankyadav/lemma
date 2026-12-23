@@ -137,6 +137,17 @@ export async function refreshChosenReminders(): Promise<void> {
   if (native && lineOn()) await scheduleReminders();
 }
 
+async function holdUntil(ownerId:string|null|undefined,current:()=>boolean) {
+  if (getMode()==='demo') return Date.parse(sessionStorage.getItem('lemma.quiet.'+getDemoProfile()) ?? '');
+  if (!ownerId || !current()) return;
+  const {liveClient} = await import('../data/live/client');
+  if (!current()) return;
+  const {data,error} = await liveClient().from('notify_holds').select('until')
+    .eq('user_id',ownerId).eq('scope','all').maybeSingle();
+  if (error) throw Error('Could not read quiet hours.');
+  return data && current() ? Date.parse(data.until) : undefined;
+}
+
 async function scheduleReminders(): Promise<void> {
   const epoch=authGeneration();
   if (!nativeReady(epoch)) return;
@@ -157,10 +168,10 @@ async function scheduleReminders(): Promise<void> {
     if (line && settings.notify?.enabled && settings.notify.mode !== 'off') {
       const [{readTasks}, {getDayPlanApi}] = await Promise.all([import('../features/planner/readTasks'), import('../data/day-plans')]);
       if (!current() || request !== reminderRequest) return;
-      const [chosen, plans] = await Promise.all([readTasks(), getDayPlanApi().listPlans({
+      const [chosen, plans, hold] = await Promise.all([readTasks(), getDayPlanApi().listPlans({
         from: zonedParts(from, zone).date, through: zonedParts(from + 7 * 86400000, zone).date, limit: 10,
-      })]);
-      extra = {chosen, phone: {methods, ...support},
+      }),holdUntil(binding?.ownerId,current)]);
+      extra = {chosen, holdUntil:hold, phone: {methods, ...support},
         morning: readDevicePref('morningLines', {on: true, at: '07:30', short: false, ring: false}),
         restDays: plans.items.filter(plan => plan.ritual.restDay === true).map(plan => plan.planDate),
       };

@@ -1,7 +1,17 @@
 import {instantInZone} from '../features/calendar/block-sheet/blockTime';
 import {clock} from '../ui/line/words';
+import {isNative} from '../platform/native';
 import {parsedAction, type RunContext} from './types';
 import {addDays,readDay,readTime,readLength} from './words';
+
+function refreshQuiet(c:RunContext) {
+  c.invalidate?.(['notify-holds']);
+  if (!isNative()) return;
+  void import('../platform/start').then(({refreshChosenReminders}) => {
+    c.assertCurrent();
+    return refreshChosenReminders();
+  }).catch(() => { /* Re-read the phone schedule on the next resume. */ });
+}
 
 type Quiet = {until:string};
 const week = 7 * 86_400_000;
@@ -38,12 +48,12 @@ export const quietUntil = parsedAction<Quiet>({
       const key = 'lemma.quiet.'+getDemoProfile();
       const before = sessionStorage.getItem(key);
       sessionStorage.setItem(key,until);
-      c.invalidate?.(['notify-holds']);
+      refreshQuiet(c);
       return {message,undo:async () => {
         if (sessionStorage.getItem(key) !== until) throw Error('Quiet hours changed.');
         if (before == null) sessionStorage.removeItem(key);
         else sessionStorage.setItem(key,before);
-        c.invalidate?.(['notify-holds']);
+        refreshQuiet(c);
       }};
     }
     const {actionNo,undo} = await hold(until,c);
@@ -65,11 +75,11 @@ async function hold(until:string, c:RunContext) {
   const {data,error} = await db.rpc('notify_command',{p:command});
   if (error || data?.status !== 'ok' || !data.actionNo) throw Error('Could not change quiet hours.');
   const actionNo = data.actionNo as number;
-  c.invalidate?.(['notify-holds']);
+  refreshQuiet(c);
   return {actionNo,undo: async () => {
     c.assertCurrent();
     const restored = await db.rpc('undo_action',{p_user:user,p_no:actionNo});
     if (restored.error) throw Error('Quiet hours changed.');
-    c.invalidate?.(['notify-holds']);
+    refreshQuiet(c);
   }};
 }

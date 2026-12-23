@@ -59,6 +59,8 @@ export interface ReminderInput {
   serverDue?: boolean;
   chosen?: readonly Pick<TaskRecord, 'id' | 'title' | 'version' | 'status' | 'remindAt'>[];
   restDays?: readonly string[];
+  /** The end of a temporary, owner-chosen hold on all Lemma notices. */
+  holdUntil?: number;
   morning?: {on: boolean; at: string; short: boolean; ring: boolean};
   phone?: {methods: readonly string[]; supportedActions?: readonly string[]; supportedKinds?: readonly string[]};
 }
@@ -102,7 +104,7 @@ export function morningTimes({now,zone,morning,prefs,restDays}: Pick<ReminderInp
 }
 
 /** Give Android the alternatives it can install if a candidate expires or a delivery fills its day. */
-export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, serverDue, chosen, restDays, phone, morning}: ReminderInput): {
+export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, serverDue, chosen, restDays, phone, morning, holdUntil}: ReminderInput): {
   items: NativeReminder[]; schedule: NativeReminderPlan;
 } {
   const schedule = {candidates: [] as NativeReminder[], maxPerDay: Math.max(1, Math.ceil(prefs?.maxPerDay ?? 5)), zone};
@@ -171,6 +173,20 @@ export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, s
       actions: [done ? {id: 'task_done', label: 'Done'} : {id: 'open', label: 'Open', route},
         {id: 'later', label: 'In an hour'}],
     });
+  }
+  // Shift the native alternatives too. Re-check quiet hours and the rest day
+  // at the final instant before counting against that civil day's allowance.
+  if (holdUntil && Number.isFinite(holdUntil) && holdUntil > now) {
+    const resume = afterQuiet(holdUntil, zone, quiet);
+    for (let i=candidates.length-1; i>=0; i--) {
+      const item = candidates[i];
+      if (item.at >= holdUntil) continue;
+      if (!Number.isFinite(resume) || off(resume) || item.endsAt && item.endsAt <= resume) {
+        candidates.splice(i,1);
+      } else {
+        item.at = resume;
+      }
+    }
   }
   candidates.sort((a, b) => a.at - b.at);
   // The preselected list also works with Android builds that only accept items.

@@ -252,3 +252,27 @@ describe('two mornings in the owner’s time zone', () => {
     ]);
   });
 });
+
+describe('a temporary hold on all notifications',()=>{
+  const atSix=Date.parse('2026-12-23T12:30:00Z');
+  it('moves a chosen 5pm alarm to 6pm and restores the original time on Undo',()=>{
+    const held=planReminderSchedule({...input,holdUntil:atSix});
+    expect(held.items[0]).toMatchObject({id:'chosen:task-1',at:atSix});
+    expect(held.schedule.candidates).toEqual(held.items);
+    expect(planReminders(input)[0].at).toBe(Date.parse('2026-12-23T11:30:00Z'));
+    expect(planReminders({...input,holdUntil:now-1})).toEqual(planReminders(input));
+  });
+  it('respects quiet hours and rest on the resumed day, skipping blocks that already ended',()=>{
+    const quiet={start:'18:00',end:'07:00'};
+    const day={...input,holdUntil:atSix,blocks:[block],prefs:{enabled:true,kinds:{plan:true},quiet}};
+    expect(planReminders(day).map(item=>item.at)).toEqual([Date.parse('2026-12-24T01:30:00Z')]);
+    expect(planReminderSchedule({...day,restDays:['2026-12-24']}).schedule.candidates).toEqual([]);
+  });
+  it('moves due and active block candidates before selecting for the daily limit',()=>{
+    const resume=Date.parse('2026-12-23T05:10:00Z');
+    const planned=planReminderSchedule({...input,due:12,blocks:[block],chosen:[],holdUntil:resume,
+      prefs:{enabled:true,kinds:{plan:true,due:true},maxPerDay:1}});
+    expect(planned.schedule.candidates.filter(item=>item.at===resume)).toHaveLength(2);
+    expect(planned.items.filter(item=>item.at===resume)).toHaveLength(1);
+  });
+});
