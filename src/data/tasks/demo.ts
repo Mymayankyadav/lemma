@@ -1,6 +1,6 @@
 // N23: tab-scoped demo tasks. All writes are optimistic and persisted before returning.
 import { LemmaError } from '../api';
-import { taskFilterKey } from './contract';
+import { taskDetails, taskFilterKey, validTaskParts } from './contract';
 import type {
   NewTask, TaskApi, TaskDue, TaskLinks, TaskPatch, TaskPriority, TaskQuery,
   TaskRecord, TaskStatus,
@@ -113,6 +113,7 @@ function readStorage(): Snapshot | null {
       typeof task.updatedAt === 'string' && Number.isFinite(Date.parse(task.updatedAt)) &&
       (task.completedAt === null || typeof task.completedAt === 'string' && Number.isFinite(Date.parse(task.completedAt))) &&
       (task.status === 'completed') === (task.completedAt !== null) &&
+      (task.parts === undefined || validTaskParts(task.parts)) &&
       !!due(task.due))) return null;
     if (new Set(snapshot.tasks.map(t => t.id)).size !== snapshot.tasks.length) return null;
     return snapshot;
@@ -246,6 +247,16 @@ export function createDemoTaskApi(): TaskApi {
       if (typeof updated.body !== 'string' || !PRIORITY.includes(updated.priority))
         fail('invalid', 'Invalid task body or priority');
       validLinks(updated);
+      save(before.map(task => task.id === id ? updated : task));
+      return receipt(updated);
+    },
+    async updateTaskExtra(id, expectedVersion, patch) {
+      const before = current().tasks;
+      const original = before.find(task => task.id === id);
+      if (!original) return fail('not_found', 'Task not found');
+      version(original, expectedVersion);
+      const updated = {...original, ...taskDetails(patch), version: original.version + 1,
+        updatedAt: new Date(Math.max(Date.now(), Date.parse(original.updatedAt))).toISOString()};
       save(before.map(task => task.id === id ? updated : task));
       return receipt(updated);
     },
