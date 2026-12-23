@@ -37,6 +37,9 @@ import {rememberSearchRow} from '../history';
 import type {SearchOptions} from '../types';
 import {areaOf,carryOn,choices,mergeRows,results,type Area,type FoundModel,type IdleFacts,type Row} from './rows';
 import {Panel} from './Panel';
+import {usePageReading} from './Reading';
+import {describePart} from './readingWords';
+import {Row as ReadingRow} from '../../../ui/line';
 import {Found} from './Found';
 import {Idle} from './Idle';
 import {Sum,copyNumber} from './Sum';
@@ -268,6 +271,8 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
       if (alive.current) done({title:answer?'Couldn’t copy this.':'Couldn’t open this.',fault:true});
     } finally { pending.current=false;if (alive.current) setBusy(false); }
   };
+  const pageReading = usePageReading({reading,context,session,clear,
+    visible:value.open && !sensitive && !privateMoney});
   const panel = idle ? <Idle facts={facts} pulled={value.pulled} suggestions={examples(context)} pick={pick} write={write}
       all={() => {clear(); void navigate('/?view=understands');}}/> :
     answer ? <Sum query={value.text} answer={answer} write={write}/> :
@@ -279,7 +284,13 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
       update(v => ({...v,source:'said'}));
     },() => {});
   } : undefined;
-  return <BarSurface {...input} ask={words => ask(model.privateMoney?'':words)} label={label} button={button} panel={panel} submit={submit} say={say}
+  if (pageReading.bar) return <BarSurface {...input} {...pageReading.bar} say={say}/>;
+  const alternative = pageReading.alternative;
+  const first = alternative && !eligible && !answer && lead ? describePart(lead,context) : undefined;
+  const optionsPanel = first ? <div className="ln-write-scroll">
+    <ReadingRow title={first.title} sub={first.detail}/>{alternative}
+  </div> : alternative ? <>{panel}{alternative}</> : panel;
+  return <BarSurface {...input} ask={words => ask(model.privateMoney?'':words)} label={label} button={button} panel={optionsPanel} submit={submit} say={say}
     allowEnter={value.source==='typed' && (!!answer || !!chosen && eligible || direct && mayEnter(reading))}
     disabled={busy || !answer && !direct && !(chosen && eligible)}
     move={direction => {
