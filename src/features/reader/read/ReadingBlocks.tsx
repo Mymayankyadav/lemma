@@ -248,7 +248,7 @@ function BlockList({blocks, context, nested = false}: {blocks: readonly ReaderBl
     const figures = context.primary ? context.content.figures.get(block.id) ?? [] : [];
     return <div key={block.id} className="reader-block"
       data-reader-mark-page={block.page}
-      data-reader-block={context.primary && !nested ? block.id : undefined}
+      data-reader-block={!nested ? block.id : undefined}
       data-reader-anchor={context.primary ? block.id : undefined}
       tabIndex={context.primary ? -1 : undefined}>
       {showBlock(block, context)}

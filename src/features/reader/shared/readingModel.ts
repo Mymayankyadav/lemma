@@ -27,6 +27,8 @@ export type ReadingAnchor = {
   page?: number;
   /** Visible top of an original PDF page, relative to its full rendered height. */
   pdfOffset?: number;
+  /** The quote belongs to the wide Original text pane, alongside the selected layer. */
+  originalText?: boolean;
   quote?: ReaderQuoteAnchor;
 };
 
@@ -126,6 +128,7 @@ export function pageFromQuery(value: string | null): number | undefined {
 
 export function resolveReadingVisit(
   index: SectionIndex, position: ReadingPosition | null, sectionParam: string | undefined, query: URLSearchParams, targetVisited = false,
+  originalTextPane = true,
 ) {
   const savedSection = position && index.byId.get(position.sectionId);
   const section = sectionParam
@@ -134,8 +137,9 @@ export function resolveReadingVisit(
   const saved = section && position?.sectionId === section.id ? position : null;
   const anchor = query.get('anchor') || undefined;
   const page = pageFromQuery(query.get('page'));
-  const layer = layerFromQuery(query.get('layer')) ?? (anchor || page ? 'original' : saved?.layer ?? 'original');
-  const resume = saved?.layer === layer && (targetVisited || (!anchor && !page));
+  const layer = layerFromQuery(query.get('layer')) ??
+    (anchor || page || saved?.anchor.originalText && !originalTextPane ? 'original' : saved?.layer ?? 'original');
+  const resume = !!saved && (saved.layer === layer || saved.anchor.originalText && layer === 'original') && (targetVisited || (!anchor && !page));
   const restore = resume ? saved.anchor : null;
   const restoreText = restore?.pdfOffset === undefined && (!!restore?.quote?.exact || restore?.quote?.start !== undefined);
   return {

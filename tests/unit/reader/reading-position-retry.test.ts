@@ -3,7 +3,7 @@ import {webcrypto} from 'node:crypto';
 import type {ReaderCommand, ReaderPosition, ReaderReceipt} from '../../../src/data/reader';
 import type {ReadingPosition} from '../../../src/features/reader/shared/readingModel';
 import {
-  acknowledgePosition, cachePendingPosition, pendingReadingPosition, positionOperationId, positionObservationTime, positionPdfOffset,
+  acknowledgePosition, cachePendingPosition, pendingReadingPosition, positionOperationId, positionObservationTime, positionPdfOffset, positionOriginalText,
 } from '../../../src/features/reader/shared/positionCache';
 import {nextReadingObservationTime} from '../../../src/features/reader/shared/readingPosition';
 
@@ -115,6 +115,37 @@ it('reads the PDF page and within-page offset from the trusted receipt on anothe
   expect(restored?.anchor.page).toBe(3);
   expect(Math.abs(restored!.anchor.pdfOffset! - .514)).toBeLessThanOrEqual(1 / 8190);
   expect(restored?.updatedAt).toBe(pending.updatedAt);
+  expect(mocks.command).toHaveBeenCalledTimes(1);
+});
+
+it('distinguishes Original text receipts from PDF offsets and legacy position IDs', () => {
+  const id = positionOperationId(pending.updatedAt, undefined, true);
+  expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{9}b33$/);
+  expect(positionOriginalText(id)).toBe(true);
+  expect(positionObservationTime(id)).toBe(pending.updatedAt);
+  expect(positionPdfOffset(id)).toBeNull();
+  expect(positionOperationId(pending.updatedAt, undefined, true)).not.toBe(id);
+  expect(positionOriginalText(positionOperationId(pending.updatedAt))).toBe(false);
+  expect(positionOriginalText(positionOperationId(pending.updatedAt, .4))).toBe(false);
+  expect(positionOriginalText(crypto.randomUUID())).toBe(false);
+  expect(() => positionOperationId(pending.updatedAt, .4, true)).toThrow(RangeError);
+});
+
+it('restores the Original text pane and its unchanged quote on another device and after source undo', async () => {
+  const first = (await import('../../../src/features/reader/shared/liveReader')).liveReader;
+  const position = {...pending, layer: 'crash' as const, anchor: {...pending.anchor, originalText: true}};
+  await first.savePosition('book', position);
+  expect(row.anchor).toEqual(pending.anchor.quote);
+  expect(row.layer).toBe('crash');
+  vi.resetModules();
+  const second = (await import('../../../src/features/reader/shared/liveReader')).liveReader;
+  expect((await second.book('book'))?.position).toMatchObject({layer: 'crash', updatedAt: pending.updatedAt,
+    anchor: {originalText: true, quote: pending.anchor.quote}});
+  journalAt = 4000;
+  actionNumber = '5';
+  undoes = 4;
+  expect((await second.book('book'))?.position).toMatchObject({layer: 'crash', updatedAt: 4000,
+    anchor: {originalText: true, quote: pending.anchor.quote}});
   expect(mocks.command).toHaveBeenCalledTimes(1);
 });
 

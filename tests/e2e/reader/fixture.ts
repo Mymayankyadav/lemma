@@ -76,8 +76,10 @@ export function readerPdf(pages: readonly (readonly string[])[], {height = 792, 
 }
 
 export async function readerFixture({localFigureAnchor = false, textbookTools = false, textOnly = false, pdfOverride, pdfTranscription, longPassage, transcriptionOnly = false,
-  storedText = false, extensionlessPdf = false, tallScan = false, pdfFigure = false, nativeNamedPdf = false, topologySections = false}: {
+  storedText = false, extensionlessPdf = false, tallScan = false, pdfFigure = false, nativeNamedPdf = false, topologySections = false,
+  pdfExplanationBody}: {
   storedText?: boolean; extensionlessPdf?: boolean; tallScan?: boolean; pdfFigure?: boolean; nativeNamedPdf?: boolean;
+  pdfExplanationBody?: string;
   longPassage?: string; transcriptionOnly?: boolean; topologySections?: boolean;
   localFigureAnchor?: boolean; textbookTools?: boolean; textOnly?: boolean; pdfOverride?: Buffer; pdfTranscription?: readonly string[];
 } = {}) {
@@ -239,7 +241,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
   };
   const pdfExplanation = {
     ...explained, id: uuid(65), source_id: sourceId.pdf, section_id: pdfSection.id, handoff_id: uuid(66),
-    body: 'See the [local theorem](#theorem-97).\n\n## Theorem 9.7\n\nEvery compact metric space is complete.',
+    body: pdfExplanationBody ?? 'See the [local theorem](#theorem-97).\n\n## Theorem 9.7\n\nEvery compact metric space is complete.',
     refs: [{kind: 'page', page: 2}],
   };
   const figure = {

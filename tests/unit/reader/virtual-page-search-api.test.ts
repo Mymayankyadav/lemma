@@ -1,5 +1,6 @@
 // @vitest-environment node
 import {readFileSync} from 'node:fs';
+import {sourceHash} from '../../../supabase/functions/reader-import/source';
 import {beforeEach, expect, it, vi} from 'vitest';
 import type {ReaderSection as StoredSection} from '../../../src/data/reader';
 import {MAX_PAGE_CHARS, splitTextSource, type TextKind} from '../../../src/pdf/text-source';
@@ -13,7 +14,7 @@ import {originalDocumentSearchHits} from '../../../src/features/reader/tools/ori
 import {readerSearchPage} from '../../../src/features/reader/tools/readerSearchApi';
 import {groupSearchHits, SEARCH_PAGE_SIZE} from '../../../src/features/reader/tools/search';
 
-type BookFixture = {filename: string; storagePath: string | null; source: ReturnType<typeof splitTextSource>; sections: StoredSection[]};
+type BookFixture = {sha256?: string; bytes?: number; filename: string; storagePath: string | null; source: ReturnType<typeof splitTextSource>; sections: StoredSection[]};
 const fixture = vi.hoisted(() => ({books: new Map<string, BookFixture>(), rpc: vi.fn(), readSection: vi.fn(), pdfUrl: vi.fn()}));
 vi.mock('../../../src/data', () => ({getApi: () => ({getSourcePdfUrl: fixture.pdfUrl})}));
 vi.mock('../../../src/data/authBoundary', () => ({
@@ -44,13 +45,19 @@ function sourceQuery(table: string) {
   };
   const query = {
     select: () => query, order: () => query, eq: (key: string, value: string) => {filters.set(key, value); return query;},
+    contains: () => query,
+    limit: async () => {
+      expect(table).toBe('action_changes');
+      expect(filters.get('actions.user_id')).toBe('owner');
+      return {data: [{action_no: 1}], error: null};
+    },
     in: (key: string, values: number[]) => {expect(key).toBe('page'); pages = values; return query;},
     abortSignal: async () => ({data: pageRows().filter(row => pages.includes(row.page)), error: null}),
     range: async (start: number, end: number) => ({data: pageRows().slice(start, end + 1), error: null}),
     maybeSingle: async () => {
       expect(table).toBe('sources');
-      const {filename, storagePath, source} = fixture.books.get(filters.get('id')!)!;
-      return {data: {filename, storage_path: storagePath, outline: source.outline, has_text: source.hasText,
+      const {filename, storagePath, source, sha256, bytes} = fixture.books.get(filters.get('id')!)!;
+      return {data: {filename, storage_path: storagePath, outline: source.outline, has_text: source.hasText, sha256, bytes, status: 'ready',
         projects: null, version: 1}, error: null};
     },
   };
@@ -201,7 +208,7 @@ it.each([false, true].flatMap(legacy => [false, true].map(library => ({legacy, l
     const paragraph = example.blocks.find(block => block.type === 'paragraph' && plainText(block.content).includes(quote))!;
     if (paragraph.type !== 'paragraph') throw new Error('Expected a paragraph in the native fixture.');
 
-    let filename = archiveName, carrier = archive;
+    let filename = archiveName, carrier = archive, sha256: string | undefined;
     // A fresh import indexes the typed subsection separately as Markdown.
     let source: ReturnType<typeof splitTextSource> = {hasText: true, pageCount: 5,
       outline: [{title: 'Complex integrals', page: 1, level: 0}, {title: "Cauchy's theorem", page: 2, level: 1},
@@ -213,12 +220,13 @@ it.each([false, true].flatMap(legacy => [false, true].map(library => ({legacy, l
       // Attaching the same standalone TeX to a legacy Source keeps its raw pages.
       const files = await unzip(new Uint8Array(await attached.arrayBuffer()), () => {});
       const tex = new Uint8Array(files.get('main.tex')!);
+      sha256 = await sourceHash(new Blob([tex]));
       filename = 'reading-view.tex';
       source = splitTextSource(new TextDecoder().decode(tex), 'tex');
       carrier = new Blob([pdf.slice(0, 15), '% Lemma Reader original v1 tex\n1 0 obj\n<< /Type /EmbeddedFile /Subtype /text#2Fx-tex /Length ' +
         tex.length + ' >>\nstream\n', tex, '\nendstream\nendobj\n'], {type: 'application/pdf'});
     }
-    fixture.books.set(id, {filename, storagePath: `owner/${id}.pdf`, source, sections});
+    fixture.books.set(id, {filename, storagePath: `owner/${id}.pdf`, source, sections, sha256, bytes: carrier.size});
     fixture.pdfUrl.mockResolvedValue(`https://example.invalid/${id}.pdf`);
     const download = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(carrier));
     try {

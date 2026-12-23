@@ -9,7 +9,7 @@ import type {LiveReadingBook} from '../../../src/features/reader/shared/liveRead
 import type {ReadingPosition, ProgressChange} from '../../../src/features/reader/shared/readingModel';
 
 const mocks = vi.hoisted(() => ({book: vi.fn(), section: vi.fn(), view: vi.fn(), resumePosition: vi.fn(), resumeProgress: vi.fn(),
-  savePosition: vi.fn(), saveProgress: vi.fn(), owner: 'owner', flushOnUnmount: false, v8: false, reader: true}));
+  savePosition: vi.fn(), saveProgress: vi.fn(), owner: 'owner', flushOnUnmount: false, v8: false, wide: false, reader: true}));
 vi.mock('../../../src/flags', async original => ({...await original<typeof import('../../../src/flags')>(),
   isFlagOn: (flag: string) => flag === 'reader' && mocks.reader || flag === 'v8Look' && mocks.v8 || flag === 'v7Shell',
 }));
@@ -20,7 +20,10 @@ vi.mock(import('../../../src/data/authBoundary'), async importOriginal => ({
 }));
 vi.mock('../../../src/data/deviceSession', () => ({readDeviceSession: () => null}));
 vi.mock('../../../src/data/mode', () => ({getMode: () => 'live'}));
-vi.mock('../../../src/features/reader/read/ReaderFrame', () => ({default: ({children}: {children: ReactNode}) => <div>{children}</div>}));
+vi.mock('../../../src/features/reader/read/ReaderFrame', () => ({
+  default: ({children}: {children: ReactNode}) => <div>{children}</div>,
+  useReaderLayout: () => mocks.wide ? 'wide' : 'phone',
+}));
 vi.mock('../../../src/features/reader/read/ReadingView', async () => {
   const {useLayoutEffect} = await import('react');
   return {default: (props: {section: {id: string};
@@ -62,6 +65,7 @@ beforeEach(() => {
   mocks.owner = 'owner';
   mocks.flushOnUnmount = false;
   mocks.v8 = false;
+  mocks.wide = false;
   mocks.reader = true;
   window.history.replaceState({}, '');
   client = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: 30_000}}});
@@ -76,6 +80,21 @@ afterEach(async () => {
   client.clear();
   host.remove();
   window.history.replaceState({}, '');
+});
+
+it.each([
+  {wide: true, v8: false, query: '', expected: 'explained'},
+  {wide: false, v8: false, query: '', expected: 'original'},
+  {wide: true, v8: true, query: '', expected: 'original'},
+  {wide: false, v8: false, query: '?layer=explained', expected: 'explained'},
+])('routes a saved Original side-pane quote with wide=$wide, v8=$v8, query=$query', async ({wide, v8, query, expected}) => {
+  mocks.wide = wide; mocks.v8 = v8;
+  const anchor = {block: null, offset: 0, fraction: 0, originalText: true,
+    quote: {exact: 'The saved Original passage.', prefix: '', suffix: ''}};
+  mocks.book.mockResolvedValue({...book, position: {...book.position!, layer: 'explained', anchor}});
+  router = createMemoryRouter([{path: '/read/:book/:section?', element: <Page/>}], {initialEntries: ['/read/book' + query]});
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+  await vi.waitFor(() => expect(mocks.view.mock.lastCall?.[1]).toMatchObject({layer: expected, restore: anchor}));
 });
 
 it('waits for the current device-independent position when a bare route reopens inside the cache window', async () => {

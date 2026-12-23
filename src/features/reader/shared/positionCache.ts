@@ -5,17 +5,23 @@ const validPositionTime = (value: number) => Number.isSafeInteger(value) && valu
 
 const validPdfOffset = (value: number) => Number.isFinite(value) && value >= 0 && value <= 1;
 const pdfPositionId = /^([0-9a-f]{8})-([0-9a-f]{4})-8([0-9a-f]{3})-[89ab][0-9a-f]{3}-[0-9a-f]{9}a33$/i;
+const originalTextPositionId = /^([0-9a-f]{8})-([0-9a-f]{4})-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{9}b33$/i;
 
 /**
  * The closed position command already keeps its trusted receipt. UUIDv7 carries
- * observation time; our marked UUIDv8 also carries 12 bits of PDF page offset.
+ * observation time; marked UUIDv8 receipts distinguish a PDF page offset (a33)
+ * from a quote in the secondary Original text pane (b33).
  * Neither format changes the quote anchor's Unicode offsets or the SQL contract.
  */
-export function positionOperationId(observedAt: number, pdfOffset?: number) {
+export function positionOperationId(observedAt: number, pdfOffset?: number, originalText = false) {
   if (!validPositionTime(observedAt)) throw new RangeError('Invalid reading observation time.');
   const timestamp = observedAt.toString(16).padStart(12, '0');
   const prefix = timestamp.slice(0, 8) + '-' + timestamp.slice(8);
   const random = crypto.randomUUID();
+  if (originalText) {
+    if (pdfOffset !== undefined) throw new RangeError('A reading anchor cannot be both text and PDF.');
+    return prefix + '-8' + random.slice(15, -3) + 'b33';
+  }
   if (pdfOffset === undefined) return prefix + '-7' + random.slice(15);
   if (!validPdfOffset(pdfOffset)) throw new RangeError('Invalid PDF reading offset.');
   return prefix + '-8' + Math.round(pdfOffset * 4095).toString(16).padStart(3, '0') + random.slice(18, -3) + 'a33';
@@ -23,7 +29,7 @@ export function positionOperationId(observedAt: number, pdfOffset?: number) {
 
 export function positionObservationTime(operationId: string) {
   const match = /^([0-9a-f]{8})-([0-9a-f]{4})-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.exec(operationId) ??
-    pdfPositionId.exec(operationId);
+    pdfPositionId.exec(operationId) ?? originalTextPositionId.exec(operationId);
   return match ? Number.parseInt(match[1] + match[2], 16) : null;
 }
 
@@ -32,12 +38,15 @@ export function positionPdfOffset(operationId: string) {
   return match ? Number.parseInt(match[3], 16) / 4095 : null;
 }
 
+export const positionOriginalText = (operationId: string) => originalTextPositionId.test(operationId);
+
 export function pendingReadingPosition(owner: string, book: string, server: ReadingPosition | null): ReadingPosition | null {
   try {
     const local = JSON.parse(localStorage.getItem(storageKey(owner, book)) ?? 'null') as ReadingPosition | null;
     if (local && typeof local.sectionId === 'string' && READER_LAYERS.includes(local.layer) &&
       Number.isFinite(local.anchor?.fraction) &&
       (local.anchor.pdfOffset === undefined || (validPdfOffset(local.anchor.pdfOffset) && Number.isInteger(local.anchor.page) && local.anchor.page! > 0)) &&
+      (local.anchor.originalText === undefined || typeof local.anchor.originalText === 'boolean' && (!local.anchor.originalText || local.anchor.pdfOffset === undefined)) &&
       validPositionTime(local.updatedAt) && local.updatedAt > (server?.updatedAt ?? 0)) return local;
   } catch { /* Read access can be unavailable on this device. */ }
   return server;

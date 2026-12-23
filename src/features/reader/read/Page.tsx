@@ -15,7 +15,7 @@ import {useReadAlong, type ReadAlong} from '../ask/useReadAlong';
 import {loadCitationTargets} from '../ask/citations';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import {PROGRESS_FLUSH_MS} from '../shared/readingPosition';
-import ReaderFrame from './ReaderFrame';
+import ReaderFrame, {useReaderLayout} from './ReaderFrame';
 import ReadingView from './ReadingView';
 import type {ReaderFindSession, ReaderSearchFocus} from '../tools/search';
 import BookMarksAccess from '../tools/BookMarksAccess';
@@ -155,7 +155,9 @@ type VisitProps = {
 function Visit({book, entry, index, sectionId, query, focus, searchFocus, findSession, bookKey, queryClient, pinnedContent, sharing}: VisitProps) {
   // The navigation entry owns the initial position, even as autosaving updates the book cache.
   const [visitedTarget] = useState(() => !pinnedContent && window.history.state?.readerVisitedTarget === entry);
-  const [visit] = useState(() => resolveReadingVisit(index, book.position, sectionId, query, visitedTarget));
+  const layout = useReaderLayout();
+  const [visit] = useState(() => resolveReadingVisit(index, book.position, sectionId, query, visitedTarget,
+    layout === 'wide' && !isFlagOn('v8Look')));
   const [finishedInReader, setFinishedInReader] = useState(false);
   const section = visit.section;
   const planId = query.get('planId'), blockId = query.get('blockId');

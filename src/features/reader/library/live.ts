@@ -171,8 +171,10 @@ export async function sourceSectionAnchors(sourceId: string, includeRetired = fa
 
 export type IndexedPages = IngestResult & { transcribedPages: number[]; legacyTexIndex?: boolean };
 
-export async function existingPages(source: LibrarySource, inspectNativeIndex = false): Promise<IndexedPages> {
+export async function existingPages(source: Pick<LibrarySource, 'id' | 'filename' | 'outline' | 'pageCount'>,
+  inspectNativeIndex = false, expectedOwner?: string): Promise<IndexedPages> {
   const { db, userId, verify } = await libraryOwner();
+  if (expectedOwner && userId !== expectedOwner) throw new LemmaError('auth', 'The signed-in account changed.');
   const pages = await allRows<{ page: number; label: string | null; body: string; transcribed_at: string | null }>((first, last) => db.from('source_pages')
     .select('page,label,body,transcribed_at').eq('user_id', userId).eq('source_id', source.id).order('page').range(first, last));
   verify();
