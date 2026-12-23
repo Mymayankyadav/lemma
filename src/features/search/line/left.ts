@@ -24,6 +24,8 @@ export function useLeft(input:LineInput,intake:ReturnType<typeof useIntake>,with
   const [ready,show]=useState('');
   const money=amount||!!(withFiles&&state.items.some(statement));
   const wasLocked=useRef(locked);
+  const touched=useRef(value.touched);
+  useLayoutEffect(()=>{touched.current=value.touched;},[value.touched]);
 
   useLayoutEffect(()=>{
     if(locked&&!wasLocked.current&&money) update(blank);
@@ -38,7 +40,7 @@ export function useLeft(input:LineInput,intake:ReturnType<typeof useIntake>,with
       list(items);
       const found=items.find(row=>row.page===page&&!row.kept&&
         (withFiles&&state.items.length?row.intakeId===draft.draftId:!row.files?.length));
-      if(found){
+      if(found&&!touched.current){
         choose(found.id);
         update(v=>v.touched?v:{...v,text:found.text,source:'shared'});
       }
@@ -57,7 +59,7 @@ export function useLeft(input:LineInput,intake:ReturnType<typeof useIntake>,with
   const files=withFiles&&!!state.items.length&&draft.current();
   const record=():Draft=>({id,at:Date.now(),text:value.text,source:value.source,page,money,
     ...(files&&{files:state.items.map(item=>item.displayName),intakeId:draft.draftId})});
-  const privateLine=looksLikeBrowserSearchSecret(value.text);
+  const privateLine=value.text.startsWith('/')||looksLikeBrowserSearchSecret(value.text);
   useEffect(()=>{
     if(!enabled||ready!==page||(!value.touched&&!files)||privateLine||money&&locked||!current()) return;
     if(files) retainForBack(draft);
@@ -66,7 +68,7 @@ export function useLeft(input:LineInput,intake:ReturnType<typeof useIntake>,with
 
   const clear=()=>{
     if(!current())return;
-    if(enabled)void drafts.forget(id).catch(()=>{});
+    if(enabled&&!value.text.startsWith('/'))void drafts.forget(id).catch(()=>{});
     list(items=>items.filter(row=>row.id!==id));
     choose(crypto.randomUUID());
     if(files)setDraft(new Intake());
