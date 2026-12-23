@@ -65,7 +65,7 @@ test('say links are bounded, plain, owner-tapped references, with exactly one ta
   assert.equal(validBrowserViewStep({...say,links:[...links,{...link,tab_ref:'six'}]}),false);
 });
 
-test('owner messages, handoff turns and unanswered receipts carry only the ordered tab list', () => {
+test('owner messages can also identify the place while handoff turns and unanswered receipts keep the ordered tab list', () => {
   for (const value of messages.valid) assert.equal(validOwnerMessage(value),true);
   for (const value of messages.invalid) assert.equal(validOwnerMessage(value),false);
   for (const value of messages.validNoAnswer) assert.equal(validCompanionNoAnswer(value),true);
@@ -73,6 +73,11 @@ test('owner messages, handoff turns and unanswered receipts carry only the order
   const delivered = {...message,id:key,seq:1,created_at:'2026-12-08T10:00:01Z'};
   assert.equal(isOwnerMessageProjection({kind:'owner_messages',messages:[delivered]}),true);
   assert.equal(isOwnerMessageProjection({kind:'owner_messages',messages:[{...delivered,answer_to:'wrong'}]}),false);
+  for (const place of ['today','tutor','life','web']) {
+    assert.equal(validOwnerMessage({...message,place}),true);
+    assert.equal(isOwnerMessageProjection({kind:'owner_messages',messages:[{...delivered,place}]}),true);
+  }
+  for (const place of ['private','task','drive',null,{}]) assert.equal(validOwnerMessage({...message,place}),false);
   const {question,capture_ids,url,title,tabs} = handoff;
   const upload = {turn_id:key,sent_at:'2026-12-08T10:00:01Z',question,capture_ids,url,title,tabs};
   assert.equal(validHandoffTurn(handoff),true);

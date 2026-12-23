@@ -1,3 +1,4 @@
+import {GroupEditor} from './GroupStep'
 import type {PlanNode, PlanRevision, PlanWait} from '../../contracts'
 import {Bindings, Count, Port, Ports, Predicate, reference, Select, Source} from './Fields'
 import {choices, condition, rows} from './outline'
@@ -20,6 +21,7 @@ export function StepEditor({plan, node, set}: Props) {
       }}/>
   </>
   switch (node.kind) {
+    case 'group': return <GroupEditor node={node} set={set}/>
     case 'start': return <p>Edit the start policy under Trigger.</p>
     case 'branch': return <Predicate choices={available} value={node.predicate} set={predicate => set({...node, predicate})}/>
     case 'repeat': {
@@ -27,7 +29,8 @@ export function StepEditor({plan, node, set}: Props) {
       const seed = rule.kind === 'while' && available.find(c => reference(c.source) === reference(rule.predicate.left))
       const feedback = node.body.nodes.flatMap(child => {
         if (child.kind === 'parallel') return child.assignments.map(a => ({id: a.assignment_id, port: a.output}))
-        const ports = child.kind === 'transform' ? [child.output] :
+        const ports = child.kind === 'group' ? [{name:'pages',value_type:'table',unit:'none'} as const] :
+          child.kind === 'transform' ? [child.output] :
           child.kind === 'observe' || child.kind === 'consult' ? child.outputs : []
         return ports.map(port => ({id: child.node_id, port}))
       }).filter(item => seed && item.port.unit === seed.unit && item.port.value_type === seed.value_type)
@@ -58,7 +61,7 @@ export function StepEditor({plan, node, set}: Props) {
     }
     case 'wait': {
       const target = !['time', 'owner'].includes(node.signal)
-      const options = plan.resources.filter(r => node.signal === 'agent' ? r.kind === 'agent' :
+      const options = plan.resources.filter(r => r.kind !== 'tab_group').filter(r => node.signal === 'agent' ? r.kind === 'agent' :
         node.signal === 'page_ready' ? r.kind === 'tab' : r.kind !== 'agent')
       return <>
         <Select label="Wait for" value={node.signal} options={['time','value_change','page_ready','resource','owner','agent'] as const}
@@ -74,7 +77,7 @@ export function StepEditor({plan, node, set}: Props) {
     case 'observe': return <>
       <Select label="Operation" value={node.effect} options={['read', 'capture'] as const}
         set={effect => set({...node, effect, retries: 0})}/>
-      <Select label="Resource" value={node.alias} options={plan.resources.filter(r => r.kind !== 'agent').map(r => r.alias)}
+      <Select label="Resource" value={node.alias} options={plan.resources.filter(r => r.kind !== 'agent' && r.kind !== 'tab_group').map(r => r.alias)}
         set={alias => {
           const target = plan.resources.find(r => r.alias === alias)
           set({...node, alias, outputs: target?.ports.length ? target.ports : node.outputs})

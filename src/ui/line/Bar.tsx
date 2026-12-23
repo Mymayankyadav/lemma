@@ -14,9 +14,9 @@ export type BarAction = {label: string; state?: 'ready' | 'busy' | 'off'};
 /** What the bar just did, said above it with Change and Undo. */
 export type BarResult = {title: ReactNode; detail?: ReactNode};
 /** A page or a task put aside: while the bar is written in, its button stands in the bar's row, right of the ℓ, 48 high.
- *  `disc` (one page, a private page) is 48 wide, `count` (a page with its number) 74, `key` (Claude's page, sound) 91.
+ *  `disc` (one page, a private page) is 48 wide, `count` (a page with its number) 74 (75 or 85 with a native count), `key` (Claude's page, sound) 91.
  *  Closed, the button stands beside the bar, which gives way by `--bar-give-left/right`. */
-export type BarAside = {size: 'disc' | 'count' | 'key'; button: ReactNode};
+export type BarAside = {size: 'disc' | 'count' | 'key'; pages?: number; button: ReactNode};
 
 export type BarProps = {
   tone?: BarTone;
@@ -27,12 +27,16 @@ export type BarProps = {
   /** The quiet words in the field when nothing is written. */
   placeholder?: string;
   /** The ℓ. Today it opens Search; the Claude mode takes it over. */
+  onHold?: () => void; waiting?: boolean; queued?: boolean;
   onMark: (event: MouseEvent<HTMLButtonElement>) => void; markLabel?: string; markPressed?: boolean;
 
   /** Without `text` the field is a button and calls `onOpen`. With `text` (also an empty one) it is written in here:
    *  closed it is one line; while it is written in, the words lie on top and the buttons in a row below. */
   onOpen?: (event: MouseEvent<HTMLButtonElement>) => void;
   text?: string; onText?: (text: string) => void; inputRef?: Ref<HTMLTextAreaElement>;
+  /** In a bottom sheet, keep the expanded draft still while the Owner presses
+   * an action above it. Closing on pointer-down would move the action. */
+  keepOpen?: boolean;
   marks?: readonly BarMark[];
   action?: BarAction;
   /** Enter, or the button. Shift+Enter starts a new line. Not called while `action.state` is `busy` or `off`. */
@@ -109,9 +113,12 @@ function useKeyboardPutAway(open: boolean, field: {current: HTMLTextAreaElement 
 
 /** OS-L109 · the bar at the foot of every page: ℓ, one field, a paperclip. It only draws and reports; what a line means and
  *  does is decided where it is connected (src/app/line/BarHost.tsx). */
-export function Bar({tone = 'default', assistant, asking = false, placeholder: words, onMark, markLabel = 'Search', markPressed, onOpen, text, onText, inputRef, marks = [],
+export function Bar({tone = 'default', assistant, asking = false, placeholder: words, onMark, onHold, waiting, queued, markLabel = 'Search', markPressed, onOpen, text, onText, inputRef, keepOpen, marks = [],
   action, onSubmit, result, onUndo, onChange, list, onAttach, end, onSay, aside}: BarProps) {
   const writing = text !== undefined, ready = !action || (action.state ?? 'ready') === 'ready';
+  const timer=useRef<number>(0), held=useRef(false);
+  const clearHold=()=>window.clearTimeout(timer.current);
+  useEffect(()=>clearHold, [onHold]);
   const app = tone === 'private' ? undefined : assistant, bubble = !!app && asking;
   const placeholder = words ?? (bubble ? `Ask ${BAR_ASSISTANTS[app]}` : 'Write one line');
   const typed = writing && !!text.trim();
@@ -184,8 +191,20 @@ export function Bar({tone = 'default', assistant, asking = false, placeholder: w
       {onUndo && <button type="button" className="ln-bar-undo" onClick={onUndo}>Undo</button>}
     </div>}
     <div ref={row} className="ln-bar" data-part="bar" data-tone={tone} data-ln-app={app} data-bubble={bubble || undefined} data-writing={writing || undefined}
-      data-open={written || undefined} data-typed={typed || undefined} role="group" aria-label="Lemma bar" onBlur={writing ? left : undefined} onMouseDown={keep} onClick={tap}>
-      <button type="button" className="ln-bar-mark" data-part="bar-mark" aria-label={markLabel} aria-pressed={markPressed} onClick={onMark}>
+      data-open={written || undefined} data-typed={typed || undefined} role="group" aria-label="Lemma bar" onBlur={writing && !keepOpen ? left : undefined} onMouseDown={keep} onClick={tap}>
+      <button type="button" className="ln-bar-mark" data-part="bar-mark" aria-label={markLabel} aria-pressed={markPressed} data-waiting={waiting || undefined}
+        aria-haspopup={onHold ? 'dialog' : undefined}
+        onPointerDown={event=>{
+          held.current=false;
+          clearHold();
+          if (onHold && event.button===0 && event.isPrimary) timer.current=window.setTimeout(()=>{
+            held.current=true;
+            onHold();
+          },500);
+        }}
+        onPointerCancel={clearHold} onPointerUp={clearHold} onPointerLeave={clearHold}
+        onContextMenu={event=>{if(onHold){event.preventDefault();clearHold();if(!held.current) onHold();held.current=true;}}}
+        onClick={event=>{if (!held.current || event.detail===0) onMark(event);held.current=false;}}>
         {bubble ? <LineMark size={written ? 30 : 25}/> : app ? <span className="ln-bar-disc" data-part="bar-disc"><LineMark size={written ? 30 : 24}/></span> : <LineMark/>}</button>
       {writing ? <div ref={box} className="ln-bar-write" data-part="bar-field">
         {/* No marks in the bubble: those words go to the app as they are. */}
@@ -193,13 +212,14 @@ export function Bar({tone = 'default', assistant, asking = false, placeholder: w
         <textarea ref={field} rows={1} value={text} placeholder={placeholder} aria-label={placeholder} enterKeyHint={bubble ? 'send' : 'go'} onFocus={() => setOpen(true)} onChange={event => onText?.(event.target.value)} onKeyDown={enter}/></div>
         : <button type="button" className="ln-bar-field" data-part="bar-field" data-v7-search-opener="" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" onClick={onOpen}><span>{placeholder}</span></button>}
       {!writing ? clip : <>
-        {written && aside?.button && <div className="ln-bar-slot" data-part="bar-slot" data-size={aside.size}>{aside.button}</div>}
+        {written && aside?.button && <div className="ln-bar-slot" data-part="bar-slot" data-size={aside.size}
+          style={aside.size==='count' && aside.pages ? {inlineSize:aside.pages>=10?85:75} : undefined}>{aside.button}</div>}
         <span className="ln-bar-space" aria-hidden="true"/>
         {/* Never on a private page: the phone may send the sound to Google. */}
         {written && onSay && tone !== 'private' && <button type="button" className="ln-bar-say" data-part="bar-say" aria-label="Say it" onClick={() => onSay(insert)}><Icon name="mic"/></button>}
         {/* Closed with words in it, the button takes the paperclip's place. */}
-        {clip && (written || !typed) && <div className="ln-bar-end">{clip}</div>}
-        {typed && <button type="button" className="ln-bar-action" data-part={bubble ? 'bar-send' : 'bar-action'} disabled={!ready} aria-busy={action?.state === 'busy' || undefined} onClick={submit}>
+        {clip && (written || !typed || waiting || queued) && <div className="ln-bar-end">{clip}</div>}
+        {typed && !waiting && !queued && <button type="button" className="ln-bar-action" data-part={bubble ? 'bar-send' : 'bar-action'} disabled={!ready} aria-busy={action?.state === 'busy' || undefined} onClick={submit}>
           <span className="ln-bar-action-words">{action?.label ?? (bubble ? 'Send' : 'Do it')}</span><Icon name="up"/></button>}
       </>}
     </div>

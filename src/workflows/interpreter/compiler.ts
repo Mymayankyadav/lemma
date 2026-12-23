@@ -1,8 +1,9 @@
-import type { PlanBlock, PlanBranch, PlanNode, PlanRepeat, PlanRevision } from '../../contracts/index.ts'
+import type { PlanBlock, PlanBranch, PlanGroup, PlanNode, PlanRepeat, PlanRevision } from '../../contracts/index.ts'
 import { validatePlan, type PlanCost } from '../plan/index.ts'
 
 type FlatNode =
-  | Exclude<PlanNode, PlanBranch | PlanRepeat>
+  | Exclude<PlanNode, PlanBranch | PlanRepeat | PlanGroup>
+  | (PlanGroup & { readonly outputs: readonly [{readonly name: 'pages'; readonly value_type: 'table'; readonly unit: 'none'}] })
   | (Omit<PlanBranch, 'then_block' | 'else_block'> & { then_pc: number; else_pc: number })
   | (Omit<PlanRepeat, 'body'> & { body_pc: number })
 
@@ -45,6 +46,10 @@ export function compilePlan(data: unknown): Program {
     if (node.kind === 'repeat') {
       const { body, ...op } = node
       return Object.freeze({ ...op, body_pc: entry(body), next })
+    }
+    if (node.kind === 'group') {
+      const pages = Object.freeze({name:'pages',value_type:'table',unit:'none'} as const)
+      return Object.freeze({ ...node, outputs: Object.freeze([pages] as const), next })
     }
     return Object.freeze({ ...node, next })
   })

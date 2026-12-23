@@ -456,6 +456,7 @@
           "title": "PlanResourceKind",
           "enum": [
             "tab",
+            "tab_group",
             "file",
             "workspace",
             "signal",
@@ -640,6 +641,79 @@
             "alias",
             "outputs",
             "retries"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "PlanGroup",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "group"
+            },
+            "node_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "effect": {
+              "const": "read"
+            },
+            "alias": {
+              "$ref": "#/$defs/Id"
+            },
+            "what": {
+              "title": "PlanGroupWhat",
+              "type": "string",
+              "enum": [
+                "date",
+                "price",
+                "word",
+                "changes"
+              ]
+            },
+            "word": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]{1,64}(?![\\s\\S])"
+            },
+            "changed_only": {
+              "type": "boolean"
+            },
+            "until": {
+              "title": "PlanGroupUntil",
+              "type": "string",
+              "enum": [
+                "all",
+                "changed"
+              ]
+            },
+            "if_missing": {
+              "title": "PlanGroupMissing",
+              "type": "string",
+              "enum": [
+                "skip",
+                "stop"
+              ]
+            },
+            "afterwards": {
+              "title": "PlanGroupAfterwards",
+              "type": "string",
+              "enum": [
+                "close",
+                "keep"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "effect",
+            "alias",
+            "what",
+            "changed_only",
+            "until",
+            "if_missing",
+            "afterwards"
           ],
           "additionalProperties": false
         },

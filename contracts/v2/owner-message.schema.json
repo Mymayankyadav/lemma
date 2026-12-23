@@ -22,6 +22,16 @@
     },
     "tabs": {
       "$ref": "#/$defs/TabList"
+    },
+    "place": {
+      "title": "OwnerMessagePlace",
+      "type": "string",
+      "enum": [
+        "today",
+        "tutor",
+        "life",
+        "web"
+      ]
     }
   },
   "additionalProperties": false,

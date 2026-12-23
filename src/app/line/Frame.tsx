@@ -29,7 +29,7 @@ export default function LineFrame({capture, session, openWeb}: {capture?: ReactN
     <GoalsRoute/>
     {session && <div className="ln-session">{session}</div>}
     {(bar || places) && <div className="ln-frame-foot" data-part="frame-foot">
-      {bar && <BarHost subject={subject} asking={!!assistant} assistant={assistant} aside={seat && seatSpace(seat) ? {size:seat.size,button:<span aria-hidden="true"/>} : undefined} placeholder={placeholder} end={capture}/>}
+      {bar && <BarHost web={showWeb} subject={subject} asking={!!assistant} assistant={assistant} aside={seat && seatSpace(seat) ? {size:seat.size,pages:seat.pages,button:<span aria-hidden="true"/>} : undefined} placeholder={placeholder} end={capture}/>}
       {places && <Places places={row} point={point.target} putAway={!!seat?.putAway && seat.pages>0} current={showWeb ? 3 : linePlaceFor(pathname)}/>}
     </div>}
   </aside>;

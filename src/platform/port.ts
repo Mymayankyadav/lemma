@@ -1,6 +1,6 @@
 import {BROWSER_SEARCH_LOCAL_LIMIT, BROWSER_SEARCH_QUERY_LIMIT, lemmaNative,
   type BrowserPeekEvents, type BrowserPeekMode, type LemmaLifePlugin, type LemmaNativePlugin,
-  type NativeBrowserAcknowledgement, type NativeBrowserMatch, type NativeBrowserSession,
+  type NativeBrowserAcknowledgement, type NativeBrowserGroup, type NativeBrowserMatch, type NativeBrowserSession,
   type NativeRulesGetResult, type NativeRulesSetResult} from './bridge';
 import {isNative} from './native';
 
@@ -377,6 +377,45 @@ function isBrowserSession(value: unknown): value is NativeBrowserSession {
     typeof row.endsAt === 'string' && Number.isFinite(Date.parse(row.endsAt));
 }
 
+// Only names and opaque aliases leave the phone's group picker. Never
+// project a partial group if a page is private or lacks a privacy marker.
+function groupLabel(value: unknown): value is string {
+  return typeof value === 'string' && !!value.trim() && Array.from(value).length <= 120 &&
+    !/(?:[a-z]+:\/\/|\bwww\.)/i.test(value);
+}
+function publicGroup(data: unknown): NativeBrowserGroup | null {
+  const row = lifeRecord(data);
+  if (!row || row.private !== false || typeof row.alias !== 'string' ||
+      !/^[A-Za-z][a-zA-Z0-9_.-]{0,63}$/.test(row.alias) || !groupLabel(row.name) ||
+      typeof row.colour !== 'string' || !/^[a-z]{1,20}$/.test(row.colour) ||
+      !Array.isArray(row.pages) || row.count !== row.pages.length || row.count < 1 || row.count > 20) return null;
+  const pages = [];
+  for (const item of row.pages) {
+    const page = lifeRecord(item);
+    if (page?.private !== false || !groupLabel(page.name)) return null;
+    pages.push({name: page.name, private: false as const});
+  }
+  return {alias: row.alias, name: row.name, count: row.count, colour: row.colour, private: false, pages};
+}
+
+const browserGroups: LemmaLifePlugin['browserGroups'] = async () => {
+  const picker = typeof document !== 'undefined' && document.querySelector('dialog.ln-group-sheet[open]');
+  if (!picker) return unavailableLife;
+  const result = await callLife('browserGroups', {}).catch(() => null);
+  if (!picker.isConnected || !picker.hasAttribute('open') || result?.ok !== true ||
+      !Array.isArray(result.groups) || result.groups.length > 20) return unavailableLife;
+  const aliases = new Set<string>();
+  const groups = [];
+  for (const entry of result.groups) {
+    const alias = lifeRecord(entry)?.alias;
+    if (typeof alias !== 'string' || aliases.has(alias)) return unavailableLife;
+    aliases.add(alias);
+    const group = publicGroup(entry);
+    if (group) groups.push(group);
+  }
+  return {ok: true, groups};
+};
+
 const browserSessions: LemmaLifePlugin['browserSessions'] = async () => {
   const result = await callLife('browserSessions', {}).catch(() => null);
   if (result?.ok === true && Array.isArray(result.sessions) && result.sessions.every(isBrowserSession)) {
@@ -449,7 +488,7 @@ export const platformPort: PlatformPort = {
   native: () => lemmaNative(bindNative),
   life: {
     supports: supportsLife,
-    browserOpen, browserOpenTab, browserSearchLocal, browserSuggest, browserPeek,
+    browserOpen, browserOpenTab, browserSearchLocal, browserSuggest, browserGroups, browserPeek,
     browserPeekSet: options => browserCommand('browserPeekSet', options),
     browserPeekClose: () => browserCommand('browserPeekClose', {}),
     browserPeekContext, browserSettingsOpen: () => browserCommand('browserSettingsOpen', {}),
