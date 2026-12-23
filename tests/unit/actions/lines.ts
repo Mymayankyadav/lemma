@@ -33,6 +33,19 @@ const timerPhrases = (verbs:string[],hindi:string) => [
   hindi, 'mera '+hindi, 'please '+hindi, 'mera '+hindi+' please',
 ];
 const days = ['Monday','Tuesday','Friday','Sunday'];
+export const briefLengthLines = [
+  ...phrases(['_', 'Please _', '_ please', 'Please, _'],['shorter tomorrow','three lines','3 lines','longer again']),
+  'teen lines','kal chhota','phir lamba','phir se lamba',
+];
+export const aimLines = [
+  'Finish diagonalization','One proof, slowly','Catch up on cards','The problem set',
+  'Read chapter 2','A quiet day','Understand the last example','See why the lemma needs a closed set',
+  'Try the construction before checking the hint','One clear idea','Practice the first part',
+  'Write the proof, then read it aloud','Bring my notes together','Finish the seminar slides',
+  'Keep the afternoon free','Take a walk and read outside',
+  'Aaj ek proof','Dheere se padhna','Aaj revision karna hai','Bas do sawaal',
+];
+
 /** Each group has 16 English examples followed by four with Hindi words. */
 export const lines = {
   open: phrases(['_','open _','show my _','take me to _','_ kholo'],paths),
