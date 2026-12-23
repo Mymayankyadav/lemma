@@ -3,6 +3,7 @@
 // that shows or edits tasks (backlog sheet, planner, Today, MCP parity tests). Shapes follow public.tasks
 // (supabase/migrations/20261106160000_v6_tasks.sql) in camelCase. Screens import only this file and getTaskApi()
 // from ./index, so adapters and screens can be built in parallel. Change it only additively.
+import { LemmaError } from '../api';
 import type { StudyReceipt } from '../study/contract';
 
 export type TaskStatus = 'backlog' | 'in_progress' | 'completed' | 'cancelled';
@@ -50,10 +51,21 @@ export type TaskPatch = Partial<Pick<TaskRecord, 'title' | 'body' | 'estimateMin
 export interface TaskQuery {
  /** Default: backlog and in_progress. */
  status?: TaskStatus[];
+ /** Inclusive start instant, in the owner's chosen time zone. */
+ completedSince?: string;
  /** Page size, 1–50; default 20. */
  limit?: number;
  /** Opaque cursor from a previous page. */
  cursor?: string | null;
+}
+
+/** Keep old unbounded cursors valid, and bind new cursors to their entire filter. */
+export function taskFilterKey(statuses: TaskStatus[], since?: string): string {
+ const key = statuses.join(',');
+ if (since === undefined) return key;
+ if (typeof since !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(since) ||
+     !Number.isFinite(Date.parse(since))) throw new LemmaError('invalid', 'Invalid task completion time');
+ return key + '@' + since;
 }
 
 /** One bounded page; total counts all tasks matching the query, not just this page. */

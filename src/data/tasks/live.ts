@@ -1,6 +1,7 @@
 // N24 live task adapter; all reads run under the browser client's owner RLS.
 import {authOwner,authGeneration} from '../authBoundary';
 import { LemmaError } from '../api';
+import { taskFilterKey } from './contract';
 import type { NewTask, TaskApi, TaskDue, TaskPatch, TaskPriority, TaskQuery, TaskRecord, TaskStatus } from './contract';
 import type { StudyReceipt } from '../study/contract';
 
@@ -110,13 +111,13 @@ function patchColumns(patch: TaskPatch): Row {
   if(patch.due!==undefined) Object.assign(out,duePatch(patch.due));
   return out;
 }
-function normalize(query:TaskQuery):{limit:number;filter:TaskStatus[];cursor:Cursor|null} {
+function normalize(query:TaskQuery) {
   const limit=query.limit??20;
   if(!Number.isSafeInteger(limit)||limit<1||limit>50) fail('invalid','Task page size must be 1..50');
   const filter=query.status===undefined?['backlog','in_progress'] as TaskStatus[]:query.status;
   if(!Array.isArray(filter)||filter.some(s=>!statuses.includes(s))) fail('invalid','Invalid task status filter');
   const selected=[...new Set(filter)].sort();
-  const signature=selected.join(',');
+  const signature=taskFilterKey(selected,query.completedSince);
   let cursor:Cursor|null=null;
   if(query.cursor!=null) {
     try {
@@ -132,10 +133,10 @@ function normalize(query:TaskQuery):{limit:number;filter:TaskStatus[];cursor:Cur
       cursor=token;
     }catch { fail('invalid','Invalid or mismatched task cursor'); }
   }
-  return {limit,filter:selected,cursor};
+  return {limit,filter:selected,cursor,signature};
 }
-function makeCursor(row:TaskRecord,filter:TaskStatus[]):string {
-  const value:Cursor={v:1,f:filter.join(','),s:row.status,p:row.position,t:row.createdAt,i:row.id};
+function makeCursor(row:TaskRecord,signature:string):string {
+  const value:Cursor={v:1,f:signature,s:row.status,p:row.position,t:row.createdAt,i:row.id};
   return btoa(JSON.stringify(value)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
 function after(cursor:Cursor):string {
@@ -193,20 +194,24 @@ export function createLiveTaskApi():TaskApi {
   return {
     mode:'live',
     async listTasks(query:TaskQuery={}) {
-      const {limit,filter,cursor}=normalize(query);
+      const {limit,filter,cursor,signature}=normalize(query);
+      const {completedSince}=query;
       if(!filter.length) return {items:[],total:0,nextCursor:null};
       const api=await client();
       // Exact total across all matching rows, independent of this keyset page.
-      const counted=await api.from('tasks').select('id',{count:'exact',head:true}).in('status',filter);
+      const countQuery=api.from('tasks').select('id',{count:'exact',head:true}).in('status',filter);
+      if(completedSince!==undefined) countQuery.gte('completed_at',completedSince);
+      const counted=await countQuery;
       if(counted.error) throw mapError(counted.error);
       const total=counted.count;
       if(!Number.isSafeInteger(total)||total===null||total<0) fail('server','Task total unavailable');
       let q=api.from('tasks').select('*').in('status',filter);
+      if(completedSince!==undefined) q=q.gte('completed_at',completedSince);
       if(cursor) q=q.or(after(cursor));
       const rows=unwrap<Row[]>(await q.order('status',{ascending:true}).order('position',{ascending:true})
         .order('created_at',{ascending:true}).order('id',{ascending:true}).limit(limit+1));
       const items=rows.slice(0,limit).map(mapTask);
-      const nextCursor=rows.length>limit&&items.length?makeCursor(items[items.length-1],filter):null;
+      const nextCursor=rows.length>limit&&items.length?makeCursor(items[items.length-1],signature):null;
       return {items,total:total!,nextCursor};
     },
     getTask:readTask,
