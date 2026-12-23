@@ -94,7 +94,7 @@ export interface TaskApi {
  createdTask?(operationId:string): Promise<TaskRecord | null>;
  createTask(input: NewTask): Promise<StudyReceipt<TaskRecord>>;
  /** Fails with a conflict when expectedVersion is stale. Setting status completed sets completedAt; leaving it clears completedAt. */
- updateTask(id: string, expectedVersion: number, patch: TaskPatch): Promise<StudyReceipt<TaskRecord>>;
+ updateTask(id: string, expectedVersion: number, patch: TaskPatch, options?: {operationId?:string}): Promise<StudyReceipt<TaskRecord>>;
  /** Only the listed details change. Null removes a value, including the list of parts. */
  updateTaskExtra?(id: string, expectedVersion: number, patch: TaskExtraPatch): Promise<StudyReceipt<TaskRecord>>;
  restoreDeletedTask?(task:TaskRecord,actionNo:number|null):Promise<TaskRecord>;
