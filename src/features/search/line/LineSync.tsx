@@ -4,9 +4,8 @@ import {useNavigate} from 'react-router';
 import {LINE_TIMER_CHANGED,watchLineTimerOwner} from '../../../platform/timer';
 import {announceFocusChange} from '../../../app/v7/focus';
 import {resumeSavedTimers} from './timerReview';
-import {sendLine} from '../../../actions/offline';
 import {subscribeDeviceSession} from '../../../data/deviceSession';
-import {listWaiting,OUTBOX_CHANGED,outboxOwner,replayWaiting,watchWaitingOwner,type Waiting} from '../../../data/outbox';
+import {listWaiting,OUTBOX_CHANGED,outboxOwner,type Waiting} from '../../../data/outbox';
 import {useOnline} from '../../../ui/v7/savedCopy';
 import {recentSession} from '../../../ui/v7/recentScope';
 import {lineOn} from '../../../ui/line/flag';
@@ -23,8 +22,8 @@ export function useWaitingLines(enabled=true) {
   return {owner:enabled?owner:null,rows:enabled&&owner?list.data??empty:empty};
 }
 
-/** One owner-bound listener for the shell. Reopen and reconnection are the
- * delivery triggers. A failed send pauses the queue until another trigger. */
+/** Visible waiting rows and the optional local timer belong to the new look.
+ * Queue delivery belongs to V7Shell even when this component is absent. */
 export default function LineSync() {
   const client=useQueryClient();
   const owner=useSyncExternalStore(subscribeDeviceSession,visibleOwner,()=>null);
@@ -41,7 +40,6 @@ export default function LineSync() {
     window.addEventListener(LINE_TIMER_CHANGED,changed);
     return ()=>window.removeEventListener(LINE_TIMER_CHANGED,changed);
   },[client]);
-  useEffect(()=>watchWaitingOwner(),[]);
   useEffect(()=>{
     const refresh=()=>void client.invalidateQueries({queryKey:[source]});
     window.addEventListener(OUTBOX_CHANGED,refresh);
@@ -65,10 +63,6 @@ export default function LineSync() {
       const saved=await resumeSavedTimers(open.current,current).catch(()=>false);
       if(!current())return;
       if(saved)void client.invalidateQueries({queryKey:['study-entries']});
-      const sent=await replayWaiting(owner,sendLine);
-      if (!sent||!current()) return;
-      for (const name of [source,'home','tasks','calendar','study-entries','parked-thoughts','quick-captures'])
-        void client.invalidateQueries({queryKey:[name]});
     };
     queueMicrotask(()=>void run().catch(()=>{}));
     const resume=()=>{if (document.visibilityState==='visible') void run().catch(()=>{});};

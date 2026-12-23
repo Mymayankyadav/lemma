@@ -6,7 +6,8 @@ import RoutePending,{updatePendingTab,type RoutePendingHandle} from './RoutePend
 import {useRouteIntent} from './routeIntent';
 import {dismissTopLayer,hasOpenLayer,restoreLayerFocus,topLayerOwnsHistory} from '../../ui/v7/layers';
 import {Fragment,Suspense,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ComponentProps,type CSSProperties,type MouseEvent,type PointerEvent,type ReactNode,type RefObject} from 'react';
-import {useQuery} from '@tanstack/react-query';
+import {useQuery,useQueryClient} from '@tanstack/react-query';
+import {startOutbox} from '../../data/outboxStart';
 import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
 import {useLifeWorkspaceDeviceCommands} from '../../features/home/v7/useLifeWorkspaceDeviceCommands';
 import {openTodayLemmaBar} from '../../features/home/v7/lemmaBar';
@@ -415,6 +416,11 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  const v8Navigation=v8WorkspaceNavigationEnabled();
  const moneyEnabled=isFlagOn('money');
  const v12=v12On(),line=lineOn();
+ const queries=useQueryClient();
+ useEffect(()=>startOutbox(line,()=>import('../../data/outbox'),()=>{
+   for(const key of ['line-waiting','home','tasks','calendar','study-entries','parked-thoughts','quick-captures'])
+     void queries.invalidateQueries({queryKey:[key]});
+ }),[line,queries]);
  // V12: the bottom navigation and rails are Today, Study, Calendar, Life, Progress (spec section 8).
  const dataRouter=useContext(UNSAFE_DataRouterContext);
  // Part G supplies /study; isolated phase-one builds still have /review.
