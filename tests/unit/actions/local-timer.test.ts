@@ -53,3 +53,23 @@ it('keeps a thought tied to the local timer, with reversible removal before uplo
   await result.undo!();
   expect(unpark).toHaveBeenCalledExactlyOnceWith(op,'44444444-4444-4444-8444-444444444444');
 });
+
+it('leaves pending phone actions to native session replay, including after reconnect',async()=>{
+  const {resumeSavedTimers}=await import('../../../src/features/search/line/timerReview');
+  const platform=await import('../../../src/platform/start');
+  const direct=vi.spyOn(timer,'replayLineTimers').mockResolvedValue({saved:1,finish:false});
+  const phone=vi.spyOn(platform,'replaySavedTimers').mockResolvedValue();
+  const open=vi.fn();
+  vi.stubGlobal('Capacitor',{isNativePlatform:()=>true,getPlatform:()=>'android'});
+  await resumeSavedTimers(open,()=>true);
+  expect(phone).toHaveBeenCalledOnce();
+  expect(direct).not.toHaveBeenCalled();
+  let checks=0;
+  await resumeSavedTimers(open,()=>++checks===1);
+  expect(phone).toHaveBeenCalledOnce();
+  expect(direct).not.toHaveBeenCalled();
+  vi.stubGlobal('Capacitor',undefined);
+  expect(await resumeSavedTimers(open,()=>true)).toBe(true);
+  expect(phone).toHaveBeenCalledOnce();
+  expect(direct).toHaveBeenCalledExactlyOnceWith(expect.any(Function),undefined,expect.any(Function));
+});

@@ -2,10 +2,11 @@
 // conversion belongs to N58.2.3's single command, never two browser writes.
 import {ThoughtError,type NewThought,type ParkedThought,type ThoughtApi,
   type ThoughtPatch,type ThoughtQuery,type ThoughtStatus} from './contract';
+import {demoNotePage} from '../notePaging';
 import {thoughtTransition,validateNewThought,validateThoughtPatch} from './model';
 import type {NewTask} from '../tasks/contract';
 import {getDemoProfile} from '../mode';
-import {createDemoTaskApi,demoTaskKey} from '../tasks/demo';
+import {createDemoTaskApi,demoTaskKey,removeConvertedDemoTask} from '../tasks/demo';
 
 const KEY='lemma.v6.demo.parked-thoughts.v1';
 const converting=new Set<string>();
@@ -132,6 +133,7 @@ export function createDemoThoughtApi():ThoughtApi{
  };
  return {
   mode:'demo',
+  async listRecentThoughts(query){return demoNotePage('parked_thoughts',current().thoughts,row=>row.text,query);},
   async listThoughts(q={}){
    const {statuses,limit,cursor}=queryOptions(q);
    const ordered=current().thoughts.filter(t=>statuses.includes(t.status)).sort(compare);
@@ -232,4 +234,21 @@ export function createDemoThoughtApi():ThoughtApi{
    }finally{converting.delete(id);}
   },
  };
+}
+
+/** Reverse precisely the converted pair. Neither snapshot is carried across
+ * the time between showing the receipt and the owner's Undo. */
+export function undoDemoThoughtTask(id:string,version:number,taskId:string,taskVersion:number) {
+ const saved=readStorage(),thought=saved?.thoughts.find(row=>row.id===id);
+ if(!saved || !thought || converting.has(id) || thought.version!==version ||
+   thought.status!=='converted' || thought.destinationId!==taskId) throw Error('The thought changed.');
+ const restoreTask=removeConvertedDemoTask(taskId,taskVersion);
+ const reopened:ParkedThought={...thought,status:'open',destinationKind:null,destinationId:null,
+   resolvedAt:null,version:version+1,updatedAt:new Date().toISOString()};
+ writeStorage({...saved,thoughts:saved.thoughts.map(row=>row.id===id?reopened:row)});
+ const row=readStorage()?.thoughts.find(item=>item.id===id);
+ if(row?.version!==reopened.version || row.status!=='open') {
+   restoreTask();
+   throw Error('Could not reopen the thought.');
+ }
 }

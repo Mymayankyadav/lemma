@@ -13,12 +13,13 @@ export interface KnownPath {id: string; slug: string; title: string; subject?: s
 export interface KnownTask {id: string; title: string; version: number; due?: string | null}
 export interface KnownBlock {id: string; title: string; startsAt: string; endsAt: string; version: number}
 export interface KnownGoal {id: string; title: string; /** The manual check-in of the goal, when it has one. */ alias?: string | null}
-export interface KnownAccount {id: string; label: string; kind: string; mask?: string | null; version?: number}
+export interface KnownAccount {id: string; label: string; kind: string; mask?: string | null; version?: number; balanceMinor?:number}
 export interface KnownCategory {id: string; label: string; kind?: 'income' | 'expense'}
 export interface KnownBill {id: string; label: string; dueOn: string; amountMinor?: number; version: number}
 export interface KnownSupply {id: string; label: string}
 export interface KnownPerson {id: string; name: string}
 export interface KnownNames {
+  lastChange?:import('./undoLast').LastChange|null;
   money?: {enabled:boolean; locked:boolean; supplies?:boolean; usualAccount?:string; hidden?:boolean};
   timer?: {id:string; version:number; status:'running'|'paused'; title:string} | null;
   paths?: readonly KnownPath[]; tasks?: readonly KnownTask[]; blocks?: readonly KnownBlock[]; goals?: readonly KnownGoal[];

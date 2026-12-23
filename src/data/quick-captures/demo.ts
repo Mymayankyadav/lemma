@@ -1,6 +1,7 @@
 // N303: tab-local quick captures for the demo. File bytes are not kept; only their names, types and sizes.
-import type {QuickCapture,QuickCaptureApi} from './contract';
-import {validateDraft} from './model';
+import type {CaptureStatusReceipt,QuickCapture,QuickCaptureApi} from './contract';
+import {demoNotePage} from '../notePaging';
+import {validateDraft,validateStatusChange} from './model';
 
 const KEY='lemma.v7.demo.quick-captures.v1';
 function read():QuickCapture[]{
@@ -26,6 +27,33 @@ export function createDemoQuickCaptureApi():QuickCaptureApi{
   async listOpen(limit=5){
    const open=read().filter(item=>item.status==='open');
    return {items:open.slice(0,limit).map(item=>structuredClone(item)),total:open.length};
+  },
+  async listOpenPage(query){return demoNotePage('quick_captures',read(),row=>row.body,query);},
+  async setDismissed(id,expectedVersion,dismissed,operationId){
+   validateStatusChange(id,expectedVersion,operationId,dismissed);
+   const receiptKey=KEY+'.status.'+operationId;
+   const status=dismissed?'dismissed':'open';
+   const previous=sessionStorage.getItem(receiptKey);
+   if(previous){
+    const saved:CaptureStatusReceipt=JSON.parse(previous);
+    if(saved.id!==id||saved.version!==expectedVersion+1||saved.status!==status)throw Error('This change was already used.');
+    return saved;
+   }
+   const items=read(),item=items.find(row=>row.id===id);
+   if(!item||item.version!==expectedVersion||item.status!==(dismissed?'open':'dismissed'))throw Error('The note has changed.');
+   const record:CaptureStatusReceipt={id,status,version:expectedVersion+1,resolvedAt:dismissed?new Date().toISOString():null};
+   Object.assign(item,record,{outcome:null});
+   // No text or filenames in the receipt. Roll it back if the tab cannot store the change.
+   sessionStorage.setItem(receiptKey,JSON.stringify(record));
+   try{sessionStorage.setItem(KEY,JSON.stringify(items));}
+   catch(error){sessionStorage.removeItem(receiptKey);throw error;}
+   return record;
+  },
+  async purgeDismissed(){
+   const before=Date.now()-30*86400000;
+   const items=read(),kept=items.filter(item=>!(item.status==='dismissed'&&item.resolvedAt&&Date.parse(item.resolvedAt)<before));
+   if(kept.length!==items.length)sessionStorage.setItem(KEY,JSON.stringify(kept));
+   return items.length-kept.length;
   },
   async read(id){return read().find(item=>item.id===id)??null;},
   async undoCreate(receipt){

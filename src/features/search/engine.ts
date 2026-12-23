@@ -1,7 +1,7 @@
 import { previewSearchCommands } from './commands';
 import { deadlinePreview } from './commands/workspace';
 import { formatCivilDay } from './dates';
-import { readSearchHistory } from './history';
+import { searchSuggestions } from './history';
 import { parseSearchIntent, type SearchIntent } from './intent';
 import { lemmaProvider } from './lemmaProvider';
 import { moneyProvider } from './moneyProvider';
@@ -95,7 +95,7 @@ function launch(provider: SearchProvider, intent: SearchIntent, completed: Provi
 /** Publish local rows immediately, stream budgeted provider batches, and return a per-query cancellation. */
 export function startSearch(raw: string, options: SearchOptions, onRows: (rows: SearchRow[]) => void, onSettled?: (failed: boolean) => void): () => void {
   const { intent, moneyRows } = classify(raw, options);
-  const { recents, pins, openCounts } = readSearchHistory(options.session);
+  const { recents, pins, openCounts } = searchSuggestions(options.session);
   if (intent.kind === 'empty') {
     const pinnedIds = new Set(pins.map(row => row.id));
     onRows(intent.scope === 'all' ? [...recents.filter(row => !pinnedIds.has(row.id)).map(row => ({ ...row, group: 'Recents' as const })),

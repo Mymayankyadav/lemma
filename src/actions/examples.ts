@@ -31,3 +31,38 @@ export function examples(input: ReadInput): string[] {
     return !!part && part.sure >= CONFIDENT && !part.asks.length && !part.choices.length;
   });
 }
+
+export type ExampleGroup={title:string;lines:string[]};
+export const exampleGroups:ExampleGroup[]=[
+  {title:'Money',lines:['chai 40 cash','arjun owes 400','bank has 22,720']},
+  {title:'Time',lines:['25 min on compactness','seminar moved to 8','dentist friday at 4']},
+  {title:'Things to do',lines:['buy graph paper friday','every sunday, call home','move the late ones']},
+  {title:'Learning',lines:['quiz me on limits','teach me coverings','topology exam on 12 jan']},
+  {title:'Web',lines:['kettle under 1500','google path lifting','topology.example']},
+  {title:'Lemma',lines:['quiet till 6','bigger text','undo that','/life/money']},
+  {title:'Several at once',lines:['seminar to 9, tell Arjun, compactness at 7']},
+];
+
+/** Only advertise readings that are available with the names this owner has. */
+export function supportedExamples(input:ReadInput):ExampleGroup[]{
+  const money=input.known.money?.enabled&&!input.known.money.locked;
+  return exampleGroups.flatMap(group=>{
+    if(group.title==='Money'&&!money)return [];
+    const several=group.title==='Several at once';
+    const supported=(line:string)=>{
+      if(!money&&line==='/life/money')return false;
+      const found=read(line,input);
+      return !found.rest.trim()&&found.parts.length>=(several?2:1)&&
+        found.parts.every(part=>part.sure>=CONFIDENT&&!part.asks.length);
+    };
+    const lines=group.lines.filter(supported);
+    if(!lines.length){
+      const alternatives:Record<string,string[]>={
+        Time:['25 min','how much did I study?'],Learning:['review'],Web:['google path lifting'],
+        'Several at once':['note find the proof, buy graph paper friday'],
+      };
+      lines.push(...(alternatives[group.title]??[]).filter(supported));
+    }
+    return lines.length?[{title:group.title,lines}]:[];
+  });
+}

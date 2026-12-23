@@ -23,6 +23,7 @@ export interface NoteStatusGuard {
  ownerId:string|null
  generation:number
  expectedStatus:NoteStatus
+ expectedVersion?:number
 }
 export type NoteCommentGuard=Pick<NoteStatusGuard,'noteId'|'ownerId'|'generation'>
 /** N223: Today is one study day (Progress fetched seven and showed a week's tutor sessions as today's). */

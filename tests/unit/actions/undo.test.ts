@@ -2,6 +2,8 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {actions,type Action} from '../../../src/actions';
 import {run} from '../../../src/actions/run';
 import {read} from '../../../src/actions/read';
+import {readLastChange} from '../../../src/actions/undoLast';
+import * as auth from '../../../src/data/authBoundary';
 import type {KnownNames} from '../../../src/actions/types';
 import {createDemoTaskApi} from '../../../src/data/tasks/demo';
 import {createDemoStudyApi} from '../../../src/data/study/demo';
@@ -27,13 +29,15 @@ import * as pending from '../../../src/features/money/pendingMoneyChanges';
 import {moneyScreenFixture} from '../../fixtures/os-f6-money';
 
 const cases = {
+  textSize:'bigger text',dayNight:'dark',undoLast:'undo that',
+  taskEvery:'every sunday, call home',tasksLate:'move the late ones',
   taskAdd:'task buy fruit tomorrow',taskDone:'graph paper done',taskMove:'graph paper to friday',taskRemove:'delete task graph paper',
   blockAdd:'dentist friday at 4',blockMove:'seminar to 9',blockRemove:'cancel seminar',deadlineAdd:'assignment due Monday',
   todayLimit:'I only have two hours',takeTodayOff:'Take today off',
   morningLength:'shorter tomorrow',todayAim:'One proof, slowly',
   note:'note a useful idea',thought:'later: look up the definition',quietUntil:'quiet for two hours',
   timerStart:'25 min',timerPause:'pause',timerResume:'go on',timeStudied:'studied 40 min yesterday',
-  spend:'chai 40 cash',income:'got 2000 from dad',billPaid:'electricity paid',buy:'buy milk',
+  owes:'arjun owes 400',spend:'chai 40 cash',income:'got 2000 from dad',billPaid:'electricity paid',buy:'buy milk',
 } satisfies Partial<Record<Action,string>>;
 const previous = location.href;
 const now = new Date('2026-12-23T11:00:00Z');
@@ -50,6 +54,8 @@ afterEach(() => {
   plans.setDayPlanApiForTests(null);
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  document.documentElement.style.removeProperty('--settings-text-size');
   history.replaceState({},'',previous);
   sessionStorage.clear();
   localStorage.clear();
@@ -155,14 +161,43 @@ function mockLive(snapshot: ReturnType<typeof moneyScreenFixture>) {
   vi.spyOn(money,'getMoneyApi').mockReturnValue(cash as unknown as ReturnType<typeof money.getMoneyApi>);
   vi.spyOn(presets,'getPresetApi').mockReturnValue(preset as unknown as presets.PresetApi);
   vi.spyOn(helpers,'owner').mockResolvedValue('owner');
+  let repeating:{id:string;version:number}|undefined;
+  let taken:ReturnType<typeof n.all>[number]|undefined;
+  const journal={
+    select:()=>journal,eq:()=>journal,is:()=>journal,gt:()=>journal,lte:()=>journal,order:()=>journal,limit:()=>journal,
+    maybeSingle:async()=>({error:null,data:!taken&&n.all().length?{
+      no:71,user_id:'owner',source:'app',tool:null,summary:'A line to take back',created_at:now.toISOString(),
+      undoes:null,undone_by:null,action_changes:[{table_name:'quick_captures'}],
+    }:null}),
+  };
   const db = {
-    from:(table:string) => table!=='capacity_overrides' ? db : {select:()=>({
+    from:(table:string) => table==='actions'?journal:table!=='capacity_overrides' ? db : {select:()=>({
       eq:(_field:string,date:string)=>({maybeSingle:async()=>({error:null,data:capacities.all().find(row=>row.on_date===date)??null})}),
       gte:(_field:string,from:string)=>({lte:async(_key:string,to:string)=>({error:null,
         data:capacities.all().filter(row=>typeof row.on_date==='string' && row.on_date>=from && row.on_date<=to)})}),
     })},
     select:() => db,eq:() => db,maybeSingle:async () => ({data:null,error:null}),
-    rpc:async (name:string,query:{p?:{operation:string;target:{id:string};expectedVersion:number;patch:{until:string}}}) => {
+    rpc:async (name:string,query:{p_no?:number;p?:{operationId:string;operation:string;target:{id:string};expectedVersion:number;patch:{until:string;title?:string;start_date?:string}}}) => {
+      if(name==='undo_action'&&query.p_no===71){
+        taken=n.all()[0];
+        await n.remove(taken.id,taken.version);
+        return {data:{undone:71,as:72},error:null};
+      }
+      if(name==='undo_action'&&query.p_no===72&&taken){
+        await n.create(taken);taken=undefined;
+        return {data:{undone:72,as:73},error:null};
+      }
+      if(name==='task_series_command'){
+        const {operationId,patch}=query.p!;
+        expect(patch).toMatchObject({title:'Call home',start_date:'2026-12-27'});
+        repeating=(await t.create({title:patch.title,status:'backlog',due:{kind:'date',date:patch.start_date},seriesId:operationId})).record;
+        return {data:{status:'ok',actionNo:2,operationId,changed:[{id:operationId}]},error:null};
+      }
+      if(name==='undo_action'&&query.p_no===2&&repeating){
+        await t.remove(repeating.id,repeating.version);
+        repeating=undefined;
+        return {data:{status:'ok'},error:null};
+      }
       if (name==='adaptive_facts_command') {
         const {operation,target:{id},expectedVersion,patch}=query.p!;
         const receipt=operation==='create' ? await capacities.create({id,...patch}) :
@@ -186,6 +221,7 @@ function mockLive(snapshot: ReturnType<typeof moneyScreenFixture>) {
 }
 
 async function setup(mock:boolean,action:string) {
+  if(action==='textSize'||action==='dayNight')vi.stubGlobal('matchMedia',(media:string)=>Object.assign(new EventTarget(),{media,matches:false}));
   const snapshot = moneyScreenFixture();
   // The screen fixture predates this simulated day. Bring its opening balances forward using its postings.
   const postings = snapshot.entries.filter(e => e.status !== 'draft' && e.valueOn <= '2026-12-23').flatMap(e => e.postings);
@@ -195,6 +231,8 @@ async function setup(mock:boolean,action:string) {
   }
   const account = snapshot.accounts.find(row => row.kind === 'cash')!;
   account.label = 'Cash';
+  if(action==='owes')snapshot.accounts.push({...account,id:crypto.randomUUID(),label:'Owed to me',kind:'receivable',
+    balanceMinor:0,availableMinor:0,includeInAvailable:false,archived:false,version:1});
   const bill = snapshot.obligations.find(row => row.status === 'scheduled')!;
   bill.label = 'Electricity';
   const supply = snapshot.supplies.find(row => !row.archived)!;
@@ -214,7 +252,8 @@ async function setup(mock:boolean,action:string) {
   if (checkingDay) await plans.getDayPlanApi().createPlan({planDate:today,timeZone:zone,
     ritual:{morning:'already planned'},intention:action==='todayAim'?'':'Study topology'});
   const studyApi = study.getStudyApi(), tasksApi = tasks.getTaskApi();
-  const {record:task} = await tasksApi.createTask({title:'Graph paper',due:{kind:'date',date:'2026-12-24'}});
+  const due=action==='tasksLate'?'2026-12-22':'2026-12-24';
+  const {record:task} = await tasksApi.createTask({title:'Graph paper',due:{kind:'date',date:due}});
   const {record:block} = await studyApi.createCalendarBlock({title:'Seminar',startsAt:'2026-12-25T14:30:00Z',endsAt:'2026-12-25T15:30:00Z',timeZone:zone,kind:'busy'});
   if (action === 'timerPause' || action === 'timerResume') {
     vi.setSystemTime(now.getTime()-60_000);
@@ -225,15 +264,23 @@ async function setup(mock:boolean,action:string) {
   }
   const active = await studyApi.activeStudyEntry();
   const known:KnownNames = {
-    tasks:[{id:task.id,title:task.title,version:task.version,due:'2026-12-24'}],blocks:[block],
-    money:{enabled:true,locked:false,supplies:true},accounts:[account],bills:[bill],supplies:[supply],
+    tasks:[{id:task.id,title:task.title,version:task.version,due}],blocks:[block],
+    money:{enabled:true,locked:false,supplies:true},accounts:action==='owes'?[snapshot.accounts.at(-1)!]:[account],bills:[bill],supplies:[supply],
     timer:active ? {id:active.id,version:active.version,status:active.status==='running'?'running':'paused',title:active.intent} : null,
   };
+  if(action==='undoLast'){
+    if(mock)vi.spyOn(auth,'authOwner').mockReturnValue('owner');
+    const previous=read('note A line to take back',{page:'/',clock:now,zone,source:'typed',known}).parts[0];
+    await run(previous,{getLocation:()=> '/',navigate:vi.fn(),zone,now:()=>now,confirmed:true});
+    known.lastChange=await readLastChange(now);
+    expect(known.lastChange?.title).toBe(mock?'A line to take back':'Kept as a note');
+  }
   /** Compare every owner-visible field touched by the command, excluding versions, tombstones and journal metadata. */
   const state = async () => {
     const ledger = await money.getMoneyApi().snapshot();
     const plan=checkingDay ? await readDayPlan(today) : null;
     return {
+      appearance:JSON.parse(localStorage.getItem('lemma.v8.appearance')??'{}'),
       morning:localStorage.getItem('lemma.android.morningLines'),
       day:plan && [plan.id,plan.status,plan.intention,plan.ritual,await readCapacityOverrides(today,today)],
       tasks:(await tasksApi.listTasks()).items.map(t => [t.id,t.title,t.status,t.due]),
@@ -269,7 +316,7 @@ for (const mock of [false,true]) describe(mock ? 'live contract mock' : 'demo re
     const result = await run(part,{getLocation:() => page,navigate:vi.fn(),zone,now:() => now,moneyLocked:false,confirmed:true,deleteConfirmed:true});
     expect(result.undo).toBeTypeOf('function');
     expect(JSON.stringify(await state()) !== JSON.stringify(before)).toBe(true);
-    const ledgerEntry = !mock && (action === 'spend' || action === 'income');
+    const ledgerEntry = !mock && (action === 'spend' || action === 'income' || action === 'owes');
     const original = ledgerEntry ? (await money.getMoneyApi().snapshot()).entries.find(e => e.id === result.id) : null;
     if (ledgerEntry) expect(original?.status).toBe('posted');
     vi.setSystemTime(now.getTime()+4999);
@@ -289,7 +336,7 @@ for (const mock of [false,true]) describe(mock ? 'live contract mock' : 'demo re
   });
 });
 
-for (const action of ['spend','income','buy','billPaid'] as const) it('opens '+action+' at receipt expiry and disallows stale Undo', async () => {
+for (const action of ['spend','income','buy','billPaid','owes'] as const) it('opens '+action+' at receipt expiry and disallows stale Undo', async () => {
   const {known,state} = await setup(true,action);
   const navigate = vi.fn();
   const part = read(cases[action],{page:'/',clock:now,zone,source:'typed',known}).parts[0];
@@ -303,4 +350,61 @@ for (const action of ['spend','income','buy','billPaid'] as const) it('opens '+a
   if (action === 'billPaid') expect(navigate).toHaveBeenCalledWith('/money/bills',{state:{lineBillId:known.bills![0].id}});
   else if (action === 'buy') expect(navigate).toHaveBeenCalledWith('/money/supplies/list');
   else expect(navigate).toHaveBeenCalledWith('/money/spend/e/'+result.id);
+});
+
+for(const [line,kind,amount] of [['arjun owes 400','receivable',40000],['i owe meera 150','payable',-15000]] as const)
+  it('creates a new '+kind+' once, posts the signed amount, then reverses and archives it',async()=>{
+    const {known}=await setup(false,'spend');
+    const api=money.getMoneyApi();
+    const previous=(await api.snapshot()).accounts.filter(row=>!row.archived).map(row=>row.id);
+    const part=read(line,{page:'/',clock:now,zone,source:'typed',known}).parts[0];
+    expect(part.action).toBe('owes');
+    const result=await run(part,{getLocation:()=>'/',navigate:vi.fn(),moneyLocked:false,zone});
+    const ledger=await api.snapshot();
+    const fresh=ledger.accounts.filter(row=>!previous.includes(row.id)&&!row.archived);
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0]).toMatchObject({kind,balanceMinor:amount,includeInAvailable:false});
+    expect(ledger.entries.find(row=>row.id===result.id)).toMatchObject({accountId:fresh[0].id,amountMinor:amount});
+    await result.undo!();
+    const after=await api.snapshot();
+    expect(after.entries.find(row=>row.id===result.id)?.status).toBe('reversed');
+    expect(after.accounts.filter(row=>!row.archived).map(row=>row.id)).toEqual(previous);
+    expect(after.accounts.find(row=>row.id===fresh[0].id)).toMatchObject({archived:true,balanceMinor:0});
+  });
+
+it('records a manual balance as evidence alone, after explicit confirmation, with no Undo',async()=>{
+  const {known}=await setup(false,'spend');
+  const api=money.getMoneyApi();
+  const command=vi.spyOn(api,'command');
+  const part=read('cash has 22,720',{page:'/',clock:now,zone,source:'typed',known}).parts[0];
+  expect(part.action).toBe('balance');
+  const context={getLocation:()=>'/',navigate:vi.fn(),moneyLocked:false,zone,now:()=>now};
+  await expect(run(part,context)).rejects.toMatchObject({why:'not-allowed'});
+  expect(command).not.toHaveBeenCalled();
+  const before=await api.snapshot();
+  const result=await run(part,{...context,confirmed:true});
+  expect(result.undo).toBeNull();
+  expect(command).toHaveBeenCalledWith(expect.objectContaining({
+    resource:'money_accounts',operation:'observe_balance',
+    patch:{ledgerMinor:2272000,source:'manual',asOf:now.toISOString()},
+  }));
+  const after=await api.snapshot();
+  expect(after.entries).toEqual(before.entries);
+  expect(after.evidence.length).toBe(before.evidence.length+1);
+});
+
+for(const action of ['note','thought'] as const)it('refreshes the notebook on '+action+' save and reversal',async()=>{
+  const {known}=await setup(false,action);
+  const {NOTES_CHANGED}=await import('../../../src/features/search/line/noteReadings');
+  const changed=vi.fn();
+  window.addEventListener(NOTES_CHANGED,changed);
+  try {
+    const part=read(cases[action],{page:'/more/notebook',clock:now,zone,source:'typed',known}).parts[0];
+    const receipt=await run(part,{getLocation:()=>'/more/notebook',navigate:vi.fn(),zone,now:()=>now,confirmed:true});
+    expect(changed).toHaveBeenCalledOnce();
+    await receipt.undo!();
+    expect(changed).toHaveBeenCalledTimes(2);
+  }finally{
+    window.removeEventListener(NOTES_CHANGED,changed);
+  }
 });

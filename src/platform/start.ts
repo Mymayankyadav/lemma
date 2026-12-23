@@ -106,6 +106,16 @@ async function syncPush(): Promise<void> {
   } catch {/* offline, signed out or FCM off: tried again on the next token, sign-in or return to the app */}
 }
 
+// A reconnect can arrive before the phone session is bound. In that case
+// startNative (or the next session bind) owns the first drain.
+let replayAfterSave:number|undefined;
+export async function replaySavedTimers():Promise<void> {
+  const epoch=authGeneration();
+  if(!native||!lineOn()||!nativeReady(epoch))return;
+  if(replaying){replayAfterSave=epoch;return;}
+  await replayActions();
+}
+
 async function replayActions(): Promise<void> {
   if (replaying || !nativeReady(authGeneration())) return;
   replaying = true;
@@ -124,7 +134,10 @@ async function replayActions(): Promise<void> {
     if (outcomes.includes('finish')) go('/focus?finish=1');
   } catch {/* kept natively; retried on the next resume */} finally {
     replaying = false;
+    const again=replayAfterSave;
+    replayAfterSave=undefined;
     await syncTimer();
+    if(again!==undefined&&lineOn()&&nativeReady(again))await replayActions();
   }
 }
 

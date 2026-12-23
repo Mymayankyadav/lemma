@@ -1,3 +1,8 @@
+import {owes,balance} from './accounts';
+import {undoLast} from './undoLast';
+import {textSize,dayNight} from './deviceLook';
+import {taskEvery} from './taskEvery';
+import {tasksLate} from './tasksLate';
 import {studyTime,freeTime,spent} from './questions';
 import {spend, income, billPaid, buy} from './money';
 import {morningLength,todayAim} from './morning';
@@ -15,9 +20,9 @@ import type {ActionSpec, Choice, Mark, LineSource} from './types';
 /** A parser match must name an entry here. Nothing in the typed words supplies an executable callback. */
 export const actions = Object.freeze({
   open, openAddress, searchLemma, searchWeb, sum, studyTime, freeTime, spent, note, thought,
-  taskAdd, taskDone, taskMove, taskRemove, blockAdd, blockMove, blockRemove, deadlineAdd,
-  spend, income, billPaid, buy, timerStart, timerPause, timerResume, timerStop, timeStudied,
-  quietUntil, quietMinute, quiz, teach, review, todayLimit, takeTodayOff, morningLength, todayAim,
+  taskEvery, tasksLate, taskAdd, taskDone, taskMove, taskRemove, blockAdd, blockMove, blockRemove, deadlineAdd,
+  owes, balance, spend, income, billPaid, buy, timerStart, timerPause, timerResume, timerStop, timeStudied,
+  textSize, dayNight, undoLast, quietUntil, quietMinute, quiz, teach, review, todayLimit, takeTodayOff, morningLength, todayAim,
 });
 export type Action = keyof typeof actions;
 export type Values<K extends Action> = (typeof actions)[K] extends ActionSpec<infer V> ? V : never;

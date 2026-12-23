@@ -1,6 +1,7 @@
 import {useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {useNavigate} from 'react-router';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
+import {rememberBarLine} from '../history';
 import {actions,type Reading} from '../../../actions';
 import {pathPlace} from '../../../actions/open';
 import {ActionStopped,runAll} from '../../../actions/run';
@@ -35,7 +36,6 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
   const {update,page,value,frame,ask}=input;
   const {line}=reading;
   const connected=useOnline();
-  const online=connected||money&&getMode()==='demo';
   const key=enabled ? JSON.stringify([session,page,value.source,line]) : '';
   const current=useRef('');
   const pending=useRef(false);
@@ -64,6 +64,8 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
     view.rows=[{...view.rows[0],...slot.field}];
   }
   const {parts}=view.selected;
+  const firstAccount=parts.some(part=>part.action==='owes'&&needsConnection(part));
+  const online=connected||money&&getMode()==='demo'&&!firstAccount;
   const primary=parts.length===1?parts[0]:undefined;
   const timer=primary?.action==='timerStart' ? primary:undefined;
   const signature=key && JSON.stringify([key,parts.map(p=>[p.action,p.values,p.choices,p.asks])]);
@@ -119,7 +121,7 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
       }
       const result=await runAll(todo,{
         getLocation:()=>live()?page:'',zone:context.zone,current:currentOwner,navigate,openAddress:openPage,
-        text:line,private:money,confirmed:true,deleteConfirmed,online,
+        text:line,private:money||frame.tone==='private',confirmed:true,deleteConfirmed,online,
         queue:online||frame.tone==='private'?undefined:waitForLine({page,zone:context.zone,at:Date.now(),line,
           studyEntryId:context.known.timer?.id,current:currentOwner,moneyLocked:()=>!!locked(),navigate}),
         get moneyLocked(){return !!locked();},moneyHidden:hidden,
@@ -133,6 +135,10 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
           const left=todo.slice(result.stopped.index).map(p=>line.slice(p.start,p.end)).join('\n');
           update(v=>({...v,text:left,source:'shared',touched:true,open:false,pulled:false}));
         } else clear();
+      }
+      for(const part of todo.slice(0,result.done.length)){
+        if(online&&(part.action==='note'||part.action==='thought')&&part.values.text)
+          void rememberBarLine(part.values.text,'note',{session,private:frame.tone==='private',money});
       }
       showReceipt(target,result,session,to=>void navigate(to));
     } catch(error) {tryAgain(error,target);}
@@ -228,7 +234,7 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
     else void apply(view);
   };
   const showing=ready && active;
-  const panel=showing ? <ReadingView input={context} view={view} extras={extras} fault={fault}
+  const panel=showing ? <ReadingView input={context} view={view} extras={frame.tone==='private'?extras.filter(row=>row.id!=='later'):extras} fault={fault}
     before={alternative} choices={choices} change={change} omit={index=>{
       if (pending.current) return;
       const next=new Set(omitted);
