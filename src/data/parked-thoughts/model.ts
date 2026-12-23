@@ -6,8 +6,10 @@ export function validateNewThought(input:NewThought):NewThought {
  if(input.studyEntryId!==undefined&&input.studyEntryId!==null&&
   (typeof input.studyEntryId!=='string'||!input.studyEntryId.trim()))
   invalid('Invalid study entry ID');
- if(Object.keys(input).some(key=>!['text','studyEntryId'].includes(key)))invalid('Unexpected parked thought field');
- return{text:input.text.trim(),...(input.studyEntryId!==undefined?{studyEntryId:input.studyEntryId}:{})};
+ if(input.operationId!==undefined&&(typeof input.operationId!=='string'||
+  !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(input.operationId)))invalid('Invalid operation identifier');
+ if(Object.keys(input).some(key=>!['text','studyEntryId','operationId'].includes(key)))invalid('Unexpected parked thought field');
+ return{text:input.text.trim(),...(input.operationId?{operationId:input.operationId.toLowerCase()}:{}),...(input.studyEntryId!==undefined?{studyEntryId:input.studyEntryId}:{})};
 }
 export function validateThoughtPatch(patch:ThoughtPatch):ThoughtPatch {
  if(!patch||typeof patch!=='object'||Array.isArray(patch)||

@@ -2644,7 +2644,8 @@ export class DemoAdapter implements LemmaApi {
     if (guard&&(guard.ownerId!==authOwner()||guard.generation!==authGeneration()))
       throw new LemmaError('auth','The card account changed.');
     const note=this.note(noteNo).note;
-    if (guard&&(note.noteId!==guard.noteId||note.status!==guard.expectedStatus))
+    if (guard&&(note.noteId!==guard.noteId||note.status!==guard.expectedStatus||
+        guard.expectedVersion!==undefined&&(note.version??1)!==guard.expectedVersion))
       throw new LemmaError('conflict','The card status changed.');
     note.status = status;
     this.authoredCards?.save(this.store);

@@ -25,7 +25,7 @@ test('a selected PDF waits for an explicit Reader import and can be cancelled',a
   const sheet=page.getByRole('dialog',{name:'Add reading material'});
   await expect(sheet.getByText('notes.pdf',{exact:true})).toBeVisible();
   await expect(sheet.getByRole('button',{name:'Add and prepare'})).toBeVisible();
-  await sheet.getByRole('button',{name:'Cancel'}).click();
+  await sheet.getByRole('button',{name:'Close',exact:true}).click();
   await expect(sheet).toHaveCount(0);
   await page.reload();
   await expect(page.locator('.reader-v8-import')).toHaveCount(0);

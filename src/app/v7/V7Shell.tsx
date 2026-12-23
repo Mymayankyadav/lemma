@@ -77,6 +77,7 @@ const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const quickCaptureModule=createLazyModule(()=>import('./QuickCaptureSheet'));
 const searchModule=createLazyModule(()=>import('../../features/search/SearchSheet'));
 const LazyLineFrame=lazyFromModule(lineFrameChunk.read);
+const LazyLineSync=lazyFromModule(()=>import('../../features/search/line/LineSync'));
 const searchOpeners='[data-v7-search-opener], [data-today-lemma-bar] .v8-universal-bar, .browser-hub .v8-universal-bar';
 
 function SearchOverlay({bodyProps,onNavigate,getLocation,...frame}:Parameters<typeof LazyOverlay<SearchProps>>[0]&Pick<SearchProps,'onNavigate'|'getLocation'>){
@@ -126,6 +127,14 @@ function SessionRow({entry}:{entry:StudyEntryRecord}){
  const toggle=async()=>{
   if(busy)return;setBusy(true);
   try{
+   if(lineOn()&&typeof indexedDB!=='undefined'){
+    const timer=await import('../../platform/timer');
+    const local=await timer.readLineTimer();
+    if(local?.id===entry.id){
+     await (await import('../../actions/localTimer')).toggleLocal(entry);
+     return;
+    }
+   }
    const study=getStudyApi(),fresh=await study.activeStudyEntry();
    if(fresh?.id===entry.id){if(fresh.status==='paused')await study.resumeStudyEntry(fresh.id,fresh.version);else await study.pauseStudyEntry(fresh.id,fresh.version);}
   }finally{setBusy(false);announceFocusChange();}

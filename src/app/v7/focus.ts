@@ -8,6 +8,7 @@ import {getDemoProfile,getMode} from '../../data/mode';
 import type {StudyEntryRecord} from '../../data/study/contract';
 import {timedPhase} from '../../data/study/phase';
 import {useOnline} from '../../ui/v7/savedCopy';
+import {lineOn} from '../../ui/line/flag';
 
 /**
  * One source for the focus session's state word and clock, so Today's hero, the
@@ -71,14 +72,20 @@ export function useFocusChangeListener(compactToday=false){
  },[client,compactToday]);
 }
 
-export function useActiveFocus(compactToday=false):{entry:StudyEntryRecord|null;loading:boolean;refresh:()=>void;remember:(entry:StudyEntryRecord)=>void}{
+export function useActiveFocus(compactToday=false):{entry:StudyEntryRecord|null;local?:boolean;loading:boolean;refresh:()=>void;remember:(entry:StudyEntryRecord)=>void}{
  const generation=useSyncExternalStore(onAccountChange,authGeneration),online=useOnline(),demo=getMode()==='demo';
  const client=useQueryClient();
  const owner=demo?getDemoProfile():authOwner(),enabled=demo||Boolean(online&&owner);
  const queryKey=activeFocusKey(demo,owner,generation);
+ const localEnabled=lineOn()&&typeof indexedDB!=='undefined'&&!!owner;
+ const local=useQuery({queryKey:['line-active',demo,owner,generation],
+  queryFn:async()=>(await import('../../platform/timer')).readLineTimer(),
+  enabled:localEnabled,networkMode:'always',retry:false,gcTime:0});
  const query=useQuery({queryKey,
   queryFn:()=>getStudyApi().activeStudyEntry(),enabled:enabled&&!compactToday,staleTime:30_000,refetchInterval:30_000,
   networkMode:demo?'always':'online',retry:false});
+ if(localEnabled&&local.data)return {entry:local.data,local:true,loading:false,
+  refresh:()=>{void local.refetch();},remember:()=>{void local.refetch();}};
  return {entry:query.data??null,loading:enabled&&query.isPending,refresh:()=>{if(compactToday)void client.invalidateQueries({queryKey:['home','workspace']});else if(enabled)void query.refetch();},
   remember:entry=>{if(enabled&&authGeneration()===generation)client.setQueryData(queryKey,entry);}};
 }

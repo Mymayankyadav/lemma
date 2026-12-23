@@ -2,6 +2,7 @@ import {lines, type WrittenLine} from '../data/line/lines';
 import {recentSession} from '../ui/v7/recentScope';
 import {actions, type Part, type Reading} from './index';
 import {includeRestChange} from './today';
+import {rememberDemoChange} from './undoLast';
 import {CONFIDENT} from './read';
 import type {ActionContext, Check, Done, RunContext, Stop} from './types';
 
@@ -47,7 +48,9 @@ export function mayEnter(reading: Reading): boolean {
   const {parts} = reading;
   return reading.source === 'typed' && !reading.rest.trim() && parts.length > 0 &&
     parts.every(part => {
-      if (!ready(part) || part.action === 'timerStart' && part.values.timer) return false;
+      if (!ready(part) || part.action === 'timerStart' && part.values.timer ||
+        part.action === 'undoLast' && !part.values.change?.onDevice ||
+        part.action === 'taskEvery' && !!part.values.at) return false;
       const spec = actions[part.action];
       return spec.class === 'runs' || spec.class === 'one-yes' && spec.undo === 'tested';
     }) && !sameTarget(parts);
@@ -82,6 +85,7 @@ async function perform(part: Part, ctx: RunContext): Promise<Result> {
     done = await includeRestChange(done,part,ctx);
   }
   ctx.assertCurrent();
+  let forgetDemo:(()=>void)|undefined;
   let undone = false;
   let undoing: Promise<void> | undefined;
   const undo = done.undo ? async () => {
@@ -97,6 +101,7 @@ async function perform(part: Part, ctx: RunContext): Promise<Result> {
       await done.undo!();
     })().catch(error => { undoing = undefined; throw error; }));
     undone = true;
+    forgetDemo?.();
     ctx.assertCurrent();
   } : null;
   const open = done.open ? () => {
@@ -104,6 +109,16 @@ async function perform(part: Part, ctx: RunContext): Promise<Result> {
     if (spec.area === 'money' && ctx.moneyLocked !== false) throw new ActionStopped('locked','Money is locked');
     done.open!();
   } : undefined;
+  if (spec.leaves==='account') {
+    forgetDemo=rememberDemoChange(part.action,done.message,ctx,undo,async()=>{
+      ctx.assertCurrent();
+      const fresh=await spec.check(part.values as never,ctx);
+      ctx.assertCurrent();
+      if(!fresh.ok) throw new ActionStopped(fresh.why,fresh.says);
+      await spec.run(part.values as never,ctx);
+      ctx.assertCurrent();
+    });
+  }
   return {title:done.message,detail:done.detail ?? check.note ?? '',undo,change:undo,open,preflight:done.preflight,undoUntil:done.undoUntil,
     actionNo:done.actionNo ?? null,id:ctx.operationId,found:done.found};
 }

@@ -14,7 +14,7 @@ const operation=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const lineKinds=['note','thought','taskAdd','taskDone','taskMove','timeStudied'] as const;
 type Base={owner:string;operationId:string};
 export type Tick=Base&{kind:'task'|'block';id:string;expectedVersion:number;done:boolean};
-export type LineWaiting=Base&{kind:'line';part:Part;text:string;page:string;zone:string;at:number};
+export type LineWaiting=Base&{kind:'line';part:Part;text:string;page:string;zone:string;at:number;studyEntryId?:string|null};
 export type WaitingCommand=Tick|LineWaiting;
 type Delivery={status:'queued'|'conflict';reason?:string;queuedAt:number};
 export type Waiting=WaitingCommand&Delivery;
@@ -155,9 +155,13 @@ export function deviceOutbox(storage:Store=store,scope:()=>Binding|null=binding,
       changed();
     });
   }
-  function discardWaiting(owner:string,operationId:string){
+  function discardWaiting(owner:string,operationId:string,requireQueued=false){
     return run(owner,async current=>{
-      await records.update(rows=>rows.filter(row=>alive(row)&&row.id!==operationId));
+      await records.update(rows=>{
+        if(requireQueued&&!rows.some(row=>alive(row)&&row.id===operationId&&decode(row,owner).status==='queued'))
+          throw Error('This line has already changed.');
+        return rows.filter(row=>alive(row)&&row.id!==operationId);
+      });
       if(current())changed();
     });
   }

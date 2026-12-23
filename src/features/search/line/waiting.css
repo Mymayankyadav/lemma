@@ -1,0 +1,29 @@
+.ln-writing-panel :is(.ln-offline,.ln-unfinished) { overflow-wrap:anywhere; }
+.ln-writing-panel :is(.ln-offline,.ln-unfinished) h1 { margin:0; text-wrap:balance; color:inherit; }
+.ln-writing-panel .ln-offline h1 { font:660 1.625rem/1.19231 var(--ln-app); letter-spacing:normal; }
+.ln-offline header { display:flex; gap:14px; }
+.ln-offline header > svg { flex:none; }
+.ln-offline p { margin:6px 0 0; font:460 1.125rem/1.33334 var(--ln-app); color:inherit; }
+.ln-writing-panel .ln-offline h2 { margin-block-start:18px; }
+.ln-writing-panel .ln-unfinished h1 { font:640 1.75rem/1.14286 var(--ln-app); letter-spacing:-.015em; }
+.ln-unfinished { padding-bottom:8px; }
+.ln-unfinished p { margin:4px 0 0; font:460 1.0625rem/1.35295 var(--ln-app); color:var(--ln-quiet); }
+.ln-unfinished > div { margin-top:8px; }
+.ln-unfinished > div + p { margin-top:10px; color:inherit; }
+.ln-wait-item,.ln-wait-read { display:flex; gap:14px; align-items:center; box-sizing:border-box; }
+.ln-wait-item { min-height:70px; padding-block:9px; }
+.ln-wait-item + .ln-wait-item { border-top:1px solid var(--ln-line); }
+.ln-write-scroll .ln-wait-read { min-width:0; flex:1; min-height:52px; }
+.ln-offline .ln-wait-item { min-height:68px; }
+.ln-offline .ln-wait-read { min-height:50px; }
+.ln-offline .ln-wait-item:has(> :only-child) { min-height:66px; }
+.ln-offline .ln-wait-read:only-child { min-height:48px; }
+.ln-wait-sign { flex:none; display:grid; place-items:center; width:44px; height:44px;
+  border-radius:22px; background:var(--ln-tint); color:var(--ln-words); }
+.ln-wait-sign[data-sign="check"] { background:var(--ln-mint); color:var(--ln-mint-words); }
+.ln-wait-sign:is([data-sign="clip"],[data-sign="lemma"]) { background:var(--ln-marigold-pale); }
+.ln-wait-words { flex:1; min-width:0; }
+.ln-wait-words strong { display:block; font:600 1.125rem/1.27778 var(--ln-app); }
+.ln-wait-words span { display:block; margin-top:1px; font:400 1rem/1.3125 var(--ln-app); color:var(--ln-quiet); }
+
+.ln-unfinished .ln-wait-words strong { text-wrap: balance; }

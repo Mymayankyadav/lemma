@@ -1,3 +1,4 @@
+import {lineOn} from '../ui/line/flag';
 import {instantInZone} from '../features/calendar/block-sheet/blockTime';
 import {clock,length} from '../ui/line/words';
 import {checkPath} from './open';
@@ -47,6 +48,11 @@ export const timerStart = parsedAction<Focus>({
     return await checkPath(v.path) ?? {ok:true};
   },
   async run(v,c) {
+    if(lineOn()&&(c.online===false||v.timer)){
+      const {startLocal,localTimer}=await import('./localTimer');
+      c.assertCurrent();
+      if(c.online===false||await localTimer())return startLocal(v.minutes,name(v.path),scope(v.path),c,v.timer);
+    }
     const {startTimer} = await import('../features/search/commands/startTimer');
     if (v.timer) {
       const study = (await import('../data/study')).getStudyApi();
@@ -70,12 +76,21 @@ function control(command:'pause'|'resume'|'stop',cue:RegExp,label:string) {
     undo:command === 'stop' ? 'none' : 'tested',leaves:'account',offline:'works',touches:() => 'timer',button:() => label,tells:v => v.timer.title,
     parse:(text,c) => cue.test(text.replace(/^please\s+|\s+please$/gi,'')) ? {values:{timer:c.known.timer ?? undefined}} : null,
     needs:[{field:'timer',slot:'text',ask:'Which timer?'}],
-    async check({timer}) {
-      const current = await (await import('../data/study')).getStudyApi().activeStudyEntry();
+    async check({timer},c) {
+      const local=lineOn()?await (await import('./localTimer')).localTimer():null;
+      if(!local&&c.online===false)return {ok:false,why:'offline',says:'This needs a connection.'};
+      const current = local??await (await import('../data/study')).getStudyApi().activeStudyEntry();
       return current?.id === timer.id && current.version === timer.version &&
         (command === 'stop' || current.status === (command === 'pause' ? 'running' : 'paused')) ? {ok:true} : stale;
     },
     async run({timer},c) {
+      if(lineOn()){
+        const {localTimer,controlLocal}=await import('./localTimer');
+        const active=await localTimer();
+        c.assertCurrent();
+        if(active)return controlLocal(timer,command,c);
+        if(c.online===false)throw Error('This needs a connection.');
+      }
       const api = (await import('../data/study')).getStudyApi();
       c.assertCurrent();
       const {id,version} = timer;
@@ -113,9 +128,10 @@ export const timeStudied = parsedAction<Focus>({
     const study = (await import('../data/study')).getStudyApi();
     const limit = instantInZone(v.date+'T23:59',c.zone);
     if (!limit) throw Error('This time does not exist.');
-    const end = Math.min(Date.parse(limit),(c.now?.() ?? new Date()).getTime());
+    const end = Math.min(Date.parse(limit),c.waited?.at ?? (c.now?.() ?? new Date()).getTime());
     c.assertCurrent();
     const {record,actionNo} = await study.createManualStudyEntry({...scope(v.path),intent:name(v.path),
+      ...(c.waited&&{operationId:c.operationId}),
       intervals:[{kind:'focus',start:new Date(end-v.minutes*60_000).toISOString(),end:new Date(end).toISOString()}]});
     refresh(c);
     return {message:length(v.minutes)+' of '+name(v.path),actionNo,undo:async () => {await study.voidStudyEntry(record.id,record.version);refresh(c);}};
