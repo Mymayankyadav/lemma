@@ -41,3 +41,15 @@ test('the visible owner day remains usable when connectivity goes away', async (
     await expect(page.locator('.ln-frame .ln-bar')).toHaveCount(1);
   } finally { await context.setOffline(false); }
 });
+
+test('the whole-day list opens the same owner date by the hour',async({page})=>{
+  await openToday(page);
+  await page.locator('.ln-day-count').click();
+  await expect(page).toHaveURL(/#\/\?view=list/);
+  await expect(page.getByRole('heading',{name:'All of today'})).toBeVisible();
+  const calendar=page.getByRole('link',{name:'See it by the hour'});
+  const target=await calendar.getAttribute('href');
+  expect(target).toMatch(/\/calendar\?view=day&date=\d{4}-\d\d-\d\d/);
+  await calendar.click();
+  await expect(page).toHaveURL(new RegExp('#/calendar\\?view=day&date='+target!.split('date=')[1]));
+});

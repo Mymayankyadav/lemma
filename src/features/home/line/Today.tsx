@@ -14,6 +14,9 @@ import {WeekMinutes} from './WeekMinutes';
 import {useDayFacts} from './useDayFacts';
 import {ClosedDay, ClosePrompt, OpenThoughts, Timer, WaitingField, Yesterday} from './Fields';
 import {timerProgress, useDayColour} from './night';
+import {NoPlan} from './NoPlan';
+import {TooMuch} from './TooMuch';
+import {threeThatMatter} from './threeThatMatter';
 import './today.css';
 
 export type TodayProps = {facts: DayFacts; actions: DayActions};
@@ -47,7 +50,9 @@ export function TodayView({facts, actions}: TodayProps) {
   const date = dateOf(now, zone), minute = localMinute(new Date(now), zone);
   const projection = dayThings(facts);
   const label = countWords(projection, closed);
-  const sentence = daySentence(facts, projection);
+  const tooMuch = !facts.timer && !facts.closed && !loading && !waiting &&
+    (facts.tooMuch ?? threeThatMatter(facts,projection).crowded);
+  const sentence = daySentence({...facts,tooMuch}, projection);
   const rows = dayRows(facts, projection, tablet);
   const {big, parcel, supply} = rows;
   const list = () => actions.go('/?view=list');
@@ -59,7 +64,9 @@ export function TodayView({facts, actions}: TodayProps) {
   if (facts.unavailable) return <LinePage label="Today"><NotOpened title="Your day didn’t open"
     text="Try again when you’re online." onRetry={actions.retry}/></LinePage>;
 
-  return <LinePage label="Today" className="ln-day" scene={night ? 'night' : undefined}>
+  if (!closed && !waiting && !loading && !facts.timer && !facts.failed && !facts.offline &&
+    (facts.rest || (!projection.total && !facts.cards && !facts.question && !facts.reading))) return <NoPlan {...props}/>;
+  return <LinePage label="Today" placeholder={tooMuch?'“I only have two hours”':undefined} className="ln-day"  scene={night ? 'night' : undefined}>
     <Field colour={colour} className="ln-day-sky">
       <header>
         <button type="button" className="ln-day-date" onClick={() => actions.go('/calendar?view=day&date=' + date)}>
@@ -75,14 +82,14 @@ export function TodayView({facts, actions}: TodayProps) {
         {(projection.total > 0 || loading) && <KolamLine total={loading ? 13 : Math.min(60, projection.total)}
           done={loading || waiting ? 0 : closed ? projection.total : projection.done} now={!loading && !waiting && !closed && (thoughts || !!projection.now)}
           label={loading || waiting ? 'Today is loading' : projection.done + ' of ' + projection.total + ' things done'}
-          unit={tablet && projection.total < 18 ? 66 : night && projection.total <= 13 ? 40 : undefined} width={tablet ? 440 : 300}
-          part={facts.timer && timerProgress(facts.timer)?.part} height={tablet ? 400 : night ? 230 : 236}/>}
+          unit={tablet && projection.total < 18 ? 66 : night && projection.total <= 13 ? 40 : tooMuch && projection.total <= 17 ? 34 : undefined} width={tablet ? 440 : 300}
+          part={facts.timer && timerProgress(facts.timer)?.part} height={tablet ? 400 : tooMuch ? 216 : night ? 230 : 236}/>}
       </button>
       {loading ? <div className="ln-day-loading" aria-hidden="true"><i/><i/><i/></div> :
         <h1 aria-live="polite" aria-atomic="true" data-reading-anchor="" tabIndex={-1}>{sentence}</h1>}
     </Field>
     <div className="ln-day-body">
-      {loading ? <Loading/> : closed ? <ClosedDay {...props}/> : <>
+      {loading ? <Loading/> : closed ? <ClosedDay {...props}/> : tooMuch ? <TooMuch {...props} projection={projection}/> : <>
         <Notice facts={facts} actions={actions}/>
         {thoughts ? <OpenThoughts {...props}/> : <>
         {big && facts.timer ? <Timer {...props} item={big}/> : big && <section className="ln-day-main">
