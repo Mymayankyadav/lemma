@@ -103,10 +103,10 @@ function ReadSample({id}:{id:string}) {
   useLineFrame({bar:false,places:false});
   const timer=id==='19'||id.startsWith('today-');
   const paste=id==='bar-paste';
-  const text=timer?'25 min on diagonal':id==='20'?'chai 40 cash, 25 min on diagonal':
+  const text=id==='said'?'chai forty cash, and remind me to call the library before six':timer?'25 min on diagonal':id==='20'?'chai 40 cash, 25 min on diagonal':
     id==='27'?'move it to 9':paste?'seminar to 9\nbuy graph paper friday\n25 min on compactness':
     id==='bar-bad'?'seminar moved to 8':'chai 40 cash';
-  const [value,update]=useState<BarText>({...blank,text,open:true,source:paste?'pasted':'typed'});
+  const [value,update]=useState<BarText>({...blank,text,open:true,source:id==='said'?'said':paste?'pasted':'typed'});
   const seminar={id:'a',title:paste?'Topology seminar':'The seminar',startsAt:'2026-12-23T14:30:00Z',endsAt:'2026-12-23T15:30:00Z',version:1};
   const problems={id:'b',title:'Analysis problems',startsAt:'2026-12-24T04:20:00Z',endsAt:'2026-12-24T05:20:00Z',version:1};
   const context:PreviewInput={page:'/',clock:'2026-12-23T04:11:00Z',zone:'Asia/Kolkata',source:value.source,
@@ -141,7 +141,7 @@ function readingFrame(id:string):ComponentType {
   };
 }
 
-for (const id of ['18','19','20','27','30','bar-paste','bar-bad','bar-big','today-page-open','today-paused-open']) {
+for (const id of ['18','19','20','said','27','30','bar-paste','bar-bad','bar-big','today-page-open','today-paused-open']) {
   screens[id]=readingFrame(id);
 }
 
@@ -166,3 +166,13 @@ function answerFrame(initial:boolean):ComponentType {
 }
 screens['22']=answerFrame(false);
 screens['23']=answerFrame(true);
+
+import {Say} from '../../../../src/features/search/line/Say';
+screens['26']=function Speech() {
+  useLineFrame({bar:false,places:false});
+  return <><div data-behind=""><DayOne/></div>
+    <div className="ln-frame" data-page="today"><div className="ln-frame-foot"><div className="ln-writing">
+      <div className="ln-writing-shade" aria-hidden="true"/>
+      <Say example="chai forty cash, and remind me to call the library before six" close={noop} type={noop} speak={noop}/>
+    </div></div></div></>;
+};

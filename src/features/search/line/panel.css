@@ -227,3 +227,18 @@ html[data-reduce-effects="true"] :is(.ln-reading-undone,.ln-reading-pair[data-cl
 .ln-week-table tbody [data-today] { font-weight: 700; }
 .ln-week-table tbody td:last-child { font-weight: 660; }
 .ln-week-table tfoot :is(td,th) { font-weight: 660; padding-block: 10px 5px; }
+
+.ln-writing-panel[hidden] { display: none; }
+.ln-say {
+  position: relative; box-sizing: border-box; overflow: auto; overscroll-behavior: contain;
+  max-height: calc(100dvh - 44px - var(--line-foot-inset, 0px));
+  max-inline-size: var(--ln-page-max); margin-inline: auto;
+  border-radius: var(--ln-sheet-r) var(--ln-sheet-r) 0 0;
+  color: var(--ln-white); background: var(--ln-raised); padding: 20px;
+}
+.ln-say h2 { margin: 0; font: 660 1.25rem/1.5625rem var(--ln-app); letter-spacing: normal; }
+.ln-say p { margin: 14px 0 0; font: 560 1.75rem/2.3125rem var(--ln-app); letter-spacing: normal; }
+.ln-say p + p { margin-block-start: 16px; font: 400 1.0625rem/1.4375rem var(--ln-app); }
+.ln-say > div { display: flex; justify-content: center; align-items: center; gap: 26px; margin-block-start: 18px; }
+.ln-say button { display: grid; place-items: center; inline-size: 60px; block-size: 60px; border: none; background: var(--ln-panel-disc); color: inherit; border-radius: 50%; }
+.ln-say button:nth-child(2) { inline-size: 84px; block-size: 84px; background: var(--ln-marigold); color: var(--ln-on-gold); }

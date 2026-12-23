@@ -5,7 +5,10 @@ import {checkPath} from './open';
 import {addDays, dayWords, first, isPast, joined, lengthWords} from './words';
 
 const KEYS = ['tasks', 'home', 'calendar'];
-export interface TaskValues {title: string; date: string | null; time: string | null; minutes: number | null; priority: 'low' | 'normal' | 'high'; path: PathValue | null; remind?: true}
+export interface TaskValues {title: string; date: string | null; time: string | null; minutes: number | null; priority: 'low' | 'normal' | 'high'; path: PathValue | null; remind?: true;beforeTime?:true}
+export function reminderTime(at:string,values:Pick<TaskValues,'beforeTime'>) {
+  return values.beforeTime?new Date(Date.parse(at)-30*60_000).toISOString():at;
+}
 export interface TaskPick {task: KnownTask}
 export interface TaskMoveValues extends TaskPick {date: string; time: string | null}
 
@@ -79,7 +82,7 @@ export const taskAdd = defineAction<TaskValues>({
       ...['karna$', 'lena$', 'lana$', 'dena$', 'bhejna$', 'khareedna$', 'kharidna$', 'le aana$', 'ko call$', 'jana hai$', 'jaana hai$'].map(words => ({words, weight: .5, keep: true as const})),
     ],
     slots: {date: 'takes', time: 'takes', minutes: 'takes', priority: 'takes', path: 'takes'}, tense: 'future', text: 'needs',
-    make({values, text, said, cue}, context) {
+    make({values, text, said, cue, beforeTime}, context) {
       const plain = !/remind|task|to ?do|need|must|have|forget|remember|yaad|karn[aie] h/.test(cue);
       const time = values.time ?? null;
       let date = values.date ?? (time ? context.today : null);
@@ -87,7 +90,7 @@ export const taskAdd = defineAction<TaskValues>({
       if (time && !said.has('date')) {assumed.push('date'); if (date && isPast(date, time, context)) date = addDays(date, 1);}
       const remind = time && /remind|yaad/.test(cue);
       return {values: {title: first(text), date, time, minutes: values.minutes ?? null, priority: values.priority ?? 'normal',
-        path: values.path ?? null, ...(remind && {remind: true as const})}, assumed,
+        path: values.path ?? null, ...(remind && {remind: true as const}), ...(remind && beforeTime && {beforeTime:true as const})}, assumed,
         surer: plain && (date || values.priority || values.minutes || cue === 'buy') ? .28 : 0};
     },
   },
@@ -111,7 +114,7 @@ export const taskAdd = defineAction<TaskValues>({
     const {record: created, actionNo} = await api.createTask(input);
     context.assertCurrent();
     const record = values.remind && when?.kind === 'instant'
-      ? await attachReminder(api, created, when.at, context.assertCurrent) : created;
+      ? await attachReminder(api, created, reminderTime(when.at,values), context.assertCurrent) : created;
     refreshReminders(record);
     context.invalidate?.(KEYS);
     return {actionNo, message: 'Task added', undo: async () => {

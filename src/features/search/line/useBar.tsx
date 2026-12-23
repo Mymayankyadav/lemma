@@ -28,6 +28,7 @@ import {actions,type Reading} from '../../../actions';
 import {examples} from '../../../actions/examples';
 import {drafts,type Draft} from '../../../actions/drafts';
 import {moneyQuestion} from '../../../actions/questions';
+import {useSay} from './Say';
 import {useAnswer} from './useAnswer';
 import {useActionReading} from './actionReading';
 import {readAmount} from '../../../actions/words';
@@ -305,12 +306,21 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
       all={() => {clear(); void navigate('/?view=understands');}}/> :
     answer ? <Sum query={value.text} answer={answer} write={write}/> :
       <Found model={model} pulled={value.pulled} pick={pick} selected={selected} filter={updateArea}/>;
-  const say:BarProps['onSay'] = voice.available ? insert => {
+  const speech=useRef(false);
+  const currentLine=useRef('');
+  useLayoutEffect(()=>{
+    currentLine.current=JSON.stringify([input.page,value.text]);
+    return ()=>{currentLine.current='';};
+  },[input.page,value.text]);
+  const say:BarProps['onSay'] = voice.available && frame.tone!=='private' ? insert => {
+    if (speech.current) return;
+    const line=currentLine.current;
+    speech.current=true;
     void voice.listen().then(words => {
-      if (!words || !alive.current || session!==recentSession()) return;
+      if (!words?.trim() || !alive.current || line!==currentLine.current || session!==recentSession()) return;
       insert(words);
       update(v => ({...v,source:'said'}));
-    },() => {});
+    },() => {}).finally(()=>{speech.current=false;});
   } : undefined;
   if (pageReading.bar) return <BarSurface {...input} {...pageReading.bar} say={say}/>;
   if (localAnswer?.dialog) return localAnswer.dialog;
@@ -358,8 +368,9 @@ function nearestWord(event:MouseEvent<HTMLDivElement>) {
   }
   if (nearest!==event.target) { event.stopPropagation(); nearest.click(); }
 }
-export function BarSurface({value,frame,update,ask,label,panel,button,disabled,allowEnter,submit,move,say,selection}:BarSurfaceProps) {
+export function BarSurface({page,value,frame,update,ask,label,panel,button,disabled,allowEnter,submit,move,say,selection}:BarSurfaceProps) {
   const field = useRef<HTMLTextAreaElement>(null);
+  const voice=useSay(field,page,value.text,say);
   const next = useRef<LineSource>('typed');
   const pull = useCallback((pulled:boolean) => update(v => ({...v,pulled})),[update]);
   const close = useCallback(() => update(v => ({...v,pulled:false,open:false})),[update]);
@@ -413,7 +424,7 @@ export function BarSurface({value,frame,update,ask,label,panel,button,disabled,a
     }}>
     <Bar {...frame} inputRef={field} text={value.text} keepOpen={value.open && !value.pulled}
       panelHint placeholder={value.text && (!value.open || value.pulled) ? value.text : frame.placeholder}
-      card={value.open ? undefined : frame.card} onSay={say}
+      card={value.open ? undefined : frame.card} onSay={voice.say}
       onMark={() => ask(value.text)} onHold={frame.onHold && (() => ask(value.text))}
       onText={text => {
         const source = next.current;
@@ -422,5 +433,5 @@ export function BarSurface({value,frame,update,ask,label,panel,button,disabled,a
       }} action={{label:button,state:disabled?'off':'ready'}} onSubmit={submit}/>
   </div>;
   if (!value.open) return bar;
-  return <Panel label={label} pulled={value.pulled} close={close} pull={pull} field={bar}>{panel}</Panel>;
+  return <Panel label={label} pulled={value.pulled} close={voice.overlay?voice.close:close} pull={pull} field={bar} overlay={voice.overlay}>{panel}</Panel>;
 }

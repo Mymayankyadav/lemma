@@ -73,6 +73,7 @@ export type Tense = 'past' | 'future';
 export interface ReadContext {page: string; now: Date; zone: string; /** The owner's civil day and wall clock. */ today: string; clock: string; known: KnownNames}
 /** What the reader hands to an action: at most one value for each slot, and the words nothing else used. */
 export interface Found {
+  beforeTime?: boolean;
   values: Partial<SlotValues>;
   /** The part of the line that is left as a title, a note or a query, in the owner's own spelling. */
   text: string;
