@@ -245,12 +245,13 @@ html[data-reduce-effects="true"] :is(.ln-reading-undone,.ln-reading-pair[data-cl
 
 .ln-write-chips .ln-write-go {
   display:inline-flex; align-items:center; gap:7px; border:0;
-  background:var(--ln-button); color:var(--ln-button-words);
+  background:var(--ln-chosen); color:var(--ln-button-words);
 }
 .ln-write-go b { font-weight:700; }
 .ln-write-input[data-no-action] .ln-bar-action { display:none; }
 @media (prefers-reduced-motion:no-preference) { .ln-ways { animation:var(--ln-write-type); } }
-.ln-ways h2 { font-size:1.4375rem; line-height:1.75rem; font-weight:640; margin-block-end:6px; letter-spacing:normal; }
+.ln-ways h2 { font-size:1.4375rem; line-height:1.75rem; font-weight:640; margin-block-end:6px; letter-spacing:-.01em; text-wrap:balance; }
+html[data-line] .ln-frame .ln-frame-foot:has(.ln-ways) .ln-writing-field { background: transparent; }
 .ln-way { position:relative; }
 .ln-way + .ln-way { border-block-start:1px solid var(--ln-line); }
 .ln-way button {

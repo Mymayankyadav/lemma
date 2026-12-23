@@ -21,7 +21,7 @@ export function wayChoices(table:readonly Way[],line:string,found:FoundWays) {
   return {line,rows,best,empty,entries:best?[...rows,best]:rows};
 }
 
-type Props={view:ReturnType<typeof wayChoices>; active?:string; pick:(choice:WayChoice)=>void;write:(line:string)=>void};
+type Props={view:ReturnType<typeof wayChoices>; active?:string;ready?:boolean; pick:(choice:WayChoice)=>void;write:(line:string)=>void};
 
 function WayButton({row,best,active,pick,write}:{row:WayChoice;best?:boolean}&Pick<Props,'active'|'pick'|'write'>){
   const sign:LineIconName=Object.hasOwn(LINE_ICONS,row.sign)?row.sign as LineIconName:'list';
@@ -45,7 +45,7 @@ function WayButton({row,best,active,pick,write}:{row:WayChoice;best?:boolean}&Pi
 
 /** Keep the field and best match fixed. When the list is longer than the
  * available space, leave half of a row to indicate the scroll direction. */
-export function Ways({view,active,pick,write}:Props) {
+export function Ways({view,active,pick,write,ready}:Props) {
   const root=useRef<HTMLDivElement>(null);
   const selected=useRef(active);
   selected.current=active;
@@ -63,7 +63,10 @@ export function Ways({view,active,pick,write}:Props) {
       const total=rows.reduce((a,b)=>a+b,0);
       if(total<=available)list.style.removeProperty('max-height');
       else {
-        let head=0,limit=0;
+        // Include the separator before the first visible half-row. The
+        // topmost row alone has no rule, so its own height is one rule short.
+        const rule=list.querySelector<HTMLElement>('.ln-way + .ln-way');
+        let head=rule&&!best?parseFloat(getComputedStyle(rule).borderTopWidth)||0:0,limit=0;
         for(const height of (best?rows.reverse():rows)){
           if(head+height/2>available)break;
           limit=head+height/2;
@@ -83,7 +86,7 @@ export function Ways({view,active,pick,write}:Props) {
     root.current?.querySelector<HTMLElement>('[data-current]')?.scrollIntoView?.({block:'nearest'});
   },[active]);
   return <>
-    <div className="ln-write-scroll ln-ways" ref={root}>
+    <div className="ln-write-scroll ln-ways" data-way-ready={ready||undefined} ref={root}>
       {view.empty&&<h2>No place is called “{view.line}”.</h2>}
       {view.rows.map(row=><WayButton key={row.key} row={row} active={active} pick={pick} write={write}/>)}
     </div>
