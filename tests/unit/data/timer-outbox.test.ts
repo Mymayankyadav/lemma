@@ -266,7 +266,7 @@ it('checks the owner again when a local-save event changes accounts before the s
 it('allows local discard after a definitive rejected save but not an uncertain response',async()=>{
   const f=fixture(),queue=f.load();
   await queue.startOfflineTimer(start);f.advance(25);await queue.changeLineTimer('save');
-  f.api.createManualStudyEntry=vi.fn().mockRejectedValue(Object.assign(Error('Subject was removed'),{code:'not_found'}));
+  f.api.createManualStudyEntry=vi.fn().mockRejectedValue(Object.assign(Error('Subject was removed'),{code:'not_found',writeRejected:true}));
   await expect(queue.replayLineTimers(vi.fn())).rejects.toMatchObject({code:'not_found'});
   await queue.discardLineTimer(uuid(1));
   expect(await queue.listLineTimers()).toEqual([]);
@@ -275,4 +275,28 @@ it('allows local discard after a definitive rejected save but not an uncertain r
   await expect(queue.replayLineTimers(vi.fn())).rejects.toThrow('Connection lost');
   await expect(queue.discardLineTimer(uuid(2))).rejects.toThrow('Reconnect');
   expect(await queue.listLineTimers()).toHaveLength(1);
+});
+
+it('keeps a save uncertain when only its readback reports not found',async()=>{
+  const f=fixture(),queue=f.load();
+  await queue.startOfflineTimer(start);f.advance(25);await queue.changeLineTimer('save');
+  f.api.createManualStudyEntry=vi.fn().mockRejectedValue(Object.assign(Error('Readback failed'),{code:'not_found'}));
+  await expect(queue.replayLineTimers(vi.fn())).rejects.toMatchObject({code:'not_found'});
+  await expect(queue.discardLineTimer(uuid(1))).rejects.toThrow('Reconnect');
+});
+
+it('undoes a local thought before delivery and refuses to claim Undo after an uncertain thought send',async()=>{
+  const f=fixture(),queue=f.load();
+  await queue.startOfflineTimer(start);await queue.parkLineThought(uuid(1),'First thought',uuid(80));
+  await queue.unparkLineThought(uuid(1),uuid(80));
+  await expect(queue.unparkLineThought(uuid(1),uuid(80))).rejects.toMatchObject({code:'conflict'});
+  await queue.parkLineThought(uuid(1),'Second thought',uuid(81));
+  f.advance(25);await queue.changeLineTimer('save');
+  const send=vi.fn().mockRejectedValueOnce(Error('Lost reply')).mockResolvedValue(undefined);
+  await expect(queue.replayLineTimers(vi.fn(),undefined,send)).rejects.toThrow('Lost reply');
+  await expect(queue.unparkLineThought(uuid(1),uuid(81))).rejects.toMatchObject({code:'conflict'});
+  await queue.replayLineTimers(vi.fn(),undefined,send);
+  expect(send.mock.calls).toEqual([
+    ['Second thought',uuid(101),uuid(81)],['Second thought',uuid(101),uuid(81)],
+  ]);
 });

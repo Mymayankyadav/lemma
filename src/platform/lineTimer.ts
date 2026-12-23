@@ -19,7 +19,7 @@ export type OfflineStudyStart=NewStudyEntry&{operationId:string;mode?:StudyTimer
 export type LineTimerAction='pause'|'resume'|'break'|'finish'|'save';
 type Patch={reflection?:string|null;rating?:StudyEntryRecord['rating']};
 type Expected={id:string;version:number};
-type Thought={id:string;operationId:string;text:string};
+type Thought={id:string;operationId:string;text:string;attempted?:boolean};
 type Timer={operationId:string;owner:string;entry:StudyEntryRecord;nativeIds:string[];thoughts:Thought[];
   attempted?:boolean;savedEntryId?:string;overlapChecked?:boolean;review?:LineTimerOverlap};
 export type WaitingLineTimer=Pick<Timer,'operationId'|'entry'|'review'|'attempted'|'savedEntryId'>;
@@ -192,6 +192,16 @@ export function deviceLineTimers(storage:Store=outboxStorage,scope:()=>Binding|n
       await write({...timer,thoughts:[...timer.thoughts,{id:operationId,operationId,text:text.trim()}]},current);
     });
   }
+  function unparkLineThought(id:string,operationId:string){
+    return run(async(owner,current)=>{
+      const timer=(await read(owner,current)).find(item=>item.entry.id===id);
+      const thought=timer?.thoughts.find(item=>item.id===operationId);
+      if(!timer||!thought||thought.attempted){
+        throw Object.assign(Error('This thought has already been sent or changed.'),{code:'conflict'});
+      }
+      await write({...timer,thoughts:timer.thoughts.filter(item=>item.id!==operationId)},current);
+    });
+  }
   function keepLineTimers(operationId:string){
     return run(async(owner,current)=>{
       const timer=(await read(owner,current)).find(item=>item.operationId===operationId);
@@ -241,7 +251,7 @@ export function deviceLineTimers(storage:Store=outboxStorage,scope:()=>Binding|n
             reflection:entry.reflection,rating:entry.rating,
             intervals:entry.intervals.filter(interval=>interval.end&&Date.parse(interval.end)>Date.parse(interval.start))
               .map(interval=>({kind:interval.kind,start:interval.start,end:interval.end!}))}).catch(async(error:unknown)=>{
-                if(current()&&error&&typeof error==='object'&&'code' in error&&['invalid','not_found','conflict'].includes(String(error.code))){
+                if(current()&&error&&typeof error==='object'&&'writeRejected' in error&&error.writeRejected===true){
                   await write({...timer,attempted:false},current);
                 }
                 throw error;
@@ -262,6 +272,9 @@ export function deviceLineTimers(storage:Store=outboxStorage,scope:()=>Binding|n
         for(const thought of [...timer.thoughts]){
           if(!current())break;
           if(!createThought)throw Error('Open the timer again to save its thoughts.');
+          timer={...timer,thoughts:timer.thoughts.map(item=>item.id===thought.id?{...item,attempted:true}:item)};
+          await write(timer,current);
+          if(!current())break;
           await createThought(thought.text,timer.savedEntryId!,thought.operationId);
           if(!current())break;
           timer={...timer,thoughts:timer.thoughts.filter(item=>item.id!==thought.id)};
@@ -284,10 +297,10 @@ export function deviceLineTimers(storage:Store=outboxStorage,scope:()=>Binding|n
     const stopSession=subscribeDeviceSession(refresh),stopAccount=onAccountChange(refresh);
     return ()=>{stopSession();stopAccount();};
   }
-  return {startOfflineTimer,readLineTimer,changeLineTimer,discardLineTimer,parkLineThought,listLineTimers,keepLineTimers,
+  return {startOfflineTimer,readLineTimer,changeLineTimer,discardLineTimer,parkLineThought,unparkLineThought,listLineTimers,keepLineTimers,
     replayLineTimers,watchLineTimerOwner};
 }
 
 const timers=deviceLineTimers();
-export const {startOfflineTimer,readLineTimer,changeLineTimer,discardLineTimer,parkLineThought,listLineTimers,keepLineTimers,
+export const {startOfflineTimer,readLineTimer,changeLineTimer,discardLineTimer,parkLineThought,unparkLineThought,listLineTimers,keepLineTimers,
   replayLineTimers,watchLineTimerOwner}=timers;
