@@ -19,7 +19,7 @@ export type OfflineStudyStart=NewStudyEntry&{operationId:string;mode?:StudyTimer
 export type LineTimerAction='pause'|'resume'|'break'|'finish'|'save';
 type Patch={reflection?:string|null;rating?:StudyEntryRecord['rating']};
 type Expected={id:string;version:number};
-type Thought={id:string;text:string};
+type Thought={id:string;operationId:string;text:string};
 type Timer={operationId:string;owner:string;entry:StudyEntryRecord;nativeIds:string[];thoughts:Thought[];
   attempted?:boolean;savedEntryId?:string;overlapChecked?:boolean;review?:LineTimerOverlap};
 export type WaitingLineTimer=Pick<Timer,'operationId'|'entry'|'review'|'attempted'|'savedEntryId'>;
@@ -30,6 +30,7 @@ type SendThought=(text:string,entryId:string,operationId:string)=>Promise<unknow
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const changed=()=>{if(typeof window!=='undefined')window.dispatchEvent(new Event(LINE_TIMER_CHANGED));};
 const active=(entry:StudyEntryRecord)=>entry.status==='running'||entry.status==='paused';
+const duration=(value:unknown,fallback:number)=>Math.max(1,Number(value)||fallback)*60_000;
 
 function instant(at:number){
   if(!Number.isFinite(at)||at<0)throw Error('Open the timer again.');
@@ -49,6 +50,7 @@ function transition(timer:Timer,action:LineTimerAction,at:number,patch:Patch={})
   if(at<Date.parse(entry.updatedAt))throw Error('The timer changed after this action.');
   const last=entry.intervals.at(-1),onBreak=last?.kind==='break'&&last.end===null;
   if((action==='pause'&&entry.status==='paused')||
+    (action==='pause'&&onBreak)||
     (action==='resume'&&entry.status==='running'&&!onBreak)||
     (action==='break'&&onBreak))return timer;
   const intervals=entry.intervals.map(interval=>interval.end===null?{...interval,end:when}:interval);
@@ -57,8 +59,12 @@ function transition(timer:Timer,action:LineTimerAction,at:number,patch:Patch={})
   if(action==='save'&&!intervals.some(interval=>interval.kind==='focus'&&interval.end&&Date.parse(interval.end)>Date.parse(interval.start))){
     throw Error('Study for a moment before saving.');
   }
+  let phaseEndsAt=entry.phaseEndsAt;
+  if(action==='break')phaseEndsAt=entry.mode==='open'?null:instant(at+duration(entry.config?.break_minutes,5));
+  if(action==='resume'&&last?.kind==='break')phaseEndsAt=entry.mode==='pomodoro'?instant(at+duration(entry.config?.focus_minutes,25)):null;
   return {...timer,entry:{...entry,...(action==='save'?patch:{}),status,version:entry.version+1,intervals,
-    phase:action==='break'?'break':'focus',updatedAt:when,savedAt:action==='save'?when:null}};
+    phase:action==='break'?'break':'focus',phaseEndsAt,
+    cycle:(entry.cycle??1)+(action==='resume'&&last?.kind==='break'?1:0),updatedAt:when,savedAt:action==='save'?when:null}};
 }
 function overlaps(timer:Timer,entries:StudyEntryRecord[],now:number):LineTimerOverlap|undefined{
   const local=timer.entry.intervals.filter(interval=>interval.kind==='focus'&&interval.end);
@@ -86,12 +92,12 @@ export function deviceLineTimers(storage:Store=outboxStorage,scope:()=>Binding|n
   function run<T>(action:(owner:string,current:()=>boolean)=>Promise<T>,hidden?:()=>T){
     const before=scope(),generation=authGeneration();
     const current=()=>!!before&&before.key===scope()?.key&&before.owner===scope()?.owner&&generation===authGeneration();
-    const apply=()=>{
+    const apply=async():Promise<T>=>{
       if(before&&current())return action(before.owner,current);
       if(hidden)return hidden();
       throw Error('Open your account again.');
     };
-    const next=pending.then(()=>typeof navigator!=='undefined'&&navigator.locks?
+    const next=pending.then(async()=>typeof navigator!=='undefined'&&navigator.locks?
       navigator.locks.request('lemma-line-timers',apply):apply());
     pending=next.catch(()=>{});
     return next;
@@ -123,6 +129,10 @@ export function deviceLineTimers(storage:Store=outboxStorage,scope:()=>Binding|n
     const request=structuredClone(input);
     return run(async(owner,current)=>{
       if(!uuid.test(request.operationId))throw Error('Open the timer again.');
+      if(typeof request.intent!=='string'||!request.intent.trim()||!['timer','manual'].includes(request.source)){
+        throw Object.assign(Error('Study intent and source are required.'),{code:'invalid'});
+      }
+      request.intent=request.intent.trim();
       const timers=await read(owner,current),prior=timers.find(timer=>timer.operationId===request.operationId);
       if(prior){
         const fields=['intent','subjectId','projectId','checkpointId','sessionId','calendarBlockId','presetId'] as const;
@@ -141,6 +151,7 @@ export function deviceLineTimers(storage:Store=outboxStorage,scope:()=>Binding|n
         reflection:null,rating:null,version:1,createdAt:when,updatedAt:when,savedAt:null,approximate:false,
         subjectId:request.subjectId,projectId:request.projectId,checkpointId:request.checkpointId,sessionId:request.sessionId,
         calendarBlockId:request.calendarBlockId,presetId:request.presetId,mode:request.mode??'open',config:request.config??{},
+        phaseEndsAt:request.mode==='pomodoro'?instant(Date.parse(when)+duration(request.config?.focus_minutes,25)):null,
         phase:'focus',cycle:1,intervals:[{id:crypto.randomUUID(),kind:'focus',start:when,end:null}]};
       await write({operationId:request.operationId,owner,entry,nativeIds:[],thoughts:[]},current);
       return entry;
@@ -168,6 +179,19 @@ export function deviceLineTimers(storage:Store=outboxStorage,scope:()=>Binding|n
       await remove(operationId,current);
     });
   }
+  function parkLineThought(id:string,text:string,operationId:string){
+    return run(async(owner,current)=>{
+      if(!uuid.test(operationId)||!text.trim())throw Error('Write the thought again.');
+      const timer=(await read(owner,current)).find(item=>item.entry.id===id&&active(item.entry));
+      if(!timer)throw Object.assign(Error('The timer changed after this action.'),{code:'conflict'});
+      const thought=timer.thoughts.find(item=>item.id===operationId);
+      if(thought){
+        if(thought.text!==text.trim())throw Error('This thought has changed.');
+        return;
+      }
+      await write({...timer,thoughts:[...timer.thoughts,{id:operationId,operationId,text:text.trim()}]},current);
+    });
+  }
   function keepLineTimers(operationId:string){
     return run(async(owner,current)=>{
       const timer=(await read(owner,current)).find(item=>item.operationId===operationId);
@@ -186,7 +210,8 @@ export function deviceLineTimers(storage:Store=outboxStorage,scope:()=>Binding|n
       let updated=timer;
       if(!timer.nativeIds.includes(action.id)){
         if(action.action==='thought'){
-          if(action.text?.trim())updated={...timer,thoughts:[...timer.thoughts,{id:action.id,text:action.text.trim()}]};
+          if(action.text?.trim())updated={...timer,thoughts:[...timer.thoughts,{id:action.id,
+            operationId:uuid.test(action.id)?action.id:crypto.randomUUID(),text:action.text.trim()}]};
         }else if(Number.isFinite(action.at)&&action.at>=Date.parse(timer.entry.updatedAt)){
           updated=transition(timer,action.action,action.at);
         }
@@ -209,18 +234,25 @@ export function deviceLineTimers(storage:Store=outboxStorage,scope:()=>Binding|n
         if(!timer.savedEntryId){
           timer={...timer,attempted:true};
           await write(timer,current);
+          if(!current())break;
           const entry=timer.entry;
           const {record}=await api().createManualStudyEntry({operationId:timer.operationId,intent:entry.intent,
             subjectId:entry.subjectId,projectId:entry.projectId,checkpointId:entry.checkpointId,sessionId:entry.sessionId,
             reflection:entry.reflection,rating:entry.rating,
             intervals:entry.intervals.filter(interval=>interval.end&&Date.parse(interval.end)>Date.parse(interval.start))
-              .map(interval=>({kind:interval.kind,start:interval.start,end:interval.end!}))});
+              .map(interval=>({kind:interval.kind,start:interval.start,end:interval.end!}))}).catch(async(error:unknown)=>{
+                if(current()&&error&&typeof error==='object'&&'code' in error&&['invalid','not_found','conflict'].includes(String(error.code))){
+                  await write({...timer,attempted:false},current);
+                }
+                throw error;
+              });
           if(!current())break;
           timer={...timer,savedEntryId:record.id};
           await write(timer,current);
           saved++;
         }
         if(!timer.overlapChecked){
+          if(!current())break;
           const intervals=timer.entry.intervals;
           const entries=await api().listStudyEntries({start:intervals[0].start,end:timer.entry.savedAt!});
           if(!current())break;
@@ -228,8 +260,9 @@ export function deviceLineTimers(storage:Store=outboxStorage,scope:()=>Binding|n
           await write(timer,current);
         }
         for(const thought of [...timer.thoughts]){
+          if(!current())break;
           if(!createThought)throw Error('Open the timer again to save its thoughts.');
-          await createThought(thought.text,timer.savedEntryId!,thought.id);
+          await createThought(thought.text,timer.savedEntryId!,thought.operationId);
           if(!current())break;
           timer={...timer,thoughts:timer.thoughts.filter(item=>item.id!==thought.id)};
           await write(timer,current);
@@ -251,10 +284,10 @@ export function deviceLineTimers(storage:Store=outboxStorage,scope:()=>Binding|n
     const stopSession=subscribeDeviceSession(refresh),stopAccount=onAccountChange(refresh);
     return ()=>{stopSession();stopAccount();};
   }
-  return {startOfflineTimer,readLineTimer,changeLineTimer,discardLineTimer,listLineTimers,keepLineTimers,
+  return {startOfflineTimer,readLineTimer,changeLineTimer,discardLineTimer,parkLineThought,listLineTimers,keepLineTimers,
     replayLineTimers,watchLineTimerOwner};
 }
 
 const timers=deviceLineTimers();
-export const {startOfflineTimer,readLineTimer,changeLineTimer,discardLineTimer,listLineTimers,keepLineTimers,
+export const {startOfflineTimer,readLineTimer,changeLineTimer,discardLineTimer,parkLineThought,listLineTimers,keepLineTimers,
   replayLineTimers,watchLineTimerOwner}=timers;

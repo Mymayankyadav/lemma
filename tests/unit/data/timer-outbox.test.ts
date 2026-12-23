@@ -1,7 +1,8 @@
 import {webcrypto} from 'node:crypto';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {deviceLineTimers,nativeTimerState} from '../../../src/platform/timer';
+import {deviceLineTimers,LINE_TIMER_CHANGED,nativeTimerState} from '../../../src/platform/timer';
 import {publishDeviceSessionChange} from '../../../src/data/deviceSession';
+import {timedPhase} from '../../../src/data/study/phase';
 import {emptyStudyApi,type NewManualStudyEntry,type StudyEntryRecord} from '../../../src/data/study/contract';
 import type {PendingTimerAction} from '../../../src/platform/bridge';
 
@@ -20,7 +21,7 @@ function fixture(){
   const received=new Map<string,StudyEntryRecord>();
   const writes:NewManualStudyEntry[]=[];
   const api=emptyStudyApi('demo');
-  api.createManualStudyEntry=vi.fn(async input=>{
+  api.createManualStudyEntry=vi.fn(async(input:NewManualStudyEntry)=>{
     let record=received.get(input.operationId!);
     if(!record){
       writes.push(structuredClone(input));
@@ -206,4 +207,72 @@ it('refuses a stale pause, save or undo after another tab changes the local time
   expect(await queue.readLineTimer()).toMatchObject({status:'paused',version:2});
   await expect(queue.changeLineTimer('resume',undefined,{}, {id:uuid(99),version:2})).rejects.toMatchObject({code:'conflict'});
   expect(f.api.createManualStudyEntry).not.toHaveBeenCalled();
+});
+
+it('validates a blank intent before writing any local record',async()=>{
+  const f=fixture(),queue=f.load();
+  await expect(queue.startOfflineTimer({...start,intent:'   '})).rejects.toMatchObject({code:'invalid'});
+  expect(await queue.listLineTimers()).toEqual([]);
+  expect(f.data.size).toBe(0);
+});
+
+it('uses the existing phase clock for a timed focus, pause gap and new focus after break',async()=>{
+  const f=fixture(),queue=f.load();
+  const entry=await queue.startOfflineTimer({...start,mode:'pomodoro',config:{focus_minutes:25,break_minutes:5}});
+  expect(nativeTimerState(entry,beginning)?.phaseEndsAt).toBe(beginning+25*minute);
+  f.advance(10);await queue.changeLineTimer('pause');f.advance(7);
+  expect(timedPhase(await queue.readLineTimer(),beginning+17*minute)).toMatchObject({paused:true,remainingMs:15*minute});
+  const resumed=await queue.changeLineTimer('resume');
+  expect(nativeTimerState(resumed,beginning+17*minute)?.phaseEndsAt).toBe(beginning+32*minute);
+  f.advance(15);const rest=await queue.changeLineTimer('break');
+  expect(nativeTimerState(rest,beginning+32*minute)).toMatchObject({status:'break',phaseEndsAt:beginning+37*minute});
+  f.advance(5);const next=await queue.changeLineTimer('resume');
+  expect(nativeTimerState(next,beginning+37*minute)).toMatchObject({cycle:2,phaseEndsAt:beginning+62*minute});
+});
+
+it('maps a locally parked thought to the saved entry once, and refuses changed duplicate words',async()=>{
+  const f=fixture(),queue=f.load(),thought=vi.fn();
+  await queue.startOfflineTimer(start);
+  await queue.parkLineThought(uuid(1),'  Ask about the limit  ',uuid(70));
+  await queue.parkLineThought(uuid(1),'Ask about the limit',uuid(70));
+  await expect(queue.parkLineThought(uuid(1),'Changed',uuid(70))).rejects.toThrow('changed');
+  f.advance(25);await queue.changeLineTimer('save');
+  await f.load().replayLineTimers(vi.fn(),undefined,thought);
+  expect(thought).toHaveBeenCalledExactlyOnceWith('Ask about the limit',uuid(101),uuid(70));
+});
+
+it('keeps one generated operation id for an older native thought id across a cut reply',async()=>{
+  const f=fixture(),queue=f.load();
+  await queue.startOfflineTimer(start);f.advance(25);
+  const native=nativeQueue([
+    {id:'old-native-thought',action:'thought',text:'Try another proof',at:beginning+5*minute,entryId:uuid(1),version:1},
+    {id:uuid(71),action:'save',at:beginning+25*minute,entryId:uuid(1),version:1},
+  ]);
+  const thought=vi.fn().mockRejectedValueOnce(Error('Cut reply')).mockResolvedValue(undefined);
+  await expect(queue.replayLineTimers(vi.fn(),native,thought)).rejects.toThrow('Cut reply');
+  await f.load().replayLineTimers(vi.fn(),native,thought);
+  expect(thought.mock.calls[0]).toEqual(thought.mock.calls[1]);
+  expect(thought.mock.calls[0][2]).toMatch(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+});
+
+it('checks the owner again when a local-save event changes accounts before the server call',async()=>{
+  const f=fixture(),queue=f.load();
+  await queue.startOfflineTimer(start);f.advance(25);await queue.changeLineTimer('save');
+  window.addEventListener(LINE_TIMER_CHANGED,()=>f.change('two'),{once:true});
+  await queue.replayLineTimers(vi.fn());
+  expect(f.api.createManualStudyEntry).not.toHaveBeenCalled();
+});
+
+it('allows local discard after a definitive rejected save but not an uncertain response',async()=>{
+  const f=fixture(),queue=f.load();
+  await queue.startOfflineTimer(start);f.advance(25);await queue.changeLineTimer('save');
+  f.api.createManualStudyEntry=vi.fn().mockRejectedValue(Object.assign(Error('Subject was removed'),{code:'not_found'}));
+  await expect(queue.replayLineTimers(vi.fn())).rejects.toMatchObject({code:'not_found'});
+  await queue.discardLineTimer(uuid(1));
+  expect(await queue.listLineTimers()).toEqual([]);
+  await queue.startOfflineTimer({...start,operationId:uuid(2)});f.advance(25);await queue.changeLineTimer('save');
+  f.api.createManualStudyEntry=vi.fn().mockRejectedValue(Error('Connection lost'));
+  await expect(queue.replayLineTimers(vi.fn())).rejects.toThrow('Connection lost');
+  await expect(queue.discardLineTimer(uuid(2))).rejects.toThrow('Reconnect');
+  expect(await queue.listLineTimers()).toHaveLength(1);
 });
