@@ -1,3 +1,4 @@
+import {QuietView} from '../../../../src/features/home/line/Quiet';
 import {Closed,Closing} from '../../../../src/features/home/line/Closed';
 import {CloseView} from '../../../../src/features/home/line/CloseView';
 import {closingRows} from '../../../../src/features/home/line/closeLines';
@@ -213,6 +214,7 @@ export const screens = {
   '9': {view:EndExample,path:'/today/close',now:at('21:00')},
   '4': {view:ClosedExample,path:'/today/close',now:at('21:00')},
   'today-closing': {view:()=> <Closing total={13}/>,path:'/today/close',now:at('21:00')},
+  '11': {view:()=> <QuietView choice={0} restart={0} choose={()=>{}} close={()=>{}} over={false} progress={.452}/>,path:'/mindful'},
   '7': {view:BriefExample,path:'/?view=morning',now:at('07:30')},
   '8': {view:AimExample,path:'/?view=aim',now:at('07:30')},
   '12': {view:FirstExample,path:'/',now:morning},

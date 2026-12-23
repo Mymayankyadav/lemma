@@ -1,3 +1,4 @@
+import {lineOn} from '../../ui/line/flag';
 import {useInfiniteQuery, useQuery, useQueryClient} from '@tanstack/react-query';
 import {Activity, ArrowUpRight, CalendarClock, FileText, Globe, Mail, Package, RefreshCw, Sparkles, TriangleAlert} from 'lucide-react';
 import {Link, Navigate, useLocation, useNavigate} from 'react-router';
@@ -125,7 +126,8 @@ function LifeSections({mailCount, moreMail, memoryCount, collectionCount}: {
     {to: isFlagOn('money') ? '/money' : '/life/money', title: 'Money', detail: isFlagOn('money') ? 'Balances, spending and bills' : 'Turned off on this device', icon: Package},
     {to: '/life/web', title: 'Web', detail: pending(collectionCount, 'Saved collections'), icon: Globe},
     {to: '/life/memory', title: 'Memory', detail: pending(memoryCount, 'Saved memories'), icon: FileText},
-    {to: '/mindful', title: 'Mindful practice', detail: 'Coming soon', icon: Sparkles},
+    lineOn() ? {to: '/mindful', title: 'A quiet minute', detail: 'One minute, nothing is kept', icon: Sparkles} :
+      {to: '/mindful', title: 'Mindful practice', detail: 'Coming soon', icon: Sparkles},
     {to: '/browser', title: 'Browser', detail: 'Tabs and saved pages', icon: Globe},
     ...(isFlagOn('workflows') ? [{to: '/life?section=workflows', title: 'Workflows',
       detail: 'Draft, preview and publish a routine', icon: CalendarClock}] : []),
