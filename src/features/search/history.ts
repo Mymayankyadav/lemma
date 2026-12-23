@@ -9,6 +9,7 @@ import { readRoomRecent, ROOM_RECENT_KEY } from '../../ui/v7/room';
 import type { SearchRow } from './types';
 
 const HISTORY_KEY = 'lemma.v7.search-history';
+const SUGGEST_OPENED_KEY = 'lemma.line.suggest-opened';
 const LEGACY_RECENT_KEY = 'lemma.v7.recent';
 const RECENT_LIMIT = 5;
 const COUNT_LIMIT = 500;
@@ -81,6 +82,28 @@ export function readSearchHistory(session = recentSession()): SearchHistory {
     if (!recents.has(row.id)) recents.set(row.id, row);
   }
   return { recents: [...recents.values()].slice(0, RECENT_LIMIT), pins: rowsFrom(history.pins), openCounts };
+}
+
+/** Device choice under the same owner and stale-session rules as search history.
+ * Disabling suggestions must never remove a pin, a recent line or a ranking count. */
+export function suggestFromOpened(session = recentSession()): boolean {
+  return readValue(recentStorageKey(SUGGEST_OPENED_KEY, session)) !== false;
+}
+
+export function setSuggestFromOpened(next: boolean, session = recentSession()): boolean {
+  if (!lineOn()) return false;
+  const key = recentStorageKey(SUGGEST_OPENED_KEY, session);
+  if (!key) return false;
+  try {
+    localStorage.setItem(key, JSON.stringify(next));
+    window.dispatchEvent(new Event(SEARCH_HISTORY_CHANGED));
+    return true;
+  } catch { return false; }
+}
+
+export function searchSuggestions(session = recentSession()): SearchHistory {
+  const history = readSearchHistory(session);
+  return lineOn() && !suggestFromOpened(session) ? { recents: [], pins: history.pins, openCounts: {} } : history;
 }
 
 function writeHistory(session: string, history: SearchHistory): void {

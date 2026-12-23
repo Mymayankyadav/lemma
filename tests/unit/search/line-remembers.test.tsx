@@ -7,8 +7,10 @@ import {recentSession} from '../../../src/ui/v7/recentScope'
 import {registerBar} from '../../../src/app/line/barText'
 import {useDoneCard} from '../../../src/app/line/doneCard'
 import {barMemories,forgetMemory,forgetSince,rememberOpened} from '../../../src/features/search/line/barMemory'
-import {MemorySettings} from '../../../src/features/search/line/Remembers'
-import {pinAnswer,readSearchHistory,rememberBarLine,rememberSearchRow,togglePinnedSearchRow} from '../../../src/features/search/history'
+import BarPrivacy,{MemorySettings} from '../../../src/features/search/line/Remembers'
+import {startSearch} from '../../../src/features/search/engine'
+import {clearSearchHistory,pinAnswer,readSearchHistory,rememberBarLine,rememberSearchRow,
+  setSuggestFromOpened,suggestFromOpened,togglePinnedSearchRow} from '../../../src/features/search/history'
 import type {SearchRow} from '../../../src/features/search/types'
 
 const device=vi.hoisted(()=>({
@@ -169,4 +171,72 @@ it('opens a selected line, undoes one forget and asks only before Everything',as
   await click('The last hour')
   expect(device.rows).toHaveLength(0)
   expect(host.textContent).toContain(question)
+})
+
+function suggestions(query:string){
+  const other={...page,id:'other',title:'Other properties',score:.71}
+  const opened={...page,score:.7}
+  return new Promise<string[]>(resolve=>{
+    let ids:string[]=[]
+    startSearch(query,{scope:'all',session:recentSession(),deferExternal:true,
+      providers:[{id:'local',localOnly:true,budgetMs:1000,search:async()=>[other,opened]}]},
+      result=>{ids=result.map(row=>row.id)},()=>resolve(ids))
+  })
+}
+
+it('turns off opened suggestions and their ranking weight without erasing typed history, pins or counts',async()=>{
+  const session=recentSession()
+  rememberSearchRow(page,session)
+  const pinned={...page,id:'fixed',title:'A pinned page'}
+  togglePinnedSearchRow(pinned,session)
+  pinAnswer(question,true,session)
+  await rememberBarLine('comb space','note',scope())
+  expect(suggestFromOpened(session)).toBe(true)
+  expect(await suggestions('')).toEqual(['lift','fixed'])
+  expect(await suggestions('properties')).toEqual(['lift','other'])
+  const before=await barMemories(session)
+  expect(setSuggestFromOpened(false,session)).toBe(true)
+  expect(await suggestions('')).toEqual(['fixed'])
+  expect(await suggestions('properties')).toEqual(['other','lift'])
+  expect(await barMemories(session)).toEqual(before)
+  expect(readSearchHistory(session).openCounts.lift).toBe(1)
+  expect(setSuggestFromOpened(true,session)).toBe(true)
+  expect(await suggestions('properties')).toEqual(['lift','other'])
+})
+
+it('persists per account, rejects stale callers and leaves flag-off search and existing Clear intact',async()=>{
+  const session=recentSession()
+  rememberSearchRow(page)
+  expect(setSuggestFromOpened(false,session)).toBe(true)
+  history.replaceState({},'',url.replace('first-use','stress'))
+  expect(suggestFromOpened()).toBe(true)
+  expect(setSuggestFromOpened(true,session)).toBe(false)
+  history.replaceState({},'',url.replace(',lineLook',',-lineLook'))
+  expect(await suggestions('')).toEqual(['lift'])
+  history.replaceState({},'',url)
+  expect(suggestFromOpened()).toBe(false)
+  expect(await suggestions('')).toEqual([])
+  clearSearchHistory()
+  expect(readSearchHistory()).toEqual({recents:[],pins:[],openCounts:{}})
+  expect(suggestFromOpened()).toBe(false)
+})
+
+it('mounts the real preference on the privacy route and keeps the current list on screen when switched off',async()=>{
+  await rememberBarLine('comb space','note',scope())
+  const host=document.createElement('div')
+  document.body.append(host)
+  root=createRoot(host)
+  await act(async()=>root!.render(<MemoryRouter initialEntries={['/settings?section=privacy']}><BarPrivacy/></MemoryRouter>))
+  const state=()=>host.querySelector('[role="switch"]')?.getAttribute('aria-checked')
+  expect(state()).toBe('true')
+  await click('Suggest from what I opened')
+  expect(state()).toBe('false')
+  expect(suggestFromOpened()).toBe(false)
+  expect(host.textContent).toContain('comb space')
+  await act(async()=>{root!.unmount()})
+  root=createRoot(host)
+  await act(async()=>root!.render(<MemoryRouter><BarPrivacy/></MemoryRouter>))
+  expect(state()).toBe('false')
+  await click('Suggest from what I opened')
+  expect(suggestFromOpened()).toBe(true)
 })
