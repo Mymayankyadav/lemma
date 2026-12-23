@@ -24,6 +24,7 @@ export interface Row {
   search?:SearchRow;
 }
 export interface IdleFacts {
+  pins?:readonly string[];
   timer?:Row;
   step?:Row;
   due:number;
@@ -41,6 +42,7 @@ export function carryOn(facts:IdleFacts,pulled=false):Row[] {
   if (pulled && facts.book) rows.push(facts.book);
   if (facts.unfinished>0) rows.push({id:'left',icon:'pencil',warm:true,title:facts.unfinished===1?
     'A line you left unfinished':initial(number(facts.unfinished,{in:'sentence',through:20}))+' lines you left unfinished'});
+  if (pulled) facts.pins?.forEach((title,i)=>rows.push({id:'answer:'+i,title,icon:'clock'}));
   return rows;
 }
 

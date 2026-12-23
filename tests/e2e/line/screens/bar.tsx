@@ -144,3 +144,25 @@ function readingFrame(id:string):ComponentType {
 for (const id of ['18','19','20','27','30','bar-paste','bar-bad','bar-big','today-page-open','today-paused-open']) {
   screens[id]=readingFrame(id);
 }
+
+import {Answer} from '../../../../src/features/search/line/Answer';
+import type {AnswerData} from '../../../../src/features/search/line/answers';
+const week:AnswerData={kind:'studyTime',title:'3 h 25 min this week',today:'2026-12-23',
+  description:'Counted are your timers and the time you wrote down, from Thursday to today.',
+  series:[{label:'Topology',total:135,colour:'chart-sea'},{label:'Analysis',total:70,colour:'chart-neel'}],
+  days:[[0,20],[45,0],[0,0],[40,5],[0,45],[35,0],[15,0]].map((parts,i)=>({
+    date:'2026-12-'+(17+i),parts,total:parts[0]+parts[1],
+  }))};
+function answerFrame(initial:boolean):ComponentType {
+  return function ExampleAnswer() {
+    useLineFrame({bar:false,places:false});
+    const [table,show]=useState(initial);
+    return <><div data-behind=""><DayOne/></div><div className="ln-frame" data-page="today">
+      <div className="ln-frame-foot">
+        <Answer query="how much did I study this week" data={week} initialDay="2026-12-20" table={table}
+          switchView={()=>show(!table)} keep={noop} edit={noop} clear={noop} ask={noop} openDay={noop} start={noop}/>
+      </div></div></>;
+  };
+}
+screens['22']=answerFrame(false);
+screens['23']=answerFrame(true);

@@ -1,3 +1,4 @@
+import {questionOf} from './questions';
 import {morningView} from './morning';
 import {searchAddress} from '../features/search/intent';
 import {actions, type Action, type Part, type Reading} from './index';
@@ -263,6 +264,9 @@ function readLine(line:string,context:ReadContext,source:ReadInput['source']):Re
   const text = line.trim();
   if (!text) return {...result,kind:'unread'};
   if (!text.startsWith('/')) {
+    const question=questionOf(line,context);
+    const local=question && candidate(question.kind,line,context);
+    if (local) return {...result,kind:'answer',parts:[local],rest:''};
     const sum = candidate('sum',line,context);
     if (sum?.action==='sum' && sum.values.answer) {
       return {...result,kind:'answer',answer:sum.values.answer,parts:[sum],rest:''};

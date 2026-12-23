@@ -116,6 +116,7 @@ export interface ActionContext {
   zone: string;
   now?: () => Date;
   /** Opens a web address. The bar passes its own way to open pages. */
+  showAnswer?: (question:import('./questions').Question)=>void;
   openAddress?: (url: string) => Promise<void> | void;
   /** Money is locked or switched off: no Money action may read or write. */
   moneyLocked?: boolean;

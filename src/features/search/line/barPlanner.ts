@@ -25,10 +25,13 @@ async function phone(start:string,end:string,zone:string,current:()=>boolean) {
 }
 
 export async function availableWeek(today:string,zone:string,session:string):Promise<PlannerAvailability|null> {
+  return availableRange(addDays(today,1),addDays(today,7),zone,session);
+}
+
+export async function availableRange(from:string,through:string,zone:string,session:string):Promise<PlannerAvailability|null> {
   const current=()=>session===recentSession();
   if (!current()) return null;
   try {
-    const from=addDays(today,1),through=addDays(today,7);
     const {start}=dayBounds(from,zone),{end}=dayBounds(through,zone);
     const api=getStudyApi();
     const [settings,blocks,savedEntries,device]=await Promise.all([

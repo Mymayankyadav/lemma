@@ -27,6 +27,8 @@ import {libraryBooks,type LibraryData} from '../../reader/library/model';
 import {actions,type Reading} from '../../../actions';
 import {examples} from '../../../actions/examples';
 import {drafts,type Draft} from '../../../actions/drafts';
+import {moneyQuestion} from '../../../actions/questions';
+import {useAnswer} from './useAnswer';
 import {useActionReading} from './actionReading';
 import {readAmount} from '../../../actions/words';
 import {mayEnter,run} from '../../../actions/run';
@@ -34,7 +36,7 @@ import type {KnownNames,LineSource} from '../../../actions/types';
 import {resolveSearchIntent,startSearch,webSearchUrl} from '../engine';
 import {looksLikeMoneyQuery} from '../intent';
 import {browserSearchProviders} from '../browserProviders';
-import {rememberSearchRow} from '../history';
+import {rememberSearchRow,pinnedAnswers} from '../history';
 import type {SearchOptions} from '../types';
 import {areaOf,carryOn,choices,mergeRows,results,type Area,type FoundModel,type IdleFacts,type Row} from './rows';
 import {Panel} from './Panel';
@@ -159,7 +161,7 @@ export function LineBar(input:LineInput) {
   const [left,setLeft] = useState<Draft[]>([]);
   const [draftId,setDraftId] = useState(() => crypto.randomUUID() as string);
   const [ready,setReady] = useState('');
-  const money = value.scope==='money' || !!readAmount(value.text) || looksLikeMoneyQuery(value.text) || /\b(?:cash|upi|paid|got)\b/i.test(value.text);
+  const money = value.scope==='money' || !!readAmount(value.text) || moneyQuestion(value.text) || looksLikeMoneyQuery(value.text) || /\b(?:cash|upi|paid|got)\b/i.test(value.text);
   const wasLocked = useRef(locked);
   useLayoutEffect(() => {
     if (locked && !wasLocked.current && money) update(blank);
@@ -210,7 +212,7 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
   const protectedTerms = useRef(new Set<string>());
   const key = query.trim().toLocaleLowerCase();
   const ledger = reading.parts.some(part => actions[part.action].area==='money');
-  const privateMoney = intent.privateMoney || ledger || !!readAmount(query) || protectedTerms.current.has(key);
+  const privateMoney = intent.privateMoney || ledger || moneyQuestion(query) || !!readAmount(query) || protectedTerms.current.has(key);
   useLayoutEffect(() => {
     if (ledger || intent.privateMoney && resolveSearchIntent(query,{...options,scope:'all'}).privateMoney) {
       protectedTerms.current.add(key);
@@ -234,6 +236,7 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
   useEffect(() => { alive.current=true; return () => {alive.current=false;}; },[]);
   useEffect(() => {select(undefined);},[value.text,area]);
   facts.unfinished = left.length;
+  if (value.pulled && !value.text.trim()) facts.pins=pinnedAnswers(session).map(row=>row.query);
   const idle = !value.text.trim();
   const label = idle ? carryOn(facts,value.pulled).length ? 'Carry on' : 'Lines that work here' :
     answer ? answer.title : rows[0]?.title ?? best?.title ?? 'Search';
@@ -243,6 +246,7 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
   };
   const pick = async (row:Row) => {
     if (pending.current || session!==recentSession()) return;
+    if (row.id.startsWith('answer:')) {write(row.title);return;}
     if (row.id==='provider') { found.retry(); return; }
     if (row.id==='left') { if (left.length) write(left[0].text);return; }
     if (row.id==='ask') { if (!model.privateMoney) ask(query);return; }
@@ -291,6 +295,8 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
   };
   const pageReading = usePageReading({reading,context,session,clear,
     visible:value.open && !sensitive && !privateMoney});
+  const localAnswer=useAnswer({input,session,lead,context,clear,alternative:pageReading.alternative,
+    visible:value.open && !sensitive && !pageReading.bar && reading.parts.length===1 && !reading.rest.trim()});
   const primary = !eligible && !!lead && !answer && !sensitive && (!privateMoney || ledger)
     && (action?.class!=='runs' || lead.choices.length>0 || reading.parts.length>1);
   const readingUI=useActionReading({input,session,reading,context,money:ledger,clear,openPage,
@@ -307,6 +313,8 @@ function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
     },() => {});
   } : undefined;
   if (pageReading.bar) return <BarSurface {...input} {...pageReading.bar} say={say}/>;
+  if (localAnswer?.dialog) return localAnswer.dialog;
+  if (localAnswer?.bar) return <BarSurface {...input} {...localAnswer.bar} say={say}/>;
   if (readingUI?.dialog) return readingUI.dialog;
   if (readingUI?.bar) return <BarSurface {...input} {...readingUI.bar} say={say}/>;
   const alternative = pageReading.alternative;

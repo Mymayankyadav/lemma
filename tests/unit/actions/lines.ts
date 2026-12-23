@@ -48,6 +48,19 @@ export const aimLines = [
 
 /** Each natural-language group has 16 English examples followed by four with Hindi words. */
 export const lines = {
+  studyTime:[
+    'how much did I study this week','how much did I study?','study time','my study time','time studied this week',
+    'how much have I studied','study time in the last seven days','how much time did I study this week',
+    ...phrases(['time on _ this week','study time for _ this week'],paths),
+    'is hafte kitni padhai ki','iss hafte kitna padha','padhai ka time','kitna padha',
+  ],
+  freeTime:[
+    'when am I free','when am I free tomorrow','free time','free today',
+    ...phrases(['free until _','when am I free _','free time through _'],days),
+    'aaj kab free hoon','kal kab free hoon','aaj free time kab hai','kal free time kab hai',
+  ],
+  spent:phrases(['how much on _ this month','how much did I spend on _ this month','spent on _ this month',
+    'spending on _ this month','is mahine _ par kitna kharch hua'],['chai','auto','lunch','graph paper']),
   open: phrases(['_','open _','show my _','take me to _','_ kholo'],paths),
   openAddress: phrases(['_.example','https://_.example','http://_.example/a','https://_.example/p?q=x','https://_.example/kholo'],places),
   searchLemma: phrases(['find _','search my _','look for _','search lemma for _','_ dhundo'],phrasesToKeep),
