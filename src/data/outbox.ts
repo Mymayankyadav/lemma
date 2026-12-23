@@ -1,13 +1,12 @@
 import type {Part} from '../actions';
-import {authGeneration,authOwner,authSignedOut,onAccountChange} from './authBoundary';
-import {readDeviceSession,subscribeDeviceSession} from './deviceSession';
+import {authGeneration,onAccountChange} from './authBoundary';
+import {subscribeDeviceSession} from './deviceSession';
+import {binding,database,OUTBOX_CHANGED,type Binding} from './outboxStart';
 import {deviceLines,type WrittenLine} from './line/lines';
-import {getDemoProfile,getMode} from './mode';
 import {getStudyApi} from './study';
 import {getTaskApi} from './tasks';
 
-export const OUTBOX_CHANGED='lemma:line-outbox-changed';
-const database='lemma-line-outbox';
+export {OUTBOX_CHANGED};
 const week=7*24*60*60*1000;
 const limit=30;
 const operation=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -20,20 +19,10 @@ type Delivery={status:'queued'|'conflict';reason?:string;queuedAt:number};
 export type Waiting=WaitingCommand&Delivery;
 type Receipt={status:'conflict';reason:string}|{status:'sent'}|void;
 type Replay=(command:LineWaiting,current:()=>boolean)=>Promise<Receipt>;
-type Binding={owner:string;key:string};
 type Store=NonNullable<Parameters<typeof deviceLines>[0]>;
 type Sealed=Awaited<ReturnType<Store['get']>>;
 type Entry={command:WaitingCommand;status:Delivery['status'];reason?:string;sequence:number};
 
-function binding():Binding|null{
-  if(getMode()==='demo'){
-    const owner='demo:'+getDemoProfile();
-    return {owner,key:owner};
-  }
-  const session=readDeviceSession();
-  if(!session||authSignedOut()||session.ownerId!==authOwner())return null;
-  return {owner:session.ownerId,key:session.ownerId+':'+session.sessionId};
-}
 export function outboxOwner(){return binding()?.owner??null;}
 
 function open():Promise<IDBDatabase>{
@@ -206,7 +195,16 @@ export function deviceOutbox(storage:Store=store,scope:()=>Binding|null=binding,
 const queue=deviceOutbox();
 export const {queueTick,enqueueWaiting,listWaiting,discardWaiting,replayTicks,replayWaiting}=queue;
 
-/** Call from the enabled host. A session change never hands an old queue to the next account. */
+/** Only load action adapters when a queued line actually needs one. */
+export function resumeWaiting(owner:string,current:()=>boolean) {
+  if(!current()||owner!==outboxOwner())return Promise.resolve(0);
+  return replayWaiting(owner,async(command,sameQueue)=>{
+    const {sendLine}=await import('../actions/offline');
+    return sendLine(command,()=>current()&&sameQueue());
+  });
+}
+
+/** A session change never hands an old queue to the next account. */
 export function watchWaitingOwner(){
   let previous=binding();
   function refresh(){
