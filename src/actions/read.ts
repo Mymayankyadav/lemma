@@ -1,4 +1,3 @@
-import {parseSearchAnswer} from '../features/search/answers';
 import {searchAddress} from '../features/search/intent';
 import {actions, type Action, type Part, type Reading} from './index';
 import type {Choice, Cue, Found, Mark, PathValue, ReadContext, ReadInput, SlotName, SlotValues} from './types';
@@ -56,20 +55,22 @@ function relativeBlock(w: Words, c: ReadContext) {
   if (!rel) return false;
   const candidates = matchNames((rel[1] || rel[2]).trim(), 'block', c);
   if (!candidates.length) return false;
-  const block = candidates[0].value as SlotValues['block'];
   const length = (w.values.minutes ?? 50)*60_000;
-  let at = rel[1] ? Date.parse(block.startsAt) - 30*60_000 - length : Date.parse(block.endsAt);
-  if (rel[1]) {
-    const busy = [...(c.known.blocks ?? [])].sort((a,b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
+  const busy = rel[1] ? [...(c.known.blocks ?? [])].sort((a,b) => Date.parse(b.startsAt) - Date.parse(a.startsAt)) : [];
+  const timing = (block: SlotValues['block']) => {
+    let at = rel[1] ? Date.parse(block.startsAt) - 30*60_000 - length : Date.parse(block.endsAt);
     for (const item of busy) {
       if (Date.parse(item.startsAt) < at+length && Date.parse(item.endsAt) > at) at = Date.parse(item.startsAt)-length;
     }
-  }
+    return wall(at,c.zone);
+  };
   const start = w.text.indexOf(rel[0]);
-  const resolved = wall(at, c.zone);
+  const resolved = timing(candidates[0].value as SlotValues['block']);
   w.take('time', {start, end:start+rel[0].length, value:resolved.time});
   w.values.date = resolved.date;
-  if (candidates.length > 1) w.choices.push(...candidates);
+  if (candidates.length > 1) w.choices.push(...candidates.map(choice => ({
+    ...choice,timing:timing(choice.value as SlotValues['block']),
+  })));
   return true;
 }
 
@@ -95,10 +96,21 @@ function timeSlots(w: Words, c: ReadContext, action: Action) {
     const field = action.startsWith('block') ? 'block' : 'task';
     const query = w.text.trim().replace(/^(?:the|task|it is)\s+/i,'').replace(/\s+(to|at|on|ko|is)$/i,'').trim();
     if (!w.name(field,c,query)) return false;
+    const blockTime = (block: SlotValues['block']) => {
+      const near = wall(block.startsAt,c.zone);
+      const hour = time ? readTime(dateLess.slice(time.start,time.end),c.clock,near.time,true)?.value ?? time.value : near.time;
+      return {date:day ? readDay(timeLess,c,hour)?.value ?? day.value : near.date,time:hour};
+    };
     if (time && w.values.block) {
-      const near = wall(w.values.block.startsAt, c.zone);
-      w.values.time = readTime(dateLess.slice(time.start,time.end),c.clock,near.time,true)?.value;
-      if (day) w.values.date = readDay(timeLess,c,w.values.time)?.value ?? day.value;
+      const timing = blockTime(w.values.block);
+      w.values.time = timing.time;
+      if (day) w.values.date = timing.date;
+    }
+    if (move) for (const choice of w.choices) {
+      if (choice.field==='block') choice.timing = blockTime(choice.value as SlotValues['block']);
+      if (choice.field==='task') choice.timing = {
+        date:w.values.date ?? (choice.value as SlotValues['task']).due ?? c.today,time:w.values.time ?? null,
+      };
     }
   }
   return true;
@@ -235,8 +247,10 @@ export function read(line: string, input: ReadInput): Reading {
   const text = line.trim();
   if (!text) return {...result,kind:'unread'};
   if (!text.startsWith('/')) {
-    const answer = parseSearchAnswer(text,new Date(today+'T12:00:00'));
-    if (answer) return {...result,kind:'answer',answer,rest:''};
+    const sum = candidate('sum',line,context);
+    if (sum?.action==='sum' && sum.values.answer) {
+      return {...result,kind:'answer',answer:sum.values.answer,parts:[sum],rest:''};
+    }
     if (/^(?:how|when|what|which|who|where|why)\b|\?$/i.test(text) && !searchAddress(text)) return result;
   }
   const found = partsOf(line,context);

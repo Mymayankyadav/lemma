@@ -127,7 +127,7 @@ export interface PendingTimerAction {
 export interface PendingReminderAction {id: string; taskId: string; version: number; at: number}
 
 export interface NativeReminder {
-  kind?: 'chosen';
+  kind?: 'chosen' | 'morning';
   taskId?: string;
   version?: number;
   /** Stable id: re-sending the same id replaces the scheduled reminder. */
@@ -196,7 +196,7 @@ export interface LemmaNativePlugin {
   openNotificationSettings(options: {channel?: string}): Promise<void>;
   openExactAlarmSettings(): Promise<void>;
   /** Supported button IDs are explicit. A queue alone does not promise Done. */
-  remindersPending?(): Promise<{actions: PendingReminderAction[]; supportedActions?: string[]}>;
+  remindersPending?(): Promise<{actions: PendingReminderAction[]; supportedActions?: string[]; supportedKinds?: string[]}>;
   remindersAck?(options: {ids: string[]}): Promise<void>;
   remindersSet(options: {
     items: NativeReminder[];

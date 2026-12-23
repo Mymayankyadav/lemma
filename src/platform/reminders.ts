@@ -59,7 +59,8 @@ export interface ReminderInput {
   serverDue?: boolean;
   chosen?: readonly Pick<TaskRecord, 'id' | 'title' | 'version' | 'status' | 'remindAt'>[];
   restDays?: readonly string[];
-  phone?: {methods: readonly string[]; supportedActions?: readonly string[]};
+  morning?: {on: boolean; at: string; short: boolean; ring: boolean};
+  phone?: {methods: readonly string[]; supportedActions?: readonly string[]; supportedKinds?: readonly string[]};
 }
 
 function clockLabel(ms: number, zone: string, clock24h: boolean): string {
@@ -83,8 +84,25 @@ function afterQuiet(at: number, zone: string, quiet: NonNullable<ReminderInput['
 
 const openTask = (task: Pick<TaskRecord, 'status'>) => task.status === 'backlog' || task.status === 'in_progress';
 
+/** Two civil mornings, even across an offset change. Neither quiet hours nor a
+ * rest day moves the automatic reminder into a later part of the day. */
+export function morningTimes({now,zone,morning,prefs,restDays}: Pick<ReminderInput,'now'|'zone'|'morning'|'prefs'|'restDays'>) {
+  if (!prefs?.enabled || prefs.mode === 'off' || morning?.on !== true || morning.ring !== true ||
+      typeof morning.at !== 'string' || !/^(?:0\d|1[01]):[0-5]\d$/.test(morning.at)) return [];
+  const today = zonedParts(now,zone).date;
+  const first = zonedInstant(today,morning.at,zone) > now ? today : addDays(today,1);
+  const times: {date: string; at: number}[] = [];
+  for (const date of [first,addDays(first,1)]) {
+    const at = zonedInstant(date,morning.at,zone);
+    if (at <= now || restDays?.includes(date) || inQuietHours(at,zone,prefs.quiet)) continue;
+    const local = zonedParts(at,zone);
+    if (local.date === date && local.time === morning.at) times.push({date,at});
+  }
+  return times;
+}
+
 /** Give Android the alternatives it can install if a candidate expires or a delivery fills its day. */
-export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, serverDue, chosen, restDays, phone}: ReminderInput): {
+export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, serverDue, chosen, restDays, phone, morning}: ReminderInput): {
   items: NativeReminder[]; schedule: NativeReminderPlan;
 } {
   const schedule = {candidates: [] as NativeReminder[], maxPerDay: Math.max(1, Math.ceil(prefs?.maxPerDay ?? 5)), zone};
@@ -105,6 +123,17 @@ export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, s
         body: 'Starts ' + clockLabel(at, zone, clock24h) + ' · ' + minutes + ' min',
         publicTitle: 'A study block is starting',
         actions: [{id: 'start_block', label: 'Start now', route: '/?startBlock=' + encodeURIComponent(block.id)}, {id: 'snooze10', label: 'Snooze 10 min'}],
+      });
+    }
+  }
+  if (phone && canFinishReminder(phone.methods) && Array.isArray(phone.supportedKinds) &&
+      phone.supportedKinds.includes('morning')) {
+    const route = '/?view=morning';
+    for (const {date,at} of morningTimes({now,zone,morning,prefs,restDays})) {
+      candidates.push({
+        id: 'morning:' + date, kind: 'morning', channel: 'digest', at, route,
+        title: 'Good morning', publicTitle: 'Good morning', body: 'Your day in a few lines.',
+        actions: [{id: 'open', label: 'Open', route}],
       });
     }
   }
@@ -176,7 +205,7 @@ export async function replayReminderActions(
   current: () => boolean,
 ) {
   if (!native.remindersPending || !native.remindersAck || !current()) return;
-  const {actions, supportedActions} = await native.remindersPending();
+  const {actions, supportedActions, supportedKinds} = await native.remindersPending();
   if (!Array.isArray(actions) || !current()) return;
   const seen = new Set<string>();
   for (const action of actions) {
@@ -195,5 +224,8 @@ export async function replayReminderActions(
     }
     await native.remindersAck({ids: [action.id]});
   }
-  if (current() && Array.isArray(supportedActions)) return supportedActions;
+  if (current()) return {
+    supportedActions: Array.isArray(supportedActions) ? supportedActions : undefined,
+    supportedKinds: Array.isArray(supportedKinds) ? supportedKinds : undefined,
+  };
 }

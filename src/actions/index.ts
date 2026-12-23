@@ -4,7 +4,7 @@ import {quietUntil} from './app';
 import {quietMinute, quiz, teach, review} from './learn';
 import {timerStart, timerPause, timerResume, timerStop, timeStudied} from './focus';
 import {open, openAddress} from './open';
-import {searchLemma, searchWeb} from './search';
+import {searchLemma, searchWeb, sum} from './search';
 import {note, thought} from './notes';
 import {taskAdd, taskDone, taskMove, taskRemove} from './tasks';
 import {blockAdd, blockMove, blockRemove, deadlineAdd} from './calendar';
@@ -12,7 +12,7 @@ import type {ActionSpec, Choice, Mark, LineSource} from './types';
 
 /** A parser match must name an entry here. Nothing in the typed words supplies an executable callback. */
 export const actions = Object.freeze({
-  open, openAddress, searchLemma, searchWeb, note, thought,
+  open, openAddress, searchLemma, searchWeb, sum, note, thought,
   taskAdd, taskDone, taskMove, taskRemove, blockAdd, blockMove, blockRemove, deadlineAdd,
   spend, income, billPaid, buy, timerStart, timerPause, timerResume, timerStop, timeStudied,
   quietUntil, quietMinute, quiz, teach, review, todayLimit, takeTodayOff,

@@ -35,7 +35,11 @@ export interface ReadInput {
   source: LineSource;
 }
 export interface Mark {field: string; start: number; end: number}
-export interface Choice {field: string; label: string; value: unknown}
+export interface Choice {
+  field: string; label: string; value: unknown;
+  /** A bare hour or a relative time is interpreted against the chosen item. */
+  timing?: {date: string; time: string | null};
+}
 export type KnownKind = keyof KnownNames;
 
 export interface PathValue {id: string; slug: string; title: string; subjectId: string | null; step: {code: string; title: string; id: string | null} | null}
