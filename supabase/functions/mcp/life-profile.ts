@@ -215,6 +215,7 @@ function nameHeader(value: string | null) {
 
 function toolAuditOperation(tool: LifeTool, args?: JsonObject): LifeAuditOperation {
   // Reuse the existing propose and workspace offer admissions. No new grant.
+  if (tool === 'private_answer') return {tool:'browser_act',operation:'act'};
   if (tool === 'point' || tool === 'line') return {tool:'propose',operation:null};
   if (tool === 'drive_add_source_line') return {tool:'drive_workspace',operation:'offer'};
   if (!args) return {tool,operation:null};
@@ -372,6 +373,7 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
       pages.push({cursor:'line-tools',tools:[
         {name:'point',...lineTools.point},
         {name:'line',...lineTools.line},
+        {name:'private_answer',...lineTools.private_answer},
         ...(drive ? [{name:'drive_add_source_line',...lineTools.drive_add_source_line}] : []),
       ]});
     }

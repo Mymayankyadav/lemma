@@ -4,6 +4,7 @@ import {validHandoffTurn,validHandoffUpload,validOwnerCapture,validOwnerMessage,
 import {captureObjectPath,isCaptureObjectPath,matchesCaptureJpeg,ownerCaptureBucket,type CaptureStorageWrite} from './life-cobrowse.ts';
 import {deviceStatementFrame,hasUniqueJsonMembers,postgresBytes} from './life-device-signature.ts';
 import type {LifeDatabase} from './life-gateway.ts';
+import {answerPoll,takePrivateAnswer,type AnswerReceipt} from './private-answer.ts';
 import {readPrivateUpload,storePrivateUpload,type PrivateUpload} from './cobrowse-private.ts';
 import {parseLifeJson} from './life-json.ts';
 import {isObject,type JsonObject} from './life-schema.ts';
@@ -77,6 +78,23 @@ async function storeImage(storage: CaptureStorageWrite, path: string, bytes: Uin
   return stored.every((byte,index) => byte === bytes[index]);
 }
 
+/** Recognize only the small, explicitly Private question poll. Unknown
+ * envelopes still go to the original closed upload parser. */
+export async function signedPrivateAnswer(db:LifeDatabase,caller:OwnerSession,exactJson:string,
+  signature:string,signal:AbortSignal):Promise<AnswerReceipt|{status:400|503}|null> {
+  if (exactJson.length>2048) return null;
+  let wire:unknown;
+  try {wire=parseLifeJson(exactJson);} catch {return null;}
+  if (!isObject(wire) || wire.kind!=='private_answer') return null;
+  const poll=answerPoll(wire);
+  if (!poll || !exactJson.isWellFormed() || !hasUniqueJsonMembers(exactJson,true)) return {status:400};
+  const args={...caller,p_session:poll.sessionId,p_device:poll.deviceId,p_generation:poll.generation,
+    p_attachment_version:null};
+  const proof=await signedAuthority(db,caller,poll,poll.id,args,encoder.encode(exactJson),signature,signal,true);
+  if ('status' in proof) return proof;
+  return takePrivateAnswer(db,proof.signed,poll,signal);
+}
+
 /** A5 signed owner Send, distinct from the queued device-result signing domain. */
 export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: OwnerSession, exactJson: string,
   signature: string, signal: AbortSignal): Promise<UploadReply> {
@@ -94,6 +112,17 @@ export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: Owne
 
   const args = {...caller,p_session:upload.sessionId,p_device:upload.deviceId,p_generation:upload.generation,
     p_attachment_version:upload.attachmentVersion};
+  const proof=await signedAuthority(db,caller,upload,id,args,exact,signature,signal,
+    'privateUpload' in upload || upload.kind==='owner_message');
+  if ('status' in proof) return proof;
+  return writeUpload(db,upload,id,path,proof.signed,signal);
+}
+
+/** The authority and the signed bytes for a question, reply poll and
+ * ordinary Send cross exactly the same enrollment boundary. */
+async function signedAuthority(db:LifeDatabase,caller:OwnerSession,upload:SendContext,id:string,args:JsonObject,
+  exact:Uint8Array<ArrayBuffer>,signature:string,signal:AbortSignal,failClosed:boolean):
+  Promise<{signed:JsonObject}|{status:400|409|503}> {
   try {
     const authority = await rpc(db,'life_cobrowse_upload_authority',args,signal);
     if (!isObject(authority) || typeof authority.publicKey !== 'string' || typeof authority.keyId !== 'string') {
@@ -104,6 +133,13 @@ export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: Owne
     if (!await verifyEnrolledP256(authority.publicKey,authority.keyId,signature,frame)) return {status:400};
     const signed = {...args,p_key:authority.keyId,p_result_sha256:postgresBytes(digest)};
     signal.throwIfAborted();
+    return {signed};
+  } catch {return {status:failClosed?409:503};}
+}
+
+async function writeUpload(db:UploadDatabase,upload:DeviceUpload,id:string,path:string,signed:JsonObject,
+  signal:AbortSignal):Promise<UploadReply> {
+  try {
     if ('privateUpload' in upload) return await storePrivateUpload(db,signed,upload,signal);
     if (upload.kind === 'owner_message') {
       const saved = await rpc(db,'life_cobrowse_record_owner_message',{...signed,p_id:id,p_payload:upload.message},signal);
