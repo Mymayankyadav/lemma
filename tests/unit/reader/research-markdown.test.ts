@@ -103,7 +103,7 @@ function fixture() {
   const pathExists = vi.fn(async () => true);
   const markdownEnabled = vi.fn(async () => true);
   const reserve = vi.fn(async () => true);
-  const saveMarkdown = vi.fn(async () => sourceId);
+  const saveMarkdown = vi.fn(async (): Promise<string | null> => sourceId);
   const save = vi.fn(async () => sourceId);
   const fetch = vi.fn<typeof globalThis.fetch>();
   const serve = readerImport({ verifyUser, pathExists, markdownEnabled, reserve, saveMarkdown, save, fetch });
@@ -147,9 +147,11 @@ describe('OS-L47 Markdown import request', () => {
     }
     f.pathExists.mockResolvedValueOnce(false);
     expect((await f.request(document)).status).toBe(404);
-    f.reserve.mockResolvedValueOnce(false);
-    expect((await f.request(document)).status).toBe(429);
     expect(f.saveMarkdown).not.toHaveBeenCalled();
+    f.saveMarkdown.mockResolvedValueOnce(null);
+    expect((await f.request(document)).status).toBe(429);
+    expect(f.saveMarkdown).toHaveBeenCalledOnce();
+    expect(f.reserve).not.toHaveBeenCalled();
     expect(f.fetch).not.toHaveBeenCalled();
   });
 

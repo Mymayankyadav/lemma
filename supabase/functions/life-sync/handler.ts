@@ -5,7 +5,7 @@ import {
 
 export type Job = {owner: string; provider: Provider; config: Config; job: string; refresh: string | null; continuation: string | null};
 type SyncStatus = 'ready' | 'needs_auth' | 'quota' | 'error';
-export type Result = {status: SyncStatus; items?: Item[]; refresh?: string; continuation?: string};
+export type Result = {status: SyncStatus; items?: Item[]; refresh?: string; continuation?: string; invalidContinuation?: boolean};
 type Action = 'start' | 'complete' | 'connect' | 'disconnect';
 type Key = 'google_client_id' | 'google_client_secret' | 'youtube_key' | 'github_token';
 type OAuth = {stateHash: string; verifier: string; code: string};
@@ -118,7 +118,8 @@ async function runJob(job: Job, deps: SyncDependencies): Promise<Result | null> 
   } catch (error) {
     if (error instanceof RetiredJob) return null;
     if (error instanceof LeaseCheckError) throw error;
-    return {status: error instanceof ProviderError ? error.kind : 'error', refresh: rotated};
+    return {status: error instanceof ProviderError ? error.kind : 'error', refresh: rotated,
+      ...(error instanceof ProviderError && error.invalidContinuation ? {invalidContinuation: true} : {})};
   }
 }
 
