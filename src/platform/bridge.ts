@@ -182,6 +182,16 @@ export interface NativeMoneyIntakeStatus {
 }
 export type NativeMoneyIntakeSource = 'sms' | 'notification';
 
+/** The one place table is copied to a capable phone, never rebuilt there by the web app. */
+export interface NativePlace {
+  readonly path:string; readonly name:string; readonly to:string; readonly sign:string;
+  readonly tone?:string; readonly also?:readonly string[]; readonly seen?:number;
+}
+export type NativeBrowserWayPage='pages'|'stars'|'reading'|'history'|'downloads';
+export type NativeBrowserWayInput={action:'list'}|{action:'open';page:NativeBrowserWayPage};
+export interface NativeBrowserSite {readonly name:string;readonly address:string}
+export type NativeBrowserWayResult={readonly sites:readonly NativeBrowserSite[]}|NativeBrowserAcknowledgement;
+
 export interface LemmaNativePlugin {
   /** No automatic navigation while spoken feedback is active or unknown. */
   screenReaderStatus?(): Promise<{enabled:boolean}>;
@@ -226,6 +236,7 @@ export interface LemmaNativePlugin {
   voiceAvailable(): Promise<{available: boolean}>;
   voiceRecognise(options: {prompt: string}): Promise<{text: string | null}>;
   shortcutsSet(options: {items: {id: string; label: string; route: string}[]}): Promise<void>;
+  placesSet?(options:{items:readonly NativePlace[]}):Promise<void>;
   /** AW2: write `text` to the app's cache as `name` and open Android's share sheet with it. */
   shareFile(options: {name: string; mime: string; text: string; title?: string}): Promise<{shared: boolean}>;
   shareFileChunk(options:
@@ -257,6 +268,7 @@ export interface LemmaNativePlugin {
 
 /** Android's separate LemmaLife plugin. */
 export interface LemmaLifePlugin {
+  browserWay(options:NativeBrowserWayInput):Promise<NativeBrowserWayResult>;
   browserOpen(options: {readonly url?: string; readonly site?: string}): Promise<NativeBrowserAcknowledgement>;
   browserOpenTab(options: {readonly url: string; readonly background?: boolean}): Promise<NativeBrowserAcknowledgement>;
   browserSearchLocal(options: {readonly q: string; readonly limit: number}): Promise<NativeBrowserSearchResult>;
