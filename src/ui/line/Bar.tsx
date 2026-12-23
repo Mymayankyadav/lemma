@@ -246,8 +246,18 @@ function useFittingHint(row: {current: HTMLDivElement | null}, full: string, ope
     const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     watch?.observe(field);
     watch?.observe(bar);
+    // A text-size change can leave both fixed-width boxes at their old sizes.
+    const root = document.documentElement;
+    let size = getComputedStyle(root).fontSize;
+    const scale = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
+      const next = getComputedStyle(root).fontSize;
+      if (next === size) return;
+      size = next;
+      measure();
+    });
+    scale?.observe(root, {attributes: true, attributeFilter: ['style']});
     void document.fonts?.ready.then(measure);
-    return () => { disposed = true; watch?.disconnect(); };
+    return () => { disposed = true; watch?.disconnect(); scale?.disconnect(); };
   }, [row, full, open, fixed, hint]);
   return hint;
 }

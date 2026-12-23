@@ -123,7 +123,13 @@ export interface PendingTimerAction {
   ownerId?:string;
 }
 
+/** Pending Done from a task reminder. The native queue is bound to its owner. */
+export interface PendingReminderAction {id: string; taskId: string; version: number; at: number}
+
 export interface NativeReminder {
+  kind?: 'chosen';
+  taskId?: string;
+  version?: number;
   /** Stable id: re-sending the same id replaces the scheduled reminder. */
   id: string;
   channel: 'review' | 'calendar' | 'plan' | 'resume' | 'digest' | 'tutor';
@@ -133,7 +139,7 @@ export interface NativeReminder {
   body: string;
   /** Route opened by a tap, e.g. `/review`. */
   route: string;
-  actions: {id: 'open' | 'later' | 'not_today' | 'snooze10' | 'start_block'; label: string; route?: string}[];
+  actions: {id: 'open' | 'later' | 'not_today' | 'snooze10' | 'start_block' | 'task_done'; label: string; route?: string}[];
   /** Lock-screen text when the content is private. */
   publicTitle: string;
 }
@@ -189,6 +195,9 @@ export interface LemmaNativePlugin {
   requestNotifications(): Promise<{permission: PermissionWord}>;
   openNotificationSettings(options: {channel?: string}): Promise<void>;
   openExactAlarmSettings(): Promise<void>;
+  /** Supported button IDs are explicit. A queue alone does not promise Done. */
+  remindersPending?(): Promise<{actions: PendingReminderAction[]; supportedActions?: string[]}>;
+  remindersAck?(options: {ids: string[]}): Promise<void>;
   remindersSet(options: {
     items: NativeReminder[];
     schedule?: NativeReminderPlan;
