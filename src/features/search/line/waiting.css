@@ -25,3 +25,5 @@
 .ln-wait-words { flex:1; min-width:0; }
 .ln-wait-words strong { display:block; font:600 1.125rem/1.27778 var(--ln-app); }
 .ln-wait-words span { display:block; margin-top:1px; font:400 1rem/1.3125 var(--ln-app); color:var(--ln-quiet); }
+
+.ln-unfinished .ln-wait-words strong { text-wrap: balance; }

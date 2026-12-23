@@ -13,7 +13,7 @@ export function WaitingItem({row,open,remove,trash}:{
     <span className="ln-wait-words"><strong>{row.title}</strong><span>{row.detail}</span></span>
   </>;
   return <div className="ln-wait-item">
-    {open&&!row.inert?<button className="ln-wait-read" type="button" aria-label={row.title} onClick={open}>{inside}</button>:
+    {open&&!row.inert?<button className="ln-wait-read" type="button" aria-label={row.title+' '+row.detail} onClick={open}>{inside}</button>:
       <div className="ln-wait-read">{inside}</div>}
     {row.remove&&<IconButton icon={trash?'trash':'close'} size={24} label={row.remove} onClick={remove}/>}
   </div>;

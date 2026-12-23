@@ -26,7 +26,7 @@ it('opens the exact draft with its files and lets the host implement a reversibl
   show(<Unfinished rows={[draft]} open={open} remove={remove}/>);
   expect(host.textContent).toContain(draft.text);
   expect(host.textContent).toContain('A note, with one photo');
-  click(draft.text);
+  click(draft.text+' A note, with one photo');
   expect(open).toHaveBeenCalledExactlyOnceWith(draft);
   expect(remove).not.toHaveBeenCalled();
   click('Throw away the note');
@@ -53,11 +53,11 @@ it('keeps assistant drafts separate from executable rows and retained money outs
   expect(host.textContent).toContain('Written at 10:12');
   expect(host.querySelectorAll('[aria-label="Take it back"]')).toHaveLength(2);
   expect(open).not.toHaveBeenCalled();
-  click('A question');
+  click('A question For Claude, written at 9:20');
   expect(open).toHaveBeenCalledExactlyOnceWith('q');
   click('Take it back');
   expect(remove).toHaveBeenCalledExactlyOnceWith('q');
-  click('chai 40 cash');
+  click('chai 40 cash Already on this phone');
   expect(open).toHaveBeenLastCalledWith('money');
   expect(remove).toHaveBeenCalledTimes(1);
 });
@@ -70,5 +70,5 @@ it('shows no assistant promise without a connection to one and sends conflicts t
   show(<Unfinished rows={[]} conflicts={[{id:'a',title:'Library',detail:'Changed',sign:'check'}]}
     review={review} open={vi.fn()} remove={vi.fn()}/>);
   expect(host.textContent).toContain('Changed');
-  click('Library');expect(review).toHaveBeenCalledExactlyOnceWith('a');
+  click('Library Changed');expect(review).toHaveBeenCalledExactlyOnceWith('a');
 });
