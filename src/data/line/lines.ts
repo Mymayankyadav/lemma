@@ -77,6 +77,7 @@ export function deviceLines(
   store: DeviceStore = storage,
   binding: () => string | null = owner,
   clock: () => number = Date.now,
+  collection = '',
 ) {
   let pending: Promise<unknown> = Promise.resolve();
   const encode = new TextEncoder();
@@ -94,8 +95,9 @@ export function deviceLines(
     const current = () => id === binding() && generation === authGeneration();
     return serial(async (): Promise<WrittenLine[]> => {
       if (!id || !current()) return [];
-      const saved = await store.get(id);
-      const additionalData = encode.encode(id);
+      const keyId = collection+id;
+      const saved = await store.get(keyId);
+      const additionalData = encode.encode(keyId);
       const rows: WrittenLine[] = saved ? JSON.parse(decode.decode(await crypto.subtle.decrypt(
         {name:'AES-GCM',iv:saved.iv,additionalData},saved.key,saved.data))) : [];
       if (!current()) return [];
@@ -106,8 +108,8 @@ export function deviceLines(
           const key = saved?.key ?? await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
           const iv = crypto.getRandomValues(new Uint8Array(12));
           const data = await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData},key,encode.encode(JSON.stringify(list)));
-          if (current()) await store.replace(id,{key,iv,data});
-        } else if (current()) await store.replace(id,null);
+          if (current()) await store.replace(keyId,{key,iv,data});
+        } else if (current()) await store.replace(keyId,null);
       }
       return current() ? list : [];
     });
@@ -118,14 +120,16 @@ export function deviceLines(
     undone: (id: string, part: number) => update(rows => rows.map(row => row.id !== id ? row : {
       ...row, parts:row.parts.map((step,index) => index === part ? {...step,undone:true} : step),
     })),
-    clear: (id: string) => serial(() => store.replace(id,null)),
+    clear: (id: string) => serial(() => store.replace(collection+id,null)),
+    update,
   };
 }
 
 export const lines = deviceLines();
+export const draftStore = deviceLines(storage,owner,Date.now,'drafts:');
 let previous = owner();
 if (typeof window !== 'undefined') subscribeDeviceSession(() => {
   const id = owner(), before = previous;
   previous = id;
-  if (before && before !== id) void lines.clear(before).catch(() => {});
+  if (before && before !== id) void Promise.all([lines.clear(before),draftStore.clear(before)]).catch(() => {});
 });

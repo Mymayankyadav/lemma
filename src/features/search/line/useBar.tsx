@@ -1,0 +1,331 @@
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {useNavigate} from 'react-router';
+import {useQuery,useQueryClient} from '@tanstack/react-query';
+import {blank} from '../../../app/line/barText';
+import type {LineInput} from '../../../app/line/BarHost';
+import {done} from '../../../app/line/doneCard';
+import {focusClock,useActiveFocus} from '../../../app/v7/focus';
+import {Bar, type BarProps} from '../../../ui/line';
+import {dateOf,length} from '../../../ui/line/words';
+import {ownerZone} from '../../../lib/format';
+import {recentSession} from '../../../ui/v7/recentScope';
+import {authGeneration,authOwner} from '../../../data/authBoundary';
+import {getMode} from '../../../data/mode';
+import {useHome} from '../../../data/hooks';
+import {getTaskApi} from '../../../data/tasks';
+import {getStudyApi} from '../../../data/study';
+import {useMoneySnapshot} from '../../../data/money/queries';
+import {useMoneyLocked} from '../../money/appLock';
+import {useAmountsRevealed} from '../../money/amountReveal';
+import {useSearchBills} from '../useSearchBills';
+import {isFlagOn} from '../../../flags';
+import {useNativeVoice} from '../../../platform/voice';
+import {browserAvailable,looksLikeBrowserSearchSecret,openBrowser} from '../../../platform/browser';
+import {useReviewEstimate} from '../../review/v6/estimate';
+import {libraryBooks,type LibraryData} from '../../reader/library/model';
+import {actions,type Reading} from '../../../actions';
+import {examples} from '../../../actions/examples';
+import {drafts,type Draft} from '../../../actions/drafts';
+import {read} from '../../../actions/read';
+import {mayEnter,run} from '../../../actions/run';
+import type {KnownNames,LineSource,ReadInput} from '../../../actions/types';
+import {resolveSearchIntent,startSearch,webSearchUrl} from '../engine';
+import {browserSearchProviders} from '../browserProviders';
+import {rememberSearchRow} from '../history';
+import type {SearchOptions} from '../types';
+import {areaOf,carryOn,choices,mergeRows,results,type Area,type FoundModel,type IdleFacts,type Row} from './rows';
+import {Panel} from './Panel';
+import {Found} from './Found';
+import {Idle} from './Idle';
+import {Sum,copyNumber} from './Sum';
+
+const places = [{title:'Calendar',to:'/calendar'},{title:'Tasks',to:'/tasks'},{title:'Settings',to:'/settings'},
+  {title:'Today',to:'/'},{title:'Life',to:'/life'},{title:'Tutor',to:'/study'},{title:'Web',to:'/browser'}];
+const local = browserSearchProviders.filter(provider => provider.localOnly);
+
+function useFacts(input:LineInput,scope:Area) {
+  const {page,value} = input;
+  const client = useQueryClient(), session = recentSession(), zone = ownerZone();
+  const home = useHome().data;
+  const due = home?.due ?? 0;
+  const minutes = useReviewEstimate(due);
+  const {entry} = useActiveFocus();
+  const tasks = useQuery({queryKey:['tasks','bar',session],queryFn:async () => (await getTaskApi().listTasks()).items,staleTime:15_000}).data;
+  const today = dateOf(Date.now(),zone);
+  const blocks = useQuery({queryKey:['calendar','bar',session,today],staleTime:15_000,
+    queryFn:() => getStudyApi().listCalendarBlocks({start:new Date(Date.now()-86400000).toISOString(),end:new Date(Date.now()+15*86400000).toISOString()})}).data;
+  const locked = useMoneyLocked(), revealed = useAmountsRevealed(), enabled = isFlagOn('money');
+  const snapshot = useMoneySnapshot(enabled && !locked);
+  const {bills,loading} = useSearchBills(enabled ? snapshot.data : undefined,locked);
+  const hidden = (snapshot.data?.settings.blurAmounts ?? true) && !revealed;
+  const supplies = isFlagOn('moneySupplies');
+  const money = !locked && enabled ? snapshot.data : undefined;
+  const options = useMemo<SearchOptions>(() => ({
+    scope,session,providers:local,onDevicePaths:home?.projects,
+    deferExternal:enabled && !locked && (!snapshot.data && snapshot.isFetching || loading),
+    money:{enabled,locked,hidden,snapshot:enabled ? snapshot.data : undefined,bills,supplies,
+      invest:isFlagOn('moneyInvest'),chat:isFlagOn('moneyChat')},
+  }),[scope,session,home,enabled,locked,snapshot.data,snapshot.isFetching,loading,hidden,bills,supplies]);
+  const known = useMemo<KnownNames>(() => ({
+    places,paths:home?.projects.filter(p => !p.deletion && !p.system && p.status!=='archived').map(p => ({
+      id:p.id,slug:p.slug,title:p.title,subject:p.subject.name,subjectId:p.subject.id,
+      steps:p.current ? [{title:p.current.title,code:p.current.code,now:true}] : [],
+    })),
+    tasks:tasks?.map(t => ({id:t.id,version:t.version,title:t.title,due:t.due.kind==='date' ? t.due.date : t.due.kind==='instant'?dateOf(t.due.at,zone):null})),
+    blocks,timer:entry ? {id:entry.id,version:entry.version,status:entry.status==='paused'?'paused':'running',title:entry.intent} : null,
+    money:{enabled,locked,hidden,supplies},accounts:money?.accounts.filter(a => !a.archived),
+    shops:money?.entries.map(e => e.merchantText).filter(Boolean),categories:money?.categories.map(c => ({id:c.id,label:c.label})),
+    bills:money && (bills ?? money.obligations).filter(row => row.status==='scheduled'),supplies:supplies ? money?.supplies.filter(s => !s.archived):undefined,
+  }),[home,tasks,blocks,entry,zone,enabled,locked,hidden,supplies,money,bills]);
+  const context = useMemo<ReadInput>(() => ({page,known,clock:new Date(),zone,source:value.source}),[page,known,zone,value.source,value.text]);
+  const resume = home?.resume;
+  const active = entry && focusClock(entry,Date.now());
+  const facts:IdleFacts = {due,minutes:minutes ?? undefined,unfinished:0};
+  if (entry && active) facts.timer = {id:'timer',icon:'clock',title:entry.intent||'Focus',
+    detail:length(Math.ceil(active.seconds/60))+(active.mode==='remaining'?' left':'')};
+  else if (resume?.checkpointTitle && resume.pausedAt && dateOf(resume.pausedAt,zone)===today) facts.step = {
+    id:'step',icon:'layers',title:resume.checkpointTitle,detail:'Step '+resume.step+' of '+resume.stepsTotal};
+  const data = client.getQueryData<LibraryData>(['reader-library',getMode(),authOwner(),authGeneration()]);
+  const last = useMemo(() => data && libraryBooks(data).recent[0],[data]);
+  if (last?.lastRead && Date.now()-Date.parse(last.lastRead) < 7*86400000) {
+    const page = last.currentSection?.pageFrom;
+    facts.book = {id:'book',icon:'book',title:last.source.title,detail:last.minutesLeft ? length(last.minutesLeft)+' left' : page?'page '+page:undefined};
+  }
+  const destinations:Record<string,string|undefined> = {timer:'/focus',review:'/review',book:last && '/read/'+encodeURIComponent(last.source.id),
+    step:resume && resume.checkpointCode ? '/p/'+encodeURIComponent(resume.projectSlug)+'/cp/'+encodeURIComponent(resume.checkpointCode) : undefined};
+  return {facts,context,options,destinations};
+}
+
+function useFind(query:string,options:SearchOptions,first?:Row) {
+  const [version,retry] = useState(0);
+  const [state,set] = useState<{query:string;options:SearchOptions;hits:Row[];loading?:boolean;failed?:boolean}>();
+  useEffect(() => {
+    if (!query.trim()) return;
+    let hits:Row[] = first?[first]:[], loading=false;
+    const timer = setTimeout(() => { loading=true;set({query,options,hits,loading}); },600);
+    const cancel = startSearch(query,options,rows => {
+      hits=mergeRows(hits,results(rows,options.scope));
+      set({query,options,hits,loading});
+    },failed => {clearTimeout(timer);set({query,options,hits,failed});});
+    return () => {clearTimeout(timer);cancel();};
+  },[query,options,version,first]);
+  const current = query && state?.query===query && state.options===options ? state : undefined;
+  return {hits:current?.hits ?? (first ? [first] : []),failed:current?.failed,loading:current?.loading,retry:() => retry(n => n+1)};
+}
+
+function readPath(reading:Reading,options:SearchOptions):Row|undefined {
+  const part = reading.parts[0];
+  if (part?.action!=='open' || part.asks.length || part.choices.length || part.values.command || !part.values.to) return;
+  const {title,path,to} = part.values;
+  const current = options.onDevicePaths?.find(row => row.id===path?.id) as import('../../../data/types').ProjectSummary | undefined;
+  const point = path?.step && current?.current;
+  const detail = point ? path!.title+', step '+point.step+' of '+point.stepsTotal : current?.subject.name ?? '';
+  return {id:'opening',title:title!,detail,step:point ? {at:point.step,total:point.stepsTotal} : undefined,
+    icon:'layers',button:'Open',search:{id:'opening:'+to,title:title!,group:'Lemma',score:1,action:{type:'navigate',to}}};
+}
+
+async function openPage(url:string) {
+  const parsed = new URL(url);
+  if (!/^https?:$/.test(parsed.protocol) || parsed.username || parsed.password) return;
+  if (!browserAvailable() || await openBrowser(parsed.href)==='unsupported') window.open(parsed.href,'_blank','noopener,noreferrer');
+}
+
+export function LineBar(input:LineInput) {
+  const {frame,page,value,update} = input;
+  const locked = useMoneyLocked();
+  const [left,setLeft] = useState<Draft[]>([]);
+  const [draftId,setDraftId] = useState(() => crypto.randomUUID() as string);
+  const [ready,setReady] = useState('');
+  useEffect(() => {
+    let current = true;
+    const next = crypto.randomUUID();
+    void drafts.list(locked).then(rows => {
+      if (!current) return;
+      const found = rows.find(row => row.page===page && !row.files?.length);
+      setLeft(rows);
+      setDraftId(found?.id ?? next);
+      if (found) update(v => v.touched ? v : {...v,text:found.text,source:'shared'});
+      setReady(page);
+    },() => { if (current) {setDraftId(next);setReady(page);} });
+    return () => { current=false; };
+  },[page,locked,update]);
+  useEffect(() => {
+    if (ready!==page || !value.touched || looksLikeBrowserSearchSecret(value.text)) return;
+    const money = value.scope==='money' || /\b(?:cash|upi|paid|spend|spent|got|balance|income|money)\b|₹/i.test(value.text);
+    void drafts.save({id:draftId,at:Date.now(),text:value.text,source:value.source,page,money}).catch(() => {});
+  },[value,ready,draftId,page]);
+  const clear = () => {
+    void drafts.forget(draftId).catch(() => {});
+    setLeft(rows => rows.filter(row => row.id!==draftId));
+    setDraftId(crypto.randomUUID());
+    update(blank);
+  };
+  if (!value.open && !value.text) return <Bar {...frame} onOpen={() => update(v => ({...v,open:true}))}/>;
+  return <Writing {...input} clear={clear} left={left.filter(row => row.id!==draftId && !row.money)}/>;
+}
+
+function Writing(input:LineInput & {clear:()=>void;left:Draft[]}) {
+  const {value,update,frame,ask,clear,left} = input;
+  const navigate = useNavigate();
+  const voice = useNativeVoice();
+  const [area,filter] = useState<Area>(value.scope ?? 'all');
+  const request = areaOf(value.text,area);
+  const {facts,context,options,destinations} = useFacts(input,request.scope);
+  const session = options.session;
+  const reading = useMemo(() => read(value.text,context),[context,value.text]);
+  const lead = reading.parts[0];
+  const path = useMemo(() => readPath(reading,options),[reading,options]);
+  const write = (text:string) => update(v => ({...v,text,source:'shared',touched:true,pulled:false,open:true}));
+  const query = lead?.action==='searchLemma' || lead?.action==='searchWeb' ? lead.values.query ?? '' : request.query;
+  const intent = useMemo(() => resolveSearchIntent(query,options),[query,options]);
+  const privateMoney = !!intent.privateMoney || lead && actions[lead.action].area==='money';
+  const sensitive = looksLikeBrowserSearchSecret(query);
+  const eligible = value.open && !sensitive && !value.text.startsWith('/') && (reading.kind==='find'||!!path||!!privateMoney);
+  const found = useFind(eligible ? query : '',options,path);
+  const model:FoundModel = {query,scope:request.scope,hits:found.hits,failed:found.failed,loading:found.loading,
+    privateMoney:!!privateMoney || sensitive || options.deferExternal,web:!privateMoney && ['all','web'].includes(request.scope),
+    assistant:frame.connected==='claude'?'Claude':frame.connected==='chatgpt'?'ChatGPT':undefined};
+  const answer = !privateMoney && !sensitive ? reading.answer : undefined;
+  const [selected,select] = useState<string>();
+  const {rows,best} = choices(model,value.pulled);
+  const items = [...rows,...(model.hits.length ? [model.hits[0]]:[])].filter(row => row.button);
+  const chosen = items.find(row => row.id===selected) ?? best;
+  const [busy,setBusy] = useState(false);
+  const pending = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => { alive.current=true; return () => {alive.current=false;}; },[]);
+  useEffect(() => {select(undefined);},[value.text,area]);
+  facts.unfinished = left.length;
+  const idle = !value.text.trim();
+  const label = idle ? carryOn(facts,value.pulled).length ? 'Carry on' : 'Lines that work here' :
+    answer ? answer.title : rows[0]?.title ?? best?.title ?? 'Search';
+  const updateArea = (scope:Area) => {
+    if (request.query!==value.text) update(v => ({...v,text:request.query,scope:undefined,touched:true}));
+    filter(scope);
+  };
+  const pick = async (row:Row) => {
+    if (pending.current || session!==recentSession()) return;
+    if (row.id==='provider') { found.retry(); return; }
+    if (row.id==='left') { if (left.length) write(left[0].text);return; }
+    if (row.id==='ask') { if (!model.privateMoney) ask(query);return; }
+    if (row.id==='note') {write('note '+query);return;}
+    if (destinations[row.id]) { clear();void navigate(destinations[row.id]!);return; }
+    pending.current=true;
+    setBusy(true);
+    try {
+      const action = row.search?.action;
+      if (row.id==='web' && model.web && !model.privateMoney) await openPage(webSearchUrl(query));
+      else if (action?.type==='navigate') {
+        if (row.search && !model.privateMoney) rememberSearchRow(row.search,session);
+        void navigate(action.to,{state:action.state});
+      } else if (action?.type==='browser' && !model.privateMoney) await openPage(action.url);
+      else if (action?.type==='copy') await navigator.clipboard.writeText(action.text);
+      else return;
+      if (alive.current && session===recentSession()) clear();
+    } catch {
+      if (alive.current) done({title:'Couldn’t open this.',fault:true});
+    } finally {
+      pending.current=false;
+      if (alive.current) setBusy(false);
+    }
+  };
+  const action = lead && actions[lead.action];
+  const direct = !eligible && !!lead && action?.class==='runs' && !lead.asks.length && !lead.choices.length;
+  const button = answer?'Copy':direct ? action!.button(lead!.values as never):reading.parts.length===2?'Do both':chosen?.button ?? 'Search';
+  const submit = async () => {
+    if (pending.current || session!==recentSession()) return;
+    if (!answer && !direct) { if (chosen && eligible) await pick(chosen);return; }
+    pending.current=true;
+    setBusy(true);
+    try {
+      if (answer) {
+        const result = copyNumber(answer);
+        await navigator.clipboard.writeText(result);
+        if (alive.current) done({title:result+' copied'});
+      } else if (direct && lead) {
+        await run(lead,{getLocation:()=>input.page,zone:context.zone,navigate,openAddress:openPage,current:()=>recentSession()===session});
+      }
+      if (alive.current && session===recentSession()) clear();
+    } catch {
+      if (alive.current) done({title:answer?'Couldn’t copy this.':'Couldn’t open this.',fault:true});
+    } finally { pending.current=false;if (alive.current) setBusy(false); }
+  };
+  const panel = idle ? <Idle facts={facts} pulled={value.pulled} suggestions={examples(context)} pick={pick} write={write}
+      all={() => {clear(); void navigate('/?view=understands');}}/> :
+    answer ? <Sum query={value.text} answer={answer} write={write}/> :
+      <Found model={model} pulled={value.pulled} pick={pick} selected={selected} filter={updateArea}/>;
+  const say:BarProps['onSay'] = voice.available ? insert => {
+    void voice.listen().then(words => {
+      if (!words || !alive.current || session!==recentSession()) return;
+      insert(words);
+      update(v => ({...v,source:'said'}));
+    },() => {});
+  } : undefined;
+  return <BarSurface {...input} label={label} button={button} panel={panel} submit={submit} say={say}
+    allowEnter={value.source==='typed' && (!!answer || !!chosen && eligible || direct && mayEnter(reading))}
+    disabled={busy || !answer && !direct && !(chosen && eligible)}
+    move={direction => {
+      const index = items.findIndex(row => row.id===chosen?.id);
+      if (items.length) select(items[(index+direction+items.length)%items.length].id);
+    }}/>;
+}
+
+export interface BarSurfaceProps extends LineInput {
+  label:string;
+  panel:ReactNode;
+  button:string;
+  disabled?:boolean;
+  allowEnter?:boolean;
+  say?:BarProps['onSay'];
+  move?:(direction:number)=>void;
+  submit:()=>void;
+}
+export function BarSurface({value,frame,update,ask,label,panel,button,disabled,allowEnter,submit,move,say}:BarSurfaceProps) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const next = useRef<LineSource>('typed');
+  const pull = useCallback((pulled:boolean) => update(v => ({...v,pulled})),[update]);
+  const close = useCallback(() => update(v => ({...v,pulled:false,open:false})),[update]);
+  useLayoutEffect(() => {
+    if (value.open && !value.pulled) field.current?.focus();
+    else field.current?.blur();
+  },[value.open,value.pulled]);
+  const bar = <div className="ln-write-input"
+    onPasteCapture={() => {next.current='pasted';}}
+    onDropCapture={() => {next.current='shared';}}
+    onFocusCapture={event => {
+      if (event.target instanceof HTMLTextAreaElement && (!value.open || value.pulled)) update(v => ({...v,open:true,pulled:false}));
+    }}
+    onBlurCapture={event => {
+      if (event.target instanceof HTMLTextAreaElement && !event.relatedTarget && !value.text && !value.pulled) {
+        requestAnimationFrame(() => {
+          if (field.current && document.activeElement===document.body) update(v => v.pulled||v.text ? v : {...v,open:false});
+        });
+      }
+    }}
+    onKeyDownCapture={event => {
+      if (event.target!==field.current || event.nativeEvent.isComposing || event.shiftKey) return;
+      if (event.key==='ArrowUp' || event.key==='ArrowDown') {
+        event.preventDefault();
+        move?.(event.key==='ArrowUp'?-1:1);
+      }
+      if (event.key!=='Enter') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (allowEnter && !disabled) submit();
+      else {
+        void import('../../../ui/v7/haptics').then(({haptic}) => haptic('warning'));
+        event.currentTarget.querySelector<HTMLButtonElement>('.ln-bar-action')?.focus();
+      }
+    }}>
+    <Bar {...frame} inputRef={field} text={value.text} keepOpen={value.open && !value.pulled}
+      card={value.open ? undefined : frame.card} onSay={say}
+      onMark={() => ask(value.text)} onHold={frame.onHold && (() => ask(value.text))}
+      onText={text => {
+        const source = next.current;
+        next.current='typed';
+        update(v => ({...v,text,source,open:true,touched:true,pulled:false}));
+      }} action={{label:button,state:disabled?'off':'ready'}} onSubmit={submit}/>
+  </div>;
+  if (!value.open) return bar;
+  return <Panel label={label} pulled={value.pulled} close={close} pull={pull} field={bar}>{panel}</Panel>;
+}
