@@ -1,4 +1,4 @@
-import {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import {Link, useNavigate} from 'react-router';
 import {BookOpen, Bookmark, ChevronDown, ChevronLeft, ChevronRight, List, Search, SlidersHorizontal, SquarePen, X} from 'lucide-react';
 import {isFlagOn} from '../../../flags';
@@ -101,6 +101,10 @@ export default function ReadingView(props: Props) {
   const [v8AskOpen, setV8AskOpen] = useState(v8 && !!props.askOnOpen);
   const [v8FindOpen, setV8FindOpen] = useState(v8 && !!props.findSession);
   const [v8OriginalOpen, setV8OriginalOpen] = useState(v8 && wide && book.pdf && !findInText && (props.openPdf || restore?.pdfOffset !== undefined));
+  const [inlineOriginal, setInlineOriginal] = useState(false);
+  const [originalReveal, setOriginalReveal] = useState(0);
+  const originalTextId = useId();
+  const originalTextRef = useRef<HTMLElement>(null);
   const [answerRequest, setAnswerRequest] = useState<{passage: Passage; id: number} | null>(null);
   const originalPane = useRef<HTMLElement>(null);
   const sheet = wide && (openSheet === 'original' || openSheet === 'contents') ? null : openSheet;
@@ -122,6 +126,11 @@ export default function ReadingView(props: Props) {
   const [modeSheetOpen,setModeSheetOpen]=useState(false);
   const askRef = useRef<HTMLButtonElement>(null);
   const askTitle = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    // A menu request may originate far below the inline comparison. The
+    // request counter also reveals a comparison that is already open.
+    if (originalReveal) originalTextRef.current?.scrollIntoView?.({block: 'nearest'});
+  }, [originalReveal]);
   const [askDraft, setAskDraft] = useState<{question: string; intent: AskIntent; followUp: boolean; range?: Range}>({question: '', intent: 'question', followUp: false});
   const [findFocus, setFindFocus] = useState(props.searchFocus);
   const searchFocus = v8 ? findFocus : props.searchFocus;
@@ -305,7 +314,7 @@ export default function ReadingView(props: Props) {
       <PdfOriginal key={props.sourceVersion} loadUrl={loadPdf} page={page ?? 1} onPage={changePage} onReady={trackOriginal}/>
     </Suspense></div>
     : content ? <div data-reader-mark-layer="original" data-reader-passage="original"><ReadingBlocks book={book.id} content={content.original}
-      references={content.references} primary={false} onReference={openReference}/></div> : null;
+      references={content.references} primary={false} showFigures={v8 && inlineOriginal} onReference={openReference}/></div> : null;
   const minutes = section.minutes[layer];
   const metadata = [
     section.label && (section.label.startsWith('§') || !/^\d/.test(section.label) ? section.label : '§' + section.label),
@@ -369,7 +378,10 @@ export default function ReadingView(props: Props) {
     }
   }
   const openOriginal = () => {
-    if (book.pdf && wide && v8) {
+    if (v8 && !book.pdf && !error && written) {
+      setInlineOriginal(true);
+      setOriginalReveal(request => request + 1);
+    } else if (book.pdf && wide && v8) {
       setV8OriginalOpen(true);
     } else if (book.pdf && wide && !v8) {
       if (peek || asking) {
@@ -440,9 +452,20 @@ export default function ReadingView(props: Props) {
         references={content.references} omitHeading onReference={openReference}/></div>
     </> : written ? <>
       <div className="reader-written-meta"><Attribution written={written}/>
-        <button type="button" className="reader-text-button" onClick={openOriginal}>Show original</button>
+        <button type="button" className="reader-text-button"
+          onClick={v8 && !book.pdf ? () => setInlineOriginal(open => !open) : openOriginal}
+          aria-expanded={v8 && !book.pdf ? inlineOriginal : undefined}
+          aria-controls={v8 && !book.pdf && inlineOriginal ? originalTextId : undefined}>
+          {v8 && !book.pdf && inlineOriginal ? 'Hide original' : 'Show original'}
+        </button>
       </div>
       {written.stale && <p className="reader-support">The original changed after this layer was written.</p>}
+      {v8 && !book.pdf && inlineOriginal && <section id={originalTextId} ref={originalTextRef} className="reader-v8-inline-original"
+        aria-label="Original text" data-reader-scroll tabIndex={0}>
+        <h2>Original</h2>
+        {!hasOriginalText && <p className="reader-support">This section has no original text.</p>}
+        {original}
+      </section>}
       <div data-reader-mark-layer={layer} data-reader-passage={layer} data-reader-page={book.pdf ? page : undefined}>
         <ReadingBlocks book={book.id} content={written}
         references={content.references} layer={layer} onReference={openReference}/></div>

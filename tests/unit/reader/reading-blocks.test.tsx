@@ -22,6 +22,37 @@ const content: ReadingBlocksContent = {blocks: [], macros: {}, assets: {}, figur
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('can show original figures without adding primary reading anchors to a comparison', () => {
+  const spec = JSON.parse(readFileSync('contracts/v2/reader-figure.fixtures.json', 'utf8')).valid[0];
+  const figure = (id: string, caption: string) => ({
+    id, source_id: 'fixture', section_id: 'section', version: 1, author: 'claude' as const,
+    spec, caption, anchor: {exact: id, prefix: '', suffix: ''},
+  });
+  const original: ReadingBlocksContent = {...content,
+    blocks: [
+      {type: 'heading', id: 'heading', level: 1, content: [{type: 'text', text: 'Winding number'}]},
+      {type: 'quote', id: 'quote', blocks: [{type: 'equation', id: 'equation', tex: 'x=1'}]},
+    ],
+    figures: new Map([
+      ['heading', [figure('heading-figure', 'Heading figure')]],
+      ['equation', [figure('equation-figure', 'Original equation figure')]],
+    ]),
+    unplacedFigures: [figure('unplaced-figure', 'Unplaced original figure')],
+  };
+  const view = document.createElement('div');
+  view.innerHTML = renderToStaticMarkup(<MemoryRouter>
+    <ReadingBlocks book="fixture" content={original} references={references} primary={false} showFigures omitHeading/>
+  </MemoryRouter>);
+  expect([...view.querySelectorAll('.reader-caption')].map(caption => caption.textContent))
+    .toEqual(['Heading figure', 'Original equation figure', 'Unplaced original figure']);
+  expect(view.querySelector('.reader-equation')?.parentElement?.textContent).toContain('Original equation figure');
+  expect(view.querySelectorAll('[data-reader-block], [data-reader-anchor]')).toHaveLength(0);
+  view.innerHTML = renderToStaticMarkup(<MemoryRouter>
+    <ReadingBlocks book="fixture" content={original} references={references} primary={false} omitHeading/>
+  </MemoryRouter>);
+  expect(view.querySelectorAll('.reader-interactive')).toHaveLength(0);
+});
+
 it('renders the document parser’s display TeX and MathML inside a table', () => {
   const blocks: ReadingBlocksContent['blocks'] = [{
     type: 'table', id: 'table', rows: [[

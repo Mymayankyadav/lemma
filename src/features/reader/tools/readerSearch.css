@@ -170,6 +170,17 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+@media (max-width: 899px) {
+  .reader-v8-find-bar {
+    grid-template-columns: minmax(0, 1fr) minmax(48px, max-content) repeat(2, 48px);
+  }
+  .reader-v8-find-bar input { grid-column: 1 / 4; grid-row: 1; }
+  .reader-v8-find-bar select { grid-column: 1; grid-row: 2; }
+  .reader-v8-find-count { grid-column: 2; grid-row: 2; }
+  .reader-v8-find-bar [aria-label="Previous match"] { grid-column: 3; grid-row: 2; }
+  .reader-v8-find-bar [aria-label="Next match"] { grid-column: 4; grid-row: 2; }
+  .reader-v8-find-bar [aria-label="Close find"] { grid-column: 4; grid-row: 1; }
+}
 .reader-v8-find-message {
   max-inline-size: 100%;
   color: var(--v8-link);

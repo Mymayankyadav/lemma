@@ -34,6 +34,7 @@ type Context = {
   content: ReadingBlocksContent;
   references: ReadingReferences;
   primary: boolean;
+  showFigures: boolean;
   layer: ReadingLayer;
   onReference?: OpenReaderPeek;
   doiMode: DoiMode;
@@ -245,7 +246,7 @@ function showBlock(block: ReaderBlock, context: Context): ReactNode {
 
 function BlockList({blocks, context, nested = false}: {blocks: readonly ReaderBlock[]; context: Context; nested?: boolean}) {
   return blocks.map(block => {
-    const figures = context.primary ? context.content.figures.get(block.id) ?? [] : [];
+    const figures = context.showFigures ? context.content.figures.get(block.id) ?? [] : [];
     return <div key={block.id} className="reader-block"
       data-reader-mark-page={block.page}
       data-reader-block={context.primary && !nested ? block.id : undefined}
@@ -263,20 +264,20 @@ export function ReadingHeading({book, content, references, onReference}: {
   const first = content.blocks[0];
   const doiMode = useDoiMode();
   return first?.type === 'heading' ? <Inline values={first.content}
-    context={{book, content, references, primary: true, layer: 'original', onReference, doiMode}}/> : null;
+    context={{book, content, references, primary: true, showFigures: true, layer: 'original', onReference, doiMode}}/> : null;
 }
 
-export function ReadingBlocks({book, content, references, primary = true, omitHeading = false, layer = 'original', onReference}: {
-  book: string; content: ReadingBlocksContent; references: ReadingReferences; primary?: boolean; omitHeading?: boolean; layer?: ReadingLayer; onReference?: OpenReaderPeek;
+export function ReadingBlocks({book, content, references, primary = true, showFigures = primary, omitHeading = false, layer = 'original', onReference}: {
+  book: string; content: ReadingBlocksContent; references: ReadingReferences; primary?: boolean; showFigures?: boolean; omitHeading?: boolean; layer?: ReadingLayer; onReference?: OpenReaderPeek;
 }) {
   const doiMode = useDoiMode();
   const heading = omitHeading && content.blocks[0]?.type === 'heading' ? content.blocks[0] : undefined;
   const blocks = heading ? content.blocks.slice(1) : content.blocks;
   return <>
-    {primary && heading && content.figures.get(heading.id)?.map(figure =>
-      <div key={figure.id} data-reader-block={figure.id}><Figure entry={figure}/></div>)}
-    <BlockList blocks={blocks} context={{book, content, references, primary, layer, onReference, doiMode}}/>
-    {primary && content.unplacedFigures.map(figure => <div key={figure.id} data-reader-block={primary ? figure.id : undefined}
+    {showFigures && heading && content.figures.get(heading.id)?.map(figure =>
+      <div key={figure.id} data-reader-block={primary ? figure.id : undefined}><Figure entry={figure}/></div>)}
+    <BlockList blocks={blocks} context={{book, content, references, primary, showFigures, layer, onReference, doiMode}}/>
+    {showFigures && content.unplacedFigures.map(figure => <div key={figure.id} data-reader-block={primary ? figure.id : undefined}
       data-reader-anchor={primary ? figure.id : undefined} tabIndex={primary ? -1 : undefined}>
       <Figure entry={figure}/>
     </div>)}
