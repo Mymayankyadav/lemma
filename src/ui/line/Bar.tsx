@@ -1,4 +1,4 @@
-import type {PointerEvent as ReactPointerEvent, ReactElement} from 'react';
+import type {PointerEvent as ReactPointerEvent} from 'react';
 import {haptic} from '../v7/haptics';
 import {LiveNumber, type LiveNumberProps} from './LiveNumber';
 import {partMotion} from './motion';
@@ -53,7 +53,7 @@ export type BarProps = {
   /** In a bottom sheet, keep the expanded draft still while the Owner presses
    * an action above it. Closing on pointer-down would move the action. */
   keepOpen?: boolean;
-  marks?: readonly BarMark[];
+  marks?: readonly InteractiveMark[];
   action?: BarAction;
   /** Enter, or the button. Shift+Enter starts a new line. Not called while `action.state` is `busy` or `off`. */
   onSubmit?: (text: string) => void;
@@ -72,13 +72,13 @@ export type BarProps = {
 
 /** The text again, under the clear textarea: it gives the field its height and draws the line below an understood word
  *  without moving any letter, so the caret stays where the letters are. */
-function Marked({text, marks}: {text: string; marks: readonly BarMark[]}) {
+function Marked({text, marks}: {text: string; marks: readonly InteractiveMark[]}) {
   const parts: ReactNode[] = [];
   let at = 0;
   for (const mark of [...marks].sort((a, b) => a.start - b.start)) {
     const start = Math.max(at, mark.start), end = Math.min(text.length, mark.end);
     if (end <= start) continue;
-    const {onTap} = mark as InteractiveMark;
+    const {onTap} = mark;
     if (onTap) {
       parts.push(<span aria-hidden="true" key={'before' + start}>{text.slice(at, start)}</span>,
         <mark key={start} data-kind={mark.kind} role="button" tabIndex={0} onClick={onTap}
@@ -92,7 +92,7 @@ function Marked({text, marks}: {text: string; marks: readonly BarMark[]}) {
     at = end;
   }
   // The last character keeps an empty last line high enough for the caret.
-  if (marks.some(mark => (mark as InteractiveMark).onTap)) {
+  if (marks.some(mark => mark.onTap)) {
     return <div className="ln-bar-marks">{parts}<span aria-hidden="true">{text.slice(at)}{'\u200b'}</span></div>;
   }
   return <div className="ln-bar-marks" aria-hidden="true">{parts}{text.slice(at)}{'\u200b'}</div>;
@@ -253,32 +253,27 @@ function useFittingHint(row: {current: HTMLDivElement | null}, full: string, ope
 }
 /** OS-L109 · the bar at the foot of every page: ℓ, one field, a paperclip. It only draws and reports; what a line means and
  *  does is decided where it is connected (src/app/line/BarHost.tsx). */
-export function Bar(props: Omit<BarProps, 'marks'> & {marks?: readonly InteractiveMark[]}): ReactElement;
 export function Bar({tone = 'default', assistant, asking = false, placeholder: words, onMark, onHold, waiting, queued, markLabel = 'Search', markPressed, onOpen, text, onText, inputRef, keepOpen, marks = [],
-  action, onSubmit, result, onUndo, onChange, list, onAttach, end, onSay, aside}: BarProps) {
-  const extra = arguments[0] as BarProps;
+  action, onSubmit, result, onUndo, onChange, list, onAttach, end, onSay, aside, panelHint, call: requestedCall, live, card, connected, ownPage, fault, undoLabel, stop}: BarProps) {
   if (tone === 'private') onHold = undefined;
-  if (extra.card) result = extra.card;
-  if (!assistant && !waiting && !queued && !asking) assistant = extra.connected;
-  if (extra.ownPage && markLabel === 'Search') {
+  if (card) result = card;
+  if (!assistant && !waiting && !queued && !asking) assistant = connected;
+  if (ownPage && markLabel === 'Search') {
     markLabel = !assistant ? 'Choose who answers' : assistant === 'other' ? 'Ask your assistant. It is here'
       : 'Ask ' + BAR_ASSISTANTS[assistant] + '. ' + BAR_ASSISTANTS[assistant] + ' is here';
   }
-  const call = tone === 'private' ? undefined : extra.call;
-  const hold = useMarkHold(tone === 'private' ? undefined : extra.onHold);
+  const call = tone === 'private' ? undefined : requestedCall;
+  const hold = useMarkHold(onHold);
   const status = useCallStatus(call);
   const hintRow = useRef<HTMLDivElement>(null);
   const [hintOpen, setHintOpen] = useState(false);
   useLayoutEffect(() => { hintRow.current = row.current; });
   const writing = text !== undefined, ready = !action || (action.state ?? 'ready') === 'ready';
-  const timer=useRef<number>(0), held=useRef(false);
-  const clearHold=()=>window.clearTimeout(timer.current);
-  useEffect(()=>clearHold, [onHold]);
   const app = tone === 'private' ? undefined : assistant, bubble = !!app && asking;
   const longHint = words ?? (bubble ? 'Ask ' + BAR_ASSISTANTS[app] : 'Write one line');
   words = useFittingHint(hintRow, status && !hintOpen ? status.message : longHint, hintOpen, !!status);
   if (status) markLabel = status.label;
-  else if (hold.onContextMenuCapture && markLabel === 'Search') markLabel = 'Choose who answers';
+  else if (onHold && markLabel === 'Search') markLabel = 'Choose who answers';
   const placeholder = words ?? (bubble ? `Ask ${BAR_ASSISTANTS[app]}` : 'Write one line');
   const typed = writing && !!text.trim();
   const [open, setOpen] = useState(false);
@@ -286,7 +281,7 @@ export function Bar({tone = 'default', assistant, asking = false, placeholder: w
   useImperativeHandle(inputRef, () => field.current!, [writing]);
   const written = writing && open;
   waiting = waiting || call?.state === 'waiting';
-  const customUndo = extra.undoLabel && onUndo ? onUndo : undefined;
+  const customUndo = undoLabel && onUndo ? onUndo : undefined;
   if (customUndo) onUndo = undefined;
   const caret = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -367,17 +362,17 @@ export function Bar({tone = 'default', assistant, asking = false, placeholder: w
   // A press on the bar must not take the focus from the field first, or the bar closes under the finger.
   const keep = (event: MouseEvent<HTMLDivElement>) => { if (writing && event.target !== field.current) event.preventDefault(); };
   const tap = (event: MouseEvent<HTMLDivElement>) => { if (writing && !(event.target as Element).closest('button, a, textarea')) field.current?.focus(); };
-  if (extra.live && !typed && !written && !extra.stop && !status && !queued && !waiting) end = <LiveNumber {...extra.live}/>;
+  if (live && !typed && !written && !stop && !status && !queued && !waiting) end = <LiveNumber {...live}/>;
   if (call?.state === 'waiting' && !written) end = <button className="ln-call-cancel" type="button" aria-label="Cancel" onClick={call.onCancel}>
     <span>Cancel</span><Icon name="close"/></button>;
   const clip = end ?? (onAttach && <button type="button" className="ln-bar-clip" data-part="bar-clip" aria-label={bubble ? 'Add words, a picture or another page' : 'Add a photo or file'} onClick={onAttach}><Icon name="clip"/></button>);
   return <div className="ln-bar-stack" data-part="bar-stack">
     {list && <div className="ln-bar-list" data-part="bar-list">{list}</div>}
     {result && <div className="ln-bar-result" data-part="bar-result" role="status">
-      {extra.fault && <span data-fault="" hidden/>}
+      {fault && <span data-fault="" hidden/>}
       <span className="ln-bar-result-words"><strong>{result.title}</strong>{result.detail && <span>{result.detail}</span>}</span>
       {onChange && <button type="button" className="ln-bar-change" onClick={onChange}>Change</button>}
-      {customUndo && <button type="button" className="ln-bar-undo" onClick={customUndo}>{extra.undoLabel}</button>}
+      {customUndo && <button type="button" className="ln-bar-undo" onClick={customUndo}>{undoLabel}</button>}
       {onUndo && <button type="button" className="ln-bar-undo" onClick={onUndo}>Undo</button>}
     </div>}
     <div ref={row} className="ln-bar" data-part="bar" data-tone={tone} data-ln-app={app} data-bubble={bubble || undefined} data-writing={writing || undefined}
@@ -385,22 +380,12 @@ export function Bar({tone = 'default', assistant, asking = false, placeholder: w
       data-open={written || undefined} data-typed={typed || undefined} role="group" aria-label="Lemma bar" onBlur={writing && !keepOpen ? left : undefined} onMouseDown={keep} onClick={tap}>
       <button type="button" className="ln-bar-mark" data-part="bar-mark" aria-label={markLabel} aria-pressed={markPressed} data-waiting={waiting || undefined}
         aria-haspopup={onHold ? 'dialog' : undefined}
-        onPointerDown={event=>{
-          held.current=false;
-          clearHold();
-          if (onHold && event.button===0 && event.isPrimary) timer.current=window.setTimeout(()=>{
-            held.current=true;
-            onHold();
-          },500);
-        }}
-        onPointerCancel={clearHold} onPointerUp={clearHold} onPointerLeave={clearHold}
-        onContextMenu={event=>{if(onHold){event.preventDefault();clearHold();if(!held.current) onHold();held.current=true;}}}
-        onClick={event=>{if (!held.current || event.detail===0) onMark(event);held.current=false;}}>
+        onClick={onMark}>
         {status?.ring && call && <CallRing state={call.state}/>}
         {bubble ? <LineMark size={written ? 30 : 25}/> : app ? <span className="ln-bar-disc" data-part="bar-disc"><LineMark size={written ? 30 : 24}/></span> : <LineMark/>}</button>
       {writing ? <div ref={box} className="ln-bar-write" data-part="bar-field">
         {/* No marks in the bubble: those words go to the app as they are. */}
-        {extra.panelHint && !typed && <span className="ln-writing-hint" aria-hidden="true">{placeholder}</span>}
+        {panelHint && !typed && <span className="ln-writing-hint" aria-hidden="true">{placeholder}</span>}
         <Marked text={text} marks={bubble ? [] : marks}/>
         <textarea ref={field} rows={1} value={text} placeholder={placeholder} aria-label={placeholder} enterKeyHint={bubble ? 'send' : 'go'} onFocus={() => setOpen(true)} onChange={event => onText?.(event.target.value)} onKeyDown={enter}/></div>
         : <button type="button" className="ln-bar-field" data-part="bar-field" data-v7-search-opener="" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" onClick={onOpen}><span>{placeholder}</span></button>}

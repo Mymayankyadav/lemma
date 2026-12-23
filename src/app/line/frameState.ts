@@ -1,14 +1,13 @@
-import type {BarProps} from '../../ui/line/Bar';
-import type {BarAssistant} from '../../ui/line/Bar';
+import type {BarAssistant, BarProps} from '../../ui/line/Bar';
 import {useLayoutEffect, useSyncExternalStore} from 'react';
 
 /** What a page can ask of the frame around it. */
 export type LineFrameRequest = {
-  /** The quiet words in the bar on this page. */
   call?: BarProps['call'];
   live?: BarProps['live'];
   stop?: boolean;
   onHold?: BarProps['onHold'];
+  /** The quiet words in the bar on this page. */
   placeholder?: string;
   subject?: string;
   /** Supplied only for a verified listening session. */
@@ -51,16 +50,8 @@ function settle() {
 }
 
 /** Called by a page of the new look; the frame goes back to normal when the page leaves. */
-export function useLineFrame({placeholder, scene, bar, places, subject, assistant, web}: LineFrameRequest) {
-  const {call, live, stop, onHold} = arguments[0] as LineFrameRequest;
+export function useLineFrame({placeholder, scene, bar, places, subject, assistant, web, call, live, stop, onHold}: LineFrameRequest) {
   useLayoutEffect(() => {
-    const request = {placeholder, scene, bar, places, subject, assistant, web};
-    requests = [...requests, request];
-    settle();
-    return () => { requests = requests.filter(item => item !== request); settle(); };
-  }, [placeholder, scene, bar, places, subject, assistant, web]);
-  useLayoutEffect(() => {
-    if (!call && !live && !stop && !onHold) return;
     const request = {placeholder, scene, bar, places, subject, assistant, web, call, live, stop, onHold};
     requests = [...requests, request];
     settle();
