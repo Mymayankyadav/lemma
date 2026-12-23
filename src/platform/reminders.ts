@@ -60,7 +60,7 @@ export interface ReminderInput {
   chosen?: readonly Pick<TaskRecord, 'id' | 'title' | 'version' | 'status' | 'remindAt'>[];
   restDays?: readonly string[];
   morning?: {on: boolean; at: string; short: boolean; ring: boolean};
-  phone?: {methods: readonly string[]; supportedActions?: readonly string[]};
+  phone?: {methods: readonly string[]; supportedActions?: readonly string[]; supportedKinds?: readonly string[]};
 }
 
 function clockLabel(ms: number, zone: string, clock24h: boolean): string {
@@ -102,7 +102,7 @@ export function morningTimes({now,zone,morning,prefs,restDays}: Pick<ReminderInp
 }
 
 /** Give Android the alternatives it can install if a candidate expires or a delivery fills its day. */
-export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, serverDue, chosen, restDays, phone}: ReminderInput): {
+export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, serverDue, chosen, restDays, phone, morning}: ReminderInput): {
   items: NativeReminder[]; schedule: NativeReminderPlan;
 } {
   const schedule = {candidates: [] as NativeReminder[], maxPerDay: Math.max(1, Math.ceil(prefs?.maxPerDay ?? 5)), zone};
@@ -123,6 +123,17 @@ export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, s
         body: 'Starts ' + clockLabel(at, zone, clock24h) + ' · ' + minutes + ' min',
         publicTitle: 'A study block is starting',
         actions: [{id: 'start_block', label: 'Start now', route: '/?startBlock=' + encodeURIComponent(block.id)}, {id: 'snooze10', label: 'Snooze 10 min'}],
+      });
+    }
+  }
+  if (phone && canFinishReminder(phone.methods) && Array.isArray(phone.supportedKinds) &&
+      phone.supportedKinds.includes('morning')) {
+    const route = '/?view=morning';
+    for (const {date,at} of morningTimes({now,zone,morning,prefs,restDays})) {
+      candidates.push({
+        id: 'morning:' + date, kind: 'morning', channel: 'digest', at, route,
+        title: 'Good morning', publicTitle: 'Good morning', body: 'Your day in a few lines.',
+        actions: [{id: 'open', label: 'Open', route}],
       });
     }
   }
@@ -194,7 +205,7 @@ export async function replayReminderActions(
   current: () => boolean,
 ) {
   if (!native.remindersPending || !native.remindersAck || !current()) return;
-  const {actions, supportedActions} = await native.remindersPending();
+  const {actions, supportedActions, supportedKinds} = await native.remindersPending();
   if (!Array.isArray(actions) || !current()) return;
   const seen = new Set<string>();
   for (const action of actions) {
@@ -213,5 +224,8 @@ export async function replayReminderActions(
     }
     await native.remindersAck({ids: [action.id]});
   }
-  if (current() && Array.isArray(supportedActions)) return supportedActions;
+  if (current()) return {
+    supportedActions: Array.isArray(supportedActions) ? supportedActions : undefined,
+    supportedKinds: Array.isArray(supportedKinds) ? supportedKinds : undefined,
+  };
 }

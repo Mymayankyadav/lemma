@@ -147,7 +147,7 @@ async function scheduleReminders(): Promise<void> {
     (mode === 'demo' ? getDemoProfile() === profile : sessions?.ready() === binding && authOwner() === binding?.ownerId);
   try {
     const methods = line && mode === 'live' && binding?.ownerId ? platformPort.discover().methods : [];
-    const supportedActions = canFinishReminder(methods) ? await pendingReminders(epoch, current) : undefined;
+    const support = canFinishReminder(methods) ? await pendingReminders(epoch, current) : undefined;
     if (line && (!current() || request !== reminderRequest)) return;
     const [settings, home] = await Promise.all([getApi().getSettings(), getApi().getHome()]);
     const zone = settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC', from = Date.now();
@@ -160,7 +160,9 @@ async function scheduleReminders(): Promise<void> {
       const [chosen, plans] = await Promise.all([readTasks(), getDayPlanApi().listPlans({
         from: zonedParts(from, zone).date, through: zonedParts(from + 7 * 86400000, zone).date, limit: 10,
       })]);
-      extra = {chosen, phone: {methods, supportedActions}, restDays: plans.items.filter(plan => plan.ritual.restDay === true).map(plan => plan.planDate)};
+      extra = {chosen, phone: {methods, ...support},
+        restDays: plans.items.filter(plan => plan.ritual.restDay === true).map(plan => plan.planDate),
+      };
     }
     if (line && (!current() || request !== reminderRequest)) return;
     const input = {...extra, prefs: settings.notify, due: home.due, blocks, now: Date.now(), zone, clock24h: settings.clock24h ?? true, serverDue: serverDelivers()};

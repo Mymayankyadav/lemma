@@ -47,8 +47,8 @@ describe('chosen task reminders', () => {
       remindersPending: async () => ({actions: [], supportedActions: ['later', 'task_done']}),
       remindersAck: vi.fn(async () => {}),
     };
-    const supportedActions = await replayReminderActions(native, api, () => true);
-    const [alarm] = planReminders({...input, phone: {methods, supportedActions}});
+    const support = await replayReminderActions(native, api, () => true);
+    const [alarm] = planReminders({...input, phone: {methods, ...support}});
     expect(alarm.actions).toEqual([{id: 'task_done', label: 'Done'}, {id: 'later', label: 'In an hour'}]);
     expect(alarm).toMatchObject({taskId: task.id, version: task.version});
   });
@@ -181,6 +181,41 @@ describe('Done from the lock screen', () => {
 describe('two mornings in the owner’s time zone', () => {
   const morning = {on: true, ring: true, at: '07:30', short: false};
   const day = {...input, now: Date.parse('2026-12-23T01:30:00Z'), morning, chosen: []};
+
+  const methods = ['remindersPending', 'remindersAck'];
+
+  it('sends only two private morning cards after the owner-bound phone reports the kind', async () => {
+    const api = {getTask: vi.fn<TaskApi['getTask']>(), updateTask: vi.fn<TaskApi['updateTask']>()};
+    const native = {
+      remindersPending: async () => ({actions: [], supportedKinds: ['morning']}),
+      remindersAck: vi.fn(async () => {}),
+    };
+    const support = await replayReminderActions(native, api, () => true);
+    const {items,schedule} = planReminderSchedule({...day,phone:{methods,...support}});
+    expect(items).toEqual(morningTimes(day).map(({date,at}) => ({
+      id:'morning:'+date, at, kind:'morning', channel:'digest', route:'/?view=morning',
+      title:'Good morning', publicTitle:'Good morning', body:'Your day in a few lines.',
+      actions:[{id:'open', label:'Open', route:'/?view=morning'}],
+    })));
+    expect(schedule.candidates).toEqual(items);
+    expect(await replayReminderActions(native,api,() => false)).toBeUndefined();
+  });
+
+  it('installs no morning on an unknown phone or one supporting only task reminders', () => {
+    for (const phone of [undefined, {methods}, {methods,supportedKinds:['chosen']},
+      {methods,supportedActions:['task_done']}, {methods:[],supportedKinds:['morning']}]) {
+      expect(planReminderSchedule({...day,phone}).schedule.candidates).toEqual([]);
+    }
+  });
+
+  it('counts morning against the normal limit and keeps quiet and rest days empty', () => {
+    const phone = {methods,supportedKinds:['morning']};
+    const scheduled = {...day,phone,blocks:[block],prefs:{enabled:true,maxPerDay:1,kinds:{plan:true}}};
+    expect(planReminders(scheduled).map(item=>item.id)).toEqual(['morning:2026-12-23','morning:2026-12-24']);
+    expect(planReminders({...scheduled,restDays:['2026-12-23']}).map(item=>item.id)).toEqual(['morning:2026-12-24']);
+    expect(planReminders({...day,phone,prefs:{enabled:true,quiet:{start:'22:00',end:'08:00'}}})).toEqual([]);
+    expect(planReminders({...day,phone,morning:{...morning,on:false}})).toEqual([]);
+  });
 
   it('plans today and tomorrow before the chosen hour, then the next two after it', () => {
     expect(morningTimes(day)).toEqual([
