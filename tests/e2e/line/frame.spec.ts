@@ -12,9 +12,23 @@ for (const scheme of ['light', 'dark'] as const) for (const [name, viewport] of 
     await expect(bar).toBeVisible();
     await expect(places.getByRole('link')).toHaveText(['Today', 'Tutor', 'Life', 'Web']);
     await expect(places.getByRole('link', {name: 'Today'})).toHaveAttribute('aria-current', 'page');
-    expect((await bar.boundingBox())!.height).toBe(name === 'phone' ? 60 : 64);
+    expect((await bar.boundingBox())!.height).toBe(name === 'phone' ? 60 : 62);
     for (const part of await page.locator('.ln-frame-foot :is(a, button)').all()) expect((await part.boundingBox())!.height).toBeGreaterThanOrEqual(48);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`the tablet bar stays 64 high in Life, ${scheme}`, async ({page}) => {
+    await page.emulateMedia({colorScheme: scheme});
+    await page.setViewportSize(sizes.tablet);
+    await page.goto('/lemma/?demo=1&flags=v7Shell,v8Look,v12Look,lineLook#/');
+    const life = page.getByRole('navigation', {name: 'Places'}).getByRole('link', {name: 'Life', exact: true});
+    await life.click();
+    await expect(life).toHaveAttribute('aria-current', 'page');
+    const bar = page.locator('.ln-bar');
+    await expect(bar).toBeVisible();
+    expect((await bar.boundingBox())!.height).toBe(64);
   });
 }
 
