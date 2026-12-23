@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import type {TaskApi, TaskRecord} from '../../../src/data/tasks';
 import type {CalendarBlockRecord} from '../../../src/data/study/contract';
 import type {PendingReminderAction} from '../../../src/platform/bridge';
-import {canFinishReminder, planReminderSchedule, planReminders, replayReminderActions,
+import {canFinishReminder, morningTimes, planReminderSchedule, planReminders, replayReminderActions,
   type ReminderInput} from '../../../src/platform/reminders';
 
 const now = Date.parse('2026-12-23T02:00:00Z');
@@ -175,5 +175,45 @@ describe('Done from the lock screen', () => {
     });
     await f.replay(() => active);
     expect(f.native.remindersAck).not.toHaveBeenCalled();
+  });
+});
+
+describe('two mornings in the owner’s time zone', () => {
+  const morning = {on: true, ring: true, at: '07:30', short: false};
+  const day = {...input, now: Date.parse('2026-12-23T01:30:00Z'), morning, chosen: []};
+
+  it('plans today and tomorrow before the chosen hour, then the next two after it', () => {
+    expect(morningTimes(day)).toEqual([
+      {date: '2026-12-23', at: Date.parse('2026-12-23T02:00:00Z')},
+      {date: '2026-12-24', at: Date.parse('2026-12-24T02:00:00Z')},
+    ]);
+    expect(morningTimes({...day, now}).map(item => item.date)).toEqual(['2026-12-24', '2026-12-25']);
+    const changed = morningTimes({...day, morning: {...morning, at: '09:10'}});
+    expect(changed[0].at).toBe(Date.parse('2026-12-23T03:40:00Z'));
+  });
+
+  it('uses civil time across both clock changes', () => {
+    const split = (time: string) => {
+      const [a, b] = morningTimes({...day, zone: 'America/New_York', now: Date.parse(time)});
+      return (b.at - a.at)/3600000;
+    };
+    expect(split('2026-03-07T09:00:00Z')).toBe(23);
+    expect(split('2026-10-31T09:00:00Z')).toBe(25);
+  });
+
+  it('requires both switches, a morning hour and enabled reminders', () => {
+    for (const patch of [{on: false}, {ring: false}, {at: '12:00'}, {at: '06:61'}, {at: '7:30'}]) {
+      expect(morningTimes({...day, morning: {...morning, ...patch}})).toEqual([]);
+    }
+    expect(morningTimes({...day, morning: undefined})).toEqual([]);
+    expect(morningTimes({...day, prefs: {enabled: false}})).toEqual([]);
+    expect(morningTimes({...day, prefs: {enabled: true, mode: 'off'}})).toEqual([]);
+  });
+
+  it('leaves out a quiet morning or a day of rest', () => {
+    expect(morningTimes({...day, prefs: {enabled: true, quiet: {start: '22:00', end: '08:00'}}})).toEqual([]);
+    expect(morningTimes({...day, restDays: ['2026-12-23']})).toEqual([
+      {date: '2026-12-24', at: Date.parse('2026-12-24T02:00:00Z')},
+    ]);
   });
 });

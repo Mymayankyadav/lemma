@@ -59,6 +59,7 @@ export interface ReminderInput {
   serverDue?: boolean;
   chosen?: readonly Pick<TaskRecord, 'id' | 'title' | 'version' | 'status' | 'remindAt'>[];
   restDays?: readonly string[];
+  morning?: {on: boolean; at: string; short: boolean; ring: boolean};
   phone?: {methods: readonly string[]; supportedActions?: readonly string[]};
 }
 
@@ -82,6 +83,23 @@ function afterQuiet(at: number, zone: string, quiet: NonNullable<ReminderInput['
 }
 
 const openTask = (task: Pick<TaskRecord, 'status'>) => task.status === 'backlog' || task.status === 'in_progress';
+
+/** Two civil mornings, even across an offset change. Neither quiet hours nor a
+ * rest day moves the automatic reminder into a later part of the day. */
+export function morningTimes({now,zone,morning,prefs,restDays}: Pick<ReminderInput,'now'|'zone'|'morning'|'prefs'|'restDays'>) {
+  if (!prefs?.enabled || prefs.mode === 'off' || morning?.on !== true || morning.ring !== true ||
+      typeof morning.at !== 'string' || !/^(?:0\d|1[01]):[0-5]\d$/.test(morning.at)) return [];
+  const today = zonedParts(now,zone).date;
+  const first = zonedInstant(today,morning.at,zone) > now ? today : addDays(today,1);
+  const times: {date: string; at: number}[] = [];
+  for (const date of [first,addDays(first,1)]) {
+    const at = zonedInstant(date,morning.at,zone);
+    if (at <= now || restDays?.includes(date) || inQuietHours(at,zone,prefs.quiet)) continue;
+    const local = zonedParts(at,zone);
+    if (local.date === date && local.time === morning.at) times.push({date,at});
+  }
+  return times;
+}
 
 /** Give Android the alternatives it can install if a candidate expires or a delivery fills its day. */
 export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, serverDue, chosen, restDays, phone}: ReminderInput): {
