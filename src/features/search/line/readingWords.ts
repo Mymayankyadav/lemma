@@ -1,5 +1,6 @@
 import {actions,type Part,type Reading} from '../../../actions';
 import {read} from '../../../actions/read';
+import {limitTitle} from '../../../actions/today';
 import {mayEnter} from '../../../actions/run';
 import type {Choice,KnownBlock,Mark,ReadInput} from '../../../actions/types';
 import {addDays,first,joined} from '../../../actions/words';
@@ -18,7 +19,7 @@ export type PreviewInput = ReadInput & {
 };
 export interface Chip {field:string;label:string;missing?:boolean}
 export interface PartWords {
-  tone:'lotus'|'mint'|'brick'|'marigold-pale'|'hibiscus-pale'|'tint'|'neel';
+  tone:'lotus'|'leaf'|'mint'|'brick'|'marigold-pale'|'hibiscus-pale'|'tint'|'neel';
   title:string;
   detail?:string;
   button:string;
@@ -152,6 +153,10 @@ export function describePart(part:Part,input:PreviewInput,compact=false):PartWor
     case 'timerStop':
       return {tone:'brick',title:input.timerSeconds==null ? '' : minutesText(input.timerSeconds),
         detail:part.values.timer?.title,button:part.action==='timerPause'?'Pause':part.action==='timerResume'?'Go on':'Stop'};
+    case 'todayLimit':
+      return {tone:'tint',title:part.values.minutes ? limitTitle(part.values.minutes) : 'How long?',button:'Set it'};
+    case 'takeTodayOff':
+      return {tone:'leaf',title:'Take today off',button:'Take today off'};
     case 'quietUntil': {
       const until=part.values.until;
       const span=until ? Date.parse(until)-new Date(input.clock).getTime() : NaN;
