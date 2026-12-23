@@ -1109,6 +1109,7 @@ export class LiveAdapter implements LemmaApi {
   checkAccount(uid)
   let write=db.from('notes').update({status}).eq('no',no).eq('user_id',uid)
   if(guard)write=write.eq('id',guard.noteId).eq('status',guard.expectedStatus)
+  if(guard?.expectedVersion!==undefined)write=write.eq('version',guard.expectedVersion)
   const result=await write.select('id').single()
   checkAccount(uid)
   checked(result)
