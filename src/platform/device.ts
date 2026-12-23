@@ -62,7 +62,7 @@ export async function checkForUpdate(installed: string | null, now = Date.now(),
   }
 }
 
-export type DevicePrefKey = 'studyMode' | 'studyModeRequestedAt' | 'calendarSync' | 'busyCalendars' | 'welcomeSeen' | 'notificationsAsked' | 'updateCheckedAt' | 'updateAvailable';
+export type DevicePrefKey = 'morningLines' | 'aimAsk' | 'studyMode' | 'studyModeRequestedAt' | 'calendarSync' | 'busyCalendars' | 'welcomeSeen' | 'notificationsAsked' | 'updateCheckedAt' | 'updateAvailable';
 export const DEVICE_PREFS_CHANGED = 'lemma:device-prefs-changed';
 const prefKey = (key: DevicePrefKey) => 'lemma.android.' + key;
 export function readDevicePref<T>(key: DevicePrefKey, fallback: T): T {

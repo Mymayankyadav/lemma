@@ -1,3 +1,5 @@
+import {lineOn} from '../../../ui/line/flag';
+import {shiftDay} from '../../calendar/model';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {authGeneration, authOwner} from '../../../data/authBoundary';
 import {useHome, useSettings} from '../../../data/hooks';
@@ -37,7 +39,7 @@ async function activity(demo: boolean, start: string, end: string, firstDay: str
   }
 }
 
-export function useLifeBrief(period: BriefPeriod, triage = false) {
+export function useLifeBrief(period: BriefPeriod, triage = false, enabled = true) {
   const client = useQueryClient();
   const settings = useSettings();
   const home = useHome();
@@ -47,17 +49,18 @@ export function useLifeBrief(period: BriefPeriod, triage = false) {
   const {today, first, studyFirst, studyDays, range, studyRange, activityEnd, activityEndDay} = briefDates(now, zone, period);
   const result = useQuery({
     queryKey: [triage ? 'life-brief-v8' : 'life-brief', demo, authOwner(), authGeneration(), period, today, zone],
-    enabled: demo || settings.isSuccess,
+    enabled: enabled && (demo || settings.isSuccess),
     queryFn: async () => {
       const study = getStudyApi();
       const readActivity = () => activity(demo, range.start, activityEnd, first, activityEndDay, triage);
-      const [entries, blocks, rows, daily] = await Promise.all([
+      const [entries, blocks, rows, daily, earlier] = await Promise.all([
         study.listStudyEntries(studyRange), study.listCalendarBlocks(range),
         triage ? waitForLifeSnoozeCheck(client, demo).then(readActivity) : readActivity(),
         readDailyLife(demo, studyFirst, studyDays),
+        lineOn() && period === 'morning' ? readDailyLife(demo, shiftDay(studyFirst, -1), 1).catch(() => []) : [],
       ]);
       return {period, zone, entries, blocks, rows,
-        daily: demo && period === 'morning' ? daily.map(row => row.day === today ? {...row, screen: null} : row) : daily};
+        daily: [...earlier, ...(demo && period === 'morning' ? daily.map(row => row.day === today ? {...row, screen: null} : row) : daily)]};
     },
   });
   return {
