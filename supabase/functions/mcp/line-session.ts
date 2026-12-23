@@ -1,3 +1,5 @@
+import {callResearch} from './research.ts';
+import {isResearchOperation} from './research-input.ts';
 import {setTimeout as delay} from 'node:timers/promises';
 import {validBrowserViewStep} from './browser-wire.ts';
 import {lifeCallerArgs,lifeRpc,type LifeDatabase} from './life-gateway.ts';
@@ -40,6 +42,7 @@ export async function exchangeLine(db:LifeDatabase,caller:OAuthCaller,key:string
 // can only subtract from the original signed grants and device rules.
 export function permitsLineTurn(turn:JsonObject,tool:string,args:JsonObject) {
   if (turn.status!=='taken') return false;
+  if (turn.place==='research') return tool==='research' && args.op==='start' && typeof turn.research_message==='string';
   if (turn.place==='today'||turn.place==='life') {
     return ['life_get','life_search','life_context'].includes(tool)||tool==='lookup'&&args.op!=='cancel'&&args.op!=='update';
   }
@@ -63,12 +66,26 @@ export function permitsLineTurn(turn:JsonObject,tool:string,args:JsonObject) {
 export async function withLineTurn(db:LifeDatabase,caller:OAuthCaller,key:string,tool:LifeTool,args:JsonObject,
     signal:AbortSignal,dispatch:()=>Promise<LifeCallResult>):Promise<LifeCallResult> {
   const identity={...lifeCallerArgs(caller),p_request_key:key};
+  if (tool==='research' && args.op!=='start') {
+    const reject={code:'refused',details:{reason:'not from here'}} as const;
+    if (!isResearchOperation(args.op) || typeof args.run_id!=='string') return reject;
+    const access=await lifeRpc(db,'life_line_research',{...identity,p_operation:args.op,p_args:{run_id:args.run_id}},signal);
+    if (access.status==='continue' && access.run_id===args.run_id.toLowerCase()) return dispatch();
+    if (access.status!=='ordinary') return reject;
+  }
   const turn=await lifeRpc(db,'life_line_turn',{...identity,p_finish:false},signal);
   if (turn.status==='ordinary') return dispatch();
   const refused={code:'refused',details:{reason:'not from here'}} as const;
   if (turn.status!=='taken') return refused;
   try {
     if (!permitsLineTurn(turn,tool,args)) return refused;
+    if (turn.place==='research') {
+      // Keep the existing origin validation, audit and response projection.
+      // The one start RPC also binds its result to this exact Owner line.
+      const bound:LifeDatabase={rpc:(name,input)=>name==='life_research_mcp' && input.p_operation==='start'
+        ? db.rpc('life_line_research',{...input,p_message:turn.research_message}) : db.rpc(name,input)};
+      return await callResearch(bound,caller,key,args,signal);
+    }
     return await dispatch();
   } finally {
     // A dropped client must not leave the queue locked. Release only this
