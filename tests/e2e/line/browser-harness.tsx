@@ -1,4 +1,5 @@
 import {setLemmaNativeForTests} from '../../../src/platform/bridge';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {useState} from 'react';
 import type {PlanGroup} from '../../../src/contracts';
 import {GroupStep} from '../../../src/features/workflows/GroupStep';
@@ -80,8 +81,9 @@ function Screen() {
   return <TasksView tasks={view==='tasks'?tasks:[]}/>;
 }
 
-createRoot(document.getElementById('app')!).render(<MemoryRouter initialEntries={['/browser']}>
+const lineQueryClient=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity},mutations:{retry:false}}});
+createRoot(document.getElementById('app')!).render(<QueryClientProvider client={lineQueryClient}><MemoryRouter initialEntries={['/browser']}>
   <Screen/><CallPort.Provider value={view==='call'||view==='setup'?standIn(view==='call'):undefined}>
     <LineFrame/>
   </CallPort.Provider>
-</MemoryRouter>);
+</MemoryRouter></QueryClientProvider>);
