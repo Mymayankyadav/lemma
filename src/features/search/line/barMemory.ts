@@ -17,7 +17,8 @@ function current(session:string){
 }
 function safe(text:string){
   return !!text&&text.length<=300&&!looksLikeBrowserSearchSecret(text)&&!parseSearchIntent(text).privateMoney&&
-    !moneyQuestion(text)&&!readAmount(text)
+    !moneyQuestion(text)&&!readAmount(text)&&
+    !/\b(?:has|mein|se|ko)\s+(?:₹\s*|rs\.?\s*|inr\s*)?\p{Nd}/iu.test(text)
 }
 function same(a:WrittenLine,b:WrittenLine){return a.id===b.id||a.text.toLowerCase()===b.text.toLowerCase()}
 
@@ -71,7 +72,9 @@ export async function forgetMemory(item:BarMemory,session:string){
   }
   if(item.pin==='row'&&item.row){
     const row=item.row
-    if(readSearchHistory(session).pins.some(entry=>entry.id===row.id))togglePinnedSearchRow(row,session)
+    if(!readSearchHistory(session).pins.some(entry=>entry.id===row.id))throw Error('The pin has changed.')
+    togglePinnedSearchRow(row,session)
+    if(readSearchHistory(session).pins.some(entry=>entry.id===row.id))throw Error('Could not remove this pin.')
     return async()=>{
       current(session)
       if(!readSearchHistory(session).pins.some(entry=>entry.id===row.id))togglePinnedSearchRow(row,session)

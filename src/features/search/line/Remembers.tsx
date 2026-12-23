@@ -1,4 +1,11 @@
-import {useState} from 'react'
+import {useEffect,useState,useSyncExternalStore} from 'react'
+import {useNavigate} from 'react-router'
+import {openBar} from '../../../app/line/barText'
+import {done} from '../../../app/line/doneCard'
+import {browserAvailable,openBrowser} from '../../../platform/browser'
+import {recentSession,subscribeRecentSession} from '../../../ui/v7/recentScope'
+import {SEARCH_HISTORY_CHANGED} from '../history'
+import {barMemories,forgetMemory,forgetSince,type BarMemory} from './barMemory'
 import {LinePage} from '../../../app/line/Page'
 import {Button,Icon,IconButton,PageHead,Row,SectionHead,Sheet} from '../../../ui/line'
 import './remembers.css'
@@ -52,4 +59,59 @@ export function Remembers({pins,recent,suggest,back,change,open,forget,clear}:Pr
       </Sheet>
     </div>
   </LinePage>
+}
+
+type Preference=Pick<Props,'suggest'|'change'>
+export function MemorySettings(props:Preference){
+  const session=useSyncExternalStore(subscribeRecentSession,recentSession)
+  return <SessionMemory {...props} key={session} session={session}/>
+}
+
+function SessionMemory({session,suggest,change}:Preference&{session:string}){
+  const navigate=useNavigate()
+  const [items,setItems]=useState<{pins:BarMemory[];recent:BarMemory[]}>({pins:[],recent:[]})
+  useEffect(()=>{
+    let generation=0
+    const load=()=>{
+      const started=++generation
+      void barMemories(session).then(next=>{
+        if(started===generation&&session===recentSession())setItems(next)
+      }).catch(()=>{})
+    }
+    load()
+    window.addEventListener(SEARCH_HISTORY_CHANGED,load)
+    window.addEventListener('storage',load)
+    return ()=>{
+      generation++
+      window.removeEventListener(SEARCH_HISTORY_CHANGED,load)
+      window.removeEventListener('storage',load)
+    }
+  },[session])
+  function failure(){
+    if(session===recentSession())done({title:'Couldn’t change what the bar remembers.',fault:true})
+  }
+  function forget(item:BarMemory){
+    void forgetMemory(item,session).then(undo=>{
+      if(session===recentSession())done({title:item.pin?'Pin removed.':'Forgot one line.',onUndo:()=>void undo().catch(failure)})
+    }).catch(failure)
+  }
+  function clear(range:'hour'|'all'){
+    void forgetSince(range,session).then(()=>{
+      if(session===recentSession())done({title:range==='hour'?'Forgot the last hour.':'Forgot everything except pins.'})
+    }).catch(failure)
+  }
+  async function open(item:BarMemory){
+    if(session!==recentSession())return
+    const action=item.row?.action
+    if(action?.type==='navigate')return navigate(action.to)
+    if(action?.type==='browser'){
+      if((!browserAvailable()||await openBrowser(action.url)==='unsupported')&&session===recentSession())
+        window.open(action.url,'_blank','noopener,noreferrer')
+      return
+    }
+    openBar(item.title)
+  }
+  return <Remembers {...items} suggest={suggest} change={change} forget={forget} clear={clear}
+    open={item=>void open(item).catch(()=>{if(session===recentSession())done({title:'Couldn’t open this.',fault:true})})}
+    back={()=>void navigate('/settings')}/>
 }
