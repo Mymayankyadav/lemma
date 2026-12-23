@@ -69,3 +69,27 @@ html[data-line] .ln-prompt-text { white-space: pre-wrap; overflow-wrap: anywhere
 @media (max-width: 320px) {
   html[data-line] .ln-frame .ln-bar[data-open][data-typed] .ln-bar-slot[data-size="key"] { inline-size: 48px; }
 }
+html[data-line] { --line-foot-inset: max(6px, var(--v7-safe-bottom, var(--safe-area-inset-bottom, 0px))); }
+html[data-line] .ln-frame-foot { padding-block-end: var(--line-foot-inset); }
+html[data-line] .ln-session-alone { inset-block-end: calc(12px + var(--v7-safe-bottom, 0px)); }
+html[data-line]:has(.ln-frame-foot) { --dock-safe-area: calc(var(--ln-frame-h) - 6px + var(--line-foot-inset)); }
+html[data-line]:has(.ln-bar[data-large]) { --ln-frame-h: 138px; }
+html[data-line] .ln-bar[data-large]:not([data-open]) { min-block-size: 76px; border-radius: 38px; }
+html[data-line] .ln-frame:has(.ln-bar[data-large]) .ln-place-dot { display: none; }
+html[data-line] .ln-frame:has(.ln-bar[data-large]) .ln-place-sign { display: block; }
+html[data-line] .ln-frame:has(.ln-bar[data-large]) .ln-place-words { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (min-width: 900px) {
+  html[data-line]:has(.ln-frame-foot) { --dock-safe-area: calc(var(--ln-wide-row) + var(--v7-safe-bottom, 0px)); }
+  html[data-line] .ln-frame-foot { padding-block-end: var(--v7-safe-bottom, 0px); }
+  html[data-line] .ln-frame[data-page="today"] .ln-frame-foot {
+    padding-inline: 36px 32px; justify-content: space-between; align-items: flex-end;
+    padding-block-end: max(28px, var(--v7-safe-bottom, 0px)); background: transparent;
+  }
+  html[data-line] .ln-frame[data-page="today"] .ln-bar-stack { flex: 0 1 488px; }
+  html[data-line] .ln-frame[data-page="today"] .ln-bar:not([data-open]) { min-block-size: 62px; padding-inline-start: 10px; }
+  html[data-line] .ln-frame[data-page="today"] .ln-places { gap: 8px; }
+  html[data-line] .ln-frame[data-page="today"] .ln-place { padding-inline: 18px; background: transparent; font-weight: 500; }
+  html[data-line] .ln-frame[data-page="today"] .ln-place[aria-current="page"] {
+    background: var(--ln-chosen); color: var(--ln-words); font-weight: 660;
+  }
+}

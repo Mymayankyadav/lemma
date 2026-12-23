@@ -1,3 +1,5 @@
+import type {ReactElement} from 'react';
+import type {SubjectColour} from './subjects';
 import type {ButtonHTMLAttributes, ElementType, MouseEvent, ReactNode} from 'react';
 import {Link, type LinkProps} from 'react-router';
 import {Icon, type LineIconName} from './Icon';
@@ -65,6 +67,8 @@ export function Rows({children, label, className}: {children: ReactNode; label?:
 
 /** A 30 px box in a 48 px touch area. `round` draws the dot of a day's list: a dashed ring, `half` for the one that is now,
  *  a green check when it is done; `colour` is its subject. */
+export function Check<C extends SubjectColour | 'quiet'>(props: {checked: boolean; label: string; onChange: (next: boolean) => void;
+  disabled?: boolean; round?: boolean; half?: boolean; colour?: C}): ReactElement;
 export function Check({checked, label, onChange, disabled, round, half, colour}: {checked: boolean; label: string; onChange: (next: boolean) => void;
   disabled?: boolean; round?: boolean; half?: boolean; colour?: 'neel' | 'brick' | 'sea' | 'quiet'}) {
   return <button type="button" role="checkbox" className="ln-check" data-colour={colour} aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}>
@@ -88,12 +92,15 @@ export function Switch({checked, label, onChange, disabled}: {checked: boolean; 
 }
 
 export type Colour = 'lotus' | 'marigold' | 'leaf' | 'sea' | 'neel' | 'hibiscus' | 'brick' | 'violet' | 'mint' | 'tint' | 'night';
+export type FieldColour = Colour | SubjectColour | 'stone-block' | 'marigold-field';
 /** A colour field: it sets the words, the quiet words and the line's colours for everything on it. */
+export function Field<C extends FieldColour>(props: {colour: C; as?: ElementType; className?: string; children: ReactNode; label?: string}): ReactElement;
 export function Field({colour, as: Tag = 'section', className, children, label}: {colour: Colour; as?: ElementType; className?: string; children: ReactNode; label?: string}) {
   return <Tag className={names('ln-field', className)} data-colour={colour} data-ln-scene={colour === 'night' ? 'night' : undefined} aria-label={label}>{children}</Tag>;
 }
 
 /** A coloured tile of a two-column page. */
+export function Tile<C extends FieldColour>(props: Control & {colour?: C; title: ReactNode; sub?: ReactNode; children?: ReactNode; small?: boolean}): ReactElement;
 export function Tile({colour = 'tint', title, sub, children, small, ...control}: Control & {colour?: Colour; title: ReactNode; sub?: ReactNode; children?: ReactNode; small?: boolean}) {
   return <Press className={names('ln-field', 'ln-tile', small && 'ln-tile-small')} control={{...control, 'data-colour': colour} as Control}>
     <span className="ln-tile-title">{title}</span>{sub && <span className="ln-tile-sub">{sub}</span>}{children}</Press>;

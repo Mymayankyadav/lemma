@@ -15,6 +15,9 @@ const WEB = /^\/browser(?:\/|$)|^\/life\/(?:browser|web)(?:\/|$)/;
 /** The place a screen belongs to. Today holds time (calendar, tasks, progress, goals, the Inbox) and any page Lemma does
  *  not know; Settings belong to Life. */
 export function linePlaceFor(path: string): number {
+  path = path.split(/[?#]/, 1)[0];
+  if (/^\/(?:goals(?:\/|$)|more\/notebook\/?$|insights\/life\/?$)/.test(path)) return 2;
+  if (/^\/log(?:\/|$)/.test(path)) return 1;
   return WEB.test(path) ? 3 : LIFE.test(path) ? 2 : TUTOR.test(path) ? 1 : 0;
 }
 
