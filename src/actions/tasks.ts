@@ -1,10 +1,11 @@
-import type {NewTask, TaskDue, TaskRecord} from '../data/tasks/contract';
+import type {NewTask, TaskApi, TaskDue, TaskRecord} from '../data/tasks/contract';
+import {isNative} from '../platform/native';
 import {defineAction, type Check, type KnownTask, type PathValue} from './types';
 import {checkPath} from './open';
 import {addDays, dayWords, first, isPast, joined, lengthWords} from './words';
 
 const KEYS = ['tasks', 'home', 'calendar'];
-export interface TaskValues {title: string; date: string | null; time: string | null; minutes: number | null; priority: 'low' | 'normal' | 'high'; path: PathValue | null}
+export interface TaskValues {title: string; date: string | null; time: string | null; minutes: number | null; priority: 'low' | 'normal' | 'high'; path: PathValue | null; remind?: true}
 export interface TaskPick {task: KnownTask}
 export interface TaskMoveValues extends TaskPick {date: string; time: string | null}
 
@@ -34,6 +35,35 @@ const read = async (known: KnownTask) => {
   return now.task;
 };
 
+function refreshReminders(task: TaskRecord) {
+  if (!task.remindAt || !isNative()) return;
+  void import('../platform/start').then(({refreshChosenReminders}) => refreshChosenReminders()).catch(() => {
+    // The phone refreshes the full schedule again on resume.
+  });
+}
+
+/** A task and its chosen time use separate owner commands. Accept a lost reply
+ * only for the matching reminder, and never delete a task someone else edited. */
+async function attachReminder(api: TaskApi, task: TaskRecord, at: string, assertCurrent: () => void) {
+  const applied = (row: TaskRecord | null) => row?.id === task.id && row.version === 2 &&
+    !!row.remindAt && Date.parse(row.remindAt) === Date.parse(at);
+  if (applied(task)) return task;
+  if (task.version !== 1 || !api.updateTaskExtra) throw Error('Check this task first.');
+  try {
+    const {record} = await api.updateTaskExtra(task.id, task.version, {remindAt: at});
+    assertCurrent();
+    if (!applied(record)) throw Error('Check this reminder first.');
+    return record;
+  } catch (error) {
+    assertCurrent();
+    const fresh = await api.getTask(task.id);
+    assertCurrent();
+    if (fresh && applied(fresh)) return fresh;
+    if (fresh && fresh.version === task.version && !fresh.remindAt) await api.deleteTask(task.id, task.version);
+    throw error;
+  }
+}
+
 export const taskAdd = defineAction<TaskValues>({
   name: 'Add a task', area: 'tasks', says: ['buy graph paper friday', 'remind me to call the library before six', 'task finish problem 4 30 min high'],
   class: 'one-yes', undo: 'tested', offline: 'waits', leaves: 'account', knows: ['paths'],
@@ -55,7 +85,9 @@ export const taskAdd = defineAction<TaskValues>({
       let date = values.date ?? (time ? context.today : null);
       const assumed: (keyof TaskValues & string)[] = [];
       if (time && !said.has('date')) {assumed.push('date'); if (date && isPast(date, time, context)) date = addDays(date, 1);}
-      return {values: {title: first(text), date, time, minutes: values.minutes ?? null, priority: values.priority ?? 'normal', path: values.path ?? null}, assumed,
+      const remind = time && /remind|yaad/.test(cue);
+      return {values: {title: first(text), date, time, minutes: values.minutes ?? null, priority: values.priority ?? 'normal',
+        path: values.path ?? null, ...(remind && {remind: true as const})}, assumed,
         surer: plain && (date || values.priority || values.minutes || cue === 'buy') ? .28 : 0};
     },
   },
@@ -74,9 +106,19 @@ export const taskAdd = defineAction<TaskValues>({
     context.assertCurrent();
     const input: NewTask = {operationId:context.operationId, title: values.title, estimateMinutes: values.minutes, priority: values.priority, due: when!,
       ...(values.path && {projectId: values.path.id, subjectId: values.path.subjectId})};
-    const api = getTaskApi(), {record,actionNo} = await api.createTask(input);
+    const api = getTaskApi();
+    if (values.remind && (!api.updateTaskExtra || when?.kind !== 'instant')) throw Error('Check the reminder time first.');
+    const {record: created, actionNo} = await api.createTask(input);
+    context.assertCurrent();
+    const record = values.remind && when?.kind === 'instant'
+      ? await attachReminder(api, created, when.at, context.assertCurrent) : created;
+    refreshReminders(record);
     context.invalidate?.(KEYS);
-    return {actionNo, message: 'Task added', undo: async () => {await api.deleteTask(record.id, record.version); context.invalidate?.(KEYS);}};
+    return {actionNo, message: 'Task added', undo: async () => {
+      await api.deleteTask(record.id, record.version);
+      refreshReminders(record);
+      context.invalidate?.(KEYS);
+    }};
   },
 });
 
@@ -97,9 +139,12 @@ export const taskDone = defineAction<TaskPick>({
     const before = await read(values.task);
     context.assertCurrent();
     const api = getTaskApi(), {record,actionNo} = await api.updateTask(before.id, before.version, {status: 'completed'});
+    refreshReminders(before);
     context.invalidate?.(KEYS);
     return {actionNo, message: '“' + before.title + '” is done', undo: async () => {
-      await api.updateTask(record.id, record.version, {status: before.status}); context.invalidate?.(KEYS);
+      await api.updateTask(record.id, record.version, {status: before.status});
+      refreshReminders(before);
+      context.invalidate?.(KEYS);
     }};
   },
 });
@@ -127,9 +172,12 @@ export const taskMove = defineAction<TaskMoveValues>({
     const before = await read(values.task), when = await due(values.date, values.time, context.zone);
     context.assertCurrent();
     const api = getTaskApi(), {record,actionNo} = await api.updateTask(before.id, before.version, {due: when!});
+    refreshReminders(before);
     context.invalidate?.(KEYS);
     return {actionNo, message: '“' + before.title + '” moved', undo: async () => {
-      await api.updateTask(record.id, record.version, {due: before.due}); context.invalidate?.(KEYS);
+      await api.updateTask(record.id, record.version, {due: before.due});
+      refreshReminders(before);
+      context.invalidate?.(KEYS);
     }};
   },
 });
@@ -149,9 +197,12 @@ export const taskRemove = defineAction<TaskPick>({
     const before = await read(values.task);
     context.assertCurrent();
     const api = getTaskApi(), receipt = await api.deleteTask(before.id, before.version);
+    refreshReminders(before);
     context.invalidate?.(KEYS);
     return {actionNo:receipt.actionNo, message: '“' + before.title + '” deleted', undo: !api.restoreDeletedTask ? null : async () => {
-      await api.restoreDeletedTask!(before, receipt.actionNo); context.invalidate?.(KEYS);
+      await api.restoreDeletedTask!(before, receipt.actionNo);
+      refreshReminders(before);
+      context.invalidate?.(KEYS);
     }};
   },
 });
