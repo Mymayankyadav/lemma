@@ -329,3 +329,23 @@ export function createDemoTaskSeries(title:string,rule:TaskRepeatRule,startDate:
     if(readStorage(key)?.series?.some(s=>s.record.id===operationId)) throw Error('The repeating task changed.');
   }};
 }
+
+/** Synchronous half of a demo parked-thought reversal. Keep unrelated rows,
+ * including later writes, even if the second storage write is refused. */
+export function removeConvertedDemoTask(id:string,expectedVersion:number) {
+  const key=demoTaskKey(getDemoProfile()==='first-use');
+  const saved=readStorage(key);
+  const index=saved?.tasks.findIndex(t=>t.id===id) ?? -1;
+  if(!saved || index<0 || saved.tasks[index].version!==expectedVersion) throw Error('The task changed.');
+  const task=saved.tasks[index];
+  writeStorage(key,{...saved,tasks:saved.tasks.filter(row=>row.id!==id)});
+  const current=readStorage(key);
+  if(!current || current.tasks.some(row=>row.id===id)) throw Error('Could not undo the task.');
+  return ()=>{
+    const latest=readStorage(key);
+    if(!latest || latest.tasks.some(row=>row.id===id)) throw Error('The task changed.');
+    latest.tasks.splice(index,0,task);
+    writeStorage(key,latest);
+    if(!readStorage(key)?.tasks.some(row=>row.id===id)) throw Error('Could not restore the task.');
+  };
+}
