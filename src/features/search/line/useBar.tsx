@@ -30,6 +30,7 @@ import {useLeft} from './left';
 import {registerNotesReading} from './noteReadings';
 import {useWaitingPanel} from './WaitingPanel';
 import {moneyQuestion} from '../../../actions/questions';
+import {accountWords} from '../../../actions/money';
 import {useSay} from './Say';
 import {useIntake} from '../../attachments/AttachmentRow';
 import {addPicked,fileBarEnabled,nativePick,addLocal} from '../../../data/attachments/lineFiles';
@@ -285,7 +286,7 @@ function Writing(input:LineInput & {clear:()=>void;left:ReturnType<typeof useLef
   const protectedTerms = useRef(new Set<string>());
   const key = query.trim().toLocaleLowerCase();
   const ledger = reading.parts.some(part => actions[part.action].area==='money'||part.action==='undoLast'&&part.values.change?.money);
-  const privateMoney = intent.privateMoney || ledger || moneyQuestion(query) || !!readAmount(query) || protectedTerms.current.has(key);
+  const privateMoney = intent.privateMoney || ledger || accountWords(query) || moneyQuestion(query) || !!readAmount(query) || protectedTerms.current.has(key);
   useLayoutEffect(() => {
     if (ledger || intent.privateMoney && resolveSearchIntent(query,{...options,scope:'all'}).privateMoney) {
       protectedTerms.current.add(key);
