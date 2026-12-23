@@ -1,3 +1,4 @@
+import {useMorningLine} from './morningLine';
 import {useState, useSyncExternalStore} from 'react';
 import {authGeneration, authOwner, onAccountChange} from '../../data/authBoundary';
 import {getMode} from '../../data/mode';
@@ -92,7 +93,8 @@ function DraftBar({subject,web,port,...props}:Props & {port?:Calls}) {
   const field=useRef<HTMLTextAreaElement>(null);
   const {pathname,search}=useLocation();
   const place=lineRole(pathname,search,web);
-  const line=useCall(port,place);
+  const {line,morningBubble}=useMorningLine(useCall(port,place),{pathname,search,subject,web});
+  if (morningBubble) props.placeholder='What should it say?';
   const {text,setText,call,waiting,joined,hold,send,changing,sheet}=line;
   const editing=!!subject||!!joined||!!text||waiting;
   const prompt=[subject,text.trim()].filter(Boolean).join('\n\n');
