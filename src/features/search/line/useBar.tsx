@@ -6,6 +6,7 @@ import type {LineInput} from '../../../app/line/BarHost';
 import {done} from '../../../app/line/doneCard';
 import {focusClock,useActiveFocus} from '../../../app/v7/focus';
 import {Bar, type BarProps} from '../../../ui/line';
+import {partMotion} from '../../../ui/line/motion';
 import {dateOf,length} from '../../../ui/line/words';
 import {ownerZone} from '../../../lib/format';
 import {recentSession} from '../../../ui/v7/recentScope';
@@ -305,6 +306,12 @@ export function BarSurface({value,frame,update,ask,label,panel,button,disabled,a
     if (value.open && !value.pulled) field.current?.focus();
     else field.current?.blur();
   },[value.open,value.pulled]);
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    const bar = field.current?.closest<HTMLElement>('.ln-bar');
+    if (bar && wasOpen.current && !value.open) bar.style.animation = partMotion('bar.close','ln-writing-back');
+    wasOpen.current = value.open;
+  },[value.open]);
   const [atEnd,setAtEnd] = useState(true);
   const bar = <div className="ln-write-input" data-caret={atEnd || undefined}
     onSelectCapture={() => {

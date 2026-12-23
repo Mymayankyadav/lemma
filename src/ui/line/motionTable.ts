@@ -130,6 +130,16 @@ export const motionTable = {
       1
     ]
   },
+  "word": {
+    "start": 0,
+    "ms": 140,
+    "points": [
+      0.45,
+      0,
+      0.15,
+      1
+    ]
+  },
   "bar.ell": {
     "start": 0,
     "ms": 320,

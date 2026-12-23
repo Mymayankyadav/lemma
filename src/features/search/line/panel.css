@@ -19,7 +19,7 @@
   background: var(--ln-sheet);
   overflow: hidden;
 }
-.ln-writing-edge { position: absolute; z-index: 1; inset: 0 0 auto; block-size: 20px; touch-action: none; cursor: ns-resize; }
+.ln-writing-edge { position: absolute; inset: 0 0 auto; block-size: 20px; touch-action: none; cursor: ns-resize; }
 .ln-writing-field { padding: 14px 14px 10px; flex: none; }
 .ln-writing[data-pulled] .ln-writing-field { padding-block: 6px 20px; }
 .ln-writing-panel :is(h2,button,output) { margin: 0; font-family: inherit; letter-spacing: normal; }
@@ -77,7 +77,7 @@
 .ln-write-best strong + span { display: block; margin-block-start: 2px; }
 .ln-write-best > svg { flex: none; max-width: 32%; }
 .ln-write-scopes { flex: none; margin: 0; padding-block: 12px 4px; }
-.ln-write-scopes button[aria-pressed=true] { background: var(--ln-button); color: var(--ln-button-words); }
+.ln-write-scopes button[aria-pressed=true] { background: var(--ln-chosen); color: var(--ln-button-words); }
 .ln-write-sum > div:first-child { display: flex; gap: 12px; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; }
 .ln-write-sum output { font-size: 3.625rem; line-height: 3.625rem; font-weight: 620; overflow-wrap: anywhere; }
 .ln-write-sum span { font-size: 1.0625rem; line-height: 1.5rem; padding-block-end: 3px; overflow-wrap: anywhere; }
@@ -86,7 +86,7 @@
 @media (prefers-reduced-motion: reduce) { .ln-writing-panel { animation: none !important; } }
 /* Keep the full tap area around the one line of text, before the field grows to multiple lines. */
 .ln-write-input .ln-bar-write { position: relative; padding-block: 10px; margin-block: -10px; }
-.ln-write-input .ln-bar-write textarea { position: absolute; inset: 0; padding-block: 10px; }
+.ln-write-input .ln-bar-write textarea { position: absolute; grid-area: auto; inset: 0; padding-block: 10px; }
 .ln-writing, .ln-writing-panel button { font-variant-numeric: normal; }
 .ln-writing-panel .ln-write-best { margin-block-start: 8px; }
 .ln-write-scroll .ln-write-head button, .ln-write-scroll .ln-write-all {
@@ -99,6 +99,8 @@
 .ln-write-sum output { font-stretch: 84%; letter-spacing: -.03em; }
 .ln-write-scopes button { display: flex; align-items: center; gap: 7px; border: 2px solid var(--ln-chip-edge); }
 .ln-write-scopes button[aria-pressed=true] { border: 0; }
+.ln-write-input .ln-bar:not([data-open]) .ln-bar-write { max-block-size: calc(1.75rem + 20px); }
+.ln-writing-panel:has(.ln-write-sum) .ln-bar-marks::after { margin-inline-start: 3px; }
 .ln-write-input .ln-bar:not([data-open])[data-typed] .ln-bar-write { margin-inline-start: -2px; }
 .ln-write-input .ln-bar:not([data-open]) .ln-writing-hint { line-height: 1.5rem; align-self: center; }
 .ln-write-input .ln-bar-write .ln-writing-hint { color: var(--ln-tone-hint); pointer-events: none; }
@@ -107,5 +109,13 @@
 .ln-write-input[data-caret] .ln-bar[data-open] textarea { caret-color: transparent; }
 .ln-write-input[data-caret] .ln-bar[data-open] .ln-bar-write:focus-within .ln-bar-marks::after {
   display: inline-block; content: ''; inline-size: 0; block-size: 1.375rem;
-  border-inline-start: 3px solid var(--ln-tone-mark); vertical-align: middle;
+  border-inline-start: 3px solid var(--ln-tone-mark); vertical-align: middle; transform: translateY(-3px);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .ln-writing-panel .ln-bar-action { animation: var(--ln-write-type); transform-origin: right; }
+  .ln-writing-panel .ln-bar-marks mark { animation: var(--ln-write-word); }
+}
+@media (prefers-reduced-motion: reduce) { .ln-write-input .ln-bar { animation: none !important; } }
+@keyframes ln-writing-back { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ln-writing-type { from { opacity: 0; transform: scaleX(.8); } to { opacity: 1; transform: scaleX(1); } }
+@keyframes ln-writing-word { from { text-decoration-color: transparent; } to { text-decoration-color: var(--ln-tone-mark); } }
