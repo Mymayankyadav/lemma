@@ -73,7 +73,6 @@ html[data-line] .ln-day { font-family: var(--ln-app); font-size: 1.125rem; line-
 @media (max-width: 359px) {
   .ln-day-cards { flex-wrap: wrap; gap: 8px; }
   .ln-day .ln-day-cards > button:first-child { flex-basis: 100%; }
-  .ln-day-sky header { font-size: 1.0625rem; }
 }
 @media (min-width: 900px) {
   html[data-line] .ln-day { display: grid; grid-template-columns: min(560px, 50vw) minmax(0,1fr); }

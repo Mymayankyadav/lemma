@@ -8,8 +8,9 @@ export interface IdleProps {
   pick:(row:Row) => void;
   write:(line:string) => void;
   all:() => void;
+  go?:() => void;
 }
-export function Idle({facts,pulled,suggestions,pick,write,all}:IdleProps) {
+export function Idle({facts,pulled,suggestions,pick,write,all,go}:IdleProps) {
   const rows = carryOn(facts,pulled);
   return <div className="ln-write-scroll ln-write-idle">
     {!!rows.length && <>
@@ -18,7 +19,7 @@ export function Idle({facts,pulled,suggestions,pick,write,all}:IdleProps) {
     </>}
     <div className="ln-write-head"><h2>Lines that work here</h2>
       {!pulled && <button type="button" onClick={all}>All of them</button>}</div>
-    <Chips values={suggestions.slice(0,pulled ? 6 : 3)} write={write}/>
+    <Chips values={suggestions.slice(0,pulled ? 6 : 3)} write={write} go={go}/>
     {pulled && <button type="button" className="ln-write-all" onClick={all}>Everything it understands</button>}
   </div>;
 }
