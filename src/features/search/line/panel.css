@@ -19,7 +19,7 @@
   background: var(--ln-sheet);
   overflow: hidden;
 }
-.ln-writing-edge { position: absolute; z-index: 1; inset: 0 0 auto; block-size: 20px; touch-action: none; cursor: ns-resize; }
+.ln-writing-edge { position: absolute; inset: 0 0 auto; block-size: 20px; touch-action: none; cursor: ns-resize; }
 .ln-writing-field { padding: 14px 14px 10px; flex: none; }
 .ln-writing[data-pulled] .ln-writing-field { padding-block: 6px 20px; }
 .ln-writing-panel :is(h2,button,output) { margin: 0; font-family: inherit; letter-spacing: normal; }

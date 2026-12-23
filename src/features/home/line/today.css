@@ -5,7 +5,7 @@ html[data-line] .ln-day { font-family: var(--ln-app); font-size: 1.125rem; line-
   font: inherit; text-align: start; min-block-size: 48px; cursor: pointer;
 }
 .ln-day-sky { padding: max(42px, calc(var(--v7-safe-top, 0px) + 10px)) 20px 16px; }
-.ln-day-sky header { display: flex; position: relative; align-items: center; margin-inline-end: -12px; gap: 2px; z-index: 1; font: 660 1.1875rem/1.316 var(--ln-app); }
+.ln-day-sky header { display: flex; position: relative; align-items: center; margin-inline-end: -12px; gap: 2px; z-index: calc(var(--v7-z-base) + 1); font: 660 1.1875rem/1.316 var(--ln-app); }
 .ln-day-date { margin-inline-end: auto !important; gap: 8px; }
 .ln-day-count { text-decoration: underline; text-underline-offset: 4px; font-weight: 560 !important; }
 .ln-day-settings { position: relative; }
