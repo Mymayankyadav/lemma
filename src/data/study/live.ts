@@ -179,9 +179,17 @@ async function readBlock(key: string): Promise<CalendarBlockRecord> {
 async function command(resource: Resource, operation: Operation, extra: ObjectRow = {}): Promise<CommandReceipt> {
   const api = await client();
   const envelope = {operationId: id(), schemaVersion: 1, resource, operation, ...extra};
-  const response = unwrap<CommandReceipt>(await api.rpc('study_command', {p: envelope}));
+  const explicitManual=operation==='create_manual' && extra.operationId!==undefined;
+  const reply=await api.rpc('study_command', {p: envelope});
+  // A server-side input/constraint exception rolls back the transaction. A
+  // network failure or an incomplete receipt gives no such guarantee.
+  if(explicitManual&&reply.error&&['22023','22P02','23503','23505','23514','P0001'].includes(reply.error.code)){
+    throw Object.assign(mapError(reply.error),{writeRejected:true});
+  }
+  const response=unwrap<CommandReceipt>(reply);
   if (response.status === 'conflict') {
-    fail('conflict', `Study version conflict (current ${response.conflict?.currentVersion ?? 'unknown'})`);
+    const error=new LemmaError('conflict', `Study version conflict (current ${response.conflict?.currentVersion ?? 'unknown'})`);
+    throw explicitManual?Object.assign(error,{writeRejected:true}):error;
   }
   if (response.status !== 'ok' || !Array.isArray(response.changed) || response.changed.length < 1)
     fail('invalid', 'Unexpected study_command receipt');
@@ -489,13 +497,18 @@ export function createLiveStudyApi(): StudyApi {
       return entryWrite('restore',key,expectedVersion);
     },
     async createManualStudyEntry(input) {
-      if (!input || typeof input.intent!=='string'||!input.intent.trim())
-        fail('invalid','Manual study entry needs an intent');
-      const patch=correctionPatch(input);
-      // N51 always stores source=manual, status=saved and approximate=true;
-      // never permit owner/source/approximate to be forged by an app envelope.
-      const {operationId}=input;
-      if(operationId!==undefined&&!validStudyOperation(operationId))fail('invalid','Invalid operation identifier');
+      const operationId=input?.operationId;
+      let patch:ObjectRow;
+      try{
+        if (!input || typeof input.intent!=='string'||!input.intent.trim())
+          fail('invalid','Manual study entry needs an intent');
+        if(operationId!==undefined&&!validStudyOperation(operationId))fail('invalid','Invalid operation identifier');
+        // Use only N51 correction fields, never owner, source or approximate.
+        patch=correctionPatch(input);
+      }catch(error){
+        if(operationId!==undefined&&error instanceof LemmaError)Object.assign(error,{writeRejected:true});
+        throw error;
+      }
       const result=await command('study_entries','create_manual',{patch,...(operationId?{operationId}:{})});
       const record=await readStudy(result.changed[0].id);
       if (record.source!=='manual'||record.status!=='saved'||record.approximate!==true)
