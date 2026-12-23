@@ -153,3 +153,15 @@ describe('N58.2.3 owner-RLS parked thought live adapter',()=>{
   setThoughtApiForTests(null);
  });
 });
+
+it('keeps an offline operation ID on the envelope only, including across a new adapter',async()=>{
+ const operationId='44444444-4444-4444-8444-444444444444';
+ const input={operationId,text:'Read the lemma'};
+ await createLiveThoughtApi().createThought(input);
+ await createLiveThoughtApi().createThought(input);
+ expect(rpc).toHaveBeenCalledTimes(2);
+ for(const [,args] of rpc.mock.calls){
+  expect(args).toEqual({p:{schemaVersion:1,operationId,resource:'parked_thoughts',operation:'create',
+   patch:{text:'Read the lemma',study_entry_id:null}}});
+ }
+});

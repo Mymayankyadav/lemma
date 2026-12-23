@@ -1,6 +1,7 @@
 // N23: tab-scoped demo tasks. All writes are optimistic and persisted before returning.
 import { LemmaError } from '../api';
-import {getDemoProfile} from '../mode';
+import {getDemoProfile,getMode} from '../mode';
+import type {TaskRepeatRule,TaskSeriesRecord} from './repeatDates';
 import { taskDetails, taskFilterKey, validTaskParts } from './contract';
 import type {
   NewTask, TaskApi, TaskDue, TaskLinks, TaskPatch, TaskPriority, TaskQuery,
@@ -16,7 +17,11 @@ const clone = <T>(value: T): T => structuredClone(value);
 const fail = (code: 'invalid' | 'conflict' | 'not_found', message: string): never => {
   throw new LemmaError(code, message);
 };
-type Snapshot = { schema: 1; tasks: TaskRecord[] };
+type DemoSeries = {
+  record: TaskSeriesRecord;
+  template: TaskLinks & Pick<TaskRecord, 'title' | 'body' | 'priority' | 'estimateMinutes'>;
+};
+type Snapshot = { schema: 1; tasks: TaskRecord[]; series?: DemoSeries[] };
 type Cursor = { v: 1; statuses: string; key: [number, number, string, string] };
 let counter = 0;
 function newId(): string {
@@ -178,7 +183,7 @@ export function createDemoTaskApi(firstUse = getDemoProfile() === 'first-use'): 
   writeStorage(key,snapshot);
   const current = (): Snapshot => { snapshot = readStorage(key) ?? snapshot; return snapshot; };
   const save = (tasks: TaskRecord[]): void => {
-    snapshot = {schema:1,tasks};
+    snapshot = {...snapshot,tasks};
     writeStorage(key,snapshot);
   };
   return {
@@ -279,5 +284,68 @@ export function createDemoTaskApi(firstUse = getDemoProfile() === 'first-use'): 
       save(before.filter(t => t.id !== id));
       return receipt({id});
     },
+  };
+}
+
+type Occurrence = TaskRecord & {seriesId?:string;occurrenceDate?:string};
+
+/** Store the series beside its materialized tasks in a single tab write. */
+export function createDemoTaskSeries(title:string,rule:TaskRepeatRule,startDate:string,dates:string[],
+  operationId:string,assertCurrent:()=>void) {
+  const profile=getDemoProfile(),firstUse=profile==='first-use',key=demoTaskKey(firstUse);
+  const before=readStorage(key) ?? (firstUse?{schema:1 as const,tasks:[],series:[]}:seed());
+  const series:DemoSeries={
+    record:{id:operationId,version:1,status:'active',rule:clone(rule),startDate,skippedDates:[]},
+    template:{title:validTitle(title),body:'',priority:'normal',estimateMinutes:null},
+  };
+  function current() {
+    assertCurrent();
+    if(getMode()!=='demo' || getDemoProfile()!==profile) throw Error('Your account changed.');
+  }
+  const belongs=(t:Occurrence)=>t.seriesId===operationId;
+  function verify() {
+    current();
+    const saved=readStorage(key);
+    const row=saved?.series?.find(s=>s.record.id===operationId);
+    const occurrences:Occurrence[]=saved?.tasks.filter(belongs) ?? [];
+    if(!saved || JSON.stringify(row)!==JSON.stringify(series) || occurrences.length!==dates.length ||
+      dates.some(day=>!occurrences.some(t=>t.occurrenceDate===day && t.version===1)))
+      throw Error('The repeating task changed.');
+    return saved;
+  }
+  current();
+  if(!before.series?.some(s=>s.record.id===operationId)) {
+    const now=new Date().toISOString();
+    const tasks=dates.map((date):Occurrence=>({...series.template,id:newId(),seriesId:operationId,
+      occurrenceDate:date,due:{kind:'date',date},position:0,status:'backlog',completedAt:null,
+      version:1,createdAt:now,updatedAt:now}));
+    writeStorage(key,{schema:1,tasks:[...before.tasks,...tasks],series:[...(before.series ?? []),series]});
+  }
+  verify();
+  return {preflight:async()=>{verify();},undo:async()=>{
+    const saved=verify();
+    const series=saved.series!.filter(s=>s.record.id!==operationId);
+    writeStorage(key,{schema:1,tasks:saved.tasks.filter(t=>!belongs(t)),...(series.length?{series}:{})});
+    if(readStorage(key)?.series?.some(s=>s.record.id===operationId)) throw Error('The repeating task changed.');
+  }};
+}
+
+/** Synchronous half of a demo parked-thought reversal. Keep unrelated rows,
+ * including later writes, even if the second storage write is refused. */
+export function removeConvertedDemoTask(id:string,expectedVersion:number) {
+  const key=demoTaskKey(getDemoProfile()==='first-use');
+  const saved=readStorage(key);
+  const index=saved?.tasks.findIndex(t=>t.id===id) ?? -1;
+  if(!saved || index<0 || saved.tasks[index].version!==expectedVersion) throw Error('The task changed.');
+  const task=saved.tasks[index];
+  writeStorage(key,{...saved,tasks:saved.tasks.filter(row=>row.id!==id)});
+  const current=readStorage(key);
+  if(!current || current.tasks.some(row=>row.id===id)) throw Error('Could not undo the task.');
+  return ()=>{
+    const latest=readStorage(key);
+    if(!latest || latest.tasks.some(row=>row.id===id)) throw Error('The task changed.');
+    latest.tasks.splice(index,0,task);
+    writeStorage(key,latest);
+    if(!readStorage(key)?.tasks.some(row=>row.id===id)) throw Error('Could not restore the task.');
   };
 }

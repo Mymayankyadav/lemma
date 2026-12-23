@@ -1,6 +1,7 @@
 import {useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {useNavigate} from 'react-router';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
+import {rememberBarLine} from '../history';
 import {actions,type Reading} from '../../../actions';
 import {pathPlace} from '../../../actions/open';
 import {ActionStopped,runAll} from '../../../actions/run';
@@ -9,6 +10,8 @@ import type {PlannerPlacement} from '../../planner/model';
 import type {Choice} from '../../../actions/types';
 import type {LineInput} from '../../../app/line/BarHost';
 import {getMode} from '../../../data/mode';
+import {useOnline} from '../../../ui/v7/savedCopy';
+import {needsConnection,waitForLine} from '../../../actions/offline';
 import {Button,Row,Sheet} from '../../../ui/line';
 import {dateOf} from '../../../ui/line/words';
 import {recentSession} from '../../../ui/v7/recentScope';
@@ -32,6 +35,7 @@ const failed='That didn’t go through';
 export function useActionReading({input,session,reading,context,enabled,money,clear,openPage,alternative}:Input) {
   const {update,page,value,frame,ask}=input;
   const {line}=reading;
+  const connected=useOnline();
   const key=enabled ? JSON.stringify([session,page,value.source,line]) : '';
   const current=useRef('');
   const pending=useRef(false);
@@ -60,6 +64,8 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
     view.rows=[{...view.rows[0],...slot.field}];
   }
   const {parts}=view.selected;
+  const firstAccount=parts.some(part=>part.action==='owes'&&needsConnection(part));
+  const online=connected||money&&getMode()==='demo'&&!firstAccount;
   const primary=parts.length===1?parts[0]:undefined;
   const timer=primary?.action==='timerStart' ? primary:undefined;
   const signature=key && JSON.stringify([key,parts.map(p=>[p.action,p.values,p.choices,p.asks])]);
@@ -115,7 +121,9 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
       }
       const result=await runAll(todo,{
         getLocation:()=>live()?page:'',zone:context.zone,current:currentOwner,navigate,openAddress:openPage,
-        text:line,private:money,confirmed:true,deleteConfirmed,online:getMode()==='demo'||navigator.onLine,
+        text:line,private:money||frame.tone==='private',confirmed:true,deleteConfirmed,online,
+        queue:online||frame.tone==='private'?undefined:waitForLine({page,zone:context.zone,at:Date.now(),line,
+          studyEntryId:context.known.timer?.id,current:currentOwner,moneyLocked:()=>!!locked(),navigate}),
         get moneyLocked(){return !!locked();},moneyHidden:hidden,
         invalidate:keys=>{for (const name of keys) void client.invalidateQueries({queryKey:[name]});},
       });
@@ -127,6 +135,10 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
           const left=todo.slice(result.stopped.index).map(p=>line.slice(p.start,p.end)).join('\n');
           update(v=>({...v,text:left,source:'shared',touched:true,open:false,pulled:false}));
         } else clear();
+      }
+      for(const part of todo.slice(0,result.done.length)){
+        if(online&&(part.action==='note'||part.action==='thought')&&part.values.text)
+          void rememberBarLine(part.values.text,'note',{session,private:frame.tone==='private',money});
       }
       showReceipt(target,result,session,to=>void navigate(to));
     } catch(error) {tryAgain(error,target);}
@@ -214,14 +226,15 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
     }
   }
   const own=parts.length>1 && parts.some(p=>actions[p.action].class==='own-yes'||p.action==='timerStart'&&p.values.timer);
-  const disabled=!ready || busy || view.disabled || own;
+  const unavailable=!online&&view.selected.parts.some(needsConnection);
+  const disabled=!ready || busy || view.disabled || own || unavailable;
   const submit=()=>{
     if (disabled || !live()) return;
     if (ambiguous) disambiguate(true);
     else void apply(view);
   };
   const showing=ready && active;
-  const panel=showing ? <ReadingView input={context} view={view} extras={extras} fault={fault}
+  const panel=showing ? <ReadingView input={context} view={view} extras={frame.tone==='private'?extras.filter(row=>row.id!=='later'):extras} fault={fault}
     before={alternative} choices={choices} change={change} omit={index=>{
       if (pending.current) return;
       const next=new Set(omitted);
@@ -237,6 +250,6 @@ export function useActionReading({input,session,reading,context,enabled,money,cl
     <Button kind="quiet" onClick={()=>confirm(undefined)}>Keep it</Button>
   </Sheet>;
   return {bar:{frame:{...frame,marks},panel:<>{panel}{deletion}</>,selection,ask:protect,
-    disabled,button:fault?.retry?'Try again':view.button,label:view.rows[0]?.title??view.button,
+    disabled,button:unavailable?'This needs a connection.':fault?.retry?'Try again':view.button,label:view.rows[0]?.title??view.button,
     submit,allowEnter:!fault && (view.canEnter||view.enter==='choose')}};
 }

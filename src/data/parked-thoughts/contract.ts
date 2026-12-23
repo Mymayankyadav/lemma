@@ -8,7 +8,7 @@ export interface ParkedThought {
  destinationKind:'task'|null;destinationId:string|null;resolvedAt:string|null;
  version:number;createdAt:string;updatedAt:string;
 }
-export interface NewThought{studyEntryId?:string|null;text:string}
+export interface NewThought{studyEntryId?:string|null;text:string;operationId?:string}
 export interface ThoughtPatch{text?:string;studyEntryId?:string|null}
 export interface ThoughtQuery{status?:ThoughtStatus[];limit?:number;cursor?:string|null}
 export interface ThoughtPage{items:ParkedThought[];total:number;nextCursor:string|null}
