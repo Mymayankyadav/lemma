@@ -4,6 +4,9 @@
     "day.next": {"parts":[{"part":"k.w","start":0,"ms":180,"curve":"rise"}]},
     "day.minute": {"parts":[{"part":"min","start":0,"ms":420,"curve":"line"}]},
     "day.done": {"parts":[{"part":"k.a","start":0,"ms":260,"curve":"line"}]},
+    "close.on": {"parts":[{"part":"k.a","start":0,"ms":260,"curve":"line"}]},
+    "close.day": {"parts":[{"part":"hib","start":0,"ms":360,"curve":"go"},{"part":"k.g","start":60,"ms":420,"curve":"go"},{"part":"big.o","start":320,"ms":180,"curve":"even"},{"part":"run","start":420,"ms":1100,"curve":"line"}]},
+    "close.night": {"parts":[{"part":"big.o","start":0,"ms":90,"curve":"even"},{"part":"hib","start":60,"ms":320,"curve":"line"},{"part":"k.g","start":0,"ms":380,"curve":"go"}]},
     "list.tick": {"parts":[{"part":"r.a","start":0,"ms":180,"curve":"line"}]},
     "list.untick": {"parts":[{"part":"r.a","start":120,"ms":180,"curve":"line"}]},
     "sheet.up": {"parts":[{"part":"sheet.h","start":0,"ms":280,"curve":"rise"}]},
@@ -60,6 +63,7 @@
     }
   },
   "curves": {
+    "even": {"css":"cubic-bezier(0,0,1,1)"},
     "line": {"css":"cubic-bezier(0.45,0,0.15,1)"},
     "rise": {"css":"cubic-bezier(0.2,0.8,0.3,1)"},
     "leave": {"css":"cubic-bezier(0.4,0,0.9,0.6)"},
