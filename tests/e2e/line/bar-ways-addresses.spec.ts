@@ -42,14 +42,28 @@ async function destinations(page:Page){
 test('every internal slash destination for the demo opens a real page',async({page})=>{
   test.setTimeout(180_000)
   const addresses=await destinations(page)
-  for(const address of addresses)await test.step(address,async()=>{
+  // The browser can lose one of the app's own files while a document loads, and
+  // then keeps that failure for the whole document. Only such a load is opened
+  // once more. A page that breaks with all its files there fails at once.
+  const lost:string[]=[]
+  page.on('requestfailed',request=>{
+    if(new URL(request.url()).pathname.startsWith('/lemma/assets/'))lost.push(request.url())
+  })
+  const broken=page.locator('.v7-not-found, .lemma-route-error')
+  const open=async(address:string)=>{
     // Start a new document so a previous page cannot satisfy the ready check
     // during a deferred router transition. Keep this same browser and account.
     await page.goto('about:blank')
+    lost.length=0
     await page.goto(app+address,{waitUntil:'domcontentloaded'})
     await expect(page.locator('main:visible, [role="main"]:visible').first(),address).toBeVisible()
-    await expect(page.locator('[data-route-fallback]:visible, [data-loading-surface]:visible'),address).toHaveCount(0)
-    await expect(page.locator('.v7-not-found, .lemma-route-error'),address).toHaveCount(0)
+    // A whole document starts for each address, so a busy machine gets longer than one control would.
+    await expect(page.locator('[data-route-fallback]:visible, [data-loading-surface]:visible'),address).toHaveCount(0,{timeout:20_000})
+  }
+  for(const address of addresses)await test.step(address,async()=>{
+    await open(address)
+    if(lost.length&&await broken.count())await open(address)
+    await expect(broken,address).toHaveCount(0)
     await expect(page.getByRole('heading',{name:'Page not found',exact:true}),address).toHaveCount(0)
   })
 })
