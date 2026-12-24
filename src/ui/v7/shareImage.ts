@@ -1,3 +1,6 @@
+import {weekFigures,weekLine,type WeekCounts} from '../line/weekLine';
+import {closedWords,type Results} from '../line/closedWords';
+import {spiral,weave} from '../line/engine';
 import {ELL_MARK_PATH} from './marks';
 import {isFlagOn} from '../../flags';
 
@@ -11,7 +14,9 @@ export const SHARE_W = 1200, SHARE_H = 630;
 export type ShareCard =
   | {kind: 'brand'}
   | {kind: 'path'; title: string; subject: string; done: number; total: number; date: string}
+  | {kind: 'day'; closed: Results & {date: string}}
   | {kind: 'day'; date: string; figure: string; line: string; aim: string}
+  | {kind: 'week'; counts: WeekCounts}
   | {kind: 'week'; minutes: number; reviews: number; demonstrated: number; days: readonly number[]; range: string};
 
 const PAPER = '#FAF9F5', GRID = '#E8E6DC', INK = '#141413', SECONDARY = '#5E5D59', ACCENT = '#A8476D';
@@ -23,6 +28,20 @@ function minutesText(minutes: number): string {
 }
 /** The words on a card: an eyebrow, a headline, a line of figures and a footer. */
 export function shareCardText(card: ShareCard): {eyebrow: string; headline: string; figures: string; footer: string; file: string} {
+  if (card.kind === 'week' && 'counts' in card) {
+    const {title,figures}=weekFigures(card.counts);
+    return {eyebrow:'',headline:title,figures:figures.map(row=>row.figure+' '+row.label).join(' · '),
+      footer:'',file:'lemma-week.png'};
+  }
+  if (card.kind === 'day' && 'closed' in card) {
+    const {date,minutes,reviews,proofs,total}=card.closed;
+    const at=new Date(date+'T12:00:00Z');
+    if (!/^\d{4}-\d\d-\d\d$/.test(date)||!Number.isFinite(at.valueOf())||
+        ![minutes,reviews,proofs,total].every(value=>Number.isSafeInteger(value)&&value>=0))
+      throw Error('Invalid daily summary.');
+    const day=at.toLocaleDateString('en-GB',{weekday:'long',timeZone:'UTC'});
+    return {eyebrow:'',headline:day+', closed.',figures:closedWords(card.closed).first,footer:'',file:'lemma-day.png'};
+  }
   if (card.kind === 'brand') return {
     eyebrow: 'Lemma',
     headline: 'A mathematical study environment',
@@ -73,6 +92,61 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, lines:
 /** Draw `card` on a 1200 × 630 context. */
 export function drawShareCard(ctx: CanvasRenderingContext2D, card: ShareCard, fonts = {serif: 'Georgia, serif', sans: 'system-ui, sans-serif'}) {
   const text = shareCardText(card);
+  if (card.kind === 'week' && 'counts' in card) {
+    const root=document.documentElement;
+    const family=fontOf(root,'--ln-app',fonts.sans);
+    const white=fontOf(root,'--ln-white',PAPER);
+    ctx.save();
+    ctx.fillStyle=fontOf(root,'--ln-sea',ACCENT);
+    ctx.fillRect(0,0,SHARE_W,SHARE_H);
+    ctx.save();
+    ctx.translate(110,16);ctx.scale(2.8,2.8);
+    ctx.strokeStyle=white;ctx.lineWidth=5;ctx.lineCap=ctx.lineJoin='round';
+    for(const path of weekLine(card.counts.days))ctx.stroke(new Path2D(path));
+    card.counts.days.forEach((active,i)=>{
+      ctx.fillStyle=fontOf(root,active?'--ln-marigold':'--ln-sea-rest',white);
+      ctx.beginPath();ctx.arc(28+i*49,48,4.5,0,Math.PI*2);ctx.fill();
+    });
+    ctx.restore();
+    ctx.fillStyle=white;ctx.textBaseline='top';ctx.textAlign='center';
+    ctx.font='640 64px '+family;
+    wrap(ctx,text.headline,1080,2).forEach((line,i)=>ctx.fillText(line,600,264+i*72,1080));
+    ctx.font='460 46px '+family;
+    ctx.fillText(text.figures,600,474,1080);
+    ctx.restore();
+    return;
+  }
+  if (card.kind === 'day' && 'closed' in card) {
+    const root=document.documentElement;
+    const family=fontOf(root,'--ln-app',fonts.sans);
+    const white=fontOf(root,'--ln-white',PAPER);
+    const count=Math.max(1,Math.min(60,card.closed.total));
+    const dots=spiral(count);
+    const reach=Math.max(1,...dots.map(([x,y])=>Math.max(Math.abs(x),Math.abs(y))));
+    const unit=Math.min(120,460/(2*reach+1));
+    const cx=282,cy=315;
+    ctx.save();
+    ctx.fillStyle=fontOf(root,'--ln-hibiscus',ACCENT);
+    ctx.fillRect(0,0,SHARE_W,SHARE_H);
+    ctx.fillStyle=white;
+    ctx.strokeStyle=white;
+    ctx.lineWidth=unit*.1;
+    ctx.lineCap=ctx.lineJoin='round';
+    for (const path of weave(dots,{unit,cx,cy}).paths) ctx.stroke(new Path2D(path));
+    ctx.fillStyle=fontOf(root,'--ln-marigold',white);
+    for (const [x,y] of dots) {
+      ctx.beginPath();ctx.arc(cx+x*unit,cy+y*unit,unit*.095,0,Math.PI*2);ctx.fill();
+    }
+    ctx.fillStyle=white;
+    ctx.textBaseline='top';ctx.textAlign='left';
+    ctx.font='640 64px '+family;
+    ctx.fillText(text.headline,555,174,600);
+    ctx.font='460 42px '+family;
+    const lines=wrap(ctx,text.figures,565,6);
+    lines.forEach((line,index)=>ctx.fillText(line,555,268+index*52,600));
+    ctx.restore();
+    return;
+  }
   ctx.fillStyle = PAPER; ctx.fillRect(0, 0, SHARE_W, SHARE_H);
   // v8's grid-free cards use the same plain page as the on-screen content.
   if (!isFlagOn('v8Look')) {

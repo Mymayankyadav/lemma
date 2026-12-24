@@ -1,0 +1,43 @@
+html[data-line] .ln-thing { font-variant-numeric: normal; }
+.ln-thing .ln-title { font-size: 1.75rem; line-height: 1.14286; max-height: 4lh; overflow-y: auto; }
+.ln-thing-content { margin: 0 20px; }
+.ln-thing-words { font: 400 1.3125rem/2.09524 var(--ln-app); }
+.ln-edit-word {
+  position: relative; white-space: nowrap; font: 660 1.3125rem/1.2381 var(--ln-app);
+  text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 6px; text-decoration-color: var(--ln-gold);
+}
+.ln-edit-word button {
+  position: absolute; inset-inline-start: 50%; inset-block-start: 50%; transform: translate(-50%,-50%);
+  width: 100%; min-width: 48px; height: 48px; padding: 0; border: 0; background: transparent;
+  color: inherit; cursor: pointer;
+}
+.ln-thing-words { margin-top: -1px; margin-bottom: 1px; }
+.ln-thing-words .ln-edit-word::before { content: ''; line-height: 46px; }
+html[data-line]:has(.ln-bar[data-large]) .ln-edit-word { white-space: normal; display: inline-block; max-width: 100%; }
+html[data-line]:has(.ln-bar[data-large]) .ln-thing-words { line-height: 1.45; }
+html[data-line]:has(.ln-bar[data-large]) .ln-thing-sentence { display: block; margin-bottom: 8px; }
+html[data-line]:has(.ln-bar[data-large]) .ln-thing-words .ln-edit-word button { height: 100%; }
+.ln-thing-parts { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 12px;
+  font: 600 1.125rem/1.2778 var(--ln-app); }
+.ln-thing-parts[data-subject="neel"] { --ln-thing-ring: var(--ln-neel-words); }
+.ln-thing-parts[data-subject="brick"] { --ln-thing-ring: var(--ln-brick-words); }
+.ln-thing-parts[data-subject="sea"] { --ln-thing-ring: var(--ln-sea-words); }
+.ln-thing-dots { display: flex; position: relative; max-width: 100%; overflow-x: auto; align-items: center;
+  --ln-rest: var(--ln-dot-quiet); --ln-dot: var(--ln-thing-ring,var(--ln-words)); --ln-thread: var(--ln-dot); }
+.ln-thing-dots .ln-kolam { display: block; flex: none; max-width: none; }
+.ln-thing-buttons { display: flex; position: absolute; left: 3px; right: 3px; height: 48px; }
+.ln-thing-dots button { background: transparent; position: relative; cursor: pointer;
+  width: 48px; min-height: 48px; flex: none; border: 0; }
+.ln-thing-dots button:focus-visible { outline: 3px solid currentColor; outline-offset: -3px; }
+.ln-thing-dots button:only-of-type { position: absolute; width: 100%; margin: 0; }
+.ln-thing-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-block-start: 14px; }
+.ln-thing-actions .ln-button { font: 620 1.125rem/1.16667 var(--ln-app); padding-inline: 22px; }
+.ln-thing-links { margin-block: 14px; }
+.ln-thing-links .ln-row-title { font: 600 1.125rem/1.27778 var(--ln-app); }
+.ln-thing-links .ln-sub { font: 400 1rem/1.3125 var(--ln-app); }
+
+.ln-thing-dots .ln-dot { fill: var(--ln-dot); }
+.ln-thing-dots .ln-thread { stroke: var(--ln-thread); }
+.ln-thing-links .ln-row { min-height: 63px; padding-block: 8px; }
+.ln-thing-links .ln-row:has(.ln-sub) { min-height: 66.5px; }
+html[data-line]:has(.ln-bar[data-large]) .ln-thing-prose { display: inline-block; max-width: 100%; margin-inline-end: .23em; }

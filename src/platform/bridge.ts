@@ -123,7 +123,13 @@ export interface PendingTimerAction {
   ownerId?:string;
 }
 
+/** Pending Done from a task reminder. The native queue is bound to its owner. */
+export interface PendingReminderAction {id: string; taskId: string; version: number; at: number}
+
 export interface NativeReminder {
+  kind?: 'chosen' | 'morning';
+  taskId?: string;
+  version?: number;
   /** Stable id: re-sending the same id replaces the scheduled reminder. */
   id: string;
   channel: 'review' | 'calendar' | 'plan' | 'resume' | 'digest' | 'tutor';
@@ -133,7 +139,7 @@ export interface NativeReminder {
   body: string;
   /** Route opened by a tap, e.g. `/review`. */
   route: string;
-  actions: {id: 'open' | 'later' | 'not_today' | 'snooze10' | 'start_block'; label: string; route?: string}[];
+  actions: {id: 'open' | 'later' | 'not_today' | 'snooze10' | 'start_block' | 'task_done'; label: string; route?: string}[];
   /** Lock-screen text when the content is private. */
   publicTitle: string;
 }
@@ -176,7 +182,19 @@ export interface NativeMoneyIntakeStatus {
 }
 export type NativeMoneyIntakeSource = 'sms' | 'notification';
 
+/** The one place table is copied to a capable phone, never rebuilt there by the web app. */
+export interface NativePlace {
+  readonly path:string; readonly name:string; readonly to:string; readonly sign:string;
+  readonly tone?:string; readonly also?:readonly string[]; readonly seen?:number;
+}
+export type NativeBrowserWayPage='pages'|'stars'|'reading'|'history'|'downloads';
+export type NativeBrowserWayInput={action:'list'}|{action:'open';page:NativeBrowserWayPage};
+export interface NativeBrowserSite {readonly name:string;readonly address:string}
+export type NativeBrowserWayResult={readonly sites:readonly NativeBrowserSite[]}|NativeBrowserAcknowledgement;
+
 export interface LemmaNativePlugin {
+  /** No automatic navigation while spoken feedback is active or unknown. */
+  screenReaderStatus?(): Promise<{enabled:boolean}>;
   setSession(session: NativeSession): Promise<void>;
   clearSession(): Promise<void>;
 
@@ -189,6 +207,9 @@ export interface LemmaNativePlugin {
   requestNotifications(): Promise<{permission: PermissionWord}>;
   openNotificationSettings(options: {channel?: string}): Promise<void>;
   openExactAlarmSettings(): Promise<void>;
+  /** Supported button IDs are explicit. A queue alone does not promise Done. */
+  remindersPending?(): Promise<{actions: PendingReminderAction[]; supportedActions?: string[]; supportedKinds?: string[]}>;
+  remindersAck?(options: {ids: string[]}): Promise<void>;
   remindersSet(options: {
     items: NativeReminder[];
     schedule?: NativeReminderPlan;
@@ -208,9 +229,14 @@ export interface LemmaNativePlugin {
   shareAck(options: {paths: string[]} | {id: string; session: string; paths?: string[];
     references?: {transientRef: string; disposition: 'consumed' | 'discarded'}[]}): Promise<void>;
   shareTake(options?: ShareTakeOptions): Promise<{items: SharedItem[]}>;
+  /** Available only when the phone has an installed English voice that works offline. */
+  speakAvailable?(): Promise<{available: boolean}>;
+  speak?(options:{text:string}): Promise<void>;
+  speakStop?(): Promise<void>;
   voiceAvailable(): Promise<{available: boolean}>;
   voiceRecognise(options: {prompt: string}): Promise<{text: string | null}>;
   shortcutsSet(options: {items: {id: string; label: string; route: string}[]}): Promise<void>;
+  placesSet?(options:{items:readonly NativePlace[]}):Promise<void>;
   /** AW2: write `text` to the app's cache as `name` and open Android's share sheet with it. */
   shareFile(options: {name: string; mime: string; text: string; title?: string}): Promise<{shared: boolean}>;
   shareFileChunk(options:
@@ -242,6 +268,7 @@ export interface LemmaNativePlugin {
 
 /** Android's separate LemmaLife plugin. */
 export interface LemmaLifePlugin {
+  browserWay(options:NativeBrowserWayInput):Promise<NativeBrowserWayResult>;
   browserOpen(options: {readonly url?: string; readonly site?: string}): Promise<NativeBrowserAcknowledgement>;
   browserOpenTab(options: {readonly url: string; readonly background?: boolean}): Promise<NativeBrowserAcknowledgement>;
   browserSearchLocal(options: {readonly q: string; readonly limit: number}): Promise<NativeBrowserSearchResult>;

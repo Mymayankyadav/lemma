@@ -1,4 +1,4 @@
-import {getDemoProfile} from '../mode';
+import {getDemoProfile, getMode} from '../mode';
 import {liveClient} from '../live/client';
 import {getStudyApi} from '../study';
 import {lifeAccountGuard} from './lifeCommands';
@@ -32,4 +32,31 @@ export async function listLifeCalendarDetails(demo: boolean, offset = 0): Promis
     return {id: row.id, title: row.title, startsAt: row.starts_at, endsAt: row.ends_at,
       timeZone: row.time_zone, status: row.status, place: details.place, link: details.link};
   });
+}
+
+export type CalendarPlace = Pick<LifeCalendarEntry, 'place' | 'link'>;
+
+/** Read only the selected blocks. The details table is restricted to its first-party owner. */
+export async function placesOf(ids: readonly string[]): Promise<Record<string, CalendarPlace>> {
+  const keys = [...new Set(ids.filter(Boolean))];
+  const result: Record<string, CalendarPlace> = Object.create(null);
+  if (!keys.length) return result;
+  if (getMode() === 'demo') {
+    const raw = sessionStorage.getItem('lemma.demo.life-calendar.' + getDemoProfile());
+    const details = JSON.parse(raw ?? '{}') as Record<string, CalendarPlace>;
+    for (const id of keys) {
+      if (Object.hasOwn(details, id)) result[id] = {place: details[id].place, link: details[id].link};
+    }
+    return result;
+  }
+
+  const verify = lifeAccountGuard();
+  for (let i = 0; i < keys.length; i += 50) {
+    verify();
+    const {data, error} = await liveClient().from('life_calendar_details').select('id,place,link').in('id', keys.slice(i, i + 50));
+    verify();
+    if (error) throw new Error('Saved calendar details could not be loaded.');
+    for (const {id, place, link} of data ?? []) result[id] = {place, link};
+  }
+  return result;
 }

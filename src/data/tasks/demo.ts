@@ -1,5 +1,9 @@
 // N23: tab-scoped demo tasks. All writes are optimistic and persisted before returning.
 import { LemmaError } from '../api';
+import {getDemoProfile,getMode} from '../mode';
+import {demoStartsEmpty} from './demoStart';
+import type {TaskRepeatRule,TaskSeriesRecord} from './repeatDates';
+import { taskDetails, taskFilterKey, validTaskParts } from './contract';
 import type {
   NewTask, TaskApi, TaskDue, TaskLinks, TaskPatch, TaskPriority, TaskQuery,
   TaskRecord, TaskStatus,
@@ -7,13 +11,18 @@ import type {
 import type { StudyReceipt } from '../study/contract';
 
 const KEY = 'lemma.v6.demo.tasks.v1';
+export const demoTaskKey = (firstUse: boolean) => firstUse ? KEY + '.first-use' : KEY;
 const STATUS: TaskStatus[] = ['backlog', 'in_progress', 'completed', 'cancelled'];
 const PRIORITY: TaskPriority[] = ['low', 'normal', 'high'];
 const clone = <T>(value: T): T => structuredClone(value);
 const fail = (code: 'invalid' | 'conflict' | 'not_found', message: string): never => {
   throw new LemmaError(code, message);
 };
-type Snapshot = { schema: 1; tasks: TaskRecord[] };
+type DemoSeries = {
+  record: TaskSeriesRecord;
+  template: TaskLinks & Pick<TaskRecord, 'title' | 'body' | 'priority' | 'estimateMinutes'>;
+};
+type Snapshot = { schema: 1; tasks: TaskRecord[]; series?: DemoSeries[] };
 type Cursor = { v: 1; statuses: string; key: [number, number, string, string] };
 let counter = 0;
 function newId(): string {
@@ -93,9 +102,9 @@ function seed(): Snapshot {
     task('demo-task-6', 'Review retired plan', 'cancelled', 0, null, null, {kind:'none'}),
   ]};
 }
-function readStorage(): Snapshot | null {
+function readStorage(key: string): Snapshot | null {
   try {
-    const text = sessionStorage.getItem(KEY);
+    const text = sessionStorage.getItem(key);
     if (!text) return null;
     const value: unknown = JSON.parse(text);
     if (!value || typeof value !== 'object' || !('schema' in value) || value.schema !== 1 ||
@@ -112,13 +121,14 @@ function readStorage(): Snapshot | null {
       typeof task.updatedAt === 'string' && Number.isFinite(Date.parse(task.updatedAt)) &&
       (task.completedAt === null || typeof task.completedAt === 'string' && Number.isFinite(Date.parse(task.completedAt))) &&
       (task.status === 'completed') === (task.completedAt !== null) &&
+      (task.parts === undefined || validTaskParts(task.parts)) &&
       !!due(task.due))) return null;
     if (new Set(snapshot.tasks.map(t => t.id)).size !== snapshot.tasks.length) return null;
     return snapshot;
   } catch { return null; } // Storage can be blocked or contain obsolete data.
 }
-function writeStorage(snapshot: Snapshot): void {
-  try { sessionStorage.setItem(KEY, JSON.stringify(snapshot)); }
+function writeStorage(key: string, snapshot: Snapshot): void {
+  try { sessionStorage.setItem(key, JSON.stringify(snapshot)); }
   catch { /* Keep the in-memory state when storage is inaccessible. */ }
 }
 function order(task: TaskRecord): Cursor['key'] {
@@ -152,42 +162,45 @@ function cursorDecode(raw: string, statuses: string): Cursor {
     return c;
   } catch { return fail('invalid', 'Invalid task cursor'); }
 }
-function settings(query: TaskQuery): {status: TaskStatus[]; limit: number; anchor: Cursor | null} {
+function settings(query: TaskQuery) {
   const limit = query.limit ?? 20;
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) fail('invalid', 'Task page size must be 1–50');
   const status = query.status === undefined ? STATUS.slice(0, 2) : query.status;
   if (!Array.isArray(status) || !status.every(s => STATUS.includes(s)))
     fail('invalid', 'Invalid task status filter');
   const selected = STATUS.filter(s => status.includes(s)); // deterministic despite duplicate or reordered filters
-  const signature = selected.join(',');
+  const signature = taskFilterKey(selected, query.completedSince);
   const anchor = query.cursor == null ? null : cursorDecode(query.cursor, signature);
-  return {status:selected,limit,anchor};
+  return {status:selected,limit,anchor,signature};
 }
 function version(record: TaskRecord, expected: number): void {
   if (!Number.isSafeInteger(expected) || expected !== record.version)
     fail('conflict', 'Task changed elsewhere; reload (current version ' + record.version + ')');
 }
 
-export function createDemoTaskApi(): TaskApi {
-  let snapshot = readStorage() ?? seed();
-  writeStorage(snapshot);
-  const current = (): Snapshot => { snapshot = readStorage() ?? snapshot; return snapshot; };
+export function createDemoTaskApi(firstUse = demoStartsEmpty()): TaskApi {
+  const key = demoTaskKey(firstUse);
+  let snapshot: Snapshot = readStorage(key) ?? (firstUse ? {schema: 1, tasks: []} : seed());
+  writeStorage(key,snapshot);
+  const current = (): Snapshot => { snapshot = readStorage(key) ?? snapshot; return snapshot; };
   const save = (tasks: TaskRecord[]): void => {
-    snapshot = {schema:1,tasks};
-    writeStorage(snapshot);
+    snapshot = {...snapshot,tasks};
+    writeStorage(key,snapshot);
   };
   return {
     mode: 'demo',
     async listTasks(query = {}) {
-      const {status,limit,anchor} = settings(query);
-      const all = current().tasks.filter(t => status.includes(t.status))
+      const {status,limit,anchor,signature} = settings(query);
+      const since = query.completedSince === undefined ? null : Date.parse(query.completedSince);
+      const all = current().tasks.filter(t => status.includes(t.status) &&
+        (since === null || t.completedAt !== null && Date.parse(t.completedAt) >= since))
         .sort((a, b) => compare(order(a), order(b)));
       const start = anchor ? all.findIndex(task => compare(order(task), anchor.key) > 0) : 0;
       const page = (anchor && start === -1 ? [] : all.slice(start, start + limit));
       const end = (anchor && start === -1 ? all.length : start + page.length);
       return {items:clone(page), total:all.length,
         nextCursor: end < all.length && page.length ?
-          cursorEncode({v:1,statuses:status.join(','),key:order(page[page.length-1])}) : null};
+            cursorEncode({v:1,statuses:signature,key:order(page[page.length-1])}) : null};
     },
     async getTask(id) {
       return clone(current().tasks.find(task => task.id === id) ?? null);
@@ -246,6 +259,16 @@ export function createDemoTaskApi(): TaskApi {
       save(before.map(task => task.id === id ? updated : task));
       return receipt(updated);
     },
+    async updateTaskExtra(id, expectedVersion, patch) {
+      const before = current().tasks;
+      const original = before.find(task => task.id === id);
+      if (!original) return fail('not_found', 'Task not found');
+      version(original, expectedVersion);
+      const updated = {...original, ...taskDetails(patch), version: original.version + 1,
+        updatedAt: new Date(Math.max(Date.now(), Date.parse(original.updatedAt))).toISOString()};
+      save(before.map(task => task.id === id ? updated : task));
+      return receipt(updated);
+    },
     async restoreDeletedTask(task) {
       const before=current().tasks;
       if(before.some(item=>item.id===task.id))return fail('conflict','This task has already been restored');
@@ -262,5 +285,68 @@ export function createDemoTaskApi(): TaskApi {
       save(before.filter(t => t.id !== id));
       return receipt({id});
     },
+  };
+}
+
+type Occurrence = TaskRecord & {seriesId?:string;occurrenceDate?:string};
+
+/** Store the series beside its materialized tasks in a single tab write. */
+export function createDemoTaskSeries(title:string,rule:TaskRepeatRule,startDate:string,dates:string[],
+  operationId:string,assertCurrent:()=>void) {
+  const profile=getDemoProfile(),firstUse=demoStartsEmpty(),key=demoTaskKey(firstUse);
+  const before=readStorage(key) ?? (firstUse?{schema:1 as const,tasks:[],series:[]}:seed());
+  const series:DemoSeries={
+    record:{id:operationId,version:1,status:'active',rule:clone(rule),startDate,skippedDates:[]},
+    template:{title:validTitle(title),body:'',priority:'normal',estimateMinutes:null},
+  };
+  function current() {
+    assertCurrent();
+    if(getMode()!=='demo' || getDemoProfile()!==profile) throw Error('Your account changed.');
+  }
+  const belongs=(t:Occurrence)=>t.seriesId===operationId;
+  function verify() {
+    current();
+    const saved=readStorage(key);
+    const row=saved?.series?.find(s=>s.record.id===operationId);
+    const occurrences:Occurrence[]=saved?.tasks.filter(belongs) ?? [];
+    if(!saved || JSON.stringify(row)!==JSON.stringify(series) || occurrences.length!==dates.length ||
+      dates.some(day=>!occurrences.some(t=>t.occurrenceDate===day && t.version===1)))
+      throw Error('The repeating task changed.');
+    return saved;
+  }
+  current();
+  if(!before.series?.some(s=>s.record.id===operationId)) {
+    const now=new Date().toISOString();
+    const tasks=dates.map((date):Occurrence=>({...series.template,id:newId(),seriesId:operationId,
+      occurrenceDate:date,due:{kind:'date',date},position:0,status:'backlog',completedAt:null,
+      version:1,createdAt:now,updatedAt:now}));
+    writeStorage(key,{schema:1,tasks:[...before.tasks,...tasks],series:[...(before.series ?? []),series]});
+  }
+  verify();
+  return {preflight:async()=>{verify();},undo:async()=>{
+    const saved=verify();
+    const series=saved.series!.filter(s=>s.record.id!==operationId);
+    writeStorage(key,{schema:1,tasks:saved.tasks.filter(t=>!belongs(t)),...(series.length?{series}:{})});
+    if(readStorage(key)?.series?.some(s=>s.record.id===operationId)) throw Error('The repeating task changed.');
+  }};
+}
+
+/** Synchronous half of a demo parked-thought reversal. Keep unrelated rows,
+ * including later writes, even if the second storage write is refused. */
+export function removeConvertedDemoTask(id:string,expectedVersion:number) {
+  const key=demoTaskKey(demoStartsEmpty());
+  const saved=readStorage(key);
+  const index=saved?.tasks.findIndex(t=>t.id===id) ?? -1;
+  if(!saved || index<0 || saved.tasks[index].version!==expectedVersion) throw Error('The task changed.');
+  const task=saved.tasks[index];
+  writeStorage(key,{...saved,tasks:saved.tasks.filter(row=>row.id!==id)});
+  const current=readStorage(key);
+  if(!current || current.tasks.some(row=>row.id===id)) throw Error('Could not undo the task.');
+  return ()=>{
+    const latest=readStorage(key);
+    if(!latest || latest.tasks.some(row=>row.id===id)) throw Error('The task changed.');
+    latest.tasks.splice(index,0,task);
+    writeStorage(key,latest);
+    if(!readStorage(key)?.tasks.some(row=>row.id===id)) throw Error('Could not restore the task.');
   };
 }

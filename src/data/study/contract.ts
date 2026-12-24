@@ -106,7 +106,12 @@ export interface StudyCorrectionPatch extends StudyLinks {
  rating?: StudyEntryRecord['rating'];
  intervals?: ClosedStudyIntervalInput[];
 }
+export function validStudyOperation(value:unknown):value is string {
+ return typeof value==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+}
 export interface NewManualStudyEntry extends StudyLinks {
+ /** The original operation ID for an offline save, including a retry after a lost reply. */
+ operationId?: string;
  intent: string;
  reflection?: string | null;
  rating?: StudyEntryRecord['rating'];
@@ -145,7 +150,7 @@ export interface StudyApi {
  /** Blocks overlapping the range, by startsAt. */
  listCalendarBlocks(range: StudyRange): Promise<CalendarBlockRecord[]>;
  createCalendarBlock(input: NewCalendarBlock): Promise<StudyReceipt<CalendarBlockRecord>>;
- updateCalendarBlock(id: string, expectedVersion: number, patch: CalendarBlockPatch): Promise<StudyReceipt<CalendarBlockRecord>>;
+ updateCalendarBlock(id: string, expectedVersion: number, patch: CalendarBlockPatch, options?: {operationId?:string}): Promise<StudyReceipt<CalendarBlockRecord>>;
  undoCalendarBlockDeletion(id:string,actionNo:number|null):Promise<void>;
  deleteCalendarBlock(id: string, expectedVersion: number): Promise<StudyReceipt<{ id: string }>>;
 }

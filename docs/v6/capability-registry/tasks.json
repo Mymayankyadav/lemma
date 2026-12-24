@@ -141,6 +141,34 @@
       "mcpPath": "MCP get(tasks); written only by registered task_series_command / scheduler",
       "exportPolicy": "owner-scoped export (N95 planned)",
       "deletionPolicy": "owner account purge (N103 planned); versioned domain undo (N36.2)"
+    },
+    "parts": {
+      "classification": "command-managed",
+      "appPath": "src/data/tasks/live.ts calls task_extra_command; the owner reads through RLS.",
+      "mcpPath": "No MCP command writes it. An assistant sees it only in the owner export, as it sees the task’s text.",
+      "exportPolicy": "Owner export through lemma_undo_tables.",
+      "deletionPolicy": "Goes with the task. Versioned undo through action_changes. Account deletion cascades from auth.users."
+    },
+    "link": {
+      "classification": "command-managed",
+      "appPath": "src/data/tasks/live.ts calls task_extra_command; the owner reads through RLS.",
+      "mcpPath": "No MCP command writes it. An assistant sees it only in the owner export, as it sees the task’s text.",
+      "exportPolicy": "Owner export through lemma_undo_tables.",
+      "deletionPolicy": "Goes with the task. Versioned undo through action_changes. Account deletion cascades from auth.users."
+    },
+    "file_id": {
+      "classification": "command-managed",
+      "appPath": "src/data/tasks/live.ts calls task_extra_command; the owner reads through RLS.",
+      "mcpPath": "No MCP command writes it. An assistant sees it only in the owner export, as it sees the task’s text.",
+      "exportPolicy": "Owner export through lemma_undo_tables.",
+      "deletionPolicy": "Goes with the task. Versioned undo through action_changes. Account deletion cascades from auth.users."
+    },
+    "remind_at": {
+      "classification": "command-managed",
+      "appPath": "src/data/tasks/live.ts calls task_extra_command; the owner reads through RLS.",
+      "mcpPath": "No MCP command writes it. An assistant sees it only in the owner export, as it sees the task’s text.",
+      "exportPolicy": "Owner export through lemma_undo_tables.",
+      "deletionPolicy": "Goes with the task. Versioned undo through action_changes. Account deletion cascades from auth.users."
     }
   }
 }

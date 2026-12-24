@@ -200,6 +200,45 @@ export function createDemoDayPlanApi(readSources:SourceReader=defaultSourceReade
    save([...state.plans,row],state.items);
    return receipt(row);
   },
+  async removeDemoRestDraft(id,expected){
+   const row=plan(id);expectedVersion(row,expected);
+   const state=current();
+   if(row.status!=='draft'||row.version!==1||row.ritual.restDay!==true||
+      row.ritual.v7RitualOnly!==true||Object.keys(row.ritual).length!==2||row.intention||row.capacityMinutes||
+      row.tomorrowFirstTaskId||row.availability.sources.length||state.items.some(item=>item.planId===row.id))
+    return fail('conflict','The rest day changed.');
+   save(state.plans.filter(p=>p.id!==row.id),state.items);
+  },
+  async setIntention(id,expected,aim){
+   const row=plan(id);expectedVersion(row,expected);
+   if(row.status==='closed'||typeof aim!=='string'||!aim.trim()||Array.from(aim).length>200)
+    return fail('invalid','Choose an aim of up to 200 letters on an open day.');
+   const next=bump(row,{intention:aim});store(next);
+   return receipt(next);
+  },
+  async restoreDemoIntention(id,expected,prior){
+   const row=plan(id);expectedVersion(row,expected);
+   if(row.status==='closed')return fail('conflict','This day is closed.');
+   if(prior!==null){
+    if(typeof prior!=='string'||prior.length>1200)return fail('invalid','Invalid intention.');
+    store(bump(row,{intention:prior}));return;
+   }
+   const state=current();
+   if(row.status!=='draft'||row.version!==1||!row.intention||row.ritual.v7RitualOnly!==true||Object.keys(row.ritual).length!==1||
+      row.capacityMinutes||row.tomorrowFirstTaskId||row.availability.sources.length||
+      state.items.some(item=>item.planId===row.id))return fail('conflict','The day changed.');
+   save(state.plans.filter(p=>p.id!==row.id),state.items);
+  },
+  async setRestDay(id,expected,value){
+   const row=plan(id);expectedVersion(row,expected);
+   if(row.status==='closed'||(value!==null&&typeof value!=='boolean'))
+    return fail('invalid','Choose an open day.');
+   const ritual={...row.ritual};
+   if(value===null)delete ritual.restDay;else ritual.restDay=value;
+   const next=bump(row,{ritual});
+   store(next);
+   return receipt(next);
+  },
   async updatePlan(id,expected,patch:DayPlanPatch){
    const row=plan(id);expectedVersion(row,expected);
    if(!['draft','previewed'].includes(row.status))

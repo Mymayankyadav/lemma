@@ -1,0 +1,9 @@
+.ln-examples .ln-title { font-size:1.75rem; line-height:1.14286; text-wrap:balance; }
+.ln-example-list { padding-inline:20px; overflow-wrap:anywhere; }
+.ln-example-list section + section { border-block-start:1px solid var(--ln-line); }
+.ln-example-list button { display:block; inline-size:100%; min-block-size:48px; padding:10px 0 11px;
+  border:0; background:transparent; text-align:start; font:400 1.125rem/1.625rem var(--ln-app); color:inherit; }
+.ln-example-group strong { display:block; width:fit-content; font:660 1.3125rem/1.625rem var(--ln-app); }
+.ln-example-group span { display:block; margin-block-start:2px; }
+.ln-example-list button.ln-example-one { padding:11px 0; }
+.ln-example-list p { margin:0; color:var(--ln-quiet); font:460 1.0625rem/1.352941 var(--ln-app); }

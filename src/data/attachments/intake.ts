@@ -11,7 +11,8 @@ export type Item = Readonly<{
   ref: string; displayName: string; declaredType: string; size: number;
   source: 'share' | 'paste' | 'picker'; reason?: string;
 }>;
-type Resource = {read: () => Promise<File>; release?: (used: boolean) => void; localPhoto?: File};
+export type FileNext=Readonly<{kept:number;count:number;resume:(from:number)=>void}>;
+type Resource = {stopped?:FileNext;read: () => Promise<File>; release?: (used: boolean) => void; localPhoto?: File};
 export type Input = Omit<Item, 'ref'> & Resource;
 type State = Readonly<{items: readonly Item[]; revision: number; notice: string; incoming: boolean}>;
 export const image = (item: Item) => /^image\/(?:jpeg|png|webp)$/i.test(item.declaredType) ||
@@ -156,12 +157,47 @@ export class Intake {
     this.clear();
     this.publish([],'Files were cleared when Money locked. Pick again.');
   }
+  /** A reader can report only committed pages, scoped to the selected
+   * resource. Replacing, locking or signing out releases the continuation. */
+  pausePages(ref:string,revision:number,progress:FileNext) {
+    const resource=this.resources.get(ref);
+    if (!this.current()||this.state.revision!==revision||!resource||
+        !Number.isSafeInteger(progress.kept)||!Number.isSafeInteger(progress.count)||
+        progress.kept<0||progress.kept>=progress.count) return;
+    resource.stopped={...progress};
+    this.publish(this.state.items,this.state.notice);
+  }
+  pausedPages(revision=this.state.revision) {
+    const paused=new Map<string,FileNext>();
+    if (revision===this.state.revision&&this.current()) for (const [key,value] of this.resources) {
+      if (value.stopped) paused.set(key,value.stopped);
+    }
+    return paused;
+  }
+  resumePages(ref:string,revision:number) {
+    const resource=this.resources.get(ref);
+    const stopped=resource?.stopped;
+    if (!this.current()||this.state.revision!==revision||!resource||!stopped) return;
+    delete resource.stopped;
+    this.publish(this.state.items,this.state.notice);
+    if (this.current()&&this.resources.get(ref)===resource) stopped.resume(stopped.kept+1);
+  }
   async resolve(destination: Destination, revision: number, refs: readonly string[]) {
     const proposal = propose(this.state.items,destination);
     if (!this.current() || revision !== this.state.revision || !refs.length ||
       refs.length !== proposal.acceptedRefs.length || !refs.every((ref,i)=>proposal.acceptedRefs[i] === ref)) {
       throw Error('Pick again');
     }
+    return this.readFiles(revision,refs);
+  }
+  /** The owner chose one eligible file. Never resolve a neighbour, or a file
+   * outside the proposal for this exact revision and destination. */
+  async resolveOne(destination: Destination, revision: number, ref: string) {
+    if (!this.current() || revision!==this.state.revision ||
+        !propose(this.state.items,destination).acceptedRefs.includes(ref)) throw Error('Pick again');
+    return (await this.readFiles(revision,[ref]))[0];
+  }
+  private async readFiles(revision:number, refs:readonly string[]) {
     const files: File[] = [];
     for (const ref of refs) {
       const resource = this.resources.get(ref), item = this.state.items.find(i=>i.ref===ref);
@@ -217,6 +253,11 @@ export function mountIntake(draft: Intake) {
     mounted.delete(registration);
     forgetUnused(draft);
   };
+}
+// A missing draft must never acquire a waiting share or another selection.
+export function retainedIntake(id:string) {
+  const draft=drafts.get(id);
+  return draft?.current()&&draft.get().items.length?draft:undefined;
 }
 export function getIntake(draftId?: string) {
   const draft = (draftId ? drafts.get(draftId) : undefined) ?? waiting;

@@ -1,0 +1,69 @@
+.ln-day-list { font-family: var(--ln-app); padding-bottom: 18px; }
+.ln-day-list .ln-page-head { padding-bottom: 10px; }
+.ln-day-list .ln-title { font-size: 1.75rem; line-height: 1.14286; }
+.ln-day-list .ln-sub { font-variant-numeric: normal; font-size: 1rem; line-height: 1.3125; }
+.ln-thing-group { margin: 0 20px 12px; }
+.ln-thing-group h2 { margin: 0; padding: 0; font: 640 1.125rem/1.278 var(--ln-app); letter-spacing: -.01em; }
+.ln-thing-row { display: flex; align-items: center; column-gap: 6px; min-block-size: 58px; flex-wrap: wrap; touch-action: pan-y; }
+.ln-thing-row + .ln-thing-row { border-block-start: 1px solid var(--ln-line); min-block-size: 59px; }
+.ln-thing-row .ln-check { margin-inline-start: -10px; }
+.ln-thing-row[data-kind="block"] .ln-check:not([data-colour]) { color: var(--ln-tile-off); }
+.ln-day-list button.ln-thing-name, .ln-day .ln-thing-row button.ln-thing-name {
+  flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; min-height: 48px;
+  background: transparent; color: inherit; padding: 0; border: 0; font: 600 1.125rem/1.278 var(--ln-app); cursor: pointer;
+}
+.ln-thing-row[data-done] .ln-thing-name { font-weight: 460 !important; }
+.ln-thing-row > span { max-width: 40%; color: var(--ln-quiet); font: 400 1rem/1.5 var(--ln-app); overflow-wrap: anywhere; }
+.ln-thing-row > div { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; }
+.ln-list-old { padding: 14px 16px 16px; margin: 6px 14px 18px; border-radius: 26px; }
+.ln-list-old > div { display: flex; gap: 8px; align-items: center; }
+.ln-list-old > div:first-child { font: 560 1.125rem/1.27778 var(--ln-app); }
+.ln-list-old > div + div { margin-top: 12px; flex-wrap: wrap; }
+.ln-list-old .ln-button { padding-inline: 18px; }
+.ln-list-old .ln-button-primary { background: var(--ln-button); color: var(--ln-button-words); }
+.ln-list-old .ln-icon-button { margin-inline-start: auto; }
+.ln-list-targets button { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%;
+  background: transparent; color: inherit; border: 0; min-height: 50px; padding: 0; font: 400 1.125rem/1.278 var(--ln-app); cursor: pointer; }
+.ln-list-targets button span + span { color: var(--ln-quiet); font-size: 1rem; line-height: 1.4375; }
+.ln-list-targets button + button { min-height: 51px; border-block-start: 1px solid var(--ln-line); }
+.ln-thing-name > span { display: none; }
+.ln-day:has(.ln-day-crowded) .ln-day-art { min-height: 216px; }
+.ln-day-crowded { padding: 0 20px 0; display: flex; flex-direction: column; flex: 1; }
+.ln-day-crowded > div:last-child:not(.ln-thing-row) { display: grid; gap: 10px; margin-top: auto; padding: 12px 0 0; }
+.ln-day-crowded .ln-button { width: 100%; min-height: 56px; border-radius: 28px; font: 620 1.125rem/1.16667 var(--ln-app); }
+.ln-day-crowded .ln-button-outline { min-height: 54px; border-radius: 27px; }
+html[data-line]:has(.ln-day-list) .ln-bar-result { inset-block-end: calc(100% + 22px); }
+html[data-line]:has(.ln-day-list) .ln-bar-undo { color: var(--ln-button-words); }
+html:is([data-theme="graph-night"],[data-colour-theme="warm-graphite"]) .ln-thing-row[data-kind="block"] .ln-check:not([data-colour]) { color: var(--ln-quiet); }
+html:is([data-theme="graph-night"],[data-colour-theme="warm-graphite"]):has(.ln-day-list) .ln-bar-undo { color: var(--ln-personal-button-words); }
+html[data-line] .ln-no-plan { box-sizing: border-box; padding: max(32px,var(--v7-safe-top,0px)) 24px 24px; overflow-wrap: anywhere; }
+html[data-line] .ln-first-dot { background: var(--ln-lotus); --ln-rest: var(--ln-lotus-quiet); }
+html[data-line] .ln-rest-day { background: var(--ln-leaf); color: var(--ln-white); }
+.ln-no-plan header { display: flex; justify-content: space-between; align-items: center; margin-inline-end: -16px; }
+.ln-no-plan header button:first-child { font: 660 1.1875rem/1.316 var(--ln-app); border: 0; padding: 0; min-height: 48px; background: none; color: inherit; cursor:pointer; }
+.ln-no-plan header .ln-icon-button { color: inherit; }
+.ln-no-plan > div { display: grid; place-items: center; flex: 1; margin: 0 -12px 12px; }
+.ln-no-plan h1 { margin: 0; font: 640 2.0625rem/1.12121 var(--ln-app); letter-spacing: -.015em; color: inherit; }
+.ln-rest-day h1 { font-size: 2.125rem; line-height: 1.11765; }
+.ln-no-plan p { margin: 8px 0 0; font: 460 1.1875rem/1.36842 var(--ln-app); }
+.ln-no-plan nav { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 16px; }
+.ln-no-plan nav button { border: 2px solid currentColor; border-radius: 24px; padding: 4px 18px; min-height: 48px;
+  color: inherit; background: transparent; font: 580 1.0625rem/1.17647 var(--ln-app); cursor:pointer; }
+@media (max-width: 899px) {
+  html[data-line]:has(.ln-day-list):has(.ln-bar[data-large]) { --ln-frame-h: 156px; }
+  html[data-line]:has(.ln-day-list) .ln-frame-foot:has(.ln-bar[data-large]) { padding-block-end: max(10px,var(--line-foot-inset)); }
+  html[data-line]:has(.ln-day-list) .ln-frame:has(.ln-bar[data-large]) .ln-places { margin-block-start: 6px; }
+  html[data-line]:has(.ln-day-list) .ln-frame:has(.ln-bar[data-large]) .ln-place { min-block-size: 56px; border-radius: 28px; }
+  html[data-line]:has(.ln-day-list) .ln-frame:has(.ln-bar[data-large]) .ln-place[aria-current] { background: var(--ln-tint); }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-title { font-size: 1.3125rem; line-height: 1.14286; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-page-head { padding-block: 48px 20px; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-thing-group { margin-block-end: 16px; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-thing-group h2 { font-size: 1.0625rem; line-height: 1.17647; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-thing-row { display: grid; align-items: start; grid-template-columns: 54px 1fr; padding-block: 14px; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-check { margin-inline-start: -2px; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-check-dot { width: 44px; height: 44px; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-thing-name { font-size: 1.0625rem; line-height: 1.17647; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-thing-row > span { display: none; }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-thing-name > span { display: block; font: 400 1rem/1.25 var(--ln-app); color: var(--ln-quiet); }
+  html[data-line]:has(.ln-bar[data-large]) .ln-day-list .ln-sub { display:none; }
+}

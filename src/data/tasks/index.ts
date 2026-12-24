@@ -1,5 +1,6 @@
 // The task API for the current data mode. Screens call getTaskApi(); adapters live in demo.ts and live.ts.
 import {getDemoProfile,getMode} from '../mode';
+import {demoStartsEmpty} from './demoStart';
 import {authGeneration,authOwner} from '../authBoundary';
 import {deferredApi} from '../deferredApi';
 import {observeTaskCall} from '../sync/notebookCalls';
@@ -24,6 +25,7 @@ function observe(api:TaskApi):TaskApi{
   getTask:id=>api.getTask(id),
   createdTask:api.createdTask?id=>api.createdTask!(id):undefined,
   updateTask:(id,version,patch)=>api.updateTask(id,version,patch),
+  updateTaskExtra:api.updateTaskExtra?(id,version,patch)=>api.updateTaskExtra!(id,version,patch):undefined,
   async createTask(input){
    const owner=taskScope();
    const saved=await api.createTask(input);
@@ -46,12 +48,20 @@ function observe(api:TaskApi):TaskApi{
  };
 }
 let cached: TaskApi | null = null;
+let firstUseCache = false;
 export function getTaskApi(): TaskApi {
  const mode = getMode();
- if (!cached || cached.mode !== mode) cached = observe(mode==='demo'
-  ?deferredApi('demo',async()=>(await import('./demo')).createDemoTaskApi())
-  :deferredApi('live',async()=>(await import('./live')).createLiveTaskApi(),[],observeTaskCall));
+ const firstUse = mode === 'demo' && demoStartsEmpty();
+ if (!cached || cached.mode !== mode || firstUseCache !== firstUse) {
+  firstUseCache = firstUse;
+  cached = observe(mode==='demo'
+   ?deferredApi('demo',async()=>(await import('./demo')).createDemoTaskApi(firstUse))
+   :deferredApi('live',async()=>(await import('./live')).createLiveTaskApi(),[],observeTaskCall));
+ }
  return cached;
 }
 /** Tests only: use a fake adapter (pass null to reset). */
-export function setTaskApiForTests(api: TaskApi | null): void { cached = api; }
+export function setTaskApiForTests(api: TaskApi | null): void {
+ cached = api;
+ firstUseCache = api?.mode === 'demo' && demoStartsEmpty();
+}
