@@ -1,6 +1,7 @@
 // N23: tab-scoped demo tasks. All writes are optimistic and persisted before returning.
 import { LemmaError } from '../api';
 import {getDemoProfile,getMode} from '../mode';
+import {demoStartsEmpty} from './demoStart';
 import type {TaskRepeatRule,TaskSeriesRecord} from './repeatDates';
 import { taskDetails, taskFilterKey, validTaskParts } from './contract';
 import type {
@@ -177,7 +178,7 @@ function version(record: TaskRecord, expected: number): void {
     fail('conflict', 'Task changed elsewhere; reload (current version ' + record.version + ')');
 }
 
-export function createDemoTaskApi(firstUse = getDemoProfile() === 'first-use'): TaskApi {
+export function createDemoTaskApi(firstUse = demoStartsEmpty()): TaskApi {
   const key = demoTaskKey(firstUse);
   let snapshot: Snapshot = readStorage(key) ?? (firstUse ? {schema: 1, tasks: []} : seed());
   writeStorage(key,snapshot);
@@ -292,7 +293,7 @@ type Occurrence = TaskRecord & {seriesId?:string;occurrenceDate?:string};
 /** Store the series beside its materialized tasks in a single tab write. */
 export function createDemoTaskSeries(title:string,rule:TaskRepeatRule,startDate:string,dates:string[],
   operationId:string,assertCurrent:()=>void) {
-  const profile=getDemoProfile(),firstUse=profile==='first-use',key=demoTaskKey(firstUse);
+  const profile=getDemoProfile(),firstUse=demoStartsEmpty(),key=demoTaskKey(firstUse);
   const before=readStorage(key) ?? (firstUse?{schema:1 as const,tasks:[],series:[]}:seed());
   const series:DemoSeries={
     record:{id:operationId,version:1,status:'active',rule:clone(rule),startDate,skippedDates:[]},
@@ -333,7 +334,7 @@ export function createDemoTaskSeries(title:string,rule:TaskRepeatRule,startDate:
 /** Synchronous half of a demo parked-thought reversal. Keep unrelated rows,
  * including later writes, even if the second storage write is refused. */
 export function removeConvertedDemoTask(id:string,expectedVersion:number) {
-  const key=demoTaskKey(getDemoProfile()==='first-use');
+  const key=demoTaskKey(demoStartsEmpty());
   const saved=readStorage(key);
   const index=saved?.tasks.findIndex(t=>t.id===id) ?? -1;
   if(!saved || index<0 || saved.tasks[index].version!==expectedVersion) throw Error('The task changed.');

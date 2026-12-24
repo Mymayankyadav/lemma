@@ -1,5 +1,6 @@
 // The task API for the current data mode. Screens call getTaskApi(); adapters live in demo.ts and live.ts.
 import {getDemoProfile,getMode} from '../mode';
+import {demoStartsEmpty} from './demoStart';
 import {authGeneration,authOwner} from '../authBoundary';
 import {deferredApi} from '../deferredApi';
 import {observeTaskCall} from '../sync/notebookCalls';
@@ -50,7 +51,7 @@ let cached: TaskApi | null = null;
 let firstUseCache = false;
 export function getTaskApi(): TaskApi {
  const mode = getMode();
- const firstUse = mode === 'demo' && getDemoProfile() === 'first-use';
+ const firstUse = mode === 'demo' && demoStartsEmpty();
  if (!cached || cached.mode !== mode || firstUseCache !== firstUse) {
   firstUseCache = firstUse;
   cached = observe(mode==='demo'
@@ -62,5 +63,5 @@ export function getTaskApi(): TaskApi {
 /** Tests only: use a fake adapter (pass null to reset). */
 export function setTaskApiForTests(api: TaskApi | null): void {
  cached = api;
- firstUseCache = api?.mode === 'demo' && getDemoProfile() === 'first-use';
+ firstUseCache = api?.mode === 'demo' && demoStartsEmpty();
 }

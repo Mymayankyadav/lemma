@@ -310,6 +310,8 @@ button.ln-row { border-radius: 0; }
 /* The sheet: the app's own dialog, drawn the new way. */
 html[data-line] dialog.ln-sheet.v7-sheet { border: 0; background: var(--ln-sheet); color: var(--ln-words); font-family: var(--ln-app); }
 html[data-line] dialog.ln-sheet.v7-sheet::backdrop { background: var(--ln-scrim); }
+/* The shade behind an open bar. The kit holds the page still; a feature never fixes anything itself. */
+.ln-writing-shade { position: fixed; inset: 0; background: var(--ln-scrim); }
 html[data-line] .ln-sheet .v12-sheet-head { position: relative; display: flex; box-sizing: border-box; align-items: center; gap: 8px; min-block-size: 0; block-size: auto; margin: 0; padding: 21px 20px 6px; border: 0; background: transparent; }
 html[data-line] .ln-sheet .v12-sheet-head > .v12-grabber { position: absolute; inset: 10px auto auto 50%; display: block; inline-size: 44px; block-size: 5px; margin: 0; border-radius: 3px; background: var(--ln-handle); opacity: .32; transform: translateX(-50%); }
 html[data-line] .ln-sheet .v12-sheet-head .v12-titles { flex: 1 1 0; min-inline-size: 0; padding: 0; }

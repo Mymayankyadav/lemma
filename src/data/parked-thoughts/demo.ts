@@ -5,7 +5,7 @@ import {ThoughtError,type NewThought,type ParkedThought,type ThoughtApi,
 import {demoNotePage} from '../notePaging';
 import {thoughtTransition,validateNewThought,validateThoughtPatch} from './model';
 import type {NewTask} from '../tasks/contract';
-import {getDemoProfile} from '../mode';
+import {demoStartsEmpty} from '../tasks/demoStart';
 import {createDemoTaskApi,demoTaskKey,removeConvertedDemoTask} from '../tasks/demo';
 
 const KEY='lemma.v6.demo.parked-thoughts.v1';
@@ -201,7 +201,7 @@ export function createDemoThoughtApi():ThoughtApi{
    // On ANY failure roll both sessionStorage snapshots back; never return a
    // resolved thought without a corresponding real demo TaskApi record.
    const beforeThought=sessionStorage.getItem(KEY);
-   const firstUse=getDemoProfile()==='first-use',taskKey=demoTaskKey(firstUse);
+   const firstUse=demoStartsEmpty(),taskKey=demoTaskKey(firstUse);
    const beforeTasks=sessionStorage.getItem(taskKey);
    converting.add(id);
    try{

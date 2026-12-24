@@ -3,7 +3,7 @@ import {createDemoThoughtApi} from '../../../src/data/parked-thoughts/demo';
 import {getTaskApi,setTaskApiForTests,type TaskQuery} from '../../../src/data/tasks';
 import {createDemoTaskApi} from '../../../src/data/tasks/demo';
 
-const profile=(value:string)=>history.replaceState({},'', '/?demo='+value);
+const profile=(value:string,flags='lineLook')=>history.replaceState({},'', '/?demo='+value+'&flags='+flags);
 const key='lemma.v6.demo.tasks.v1';
 const first=key+'.first-use';
 const all:TaskQuery={status:['backlog','in_progress','completed','cancelled']};
@@ -31,6 +31,18 @@ describe('first-use tasks',()=>{
     }
     profile('first-use');
     expect((await getTaskApi().listTasks(all)).items).toEqual([record]);
+  });
+  it('keeps the sample tasks of the older pages on a first day until the new look is on',async()=>{
+    profile('first-use','-lineLook');
+    expect((await getTaskApi().listTasks(all)).total).toBe(6);
+    const thought=createDemoThoughtApi();
+    const {record}=await thought.convertToTask('demo-thought-1',1,{title:'Beside the samples'});
+    expect((await getTaskApi().listTasks(all)).total).toBe(7);
+    expect(sessionStorage.getItem(first)).toBeNull();
+    profile('first-use');
+    expect((await getTaskApi().listTasks(all)).items).toEqual([]);
+    profile('first-use','-lineLook');
+    expect(await getTaskApi().getTask(record.task.id)).toEqual(record.task);
   });
   it('binds deferred adapters before a profile switch and never falls back to seeds on damaged first-use storage',async()=>{
     profile('first-use');

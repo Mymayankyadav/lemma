@@ -5,7 +5,6 @@
   position: relative;
   inline-size: 100%;
 }
-.ln-writing-shade { position: fixed; inset: 0; background: var(--ln-scrim); }
 .ln-writing-panel {
   position: relative;
   display: flex;
