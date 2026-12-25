@@ -177,3 +177,15 @@ it('Morning uses the latest available completed sleep within the past week', () 
   ]});
   expect(brief).toMatchObject({sleepThrough: '2026-10-31', averageSleep: 440, averageStudyOnSleepDays: 25, comparison: null});
 });
+
+it('compares last night with the middle of at least five earlier nights only',()=>{
+  const sleep=(values:(number|null)[])=>briefRules({now:new Date('2026-12-09T10:00:00Z'),period:'morning',zone:'UTC',
+    due:0,blocks:[],entries:[],rows:[],daily:values.map((sleep,i)=>({day:'2026-12-0'+(i+1),sleep,screen:null}))});
+  const full=sleep([540,415,435,420,415,260,424,380]);
+  expect(full.usualSleep).toBe(420);
+  expect(full.averageSleep).toBe(380);
+  expect(full.sleepThrough).toBe('2026-12-08');
+  expect(sleep([null,415,435,420,415,260,424,380]).usualSleep).toBe(418);
+  expect(sleep([null,null,null,null,null,420,430,380]).usualSleep).toBeNull();
+  expect(sleep([]).usualSleep).toBeNull();
+});

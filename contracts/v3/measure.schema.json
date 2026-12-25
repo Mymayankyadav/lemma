@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v3/measure.schema.json",
+  "title": "HabitMeasureDescriptor",
+  "description": "Metadata only. A separately approved owner grant is required for each aggregate.",
+  "type": "object",
+  "properties": {
+    "protocol_version": {"const": 3},
+    "version": {"const": 1},
+    "measure_id": {
+      "title": "HabitMeasureId",
+      "type": "string",
+      "enum": ["money.expense", "study.completed", "focus.seconds", "manual.checkins", "time.logs", "device.app_seconds", "device.location_match", "site.visits", "site.active_seconds"]
+    },
+    "unit": {"title": "HabitMeasureUnit", "type": "string", "enum": ["minor_inr", "count", "seconds", "boolean"]},
+    "aggregation": {"title": "HabitMeasureAggregation", "type": "string", "enum": ["total", "observation"]},
+    "windows": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": {"title": "HabitMeasureWindow", "type": "string", "enum": ["day", "week", "rolling", "once"]}
+    },
+    "required_grant": {"title": "HabitMeasureGrantKind", "type": "string", "enum": ["owner", "local", "foreground"]},
+    "sensitivity": {"title": "HabitMeasureSensitivity", "type": "string", "enum": ["private", "money", "device", "site"]},
+    "coverage": {"title": "HabitMeasureCoverage", "type": "string", "enum": ["complete", "partial", "stale", "unavailable", "denied", "hidden"]}
+  },
+  "required": ["protocol_version", "version", "measure_id", "unit", "aggregation", "windows", "required_grant", "sensitivity", "coverage"],
+  "additionalProperties": false
+}

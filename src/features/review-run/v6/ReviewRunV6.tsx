@@ -5,6 +5,7 @@ import {useNavigate,useSearchParams} from 'react-router';
 import {useRecordReview,useReviewItems,useSettings} from '../../../data/hooks';
 import type {Confidence,QueueFilter,Rating} from '../../../data/types';
 import {preview,scheduleConfig} from '../../../lib/fsrs';
+import {prepareAnswer} from '../answer';
 import {formatInterval} from '../../../lib/format';
 import {noteKindText} from '../../../lib/labels';
 import {MathText} from '../../../ui/MathText';
@@ -86,16 +87,13 @@ export default function ReviewRunV6(){
   if(!run||!item||!card||!choices||!settings.data||busy||pending)return;
   setBusy(true);setMessage(null);
   try{
+   const {input}=prepareAnswer(card,settings.data,{rating,confidence,startTime,expectedVersion:item.expectedCardVersion});
    const currentVersion=await cardVersion(item.cardId);
    if(currentVersion!==null&&currentVersion!==item.expectedCardVersion){
     const result=await advanceSkip(run,item.id,'Card changed after run started');
     setMessage('Changed card skipped; no duplicate grade recorded.');done(result);return;
    }
-   const reviewed=await record.mutateAsync({
-    cardId:item.cardId,expectedVersion:item.expectedCardVersion,rating,confidence,
-    durationMs:Math.min(600000,Math.max(0,Date.now()-startTime)),
-    next:choices[rating].card,
-   });
+   const reviewed=await record.mutateAsync(input);
    const receipt={runId:run.id,itemId:item.id,reviewId:reviewed.reviewId};
    setPending(receipt);
    writePendingGrade(receipt);

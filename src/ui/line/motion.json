@@ -1,0 +1,76 @@
+{
+  "motions": {
+    "place": {"parts":[{"part":"pl.in","start":0,"ms":140,"curve":"rise"}]},
+    "day.start": {"parts":[{"part":"k.a","start":160,"ms":240,"curve":"line"}]},
+    "day.next": {"parts":[{"part":"k.w","start":0,"ms":180,"curve":"rise"}]},
+    "day.minute": {"parts":[{"part":"min","start":0,"ms":420,"curve":"line"}]},
+    "day.done": {"parts":[{"part":"k.a","start":0,"ms":260,"curve":"line"}]},
+    "close.on": {"parts":[{"part":"k.a","start":0,"ms":260,"curve":"line"}]},
+    "close.day": {"parts":[{"part":"hib","start":0,"ms":360,"curve":"go"},{"part":"k.g","start":60,"ms":420,"curve":"go"},{"part":"big.o","start":320,"ms":180,"curve":"even"},{"part":"run","start":420,"ms":1100,"curve":"line"}]},
+    "close.night": {"parts":[{"part":"big.o","start":0,"ms":90,"curve":"even"},{"part":"hib","start":60,"ms":320,"curve":"line"},{"part":"k.g","start":0,"ms":380,"curve":"go"}]},
+    "list.tick": {"parts":[{"part":"r.a","start":0,"ms":180,"curve":"line"}]},
+    "list.untick": {"parts":[{"part":"r.a","start":120,"ms":180,"curve":"line"}]},
+    "sheet.up": {"parts":[{"part":"sheet.h","start":0,"ms":280,"curve":"rise"}]},
+    "sheet.down": {"parts":[{"part":"sheet.h","start":0,"ms":220,"curve":"leave"}]},
+    "bar.done": {"parts":[{"part":"dn.y","start":0,"ms":340,"curve":"fall"}]},
+    "bar.undo": {"parts":[{"part":"dn.y","start":0,"ms":260,"curve":"fall"}]},
+    "say": {"parts":[{"part":"msg.h","start":0,"ms":200,"curve":"rise"}]},
+    "unsay": {"parts":[{"part":"msg.h","start":60,"ms":180,"curve":"leave"}]},
+    "bar.type": {"parts":[{"part":"ln","start":0,"ms":130,"curve":"rise"}]},
+    "word": {"parts":[{"part":"*","start":0,"ms":140,"curve":"line"}]},
+    "bar.ell": {"parts":[{"part":"l.draw","start":0,"ms":320,"curve":"line"}]},
+    "sign.comes": {"parts":[{"part":"l.disc","start":0,"ms":200,"curve":"rise"}]},
+    "sign.switch": {"parts":[{"part":"who.*","start":0,"ms":200,"curve":"go"}]},
+    "sign.goes": {"parts":[{"part":"l.disc","start":0,"ms":160,"curve":"leave"}]},
+    "button.put": {
+      "parts": [
+        {
+          "part": "bar.*",
+          "start": 80,
+          "ms": 240,
+          "curve": "go"
+        }
+      ]
+    },
+    "button.back": {
+      "parts": [
+        {
+          "part": "bar.*",
+          "start": 0,
+          "ms": 260,
+          "curve": "go"
+        }
+      ]
+    },
+    "bar.open": {
+      "parts": [
+        {
+          "part": "op",
+          "start": 0,
+          "ms": 220,
+          "curve": "go"
+        }
+      ]
+    },
+    "bar.close": {
+      "parts": [
+        {
+          "part": "op",
+          "start": 0,
+          "ms": 200,
+          "curve": "go"
+        }
+      ]
+    }
+  },
+  "curves": {
+    "even": {"css":"cubic-bezier(0,0,1,1)"},
+    "line": {"css":"cubic-bezier(0.45,0,0.15,1)"},
+    "rise": {"css":"cubic-bezier(0.2,0.8,0.3,1)"},
+    "leave": {"css":"cubic-bezier(0.4,0,0.9,0.6)"},
+    "fall": {"css":"cubic-bezier(0.55,0,0.15,1)"},
+    "go": {
+      "css": "cubic-bezier(0.3,0,0.1,1)"
+    }
+  }
+}

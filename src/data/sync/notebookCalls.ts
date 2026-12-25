@@ -46,11 +46,12 @@ export const observeCoreCall:ObserveAdapterCall=(property,_args,invoke)=>
  ['rescheduleCard','resetCard','createFirstCard'].includes(String(property))
   ?write(['card','cards','decks','home','insights','review-log','projects','project'],invoke):invoke()
 
-const taskWrites=['createTask','updateTask','deleteTask','restoreDeletedTask']
+const taskWrites=['createTask','updateTask','updateTaskExtra','deleteTask','restoreDeletedTask']
 export const observeTaskCall:ObserveAdapterCall=(property,args,invoke)=>{
  if(property==='listTasks'){
   const query=(args[0]??{}) as TaskQuery
-  return read(['tasks','page',query.status??['backlog','in_progress'],query.limit??20,query.cursor??null],invoke)
+  const key=['tasks','page',query.status??['backlog','in_progress'],query.limit??20,query.cursor??null]
+  return read(query.completedSince===undefined?key:[...key,query.completedSince],invoke)
  }
  return taskWrites.includes(String(property))?write(['tasks','calendar-dues','home','planner','day-plans'],invoke):invoke()
 }

@@ -13,6 +13,7 @@ export function createNativeSessionSync(native: Pick<LemmaNativePlugin,
   isCurrent: (target: NativeSessionTarget) => boolean;
   onReady: (target: NativeSessionTarget) => void;
   onFailure: (target: NativeSessionTarget, retry: () => void) => void;
+  clearPlaces?:()=>Promise<unknown>;
 }) {
   let desired: NativeSessionTarget | null = null, completed: NativeSessionTarget | null = null;
   const pending: {target: NativeSessionTarget; attempt: number}[] = [];
@@ -35,6 +36,7 @@ export function createNativeSessionSync(native: Pick<LemmaNativePlugin,
       invoke(() => native.timerClear()),
       invoke(() => native.remindersSet({items: []})),
       invoke(() => native.shortcutsSet({items: []})),
+      invoke(() => options.clearPlaces?.()??Promise.resolve()),
       invoke(() => native.calendarRemoveAll()),
     ]);
     if (results.some(result => result.status === 'rejected')) throw new Error('Native account cleanup failed');

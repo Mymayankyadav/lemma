@@ -1,12 +1,13 @@
 import {BROWSER_SEARCH_LOCAL_LIMIT, BROWSER_SEARCH_QUERY_LIMIT, lemmaNative,
   type BrowserPeekEvents, type BrowserPeekMode, type LemmaLifePlugin, type LemmaNativePlugin,
-  type NativeBrowserAcknowledgement, type NativeBrowserMatch, type NativeBrowserSession,
+  type NativeBrowserAcknowledgement, type NativeBrowserGroup, type NativeBrowserMatch, type NativeBrowserSession,
   type NativeRulesGetResult, type NativeRulesSetResult} from './bridge';
 import {isNative} from './native';
 
 // Keep this closed to the existing typed bridge surface. Capacitor also exports
 // inherited housekeeping methods, which are not Core capabilities.
 const coreMethods = {
+  screenReaderStatus: true,
   setSession: true,
   clearSession: true,
   timerUpdate: true,
@@ -18,6 +19,8 @@ const coreMethods = {
   openNotificationSettings: true,
   openExactAlarmSettings: true,
   remindersSet: true,
+  remindersPending: true,
+  remindersAck: true,
   studyModeStatus: true,
   studyModeSetEnabled: true,
   openStudyModeSettings: true,
@@ -29,9 +32,13 @@ const coreMethods = {
   calendarBusy: true,
   shareAck: true,
   shareTake: true,
+  speakAvailable: true,
+  speak: true,
+  speakStop: true,
   voiceAvailable: true,
   voiceRecognise: true,
   shortcutsSet: true,
+  placesSet: true,
   shareFile: true,
   shareFileChunk: true,
   moneyIntakeStatus: true,
@@ -367,6 +374,29 @@ const browserSuggest: LemmaLifePlugin['browserSuggest'] = async options => {
   return browserFailure(result);
 };
 
+const browserWayPages=new Set(['pages','stars','reading','history','downloads']);
+const browserWay:LemmaLifePlugin['browserWay']=async options=>{
+  if(options?.action==='open'){
+    if(!hasFields(options,['action','page'])||!browserWayPages.has(options.page))return invalidBrowserRequest;
+    const reply=await callLife('browserWay',{action:'open',page:options.page});
+    return reply?.ok===true?{ok:true}:browserFailure(reply);
+  }
+  if(!hasFields(options,['action'])||options.action!=='list')return invalidBrowserRequest;
+  const result=await callLife('browserWay',{action:'list'});
+  if(!result||!hasFields(result,['sites'])||!Array.isArray(result.sites))return browserFailure(result);
+  const sites:Array<{name:string;address:string}>=[];
+  for(const value of result.sites){
+    if(sites.length>=24)break;
+    const row=lifeRecord(value);
+    // The native contract returns only Personal first-page sites. An extra
+    // Private marker or a different record shape is not projected as a site.
+    if(!row||!hasFields(row,['name','address'])||typeof row.name!=='string'||!row.name.trim()||
+      Array.from(row.name).length>120||!isBrowserAddress(row.address)||!row.address.startsWith('https://'))continue;
+    if(!sites.some(site=>site.address===row.address))sites.push({name:row.name,address:row.address});
+  }
+  return {sites};
+};
+
 const browserSessionStates = new Set<unknown>(['waiting_for_chat', 'active', 'paused', 'handed_over', 'ended']);
 function isBrowserSession(value: unknown): value is NativeBrowserSession {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -376,6 +406,45 @@ function isBrowserSession(value: unknown): value is NativeBrowserSession {
     (row.client === undefined || typeof row.client === 'string') &&
     typeof row.endsAt === 'string' && Number.isFinite(Date.parse(row.endsAt));
 }
+
+// Only names and opaque aliases leave the phone's group picker. Never
+// project a partial group if a page is private or lacks a privacy marker.
+function groupLabel(value: unknown): value is string {
+  return typeof value === 'string' && !!value.trim() && Array.from(value).length <= 120 &&
+    !/(?:[a-z]+:\/\/|\bwww\.)/i.test(value);
+}
+function publicGroup(data: unknown): NativeBrowserGroup | null {
+  const row = lifeRecord(data);
+  if (!row || row.private !== false || typeof row.alias !== 'string' ||
+      !/^[A-Za-z][a-zA-Z0-9_.-]{0,63}$/.test(row.alias) || !groupLabel(row.name) ||
+      typeof row.colour !== 'string' || !/^[a-z]{1,20}$/.test(row.colour) ||
+      !Array.isArray(row.pages) || row.count !== row.pages.length || row.count < 1 || row.count > 20) return null;
+  const pages = [];
+  for (const item of row.pages) {
+    const page = lifeRecord(item);
+    if (page?.private !== false || !groupLabel(page.name)) return null;
+    pages.push({name: page.name, private: false as const});
+  }
+  return {alias: row.alias, name: row.name, count: row.count, colour: row.colour, private: false, pages};
+}
+
+const browserGroups: LemmaLifePlugin['browserGroups'] = async () => {
+  const picker = typeof document !== 'undefined' && document.querySelector('dialog.ln-group-sheet[open]');
+  if (!picker) return unavailableLife;
+  const result = await callLife('browserGroups', {}).catch(() => null);
+  if (!picker.isConnected || !picker.hasAttribute('open') || result?.ok !== true ||
+      !Array.isArray(result.groups) || result.groups.length > 20) return unavailableLife;
+  const aliases = new Set<string>();
+  const groups = [];
+  for (const entry of result.groups) {
+    const alias = lifeRecord(entry)?.alias;
+    if (typeof alias !== 'string' || aliases.has(alias)) return unavailableLife;
+    aliases.add(alias);
+    const group = publicGroup(entry);
+    if (group) groups.push(group);
+  }
+  return {ok: true, groups};
+};
 
 const browserSessions: LemmaLifePlugin['browserSessions'] = async () => {
   const result = await callLife('browserSessions', {}).catch(() => null);
@@ -423,6 +492,7 @@ function guardNative(native: LemmaNativePlugin | null): LemmaNativePlugin {
   // Every key is in the exhaustive Core table; forwarding preserves its arguments and result.
   return Object.freeze(Object.fromEntries(methodNames.map(method => [method, async (...args: unknown[]) => {
     const bound = requireMethod(native, method);
+    if (typeof bound[method] !== 'function') throw Object.assign(new Error('Native method is unavailable'), {code: 'UNIMPLEMENTED'});
     const result = await Reflect.apply(bound[method], bound, args);
     if (method === 'setSession' || method === 'clearSession') invalidatePeekCapability();
     return result;
@@ -448,8 +518,9 @@ export const platformPort: PlatformPort = {
   discover,
   native: () => lemmaNative(bindNative),
   life: {
+    browserWay,
     supports: supportsLife,
-    browserOpen, browserOpenTab, browserSearchLocal, browserSuggest, browserPeek,
+    browserOpen, browserOpenTab, browserSearchLocal, browserSuggest, browserGroups, browserPeek,
     browserPeekSet: options => browserCommand('browserPeekSet', options),
     browserPeekClose: () => browserCommand('browserPeekClose', {}),
     browserPeekContext, browserSettingsOpen: () => browserCommand('browserSettingsOpen', {}),

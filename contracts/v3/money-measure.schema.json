@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v3/money-measure.schema.json",
+  "title": "MoneyMeasureStamp",
+  "description": "Display metadata only. Values are separate, ephemeral and available only for complete coverage.",
+  "type": "object",
+  "properties": {
+    "protocol_version": {"const": 3},
+    "version": {"const": 1},
+    "measure_id": {"title": "MoneyWidgetMeasureId", "type": "string", "enum": ["money.expense", "money.available", "money.portfolio", "money.unrealised", "money.maturity", "money.interest", "money.estimate", "money.stock", "money.goal"]},
+    "alias": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,47}$"},
+    "unit": {"title": "MoneyMeasureUnit", "type": "string", "enum": ["minor_inr", "count"]},
+    "start_on": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "end_on": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "zone": {"type": "string", "minLength": 1, "maxLength": 64},
+    "as_of": {"type": "string", "format": "date-time"},
+    "coverage": {"title": "MoneyMeasureCoverage", "type": "string", "enum": ["complete", "partial", "stale", "unavailable", "denied", "hidden"]},
+    "exclusions": {
+      "type": "array", "minItems": 0, "maxItems": 10, "uniqueItems": true,
+      "items": {"title": "MoneyMeasureExclusion", "type": "string", "enum": ["investments", "deposits", "pending", "transfers", "reversals", "unverified", "unpriced", "unobserved", "expected_income", "uncredited_interest"]}
+    }
+  },
+  "required": ["protocol_version", "version", "measure_id", "alias", "unit", "start_on", "end_on", "zone", "as_of", "coverage", "exclusions"],
+  "additionalProperties": false
+}

@@ -5,9 +5,13 @@ import {demoMoneyStorage, entryPath, moneyScreenFixture, moneyScreenGroups, prop
 import {setBetaTesting} from './helpers/beta';
 
 type Mode = 'day' | 'night';
-const moneyFlags = 'v7Shell,v6Shell,money,moneySupplies,moneyInvest,moneyChat,moneyAdvanced,captureMenu';
+const moneyFlags = 'v7Shell,v6Shell,money,moneySupplies,moneyInvest,moneyChat,moneyAdvanced,captureMenu,-moneyWorkspace';
 const moneyPage = (page: Page) => page.locator('main.money-page:not([data-view="loading"])');
-const moneyUrl = (path: string, enabled = true) => `/lemma/?demo=1&flags=${moneyFlags},${enabled ? 'v8Look' : '-v8Look'}#${path}`;
+type MoneyLook = boolean | 'inline-forecast';
+const moneyUrl = (path: string, enabled: MoneyLook = true) => {
+  const look = enabled === 'inline-forecast' ? 'v8Look,-v12Look' : enabled ? 'v8Look' : '-v8Look';
+  return `/lemma/?demo=1&flags=${moneyFlags},${look}#${path}`;
+};
 const logAction = (page: Page) => page.getByRole('complementary', {name: 'App controls'}).getByRole('button', {name: 'Log money', exact: true});
 const entryRow = (page: Page, title: string) => page.locator('.money-dense-entry').filter({has: page.getByText(title, {exact: true})});
 
@@ -22,7 +26,7 @@ async function prepare(page: Page, mode: Mode = 'day', snapshot?: MoneySnapshot)
   }, {mode, snapshot, demoStorageKey: demoMoneyStorage});
 }
 
-async function openMoney(page: Page, path: string, enabled = true) {
+async function openMoney(page: Page, path: string, enabled: MoneyLook = true) {
   await page.goto(moneyUrl(path, enabled));
   await expect(moneyPage(page)).toBeVisible();
   await expect(moneyPage(page)).not.toHaveAttribute('data-view', 'unavailable');
@@ -159,6 +163,58 @@ test('OS-L53 v8 off uses the legacy forecast, review, and full-page Log routes',
   await expect(page.getByRole('dialog', {name: 'Log money', exact: true})).toHaveCount(0);
 });
 
+test('BUG2104 Overview identifies its saved confidence while Forecast previews another level', async ({page}) => {
+  const snapshot = buildMoneyPersona();
+  snapshot.settings.blurAmounts = false;
+  await prepare(page, 'day', snapshot);
+  await openMoney(page, '/money', 'inline-forecast');
+  const ceiling = page.locator('.money-answer-ceiling');
+  await expect(ceiling).toContainText('₹3,300');
+  await expect(ceiling).toContainText('Saved · 95% confidence');
+  await page.locator('summary').filter({hasText: 'Forecast details'}).click();
+  await page.getByRole('radio', {name: 'Strict 99%', exact: true}).check();
+  await expect(page.locator('.money-answer-chart .money-chip')).toHaveText('99% · Strict');
+  await expect(page.locator('.money-forecast-level').filter({has: page.getByRole('radio', {name: 'Strict 99%', exact: true})})).toContainText('₹0');
+  await expect(ceiling).toContainText('₹3,300');
+  await expect(ceiling).toContainText('Saved · 95% confidence');
+  await page.getByRole('button', {name: 'Use Strict by default', exact: true}).click();
+  await expect(ceiling).toContainText('Saved · 99% confidence');
+  await expect(ceiling).toContainText('₹0');
+  await expect(ceiling).not.toContainText('95%');
+});
+
+test('BUG2104 v12 keeps the saved confidence until the new level is saved from Forecast', async ({page}) => {
+  const snapshot = buildMoneyPersona();
+  snapshot.settings.blurAmounts = false;
+  await prepare(page, 'day', snapshot);
+  await openMoney(page, '/money');
+  const ceiling = page.locator('.money-answer-ceiling');
+  const back = page.getByRole('button', {name: 'Back to Money', exact: true});
+  const save = page.getByRole('button', {name: 'Use Strict by default', exact: true});
+  for (const shouldSave of [false, true]) {
+    await expect(ceiling).toContainText('₹3,300');
+    await expect(ceiling).toContainText('Saved · 95% confidence');
+    await page.getByRole('link', {name: 'Forecast', exact: true}).click();
+    await expect(moneyPage(page)).toHaveAttribute('data-view', 'forecast');
+    await page.locator('summary').filter({hasText: 'Forecast details'}).click();
+    await expect(page.getByRole('radio', {name: 'Careful 95%', exact: true})).toBeChecked();
+    const strict = page.getByRole('radio', {name: 'Strict 99%', exact: true});
+    await strict.check();
+    await expect(page.locator('.money-answer-chart .money-chip')).toHaveText('99% · Strict');
+    await expect(page.locator('.money-forecast-level').filter({has: strict})).toContainText('₹0');
+    await expect(save).toBeVisible();
+    if (shouldSave) {
+      await save.click();
+      await expect(save).toHaveCount(0);
+    }
+    await back.click();
+    await expect(moneyPage(page)).toHaveAttribute('data-view', 'overview');
+  }
+  await expect(ceiling).toContainText('Saved · 99% confidence');
+  await expect(ceiling).toContainText('₹0');
+  await expect(ceiling).not.toContainText('95%');
+});
+
 test('OS-L53 cancelling Log retains the budget category, date range and local Entries search', async ({page}) => {
   const snapshot = moneyScreenFixture(); snapshot.settings.blurAmounts = false;
   await prepare(page, 'day', snapshot);
@@ -259,6 +315,16 @@ test('OS-L54 Entries search stays local and intersects the account, category and
   await search.fill('over 500 last week');
   await expect(entryRow(page, 'Notebooks')).toBeVisible();
   await expect(entryRow(page, 'Groceries')).toHaveCount(0);
+  await filters.locator('button').first().click();
+  const period = page.getByRole('dialog', {name: 'Entry period'});
+  await expect(period.locator('input[name="fromOn"]')).toHaveValue('2026-11-16');
+  await expect(period.locator('input[name="toOn"]')).toHaveValue('2026-11-22');
+  await expect(period.getByRole('button', {name: 'This month', exact: true})).toHaveAttribute('aria-pressed', 'false');
+  await expect(period.getByRole('button', {name: 'Last month', exact: true})).toHaveAttribute('aria-pressed', 'false');
+  await period.getByRole('button', {name: 'Close', exact: true}).click();
+  await expect(period).toHaveCount(0);
+  await expect(filters.getByRole('button', {name: 'Mon 16 Nov – Sun 22 Nov', exact: true})).toBeVisible();
+  await expect(search).toHaveValue('over 500 last week');
   await search.fill('chai');
   await expect(entryRow(page, 'Chai')).toBeVisible();
   await expect(entryRow(page, 'Groceries')).toHaveCount(0);

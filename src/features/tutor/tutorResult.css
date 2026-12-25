@@ -1,0 +1,33 @@
+.tutor-result {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  margin-block: 1em;
+  overflow-wrap: anywhere;
+  color: var(--v7-role-text-primary);
+}
+.tutor-result .shared-widget fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+  padding: .5em;
+  border: 1px solid var(--border);
+}
+.tutor-result .shared-widget fieldset label {
+  display: flex;
+  min-block-size: 44px;
+  gap: .5em;
+  align-items: center;
+}
+.tutor-result input[type=checkbox] { flex: none; accent-color: var(--accent); }
+.tutor-result .shared-widget :is(button,summary,input[type=range]) { min-block-size: 44px; }
+.tutor-result-note { color: var(--v7-role-text-secondary); overflow-wrap: anywhere; }
+.tutor-view-review > button {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+.tutor-view-review > section {
+  margin-block-start: .75em;
+  padding-inline-start: .875em;
+  border-inline-start: 2px solid var(--border);
+}

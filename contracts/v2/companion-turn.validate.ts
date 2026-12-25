@@ -36,6 +36,18 @@ export function sameCompanionTabs(a: readonly CompanionTabV2[] | undefined,
 
 export function companionStepSemantics(wire: unknown): boolean {
   if (!record(wire)) return false;
+  if (wire.kind === 'guide') {
+    if (!Array.isArray(wire.boxes)) return false;
+    const targets = new Set<string>();
+    for (const box of wire.boxes) {
+      if (!record(box) || !nonblank(box.element_id) || targets.has(box.element_id) ||
+          !nonblank(box.title) || !nonblank(box.text)) return false;
+      targets.add(box.element_id);
+      if (box.from === 'lemma' && (!nonblank(box.words) || /[\p{Cf}\u034f\u180b-\u180f\ufe00-\ufe0f]/u.test(box.words) ||
+          /\b(?:password|passcode|pin|otp|one[- ]time(?: (?:pass)?code)?|verification code|security code|cvv|cvc|card(?: number)?)\b/i.test(box.title))) return false;
+      if (box.link !== undefined && !companionStepSemantics({kind:'say',links:[box.link]})) return false;
+    }
+  }
   if (wire.kind === 'ask_owner') {
     if (!nonblank(wire.question) || !Array.isArray(wire.choices) ||
         (!wire.choices.length && wire.allow_text !== true)) return false;
@@ -65,5 +77,5 @@ export function companionStepSemantics(wire: unknown): boolean {
 
 /** A question is a single step, not an instruction to perform further actions. */
 export function companionBatchSemantics(steps: readonly unknown[]): boolean {
-  return !steps.some(step => record(step) && step.kind === 'ask_owner') || steps.length === 1;
+  return !steps.some(step => record(step) && (step.kind === 'ask_owner' || step.kind === 'guide')) || steps.length === 1;
 }

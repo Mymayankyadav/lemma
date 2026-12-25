@@ -50,6 +50,24 @@ test('a Worker reads only the granted version, rechecks after signing and cannot
   for(const role of ['main','worker','workspace','security','reviewer'])
     assert.equal((await run(fixture(role),{op:'admit',version})).code,'denied');
 });
+test('a read that waits for the workflow input says so in plain words',async()=>{
+  const row=(ref,extra)=>({kind:'file_version',ref,file,task:base.task_ref,...extra});
+  const held=rows=>{
+    const db=fixture('main'),rpc=db.rpc;
+    db.rpc=async(name,args)=>{
+      const operation=name==='drive_chat_perform'?args.p_operation:name;
+      const result=await rpc.call(db,name,args);
+      return operation==='drive_file_read'?{data:null}:operation==='drive_file_list'?{data:rows}:result;
+    };
+    return db;
+  };
+  const db=held([row('another_01',{admitted:expires}),row(version,{admitted:expires})]);
+  assert.deepEqual(await run(db,{op:'read',version}),{code:'refused',details:{
+    reason:'The owner has not allowed reading this file yet. They can allow it in the workflow’s inputs.'}});
+  assert.ok(!db.calls.includes('sign'));
+  for(const rows of [[],null,[row(version,{})],[row('another_01',{admitted:expires})]])
+    assert.deepEqual(await run(held(rows),{op:'read',version}),{code:'denied'});
+});
 test('offer exposes a timed staging URL only for this version',async t=>{
   const original=globalThis.Deno;
   globalThis.Deno={env:{get:key=>key==='SUPABASE_URL'?'https://test.invalid':'f'.repeat(64)}};

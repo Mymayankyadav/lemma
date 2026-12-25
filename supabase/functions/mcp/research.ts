@@ -28,7 +28,7 @@ export async function recordResearchDenial(db: LifeDatabase, caller: OAuthCaller
 }
 
 const researchRpc = (db: LifeDatabase, caller: OAuthCaller, key: string|null, operation: ResearchOp, args: JsonObject,
-  signal: AbortSignal) => lifeRpc(db,'life_research_mcp',{
+  signal: AbortSignal) => lifeRpc(db,operation === 'add_source' && args.finding ? 'life_research_finding' : 'life_research_mcp',{
   ...lifeCallerArgs(caller),p_request_key:key,p_operation:operation,p_args:args,
 },signal);
 
@@ -79,6 +79,16 @@ class SourceInterrupted extends Error {
 async function addResearchSource(db: LifeDatabase, caller: OAuthCaller, key: string, runId: unknown, data: JsonObject,
   signal: AbortSignal, transport?: ResearchNetwork): Promise<LifeCallResult> {
   const start = publicResearchUrl(data.url as string);
+  return readResearchSource(db,caller,key,runId,data,start,signal,researchRpc,transport);
+}
+
+// Both principals go through this exact public-only read and its cancellation
+// loop. The phone cannot supply observations, page text, findings or quotes.
+async function readResearchSource<C extends {expiresAt:number}>(
+  db:LifeDatabase, caller:C, key:string, runId:unknown, data:JsonObject, start:URL, signal:AbortSignal,
+  researchRpc:(db:LifeDatabase,caller:C,key:string|null,operation:ResearchOp,args:JsonObject,signal:AbortSignal)=>Promise<JsonObject>,
+  transport?:ResearchNetwork,
+):Promise<LifeCallResult> {
   const runKey = {run_id:runId};
   const begin = await researchRpc(db,caller,key,'reserve_source',{...runKey,url:start.href},signal);
   if (begin.ok !== true || !isObject(begin.reservation)) return researchResult(begin);
@@ -136,7 +146,7 @@ async function addResearchSource(db: LifeDatabase, caller: OAuthCaller, key: str
   // The locked serving RPC invalidates late reads after Pause, Stop or the deadline.
   // Even when the client disconnects, retire the reserved page and its audit key.
   const releaseSignal = signal.aborted ? AbortSignal.timeout(1_000) : signal;
-  return researchResult(await researchRpc(db,caller,key,'add_source',{...reservation,...completion},releaseSignal),skip);
+  return researchResult(await researchRpc(db,caller,key,'add_source',{...reservation,...completion,...(data.finding !== undefined ? {finding:data.finding} : {})},releaseSignal),skip);
 }
 
 export async function callResearch(db: LifeDatabase, caller: OAuthCaller, key: string, args: JsonObject, signal: AbortSignal,
@@ -208,6 +218,9 @@ export async function serveResearchControl(req: Request, db: LifeDatabase, appSe
     const caller = await appSession();
     if (!caller) return new Response(null,{status:401,headers});
     const body = await readLifeRequest(req.body,2048).catch(() => null);
+    if (isObject(body) && (body.op==='skip_site'||body.op==='add_source')) {
+      return phoneSource(db,caller,body,req.signal);
+    }
     if (!isObject(body) || Object.keys(body).length !== 2 || typeof body.run_id !== 'string' || !uuid.test(body.run_id) ||
         typeof body.op !== 'string' || !['pause','resume','stop','delete'].includes(body.op)) {
       return Response.json({ok:false,code:'invalid_arguments'},{status:400,headers});
@@ -219,5 +232,41 @@ export async function serveResearchControl(req: Request, db: LifeDatabase, appSe
     return Response.json(value,{status,headers});
   } catch {
     return Response.json({ok:false,code:'unavailable'},{status:503,headers});
+  }
+}
+
+/** Strictly first-party. The database rechecks the owner, session and run
+ * before each fetch, on every redirect and before publishing evidence. */
+export async function phoneSource(db:LifeDatabase,caller:AppSession,body:JsonObject,signal:AbortSignal,
+  transport?:ResearchNetwork):Promise<Response> {
+  const headers = {...mcpCorsHeaders,'Cache-Control':'no-store'};
+  const reject = (status=400) => Response.json({ok:false,code:status===400?'invalid_arguments':'unavailable'},{headers,status});
+  const run = body.run_id;
+  if (Object.keys(body).length!==3 || typeof run!=='string' || !uuid.test(run)) return reject();
+  const invoke = (operation:string,args:JsonObject,stop:AbortSignal) =>
+    lifeRpc(db,'life_phone_source',{p_owner:caller.p_owner,p_auth_session:caller.p_auth_session,
+      p_run_id:run,p_operation:operation,p_args:args},stop);
+  try {
+    if (body.op==='skip_site' && typeof body.origin==='string') {
+      const origin = researchOrigin(body.origin);
+      const saved = await invoke('skip_site',{origin},signal);
+      if (saved.ok!==true || saved.origin!==origin || saved.state!=='paused' ||
+        saved.run_id!==run.toLowerCase()) return reject(409);
+      return Response.json({ok:true,run_id:saved.run_id,state:'paused',origin},{headers});
+    }
+    if (body.op!=='add_source' || typeof body.url!=='string') return reject();
+    const start = publicResearchUrl(body.url);
+    const result = await readResearchSource(db,{expiresAt:Math.ceil((Date.now()+maxReadTime)/1000)},
+      crypto.randomUUID(),run,{},start,signal,(_db,_time,_key,op,args,stop)=>{
+        const {run_id,...params}=args;
+        if (run_id!==run) throw new Error('Research run changed');
+        return invoke(op,params,stop);
+      },transport);
+    if (!('value' in result) || !isObject(result.value.source)) return reject(409);
+    const {status}=result.value.source;
+    if (status!=='read' && status!=='skipped' && status!=='quarantined') return reject(409);
+    return Response.json({ok:true,run_id:run.toLowerCase(),status},{headers});
+  } catch (error) {
+    return reject(error instanceof PublicPageError ? 400 : 503);
   }
 }

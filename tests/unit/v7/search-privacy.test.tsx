@@ -7,6 +7,7 @@ import SearchSheet from '../../../src/app/v7/SearchSheet';
 import type {SearchSnapshot} from '../../../src/app/v7/searchModel';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {setMoneyApiForTests} from '../../../src/data/money';
+import {normalizeMoneySnapshot} from '../../../src/data/money/api';
 import {createDemoMoneyApi,entriesPage} from '../../../src/data/money/demo';
 import {buildMoneyPersona,MONEY_PERSONA_AS_OF,moneyId} from '../../../src/data/money/persona';
 import {getMoneyOwnerSession} from '../../../src/data/money/session';
@@ -15,8 +16,9 @@ import {V8Entries} from '../../../src/features/money/V8Entries';
 import {SnackbarProvider} from '../../../src/ui/v8';
 import {readRoomRecent,rememberRoomItem} from '../../../src/ui/v7/room';
 import type {MoneySnapshot} from '../../../src/data/money/contract';
+import recorded from '../money-files/fixtures/live-snapshot.json';
 
-const f=vi.hoisted(()=>({home:{projects:[] as any[],due:0},atlas:{concepts:[]},room:false,universal:false,money:false,locked:false,
+const f=vi.hoisted(()=>({home:{projects:[] as any[],due:0},atlas:{concepts:[]},room:false,actionBar:false,universal:false,money:false,locked:false,
  snapshot:undefined as MoneySnapshot|undefined,pending:false,rpc:vi.fn(),suggest:vi.fn()}));
 vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:f.home}),useAtlas:()=>({data:f.atlas})}));
 vi.mock('../../../src/data',()=>({getApi:()=>({getProject:async()=>null,searchCards:async()=>[]})}));
@@ -26,7 +28,7 @@ vi.mock('../../../src/data/money/session',async importOriginal=>({
  ...await importOriginal<typeof import('../../../src/data/money/session')>(),
  getMoneyOwnerSession:vi.fn(),
 }));
-vi.mock('../../../src/flags',()=>({isFlagOn:(name:string)=>name==='v7Room'?f.room:name==='universalSearch'?f.universal:name.startsWith('money')?f.money:false}));
+vi.mock('../../../src/flags',()=>({isFlagOn:(name:string)=>name==='actionBar'?f.actionBar:name==='v7Room'?f.room:name==='universalSearch'?f.universal:name.startsWith('money')?f.money:false}));
 vi.mock('../../../src/data/money/queries',()=>({useMoneySnapshot:()=>({data:f.snapshot,isFetching:f.pending,refetch:vi.fn()})}));
 vi.mock('../../../src/features/money/appLock',()=>({useMoneyLocked:()=>f.locked}));
 vi.mock('../../../src/features/money/amountReveal',async importOriginal=>({
@@ -54,7 +56,7 @@ async function rememberThroughSearch(){
 beforeEach(()=>{
  localStorage.clear();sessionStorage.clear();history.replaceState({},'','/?demo=0');
  publishAuth(null);publishAuth({id:'owner-a'});f.home={projects:[],due:0};f.room=false;
- f.universal=false;f.money=false;f.locked=false;f.snapshot=undefined;f.pending=false;f.rpc.mockReset().mockResolvedValue([]);f.suggest.mockReset().mockResolvedValue([]);
+ f.actionBar=false;f.universal=false;f.money=false;f.locked=false;f.snapshot=undefined;f.pending=false;f.rpc.mockReset().mockResolvedValue([]);f.suggest.mockReset().mockResolvedValue([]);
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
  host=document.createElement('div');document.body.append(host);root=createRoot(host);client=new QueryClient();
 });
@@ -248,6 +250,75 @@ describe('private navigation recents (#1758)',()=>{
  });
 });
 
+describe('bills beyond the snapshot page',()=>{
+ const bill=(id:number,patch:object)=>({id:moneyId(id),version:1,label:'Water',kind:'bill',amount_minor:10_000,due_on:'2026-01-05',
+  account_id:null,series_id:null,entry_id:null,status:'paid',autopay:false,grade:'reported',statement_on:null,minimum_due_minor:null,
+  unbilled_minor:null,unbilled_on:null,...patch});
+ const coming=[bill(1201,{version:2,label:'Harbour rent',amount_minor:1_250_000,due_on:'2027-02-05',status:'scheduled'}),
+  bill(1202,{label:'Music lessons',amount_minor:90_000,due_on:'2027-01-20',status:'scheduled'}),
+  bill(1203,{label:'Salary',kind:'income',amount_minor:5_000_000,due_on:'2027-01-01',status:'scheduled'})];
+ /** The server sends the 50 earliest due dates and the complete list separately. */
+ function ledger(paid:number,answer:()=>Promise<{data:unknown;error:unknown}>){
+  const rows=[...Array.from({length:paid},(_,n)=>bill(1100+n,{})),...coming].slice(0,50);
+  f.universal=true;f.money=true;f.snapshot={...normalizeMoneySnapshot({...recorded,obligations:rows}),mode:'live'};
+  const from=vi.fn((table:string)=>{
+   const request:Record<string,unknown>={};
+   for(const step of ['select','eq','or','neq','order','limit','gt'])request[step]=()=>request;
+   request.abortSignal=()=>table==='money_obligations'?answer():Promise.resolve({data:[],error:null});
+   return request;
+  });
+  vi.mocked(getMoneyOwnerSession).mockReset().mockResolvedValue({
+   owner:'owner-a',assertCurrent:vi.fn(),client:{from},
+  } as unknown as Awaited<ReturnType<typeof getMoneyOwnerSession>>);
+  return from;
+ }
+ async function settle(ready=()=>{}){
+  for(let tries=0;;tries++){
+   await act(async()=>{await new Promise(resolve=>setTimeout(resolve,5));});
+   try{expect(client.isFetching()).toBe(0);ready();return;}catch(error){if(tries>99)throw error;}
+  }
+ }
+ const titles=()=>[...host.querySelectorAll('[role="option"]')].map(row=>row.textContent);
+
+ it('answers from the complete list after a long paid history',async()=>{
+  ledger(55,async()=>({data:coming,error:null}));
+  await render('next bills');
+  await settle(()=>expect(titles()[0]).toContain('Music lessons'));
+  expect(titles()[0]).toContain('Next due Wed, 20 Jan 2027');
+  expect(titles()[1]).toContain('Harbour rent');
+  expect(host.textContent).not.toMatch(/No upcoming bills|Salary/);
+ });
+ it('knows a later bill by its name, waits for the list and shows nothing after a lock',async()=>{
+  let finish!:(value:{data:unknown;error:unknown})=>void;
+  ledger(55,()=>new Promise(resolve=>{finish=resolve;}));
+  await render('Harbour rent');
+  await act(async()=>{await vi.waitFor(()=>expect(finish).toBeDefined());});
+  expect(host.textContent).toContain('Preparing private Money search…');
+  await act(async()=>finish({data:coming,error:null}));
+  await settle(()=>expect(titles()[0]).toContain('Harbour rent'));
+  f.locked=true;await render('Harbour rent');
+  expect(titles()).toEqual([]);
+  expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();
+ });
+ it('does not say there are no bills when the complete list is unavailable',async()=>{
+  ledger(55,async()=>({data:null,error:new Error('offline')}));
+  await render('next bills');await settle();
+  expect(titles()[0]).toContain('No upcoming bills in the available snapshot');
+  await act(async()=>root.unmount());root=createRoot(host);
+  await render('eigenvalues');
+  await settle(()=>expect(f.rpc).toHaveBeenCalledWith('eigenvalues',expect.anything()));
+ });
+ it('uses a short snapshot list as it is, and reads nothing while Money is locked',async()=>{
+  const from=ledger(40,async()=>({data:[],error:null}));
+  await render('next bills');await settle();
+  expect(titles()[0]).toContain('Music lessons');
+  await act(async()=>root.unmount());root=createRoot(host);
+  const locked=ledger(55,async()=>({data:coming,error:null}));f.locked=true;
+  await render('next bills');await settle();
+  expect(from).not.toHaveBeenCalled();expect(locked).not.toHaveBeenCalled();
+ });
+});
+
 it('OS-L54 keeps live Money Entries typing, clearing, and results on the device', async () => {
  vi.useFakeTimers({toFake:['Date']});
  vi.setSystemTime(new Date(MONEY_PERSONA_AS_OF));
@@ -321,3 +392,15 @@ it('OS-L54 keeps live Money Entries typing, clearing, and results on the device'
   vi.unstubAllGlobals();
  }
 });
+
+it.each(['task Ask about supplier', 'note draft contents', 'last paid to Chai'])(
+ 'OS-L86 keeps protected requests on device with actionBar enabled · %s', async query=>{
+  f.universal=true;f.actionBar=true;f.money=true;f.locked=true;
+  const opened=vi.spyOn(window,'open').mockReturnValue(null);
+  await render(query);
+  const field=host.querySelector('input')!;
+  await act(async()=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true})));
+  expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();expect(opened).not.toHaveBeenCalled();
+  expect(host.querySelector('[data-group="Ask"],[data-group="Web"]')).toBeNull();
+  if(query.startsWith('last'))expect(host.textContent).toContain('Unlock Money to see results');
+ });

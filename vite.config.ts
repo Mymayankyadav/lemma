@@ -137,7 +137,7 @@ export default defineConfig(({mode})=>{const android=mode==='android';return {
     // Store-listing screenshots are published for Play/PWA installability,
     // not app runtime. Keep them out of first-install Workbox downloads.
     // Model bytes are verified and cached lazily after Draw opens. The worker entry is part of the app shell.
-    globIgnores:['**/screenshots/**','**/fonts/v7/**','**/models/tutor-symbols/**'],
+    globIgnores:['**/screenshots/**','**/fonts/v7/**','**/fonts/line/**','**/models/tutor-symbols/**'],
     cleanupOutdatedCaches:true,
     maximumFileSizeToCacheInBytes:4*1024*1024,
     navigateFallback:'/lemma/index.html',

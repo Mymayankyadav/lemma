@@ -33,3 +33,7 @@ port = 54324
 
 [functions.mcp]
 verify_jwt = false
+
+# The handler verifies the first-party owner JWT and current Auth session.
+[functions.line-wake]
+verify_jwt = false

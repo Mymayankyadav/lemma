@@ -20,7 +20,10 @@ const dataSchemas: Record<ResearchOperation,InputSchema> = {
     visible:{type:'boolean'}},['question','depth']),
   plan: object({sub_questions:array(string(300),6)}),
   status: object({}),
-  add_source: object({url:string(2048),used_for:string(120)},['url']),
+  add_source: object({url:string(2048),used_for:string(120),finding:object({
+    line:{...string(120),pattern:'^[^\\p{Cc}]+$'},
+    confidence:{enum:['agree','own_page','differs','did_not_open']},
+  })},['url']),
   note: object({text:string(1000),source_id:id,used_for:string(120)},['text']),
   report: object({summary:string(2400),findings:array(statement,24),disagreements:array(statement,16),
     unverified:array(string(1000),16)}),
@@ -46,5 +49,7 @@ export function validResearchInput(args: JsonObject): boolean {
   if (args.op === 'start' ? args.run_id !== undefined : args.run_id === undefined) return false;
   const data = args.data ?? {};
   return isObject(data) && matchesInput(dataSchemas[args.op],data) &&
+    (args.op !== 'add_source' || data.finding === undefined ||
+      isObject(data.finding) && typeof data.finding.line === 'string' && !!data.finding.line.trim()) &&
     (args.op !== 'note' || data.used_for === undefined || data.source_id !== undefined);
 }

@@ -5,8 +5,9 @@ import LazyOverlay from './LazyOverlay';
 import RoutePending,{updatePendingTab,type RoutePendingHandle} from './RoutePending';
 import {useRouteIntent} from './routeIntent';
 import {dismissTopLayer,hasOpenLayer,restoreLayerFocus,topLayerOwnsHistory} from '../../ui/v7/layers';
-import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ComponentProps,type CSSProperties,type MouseEvent,type PointerEvent,type ReactNode,type RefObject} from 'react';
-import {useQuery} from '@tanstack/react-query';
+import {Fragment,Suspense,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ComponentProps,type CSSProperties,type MouseEvent,type PointerEvent,type ReactNode,type RefObject} from 'react';
+import {useQuery,useQueryClient} from '@tanstack/react-query';
+import {startOutbox} from '../../data/outboxStart';
 import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
 import {useLifeWorkspaceDeviceCommands} from '../../features/home/v7/useLifeWorkspaceDeviceCommands';
 import {openTodayLemmaBar} from '../../features/home/v7/lemmaBar';
@@ -67,9 +68,17 @@ import {moneyDockShortcuts,studyDockShortcuts} from '../TabBar';
 import {useNavigationAttention} from '../../features/browser-hub/navigationAttention';
 import {activeBrowserUntil} from '../../features/browser-hub/sessions';
 import {useLemmaBarShortcut} from '../routes';
+import {lineOn} from '../../ui/line/flag';
+import {localBarReady,openBar} from '../line/barText';
+import {isNative} from '../../platform/native';
+import {lineDestinations} from '../line/places';
+import {lineFrameChunk} from '../shellChunks';
+import {lazyFromModule} from '../lazyModule';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const quickCaptureModule=createLazyModule(()=>import('./QuickCaptureSheet'));
 const searchModule=createLazyModule(()=>import('../../features/search/SearchSheet'));
+const LazyLineFrame=lazyFromModule(lineFrameChunk.read);
+const LazyLineSync=lazyFromModule(()=>import('../../features/search/line/LineSync'));
 const searchOpeners='[data-v7-search-opener], [data-today-lemma-bar] .v8-universal-bar, .browser-hub .v8-universal-bar';
 
 function SearchOverlay({bodyProps,onNavigate,getLocation,...frame}:Parameters<typeof LazyOverlay<SearchProps>>[0]&Pick<SearchProps,'onNavigate'|'getLocation'>){
@@ -90,6 +99,8 @@ const studyTab = {to: '/review', label: 'Study', Icon: GraduationCap,
  match: (path: string) => classicTabs[1].match(path) || classicTabs[2].match(path) || path.startsWith('/pad')};
 const lifeTab = {to: '/life', label: 'Life', Icon: Activity,
  match: (path: string) => path.startsWith('/life') || path.startsWith('/money')};
+const lineIcons=[House,GraduationCap,Activity,Globe];
+const lineTabs = lineDestinations.map((place,index)=>({...place,Icon:lineIcons[index]}));
 const optionA = [classicTabs[0], studyTab, classicTabs[3], lifeTab, classicTabs[4]];
 const v12LandingTabs = [classicTabs[0], {...studyTab, to:'/study'}, classicTabs[3], lifeTab, classicTabs[4]];
 const moneyTab = {to: '/money', label: 'Money', Icon: Wallet,
@@ -117,6 +128,14 @@ function SessionRow({entry}:{entry:StudyEntryRecord}){
  const toggle=async()=>{
   if(busy)return;setBusy(true);
   try{
+   if(lineOn()&&typeof indexedDB!=='undefined'){
+    const timer=await import('../../platform/timer');
+    const local=await timer.readLineTimer();
+    if(local?.id===entry.id){
+     await (await import('../../actions/localTimer')).toggleLocal(entry);
+     return;
+    }
+   }
    const study=getStudyApi(),fresh=await study.activeStudyEntry();
    if(fresh?.id===entry.id){if(fresh.status==='paused')await study.resumeStudyEntry(fresh.id,fresh.version);else await study.pauseStudyEntry(fresh.id,fresh.version);}
   }finally{setBusy(false);announceFocusChange();}
@@ -145,9 +164,15 @@ const legacyCaptureFocusStyles = `
  }
 `;
 
+/** The paperclip of the new look's bar (ui/line/iconPaths `clip`), drawn here so the shell does not carry the whole set. */
+function LineClip(){
+ return <svg className="ln-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <path d="M19.5 11.5l-7.6 7.6a4.6 4.6 0 0 1-6.5-6.5l8-8a3 3 0 0 1 4.3 4.3l-7.9 7.9a1.5 1.5 0 0 1-2.1-2.1l7-7"/></svg>;
+}
+
 /** F. Capture: a tap follows the current destination, and a 350 ms press opens the picker. N302 (Owner): with captureMenu a
  *  tap opens a small menu instead, and the drawer then opens for the one thing chosen. */
-function Capture({v8=false,v12=false}:{v8?:boolean;v12?:boolean}){
+function Capture({v8=false,v12=false,line=false}:{v8?:boolean;v12?:boolean;line?:boolean}){
  const uiBeta=useSurfaceBeta();
  const [{mode,visit},setCapture]=useState<{mode:CaptureMode;visit:number}>(()=>({mode:peekCaptureText()?'sheet':'closed',visit:0}));
  const setMode=useCallback((select:CaptureMode|((mode:CaptureMode)=>CaptureMode))=>{
@@ -161,6 +186,16 @@ function Capture({v8=false,v12=false}:{v8?:boolean;v12?:boolean}){
  const navigate=useNavigate();
  const onMoney=isFlagOn('money')&&/^\/money(?:\/|$)/.test(location.pathname);
  const menu=isFlagOn('captureMenu');
+ const lineFiles=line&&isFlagOn('fileIntake');
+ const filePicker=useRef<HTMLInputElement>(null);
+ const receive=(files?:File[])=>{
+  const owner=recentSession();
+  void import('../../data/attachments/lineFiles').then(({addPicked})=>addPicked(owner,files))
+   .then(added=>{if(added&&owner===recentSession())openBar();})
+   .catch(()=>{if(owner===recentSession())void import('../line/doneCard').then(({done})=>{
+    if(owner===recentSession())done({title:'Pick again',fault:true});
+   });});
+ };
  const screens=uiBeta;
  const timer=useRef<number|null>(null),long=useRef(false),opener=useRef<HTMLButtonElement>(null);
  useEffect(()=>{
@@ -195,7 +230,8 @@ function Capture({v8=false,v12=false}:{v8?:boolean;v12?:boolean}){
  // the bar lopsided; hiding the slot would make the tabs jump while scrolling.
  // R0 · F13: an error toast belongs to the screen that raised it.
  useEffect(()=>clearToasts(item=>item.tone==='danger'),[location.pathname]);
- const menuTap=menu&&!onCards&&!onMoney;
+ // OS-L109: the bar's paperclip opens the same menu on every page.
+ const menuTap=menu&&(line||(!onCards&&!onMoney));
  const sheetOpen=mode!=='closed'&&mode!=='menu';
  function pick(choice:CaptureMenuChoice){
   if(choice==='spend'||choice==='supply'||choice==='money'){setMode('closed');void navigate(captureMenuRoute[choice]);return;}
@@ -203,16 +239,25 @@ function Capture({v8=false,v12=false}:{v8?:boolean;v12?:boolean}){
   setFocusedKind(choice);setMode('focused');
  }
  return <>
+  {lineFiles&&<input hidden type="file" multiple ref={filePicker} onChange={event=>{
+   const files=[...event.currentTarget.files??[]];event.currentTarget.value='';
+   if(files.length)receive(files);
+  }}/>}
   {sheetOpen&&<style href="lemma-v7-capture-focus" precedence="components">{legacyCaptureFocusStyles}</style>}
-  <button ref={opener} type="button" className={v12?'v12-fab':v8?'v7-capture v8-shell-capture':'v7-capture'} aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={onMoney?undefined:menuTap?'menu':'dialog'} aria-expanded={menuTap?mode==='menu':undefined} aria-keyshortcuts={onMoney?'N Shift+F10':screens&&!onCards?'N':undefined}
+  <button ref={opener} type="button" data-part={line?'bar-clip':undefined} className={line?'ln-bar-clip':v12?'v12-fab':v8?'v7-capture v8-shell-capture':'v7-capture'} aria-label={line?'Add a photo or file':onMoney?'Log money':'Capture'} title={line?undefined:onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney&&!line?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={menuTap?'menu':onMoney?undefined:'dialog'} aria-expanded={menuTap?mode==='menu':undefined} aria-keyshortcuts={onMoney&&!line?'N Shift+F10':screens&&!onCards?'N':undefined}
    onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
    onContextMenu={onMoney?event=>{event.preventDefault();up();if(!long.current){long.current=true;openPicker();}}:undefined}
-   onClick={event=>{if(long.current&&event.detail>0){long.current=false;return;}long.current=false;if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}if(onMoney){void navigate('/money/log');return;}
+   onClick={event=>{if(long.current&&event.detail>0){long.current=false;return;}long.current=false;
+    if(lineFiles&&localBarReady()){
+     if(isNative()&&getMode()==='live')receive();else filePicker.current?.click();
+     return;
+    }
+    if(line&&menuTap){setMode(current=>current==='menu'?'closed':'menu');return;}if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}if(onMoney){void navigate('/money/log');return;}
     if(menuTap){setMode(current=>current==='menu'?'closed':'menu');return;}setMode('sheet');}}
-   onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();openPicker();}}}>{v12?<V12Icon name="plus"/>:<Plus aria-hidden="true"/>}
+   onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();openPicker();}}}>{line?<LineClip/>:v12?<V12Icon name="plus"/>:<Plus aria-hidden="true"/>}
    {/* N252: shown only as the iPad's wide rail row (ipad.css). */}
-   <span className={v12?'v12-fab-label':'v7-capture-label'} aria-hidden="true">{onMoney?'Log money':'Capture'}</span>{screens&&!onCards&&!v12&&<ShortcutHint keys="N"/>}</button>
+   {!line&&<span className={v12?'v12-fab-label':'v7-capture-label'} aria-hidden="true">{onMoney?'Log money':'Capture'}</span>}{screens&&!onCards&&!v12&&<ShortcutHint keys="N"/>}</button>
   {mode==='menu'&&<CaptureMenu anchor={()=>opener.current} items={captureMenuItems({money:isFlagOn('money'),supplies:isFlagOn('moneySupplies'),quick:true})}
    onPick={pick} onClose={()=>setMode(current=>current==='menu'?'closed':current)}/>}
   {mode==='quick'&&<LazyOverlay key={'quick:'+visit} title="Quick capture" onClose={close} source={quickCaptureModule} returnTarget={()=>opener.current}
@@ -370,16 +415,21 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  const v8=isFlagOn('v8Look'),beside=popOutEnabled();
  const v8Navigation=v8WorkspaceNavigationEnabled();
  const moneyEnabled=isFlagOn('money');
- const v12=v12On();
+ const v12=v12On(),line=lineOn();
+ const queries=useQueryClient();
+ useEffect(()=>startOutbox(line,()=>import('../../data/outbox'),()=>{
+   for(const key of ['line-waiting','home','tasks','calendar','study-entries','parked-thoughts','quick-captures'])
+     void queries.invalidateQueries({queryKey:[key]});
+ }),[line,queries]);
  // V12: the bottom navigation and rails are Today, Study, Calendar, Life, Progress (spec section 8).
  const dataRouter=useContext(UNSAFE_DataRouterContext);
  // Part G supplies /study; isolated phase-one builds still have /review.
  const studyLanding=dataRouter&&matchRoutes(dataRouter.router.routes,'/study')?.some(match=>match.route.path==='/study'||match.route.path==='study');
- const destinations=v12?(studyLanding?v12LandingTabs:optionA):osNavigation==='B'?(v8Navigation?(moneyEnabled?optionBV8:optionBV8MoneyOff):(moneyEnabled?optionBV7:optionBV7MoneyOff)):osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
+ const destinations=line?lineTabs:v12?(studyLanding?v12LandingTabs:optionA):osNavigation==='B'?(v8Navigation?(moneyEnabled?optionBV8:optionBV8MoneyOff):(moneyEnabled?optionBV7:optionBV7MoneyOff)):osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome();
  const universalSearch=isFlagOn('universalSearch');
  const browserDestination=!universalSearch&&v8Navigation&&!!matchPath(browserPath,location.pathname);
- const nativeBrowser=!immersive&&v8Navigation&&osNavigation==='B'&&isFlagOn('browserLinks')&&browserLastTabAvailable();
+ const nativeBrowser=!immersive&&v8Navigation&&(line||osNavigation==='B')&&isFlagOn('browserLinks')&&browserLastTabAvailable();
  const searchLocation=useRef(location.pathname+location.search);
  searchLocation.current=location.pathname+location.search;
  const compactToday=location.pathname==='/'&&isFlagOn('life')&&getMode()!=='demo';
@@ -406,6 +456,8 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   return afterPaintOnIdle(()=>warm.current('/insights'));
  },[baseMotion,progressOpen]);
  useFocusChangeListener(compactToday);
+ // Ready together with the shell on a normal start; the lazy copy covers a Beta switch on an open page.
+ const [LineFrame]=useState(()=>lineFrameChunk.peek()?.default??LazyLineFrame);
  const shell=useRef<HTMLDivElement>(null),routeTrigger=useRef<HTMLAnchorElement|null>(null);
  useMiniBrowserLayout(shell);
  const routePending=useRef<RoutePendingHandle>(null);
@@ -513,6 +565,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
    const candidate=trigger??document.activeElement;
    const opener=candidate instanceof HTMLElement?candidate:null;
    const moneyOnly=Boolean(opener?.hasAttribute('data-money-search'))||(!trigger&&/^\/money(?:\/|$)/.test(location.pathname));
+   if(lineOn()&&openBar(detail&&!(detail instanceof HTMLElement)&&typeof detail.query==='string'?detail.query:undefined,moneyOnly))return;
    setSearching(current=>preset!==undefined?{key,scope:navigationScope,opener,moneyOnly:false,initial:{query:preset,activeId:null,expanded:[]}}:
     current?.key===key&&current.scope===navigationScope?current:{key,scope:navigationScope,opener,moneyOnly});
   };
@@ -580,6 +633,10 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
    if(!immersive&&capture&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&event.key.toLowerCase()==='n'&&/^\/money(?:\/|$)/.test(location.pathname)&&isFlagOn('money')){
     if(event.isComposing||event.defaultPrevented||hasOpenLayer())return;
     event.preventDefault();window.dispatchEvent(new Event('v7:capture'));return;
+   }
+   if(!immersive&&lineOn()&&event.key==='/'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&
+     !event.isComposing&&!event.defaultPrevented&&!hasOpenLayer()&&openBar('/')){
+    event.preventDefault();return;
    }
    if(!keyboardWide)return;
    if(event.ctrlKey||event.metaKey||event.altKey)return;
@@ -660,7 +717,10 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   {searching?.key===key&&searching.scope===navigationScope&&<SearchOverlay key={key} title={universalSearch?'Lemma bar':searching.moneyOnly?'Search Money':'Search'} full className={'v7-search-dialog'+(universalSearch?' lemma-bar-dialog':'')}
    onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule} onNavigate={navigate} getLocation={()=>searchLocation.current}
    bodyProps={{onPick:pickSearchItem,initial:searching.initial,moneyOnly:searching.moneyOnly,browserDestination}}/>}
-  {!immersive&&v12&&<V12Navigation destinations={destinations} due={home.data?.due??0}
+  {line&&<Suspense fallback={null}><LazyLineSync/></Suspense>}
+  {!immersive&&line&&<Suspense fallback={null}><LineFrame openWeb={nativeBrowser?lastBrowserTab:undefined}
+   capture={capture?<Capture key={mountedScope} v8 v12 line/>:undefined} session={entry?<SessionRow entry={entry}/>:undefined}/></Suspense>}
+  {!immersive&&v12&&!line&&<V12Navigation destinations={destinations} due={home.data?.due??0}
    capture={capture?<Capture key={mountedScope} v8 v12/>:undefined} session={entry?<SessionRow entry={entry}/>:undefined}/>}
   {!immersive&&!v12&&<Dock className={v8?`v7-dock v8-shell-dock ${wide?'v8-shell-shared-rail':'v8-shell-mobile v8-shell-fixed'}`:'v7-dock'} navigation
    workspaceNavigation={Boolean(osNavigation)} v8={v8?{rail:wide,routeKey:location.key}:undefined} role="complementary" aria-label="App controls">
@@ -677,7 +737,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   {/* OS-L48 mounts the mini-browser chip and bubble here. The empty slot takes no layout space. */}
   {v8&&<div className="v8-shell-mini-browser-slot"/>}
   <Sheet open={shortcuts} onClose={()=>setShortcuts(false)} title="Keyboard shortcuts" footer={<Button variant="primary" onClick={()=>setShortcuts(false)}>Done</Button>}>
-   <dl className="v7-shortcuts">{[['⌘ / Ctrl K','Search'],['N','Capture'],['1–'+destinations.length,'Switch destinations'],['F','Start or return to focus'],['Space','Pause focus / reveal answer'],['1–4','Grade an answer'],['U','Undo last answer'],['Esc','Close the top layer'],['?','Show shortcuts']].map(([key,label])=><div key={key}><dt><kbd>{key}</kbd></dt><dd>{label}</dd></div>)}</dl>
+   <dl className="v7-shortcuts">{[['⌘ / Ctrl K','Search'],...(line?[[ '/', 'Go to a place' ]]:[]),['N','Capture'],['1–'+destinations.length,'Switch destinations'],['F','Start or return to focus'],['Space','Pause focus / reveal answer'],['1–4','Grade an answer'],['U','Undo last answer'],['Esc','Close the top layer'],['?','Show shortcuts']].map(([key,label])=><div key={key}><dt><kbd>{key}</kbd></dt><dd>{label}</dd></div>)}</dl>
   </Sheet>
  </div>
  {v8&&/^\/(?:life|money)(?:\/|$)/.test(location.pathname)&&<PageTabEdges shell={shell}/>}

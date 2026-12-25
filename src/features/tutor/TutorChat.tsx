@@ -49,6 +49,7 @@ type Props = {
   context: ReactNode;
   connection: ReactNode;
   transcript: ReactNode;
+  lessonViews?: ReactNode;
   /** N234: the tutor's answer aids for the next answer, and the learner's mastery of the concept (0 to 1). */
   answerAid?: TutorAnswerAid;
   mastery?: number;
@@ -63,7 +64,7 @@ function questionPreview(body: string) {
 }
 
 export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, canSend, readOnly, pending, offline,
-  status, pendingStatus, sendingText, context, connection, transcript, hasContext, sourcePage, draftWarning, listenerSeenAt, resumePrompt, ink, canQueueImage, onDeleteMessages, answerAid, mastery, timedLabel}: Props) {
+  status, pendingStatus, sendingText, context, connection, transcript, lessonViews, hasContext, sourcePage, draftWarning, listenerSeenAt, resumePrompt, ink, canQueueImage, onDeleteMessages, answerAid, mastery, timedLabel}: Props) {
   const beta = useSurfaceBeta();
   const viewWindow = useFloatingWindow('Tutor') ?? window, viewDocument = viewWindow.document;
   const [examPanel,setExamPanel]=useState<TutorExamPanel>();
@@ -242,6 +243,7 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
             }}><Copy aria-hidden="true"/>Copy</Button>
           </section>}
         </>}
+      {!selecting && lessonViews}
     </div>
     {panel !== 'context' && draftWarning && <p className="composer-status" role="alert">{draftWarning}</p>}
     {!overview&&page.exam&&<div className="v7-exam-actions v7-exam-composer-actions" aria-label="Exam actions">

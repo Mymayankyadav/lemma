@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import type {DeckNode,InsightData} from '../../../src/data/types';
 import type {Subject} from '../../../src/ui/v7/Subject';
-import {activeSubject,selectionForSlug,clock,forecastBars,memoryStats,roundSummary,selectionFor,subjectSegments} from '../../../src/features/review/v7/reviewModel';
+import {activeSubject,selectionForSlug,clock,forecastBars,memoryStats,recordedRoundSummary,roundSummary,selectionFor,subjectSegments} from '../../../src/features/review/v7/reviewModel';
 import {cadenceText,dueChip,lastText} from '../../../src/features/practice/v7/practiceModel';
 import {v7ScreenFor} from '../../../src/app/v7Kit';
 
@@ -45,6 +45,12 @@ describe('v7 review hub model',()=>{
   expect(roundSummary([],{startedAt:'2026-11-11T09:00:00Z',endedAt:'2026-11-11T09:01:00Z',graded:3})).toMatchObject({recalledPct:null,seconds:60,counted:0});
  });
  it('formats minutes and seconds',()=>{expect(clock(75)).toBe('1:15');expect(clock(5)).toBe('0:05');});
+ it('only uses elapsed time for historical results without receipts',()=>{
+  const run={startedAt:'2026-11-11T09:00:00Z',endedAt:'2026-11-11T09:01:00Z',graded:1};
+  expect(recordedRoundSummary([{rating:3,durationMs:0}],run)).toMatchObject({seconds:0,recalledPct:100,counted:1});
+  expect(recordedRoundSummary([],run)).toMatchObject({seconds:0,recalledPct:null,counted:0});
+  expect(recordedRoundSummary([],run,true)).toMatchObject({seconds:60,recalledPct:null,counted:0});
+ });
  it('routes the hub and direct results through v7',()=>{
   expect(v7ScreenFor('/review')).toBe('review');
   expect(v7ScreenFor('/review/done','?run=abc')).toBe('review-done');

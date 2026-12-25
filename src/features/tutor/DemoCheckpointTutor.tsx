@@ -12,7 +12,7 @@ import {referencedImageIds, type TutorAcceptedSpan} from '../../../supabase/func
 import {rasterizeInk} from '../../ui/v7/ink/images';
 import {assertTutorInkScope,cleanSubmittedInk,emptyInk,inkIssueText,localTutorAnswer,readInkDraft,remapTutorImageReferences,submitTutorImages,tutorInkIssue,updateInkDraft,visibleInkDraft,type InkDraft,type TutorInkScope} from '../../data/tutor/ink-storage';
 import {IMAGE_ONLY_ANSWER,removeTutorImageReferences,TutorImageUnavailableError,type TutorImageDraft} from '../../data/tutor/attachment-types';
-import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
+import {lazy,Suspense,useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
 import {Link} from 'react-router'
 import {usePlanRelease} from '../../data/usePlanRelease'
 import {authGeneration,authOwner,onAccountChange} from '../../data/authBoundary'
@@ -43,6 +43,10 @@ import type {TutorQuestionnaire} from '../../../supabase/functions/_shared/tutor
 import type {TutorAnswerAid} from '../../../supabase/functions/_shared/tutor-answer-aids'
 import type {TutorFollowUp} from '../../data/tutor/manual-api'
 import './replyActions.css'
+
+// The optional chunk must never prevent the original answer or composer loading.
+const TutorLessonViews=lazy(()=>import('./TutorLessonViews').catch(()=>({default:()=>null})))
+const TutorResult=lazy(()=>import('./TutorResult').catch(()=>({default:()=>null})))
 
 type Scope = {pathId:string;checkpointId:string;sittingId?:string;title:string;objective:string;sourceShort?:string|null;linkedSessions?:readonly {number:number;goal:string}[];authScope?:{ownerId:string;generation:number;checkpointId:string}}
 type Handoff = {text:string;requestId:string}
@@ -255,7 +259,24 @@ function useDraft(key:string,live=false,authorship=false,imageScope?:TutorInkSco
       if(matchesVisible)publish({text:'',spans:[],unsaved:failed})
     }
   }
-  return {...draft,change,clearIfUnchanged,flush,readPending,retainImages,finishRestoringImages,visibleInk}
+  // Keep the exact committed text and accepted spans. A late confirmation
+  // cannot replace a local keystroke, an outbox action or another tab's edit.
+  async function appendResult(text:string,current:()=>boolean) {
+    const stillHere=()=>live&&authorship&&active()&&visible.current===draft&&!draft.unsaved&&current()
+    if(!text||!stillHere())return false
+    const next=draft.text?draft.text+'\n\n'+text:text
+    if(next.length>2000||await flush()===false||!stillHere())return false
+    return withTutorDraftLock(localScope,key,()=>{
+      if(!stillHere()||waiting.current||readStored()!==lastSaved.current)return false
+      const encoded=encodeAuthoredDraft(next,draft.spans)
+      writeTutorLocal(localScope,key,encoded)
+      lastSaved.current=encoded
+      lastWrite.current={value:encoded}
+      publish({...draft,text:next})
+      return true
+    })
+  }
+  return {...draft,revision:draft,appendResult,change,clearIfUnchanged,flush,readPending,retainImages,finishRestoringImages,visibleInk}
 }
 
 /** N234: the demo tutor's sample answer aids (a real tutor sets its own over MCP; see docs/current/N234.md). */
@@ -849,6 +870,23 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     setHistoryCursor(older.before??null)
   })} disabled={busy||historyCursor===null}>Load earlier questions</Button>
   const lastReplyId=allTurns.filter(turn=>turn.status==='completed').at(-1)?.id
+  const allowLesson=live&&!recoveryOnly&&!sitting&&!scope.sittingId&&!page?.examStatusUnavailable&&
+    page?.activeExam?.status!=='active'&&(!page||page.detail.view.id===checkpointId)
+  const lessonViews=allowLesson&&session&&thread&&scope.authScope&&
+    isFlagOn('customViews')&&isFlagOn('tutorWidgets')&&
+    <Suspense fallback={null}><TutorLessonViews scope={scope.authScope}
+      key={JSON.stringify([ownerId,generation,checkpointId,thread.head.threadId])}/></Suspense>
+  const resultRevision=useMemo(()=>({}),[question.revision,context.revision,sourceDraft.revision,attachedLocal.revision,
+    followupDraft.revision,ink.draft,thread?.head.threadId,thread?.head.lastSequence,thread?.head.pendingTurnId,
+    activeTurn?.version,activeTurn?.status,deletedMessages,busy,readOnly])
+  const resultDraft=allowLesson&&session&&!busy&&thread?.canSubmit!==false&&
+    !thread?.outbox?.length&&!followupDraft.text&&!question.unsaved&&(!pending||page||draftNext)&&
+    (!scratchEnabled||ink.ready&&ink.draft.queuedText===undefined) ? {
+      version:resultRevision,
+      remaining:2000-question.text.length-(question.text.length?2:0),
+      append:(text:string,current:()=>boolean)=>question.appendResult(text,()=>current()&&
+        (!scratchEnabled||ink.snapshot().draft===ink.draft)),
+    } : undefined
   function learnerMessages(turn:SavedTutorTurn) {
     const extra=visibleFollowups.filter(item=>item.turnId===turn.id)
     if(turn.questionDeleted&&!extra.length)return null
@@ -885,6 +923,12 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
         <div className="bd" data-tutor-lookup-source=""><MathText source={turn.finalReply.body}/>
           <TutorMessageLookup text={turn.finalReply.body}/></div>
       </div>}
+      {allowLesson&&scope.authScope&&!turn.questionDeleted&&
+        thread?.head.threadId===turn.threadId&&turn.finalReply.turnId===turn.id&&turn.finalReply.provenance.kind==='connector'&&
+        turn.finalReply.widgetRef&&isFlagOn('customViews')&&isFlagOn('tutorWidgets')&&
+        <Suspense fallback={null}><TutorResult key={JSON.stringify([turn.threadId,turn.finalReply.messageId,turn.finalReply.widgetRef.digest])}
+          target={{...scope.authScope,threadId:turn.threadId,turnId:turn.id,messageId:turn.finalReply.messageId,
+            widgetRef:turn.finalReply.widgetRef}} draft={resultDraft}/></Suspense>}
       <div className={page?"tutor-details":undefined}>
       {!!turn.finalReply.citations.length&&<Disclosure label="Selected citations">
         <ul>{turn.finalReply.citations.map((citation,index)=>{
@@ -964,10 +1008,11 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
         <label>Reference for this turn<input className="v7-field" value={delivery.reference} readOnly onFocus={e=>e.currentTarget.select()}/></label>
       </Disclosure>}
       {live&&pending?<Disclosure label="Manual handoff and recovery">{manualControls}</Disclosure>:manualControls}
-    </>} transcript={transcript} onDeleteMessages={session?.api.deleteMessages?deleteMessages:undefined}/>
+    </>} lessonViews={lessonViews} transcript={transcript} onDeleteMessages={session?.api.deleteMessages?deleteMessages:undefined}/>
   return <>
     <p>{scope.title}{live?'':'. This demo stays in this browser. Nothing is sent to a tutor.'}</p>
     {statusControls}
+    {lessonViews}
     {recoveryOnly&&question.text&&<section aria-label="Saved question draft"><p>Unsent question draft</p>
       <textarea className="v7-field" aria-label="Saved question draft" readOnly value={question.text}/>
       {attachedLocal.text&&<p style={{whiteSpace:'pre-wrap'}}>{attachedLocal.text}</p>}

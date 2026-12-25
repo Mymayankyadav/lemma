@@ -20,6 +20,13 @@ import {recentSession,recentStorageKey,subscribeRecentSession} from '../../ui/v7
 import {useStudyUi} from '../../data/StudyUiRelease';
 import LemmaBar from '../../features/search/LemmaBar';
 import {searchAddress} from '../../features/search/intent';
+import {shareWaiting} from '../../data/attachments/intake';
+import LazyOverlay from './LazyOverlay';
+
+const captureSource={read:()=>import('./QuickCaptureSheet')};
+function needsFileEditor(moneyOnly=false){
+ return isFlagOn('fileIntake') && shareWaiting() && (moneyOnly || !isFlagOn('universalSearch') || !isFlagOn('actionBar'));
+}
 
 const recentKey='lemma.v7.recent';
 const readRecent=(scope:string):SearchItem[]=>{try{
@@ -43,13 +50,30 @@ function browserOption(query:string,miniOnly:boolean):BrowserOption|null{
 export default function SearchSheet(props:SearchProps){
  const scope=useSyncExternalStore(subscribeRecentSession,recentSession,recentSession);
  const openedScope=useRef(scope);
- if(isFlagOn('universalSearch'))return <LemmaBar key={scope} {...props} session={scope}
+ // Reuse the capture editor only for an incoming share that this Search cannot display.
+ // Keep an already-open search mounted behind it, including the user's current query.
+ const [handoff,setHandoff]=useState(()=>needsFileEditor(props.moneyOnly)?scope:null);
+ const openedForShare=useRef(handoff);
+ useEffect(()=>{
+  const offer=()=>{if(scope===recentSession()&&needsFileEditor(props.moneyOnly))setHandoff(scope);};
+  window.addEventListener('v7:search',offer);
+  return ()=>window.removeEventListener('v7:search',offer);
+ },[scope,props.moneyOnly]);
+ function closeEditor(){
+  if(scope!==recentSession())return;
+  setHandoff(null);
+  if(openedForShare.current===scope)props.onClose?.();
+ }
+ const search=isFlagOn('universalSearch')?<LemmaBar key={scope} {...props} session={scope}
   initial={openedScope.current===scope?props.initial:undefined}
-  onPick={(item,snapshot,state)=>{if(scope===recentSession()){if(state)props.onPick(item,snapshot,state);else props.onPick(item,snapshot);}}}/>;
+  onPick={(item,snapshot,state)=>{if(scope===recentSession()){if(state)props.onPick(item,snapshot,state);else props.onPick(item,snapshot);}}}/>:
  // Remount cancels private asynchronous results and clears the cached query,
  // recents and selection, even when this sheet stays open across sign-out.
- return <ScopedSearchSheet key={scope} {...props} initial={openedScope.current===scope?props.initial:undefined} scope={scope}
+ <ScopedSearchSheet key={scope} {...props} initial={openedScope.current===scope?props.initial:undefined} scope={scope}
   onPick={(item,snapshot)=>{if(scope===recentSession())props.onPick(item,snapshot);}}/>;
+ return <>{search}{handoff===scope&&isFlagOn('fileIntake')&&
+  <LazyOverlay key={'intake:'+scope} title="Quick capture" source={captureSource} onClose={closeEditor}
+   bodyProps={{onClose:closeEditor}}/>}</>;
 }
 function ScopedSearchSheet({onPick,onMiniBrowserOpen,initial,moneyOnly=false,scope}:SearchProps&{scope:string}){
  const room=isFlagOn('v7Room'),studyRepair=useStudyUi();

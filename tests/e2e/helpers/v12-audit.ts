@@ -2,7 +2,7 @@ import type {Page} from '@playwright/test';
 import {auditScreen} from './v8-screen-audit';
 
 /** V12 QA gate (V11-09, read as v12): the flags every v12 check opens with. Beta testing also turns v12Look on. */
-export const V12_FLAGS = 'v6Shell,v7Shell,v8Look,v12Look,osNav,money,moneyChat,moneyInvest,moneySupplies,moneyAdvanced,life,lifeBriefing,lifeCapture,captureMenu';
+export const V12_FLAGS = 'v6Shell,v7Shell,v8Look,v12Look,osNav,money,moneyChat,moneyInvest,moneySupplies,moneyAdvanced,life,lifeBriefing,lifeCapture,captureMenu,-moneyWorkspace';
 
 export type V12Finding = {rule: string; element: string; detail: string};
 

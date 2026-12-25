@@ -77,6 +77,17 @@ describe('Money snapshot answers', () => {
       action: { to: '/money/ask', state: { text: 'Can I afford ₹2000 headphones', decisionKind: 'purchase' } }, remember: false });
     expect(forQuery('estimate a future budget')[0]).toMatchObject({ action: { to: '/money/ask' } });
   });
+  it('takes bills from the complete list when the snapshot page is full', async () => {
+    const data = await snapshot(), [later] = data.obligations;
+    const obligations = Array.from({ length: 50 }, (_, i) => ({ ...later, id: `paid${i}`, dueOn: '2026-10-01', status: 'paid' as const }));
+    const access = { enabled: true, locked: false, snapshot: { ...data, mode: 'live' as const, obligations } };
+    const title = (extra: object) => moneyProvider('next bills', { ...access, ...extra }, true).rows[0].title;
+    expect(title({ bills: [...obligations, later] })).toBe('Electricity · ₹1,200');
+    expect(title({ bills: obligations })).toBe('No upcoming bills');
+    expect(title({})).toBe('No upcoming bills in the available snapshot');
+    expect(title({ snapshot: { ...access.snapshot, obligations: obligations.slice(1) } })).toBe('No upcoming bills');
+    expect(moneyProvider('electricity', { ...access, bills: [later] }, false).privateMatch).toBe(true);
+  });
   it('masks visible amounts and does not expose locked snapshot data or claim truncated totals', async () => {
     const data = await snapshot();
     const access = { enabled: true, locked: false, snapshot: data, hidden: true };

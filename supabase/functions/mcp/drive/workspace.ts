@@ -8,6 +8,9 @@ import {mintWorkspaceUpload, type WorkspaceUploadConfig} from './workspace-uploa
 export const DRIVE_WORKSPACE_BUCKET = 'drive-workspace';
 const maxBytes = 20 * 1024 * 1024;
 const types = ['application/pdf','image/jpeg','image/png','image/webp','text/plain'];
+/** The caller holds a grant, but a workflow input still waits for the owner. */
+export class ReadHeld extends Error {}
+export const readHeldReason = 'The owner has not allowed reading this file yet. They can allow it in the workflow’s inputs.';
 type StorageResult<T> = PromiseLike<{data:T | null;error:unknown}>;
 export interface DriveStorage {
   from(bucket: string): {
@@ -120,7 +123,13 @@ export function driveWorkspace(db: LifeDatabase, storage: DriveStorage, caller: 
       await requireDriveMember(db,caller,task,signal);
       const args = {p_version:driveRef(version)};
       const row = await rpc('drive_file_read',task,args);
-      if (!isObject(row)) throw new Error('Workspace read refused');
+      if (!isObject(row)) {
+        // An admitted version is listed only for a current read grant.
+        const listed = await rpc('drive_file_list',task);
+        if (Array.isArray(listed) && listed.some(item=>isObject(item) && item.ref===version && item.admitted!==undefined))
+          throw new ReadHeld();
+        throw new Error('Workspace read refused');
+      }
       const path = pathFor(row.path,'admitted'), expiry = Date.parse(date(row.expires));
       const deadline = Math.min(expiry,caller.expiresAt*1000);
       const ttl = Math.min(60,Math.floor((deadline-Date.now())/1000)-1);

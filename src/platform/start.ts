@@ -24,7 +24,8 @@ import {topLayerOwnsHistory} from '../ui/v7/layers';
 import {nativeTimerState, replayTimerActions} from './timer';
 import {createPushRegistrar, resetPushRegistration, serverDelivers, syncPushToken} from './push';
 import {whenRootPainted} from './splash';
-import {planReminderSchedule} from './reminders';
+import {canFinishReminder, planReminderSchedule, replayReminderActions, zonedParts, type ReminderInput} from './reminders';
+import {lineOn} from '../ui/line/flag';
 import {calendarEvents, SYNC_AHEAD_MS, SYNC_BACK_MS} from './calendar';
 import {MONEY_SHARE_RECEIVED, bindShareSession, holdCaptureText, holdMoneyShare, holdSharedSources, peekCaptureText, routeShare, sharedItems} from './share';
 import {isFlagOn} from '../flags';
@@ -33,6 +34,7 @@ import {askDrift} from './drift';
 import {createNativeSessionSync} from './session';
 import {drainMoneyIntake, MONEY_INTAKE_CHANGED} from './money';
 import {SURFACE_BETA_CHANGED} from '../app/surfaceBetaPreference';
+import {announcePlacesReady,bindPlaces,clearPlaces,flushPlaces} from './places';
 
 const DRIFT_MS = 2 * 60_000;
 let native: LemmaNativePlugin;
@@ -78,8 +80,9 @@ async function context() {
 async function syncTimer(): Promise<void> {
   const epoch=authGeneration();
   try {
-    const entry = await getStudyApi().activeStudyEntry();
-    const ctx = await context();
+    const local = lineOn() ? await (await import('./timer')).readLineTimer() : null;
+    const entry = local ?? await getStudyApi().activeStudyEntry();
+    const ctx = local&&!navigator.onLine ? cached??{projects:new Map<string,string>(),clock24h:true} : await context();
     const state = nativeTimerState(entry, Date.now(), entry?.projectId ? ctx.projects.get(entry.projectId) ?? '' : '', ctx.clock24h);
     if(!nativeReady(epoch))return;
     // The lock-screen timer is the payoff of notifications: a first running session is the moment to ask (once).
@@ -104,28 +107,101 @@ async function syncPush(): Promise<void> {
   } catch {/* offline, signed out or FCM off: tried again on the next token, sign-in or return to the app */}
 }
 
+// A reconnect can arrive before the phone session is bound. In that case
+// startNative (or the next session bind) owns the first drain.
+let replayAfterSave:number|undefined;
+export async function replaySavedTimers():Promise<void> {
+  const epoch=authGeneration();
+  if(!native||!lineOn()||!nativeReady(epoch))return;
+  if(replaying){replayAfterSave=epoch;return;}
+  await replayActions();
+}
+
 async function replayActions(): Promise<void> {
   if (replaying || !nativeReady(authGeneration())) return;
   replaying = true;
   try {
+    if(lineOn()){
+      const epoch=authGeneration();
+      const {saveLocalTimers}=await import('../features/search/line/timerReview');
+      if(!nativeReady(epoch))return;
+      const result=await saveLocalTimers(go,native);
+      if(!nativeReady(epoch))return;
+      if(result.saved||result.finish)announceFocusChange();
+      if(result.finish)go('/focus?finish=1');
+    }
     const outcomes = await replayTimerActions(native, getStudyApi(), (text, entryId) => getThoughtApi().createThought({text, studyEntryId: entryId}));
     if (outcomes.length) announceFocusChange();
     if (outcomes.includes('finish')) go('/focus?finish=1');
   } catch {/* kept natively; retried on the next resume */} finally {
     replaying = false;
+    const again=replayAfterSave;
+    replayAfterSave=undefined;
     await syncTimer();
+    if(again!==undefined&&lineOn()&&nativeReady(again))await replayActions();
   }
+}
+
+let reminderRequest = 0;
+let replayingReminders: {epoch: number; work: ReturnType<typeof replayReminderActions>} | undefined;
+
+async function pendingReminders(epoch: number, current: () => boolean) {
+  if (replayingReminders?.epoch === epoch) return replayingReminders.work;
+  const work = import('../data/tasks').then(({getTaskApi}) => {
+    if (current()) return replayReminderActions(native, getTaskApi(), current);
+  }).catch(() => undefined); // Unacknowledged entries stay on the phone.
+  replayingReminders = {epoch, work};
+  try { return await work; } finally {
+    if (replayingReminders?.work === work) replayingReminders = undefined;
+  }
+}
+
+/** A task, its reminder, or the rest state changed while the phone was open. */
+export async function refreshChosenReminders(): Promise<void> {
+  if (native && lineOn()) await scheduleReminders();
+}
+
+async function holdUntil(ownerId:string|null|undefined,current:()=>boolean) {
+  if (getMode()==='demo') return Date.parse(sessionStorage.getItem('lemma.quiet.'+getDemoProfile()) ?? '');
+  if (!ownerId || !current()) return;
+  const {liveClient} = await import('../data/live/client');
+  if (!current()) return;
+  const {data,error} = await liveClient().from('notify_holds').select('until')
+    .eq('user_id',ownerId).eq('scope','all').maybeSingle();
+  if (error) throw Error('Could not read quiet hours.');
+  return data && current() ? Date.parse(data.until) : undefined;
 }
 
 async function scheduleReminders(): Promise<void> {
   const epoch=authGeneration();
   if (!nativeReady(epoch)) return;
+  const line = lineOn(), request = ++reminderRequest;
+  const mode = getMode(), profile = mode === 'demo' ? getDemoProfile() : undefined;
+  const binding = sessions?.ready();
+  const current = () => nativeReady(epoch) && getMode() === mode && lineOn() === line &&
+    (mode === 'demo' ? getDemoProfile() === profile : sessions?.ready() === binding && authOwner() === binding?.ownerId);
   try {
+    const methods = line && mode === 'live' && binding?.ownerId ? platformPort.discover().methods : [];
+    const support = canFinishReminder(methods) ? await pendingReminders(epoch, current) : undefined;
+    if (line && (!current() || request !== reminderRequest)) return;
     const [settings, home] = await Promise.all([getApi().getSettings(), getApi().getHome()]);
     const zone = settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC', from = Date.now();
     const blocks = settings.notify?.kinds?.plan ? await getStudyApi().listCalendarBlocks({start: new Date(from).toISOString(), end: new Date(from + 49 * 3600_000).toISOString()}) : [];
     if(!nativeReady(epoch))return;
-    const input = {prefs: settings.notify, due: home.due, blocks, now: Date.now(), zone, clock24h: settings.clock24h ?? true, serverDue: serverDelivers()};
+    let extra: Partial<ReminderInput> = {};
+    if (line && settings.notify?.enabled && settings.notify.mode !== 'off') {
+      const [{readTasks}, {getDayPlanApi}] = await Promise.all([import('../features/planner/readTasks'), import('../data/day-plans')]);
+      if (!current() || request !== reminderRequest) return;
+      const [chosen, plans, hold] = await Promise.all([readTasks(), getDayPlanApi().listPlans({
+        from: zonedParts(from, zone).date, through: zonedParts(from + 7 * 86400000, zone).date, limit: 10,
+      }),holdUntil(binding?.ownerId,current)]);
+      extra = {chosen, holdUntil:hold, phone: {methods, ...support},
+        morning: readDevicePref('morningLines', {on: true, at: '07:30', short: false, ring: false}),
+        restDays: plans.items.filter(plan => plan.ritual.restDay === true).map(plan => plan.planDate),
+      };
+    }
+    if (line && (!current() || request !== reminderRequest)) return;
+    const input = {...extra, prefs: settings.notify, due: home.due, blocks, now: Date.now(), zone, clock24h: settings.clock24h ?? true, serverDue: serverDelivers()};
     await native.remindersSet(planReminderSchedule(input));
     const shortcuts: {id: string; label: string; route: string}[] = [];
     // N157 (P7): Review is always here (it replaced the static Review), with its count when cards are due.
@@ -230,7 +306,8 @@ async function handoffShares(binding: ShareFileSession, session: string, isCurre
   // N126: this runs on every return to the app; with nothing shared (or the list unreadable) it stays silent.
   // Only a share that was actually received and could not be opened is reported.
   if (!isCurrent()) return;
-  const received = await sharedItems(native, isCurrent, {session});
+  const fileIntake = isFlagOn('fileIntake') && !!binding && binding.ownerId===authOwner();
+  const received = await sharedItems(native, isCurrent, fileIntake ? {session,fileIntake:true} : {session});
   if (!isCurrent()) return;
   // Older bridges drain descriptors. Keep their metadata before fetching the bytes.
   const retries = pendingFileShares.filter(share => share.isCurrent()).map(share => share.item);
@@ -277,7 +354,24 @@ async function handoffShares(binding: ShareFileSession, session: string, isCurre
     }
     let stagedPaths: string[] | undefined;
     try {
-      const target = routeShare(item, {money: isFlagOn('money')});
+      const target = routeShare(item, {money: isFlagOn('money'), fileIntake});
+      if (target.kind === 'intake') {
+        const [{stageNative}, {incomingIntake,shareWaiting,intakeMounted}] = await Promise.all([
+          import('../data/attachments/android'), import('../data/attachments/intake'),
+        ]);
+        if (!isCurrent()) return;
+        const intake = incomingIntake();
+        if (stageNative(intake, item, native, session, isCurrent)) {
+          let tries = 0;
+          const open = () => {
+            if (!isCurrent() || !isFlagOn('fileIntake') || !shareWaiting() || intakeMounted(intake)) return;
+            window.dispatchEvent(new Event('v7:search'));
+            if (++tries < 8) window.setTimeout(open, 250 * tries);
+          };
+          open();
+        }
+        continue;
+      }
       if (target.kind === 'capture') {
         holdCaptureText(target.text);
         go('/');
@@ -413,10 +507,12 @@ async function connectSession(): Promise<void> {
     const db = liveClient();
     let dismissFailure: (() => void) | undefined;
     sessions = createNativeSessionSync(native, {
+      clearPlaces,
       isCurrent: target => getMode() === 'live' && target.generation === authGeneration() && target.ownerId === authOwner(),
       onReady: target => {
         dismissFailure?.(); dismissFailure = undefined;
         if (!target.session) return;
+        announcePlacesReady();
         // A startup read can precede the native copy of the authenticated session.
         void takeShares();
         window.dispatchEvent(new Event(MONEY_INTAKE_CHANGED));
@@ -455,6 +551,7 @@ async function welcome(): Promise<void> {
 
 export async function startNative(): Promise<void> {
   native = await platformPort.native();
+  bindPlaces(native,()=>getMode()==='live'&&!!sessions?.ready());
   void welcome().catch(() => undefined);
   const {App} = await import('@capacitor/app');
 
@@ -502,6 +599,7 @@ export async function startNative(): Promise<void> {
 
   await App.addListener('appStateChange', ({isActive}) => {
     if (!isActive) {
+      void flushPlaces(true);
       void getStudyApi().activeStudyEntry().then(entry => {
         if (entry?.status === 'running' && !entry.intervals.some(i => i.kind === 'break' && i.end === null)) {
           backgroundedAt = Date.now(); backgroundEntry = entry.id;
@@ -511,6 +609,7 @@ export async function startNative(): Promise<void> {
       return;
     }
     sessions?.retry();
+    void refreshChosenReminders();
     void replayActions();
     void syncPush();
     void takeShares();
@@ -529,7 +628,7 @@ export async function startNative(): Promise<void> {
     void drainMoneyIntake();
   });
   await native.addListener('moneyIntakeCoverage', () => {window.dispatchEvent(new Event(MONEY_INTAKE_CHANGED));});
-  window.addEventListener('online', () => {void drainMoneyIntake();});
+  window.addEventListener('online', () => {void drainMoneyIntake(); void refreshChosenReminders();});
   window.addEventListener(SURFACE_BETA_CHANGED, () => {void drainMoneyIntake();});
   void syncPush();
   window.addEventListener(FOCUS_CHANGED, () => {void syncTimer();});

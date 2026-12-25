@@ -461,6 +461,10 @@ html[data-v8][data-v12]:not([data-contrast="high"]) [data-v8-theme="warm-paper"]
   --v12-accent: #A8476D;
   --v12-accent-soft: #F3E4E8;
   --v12-accent-ink: #7E3150;
+  --v12-good: #20604F;
+  --v12-good-soft: #E2EEE7;
+  --v12-warn: #865111;
+  --v12-warn-soft: #F8ECD4;
   --v12-on-accent: #FFFFFF;
   --v12-focus: #A8476D;
   --v12-mark-tile: #F3E4E8;
@@ -505,6 +509,10 @@ html[data-v8][data-v12]:not([data-contrast="high"]) [data-v8-theme="warm-graphit
   --v12-accent: #D885A2;
   --v12-accent-soft: #443138;
   --v12-accent-ink: #F2B8CB;
+  --v12-good: #A6DACC;
+  --v12-good-soft: #2B4640;
+  --v12-warn: #EBBD6E;
+  --v12-warn-soft: #46391F;
   --v12-on-accent: #141413;
   --v12-focus: #D885A2;
   --v12-mark-tile: #443138;

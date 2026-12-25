@@ -1,0 +1,27 @@
+/* OS-L109: the typefaces of the new look, served by Lemma (SIL Open Font License 1.1, texts beside this file). */
+@font-face {
+  font-family: 'Anek Latin';
+  font-weight: 400 800;
+  font-stretch: 80% 100%;
+  font-display: swap;
+  src: url(/lemma/fonts/line/anek-latin.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'STIX Two Text';
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(/lemma/fonts/line/stix-two-text.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'STIX Two Text';
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(/lemma/fonts/line/stix-two-text-italic.woff2) format('woff2');
+}
+/* Signs the text face does not have. */
+@font-face {
+  font-family: 'Noto Sans Math';
+  font-display: swap;
+  src: url(/lemma/fonts/line/noto-sans-math.woff2) format('woff2');
+}

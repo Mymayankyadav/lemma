@@ -1,3 +1,8 @@
+import {withLineTurn} from './line-session.ts';
+import {callLine,isLineTool} from './line-tools.ts';
+import {admitWidget,proposeWidget,widgetDenial} from './widget-proposal.ts';
+import {isWorkflowTool} from './workflow-input.ts';
+import {admitWorkflow,callWorkflow,recordWorkflowDenial} from './workflow-hosts.ts';
 import {isDriveTool} from './drive/inputs.ts';
 import {admitDrive,callDrive,recordDriveDenial} from './drive/tool-task.ts';
 import {adminClient} from './db.ts';
@@ -54,6 +59,14 @@ export async function serveLifeEdge(req: Request): Promise<Response> {
       const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
       return !error && data?.flags?.life === true;
     },
+    async widgetProposalsEnabled(caller,signal) {
+      const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
+      return !error && data?.flags?.customViews === true;
+    },
+    async workflowHostsEnabled(caller,signal) {
+      const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
+      return !error && data?.flags?.driveTasks === true && data.flags.workflows === true && data.flags.workflowHosts === true;
+    },
     async driveTasksEnabled(caller,signal) {
       const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
       return !error && data?.flags?.driveTasks === true;
@@ -62,21 +75,34 @@ export async function serveLifeEdge(req: Request): Promise<Response> {
       const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
       return !error && data?.flags?.researchRuns === true;
     },
+    lineTurn:(caller,key,name,args,signal,dispatch)=>withLineTurn(db,caller,key,name,args,signal,dispatch),
+    async lineEnabled(caller,signal) {
+      const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
+      return !error && data?.flags?.lineLook === true;
+    },
     async aiIntakeEnabled(caller,signal) {
       const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
       return !error && data?.flags?.aiIntake === true;
     },
-    admit: (caller,key,op,valid,stop,signal) => isDriveTool(op.tool) ?
+    admit: (caller,key,op,valid,stop,signal) => op.tool==='widget.propose' ?
+      admitWidget(db,caller,key,valid,signal) : isWorkflowTool(op.tool) ?
+      admitWorkflow(db,caller,key,op.tool,valid,signal) : isDriveTool(op.tool) ?
       admitDrive(db,caller,key,op,valid,signal) : op.tool === 'research' ?
       admitResearch(db,caller,key,op.operation,valid,signal) : op.tool === 'ai_intake' ?
       admitAiIntake(db,caller,key,op.operation,valid,signal) : admitLife(db,caller,key,op,valid,stop,signal),
-    recordDenial: (caller,key,op,outcome,signal) => isDriveTool(op.tool) ?
+    recordDenial: (caller,key,op,outcome,signal) => op.tool==='widget.propose' ?
+      widgetDenial(db,caller,key,outcome,signal) : isWorkflowTool(op.tool) ?
+      recordWorkflowDenial(db,caller,key,outcome,signal) : isDriveTool(op.tool) ?
       recordDriveDenial(db,caller,key,outcome,signal) : op.tool === 'research' ?
       recordResearchDenial(db,caller,key,op.operation,outcome,signal) : op.tool === 'ai_intake' ?
       recordAiIntakeDenial(db,caller,key,op.operation,outcome,signal) : recordLifeDenial(db,caller,key,op,outcome,signal),
-    task: (caller,key,op,id,signal) => op === 'cancel' ? lookupCancel(db,caller,key,id,signal,true) :
-      lookupStatus(db,caller,key,id,signal,op === 'get' ? 'task_get' : 'task_update'),
+    task: (caller,key,op,id,signal) => withLineTurn(db,caller,key,'lookup',{op},signal,
+      ()=> op === 'cancel' ? lookupCancel(db,caller,key,id,signal,true) :
+        lookupStatus(db,caller,key,id,signal,op === 'get' ? 'task_get' : 'task_update')),
     async call(caller,key,tool,args,signal) {
+      if (isLineTool(tool)) return callLine(db,caller,key,tool,args,signal);
+      if (tool==='widget.propose') return proposeWidget(db,caller,key,args,signal);
+      if (isWorkflowTool(tool)) return callWorkflow(db,caller,key,tool,args,signal);
       if (isDriveTool(tool)) return callDrive(db,caller,key,tool,args,signal);
       if (tool === 'research') return callResearch(db,caller,key,args,signal);
       if (tool === 'ai_intake') return callAiIntake(db,caller,key,args,signal);

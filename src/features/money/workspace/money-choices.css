@@ -1,0 +1,24 @@
+.mw-choices {
+  display: grid;
+  gap: var(--v7-space-3);
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  padding-block: var(--v7-space-3);
+}
+.mw-choices.v7-card { padding: var(--v7-space-4); }
+.mw-choices h3 { display: flex; align-items: center; gap: var(--v7-space-2); }
+.mw-choices :is(h2,h3,p) { margin: 0; }
+.mw-settings:not([hidden]) { display: contents; }
+.mw-choices :is(button,select,input) { min-inline-size: 0; max-inline-size: 100%; white-space: normal; }
+.mw-choices :is(.v7-button-label,pre) { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mw-choices .v7-button { block-size: auto; min-block-size: var(--v7-field); }
+.mw-choices[data-size='large'] strong { font-size: var(--v7-type-title); }
+
+.mw-choices .shared-widget {
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  padding: var(--v7-space-2);
+}
+.mw-choices .shared-widget :is(figure, ol, li, span) { margin-inline: 0; min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }

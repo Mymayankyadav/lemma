@@ -1,3 +1,4 @@
+import {lineOn} from '../../ui/line/flag';
 import {LemmaError} from '../../data/api';
 import {checked, fail} from '../../data/live/helpers';
 import {getMode} from '../../data/mode';
@@ -31,16 +32,29 @@ export async function readResearchRuns(cursor: RunCursor | null, signal: AbortSi
 
 export async function readResearchRun(id: string, signal: AbortSignal): Promise<ResearchDetail | null> {
   const {db, userId, verify} = await researchOwner();
-  const result = await db.from('life_research_runs').select(runFields).eq('owner_id', userId).eq('id', id)
+  const line=lineOn();
+  const result = await db.from('life_research_runs').select(line ? runFields+',report_md' : runFields).eq('owner_id', userId).eq('id', id)
     .abortSignal(signal).maybeSingle();
   verify();
   if (result.error) fail(result.error);
   const run = result.data as ResearchRunRow | null;
   if (!run) return null;
-  const sourceResult = await db.from('life_research_sources').select('id,title,url,used_for,status')
+  const sourceTable=db.from('life_research_sources');
+  const sourceResult = await (line ? sourceTable.select('id,title,url,used_for,status,fetched_at') :
+    sourceTable.select('id,title,url,used_for,status'))
     .eq('run_id', id).in('status', ['read', 'skipped', 'quarantined']).order('fetched_at').order('id').abortSignal(signal);
   verify();
-  return {run, sources: checked(sourceResult) as ResearchSourceRow[]};
+  const sources = checked(sourceResult) as ResearchSourceRow[];
+  if (line && run.report_md && sources.length) {
+    const result = await db.from('life_research_findings').select('source_id,line,confidence')
+      .eq('run_id',id).abortSignal(signal);
+    verify();
+    for (const finding of result.data??[]) {
+      const row=sources.find(s=>s.id===finding.source_id);
+      if (row) row.finding={line:finding.line,confidence:finding.confidence};
+    }
+  }
+  return {run,sources};
 }
 
 export async function controlResearchRun(id: string, op: ResearchControl) {

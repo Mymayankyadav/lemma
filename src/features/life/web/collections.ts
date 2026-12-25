@@ -119,6 +119,12 @@ export async function setCollectionReferenceStatus(demo: boolean, collection: st
   if (error || data !== true) throw new Error('Reference status could not be saved.');
 }
 
+/** The set page uses the existing owner-scoped, reversible reference action. */
+export function setPageReady(demo:boolean, collection:string, row:CollectionRow, ready:boolean) {
+  if (!row.url || !row.reference_id) throw new Error('This page is no longer in the set.');
+  return setCollectionReferenceStatus(demo,collection,row.reference_id,'prepared',ready);
+}
+
 function demoCollectionRows(collection: Collection, change: CollectionChange): CollectionRow[] {
   const rows = collection.rows;
   if (change.type === 'add') {

@@ -6,7 +6,7 @@ import type {SharedItem, ShareTakeOptions} from './bridge';
 import {authGeneration, authOwner, authSignedOut} from '../data/authBoundary';
 import {readDeviceSession, subscribeDeviceSession} from '../data/deviceSession';
 
-export type ShareRoute = {kind: 'capture' | 'money-ask'; text: string} | {kind: 'new-path' | 'money-import' | 'money-share'; files: NonNullable<SharedItem['files']>} | {kind: 'unsupported'; reason: string};
+export type ShareRoute = {kind: 'intake'; item: SharedItem} | {kind: 'capture' | 'money-ask'; text: string} | {kind: 'new-path' | 'money-import' | 'money-share'; files: NonNullable<SharedItem['files']>} | {kind: 'unsupported'; reason: string};
 
 const sourceMime = /^(application\/pdf|application\/x-tex|text\/x-tex|text\/markdown|text\/x-markdown)$/i;
 const sourceName = /\.(pdf|tex|latex|ltx|md|markdown)$/i;
@@ -16,7 +16,7 @@ export const isSharedStudyFile = (name: string, mime: string) => sourceMime.test
 export const isSharedMoneyFile = (name: string, mime: string) => moneyMime.test(mime) || moneyName.test(name);
 
 /** Where one shared item goes. Pure. */
-export function routeShare(item: SharedItem, options: {money?: boolean} = {}): ShareRoute {
+export function routeShare(item: SharedItem, options: {money?: boolean; fileIntake?: boolean} = {}): ShareRoute {
   if (item.kind === 'text') {
     const text = [item.subject?.trim(), item.text?.trim()].filter(Boolean).join(' — ').slice(0, 500);
     if (options.money) {
@@ -32,6 +32,7 @@ export function routeShare(item: SharedItem, options: {money?: boolean} = {}): S
     }
     return text ? {kind: 'capture', text} : {kind: 'unsupported', reason: 'Nothing to add was shared.'};
   }
+  if (options.fileIntake && item.id && item.references?.length) return {kind:'intake',item};
   const shared = item.files ?? [];
   if (options.money && shared.some(file => isSharedMoneyFile(file.name, file.mime))) {
     return {kind: 'money-share', files: shared.filter(file => isSharedMoneyFile(file.name, file.mime) || isSharedStudyFile(file.name, file.mime))};

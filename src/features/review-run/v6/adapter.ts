@@ -44,8 +44,12 @@ export async function startExactCard(cardId:string):Promise<DurableRun>{
 export function getRun(id:string):Promise<DurableRun|null>{
  return getMode()==='demo'?Promise.resolve(demoRead(id)):readDurableRun(id);
 }
-export function resumeRun():Promise<DurableRun|null>{
- return getMode()==='demo'?Promise.resolve(demoResume()):resumeDurableRun();
+export async function resumeRun(beforeRead?:(id:string)=>Promise<void>):Promise<DurableRun|null>{
+ if(getMode()!=='demo')return resumeDurableRun(beforeRead);
+ const run=demoResume();
+ if(!run||!beforeRead)return run;
+ await beforeRead(run.id);
+ return demoRead(run.id);
 }
 export function pauseRun(r:DurableRun):Promise<DurableRun>{
  return getMode()==='demo'?Promise.resolve(demoPause(r.id,r.version)):

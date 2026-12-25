@@ -7,6 +7,8 @@ import {useToast} from '../../../ui/Toast';
 import {formatDay} from '../../../lib/format';
 import {dayKey,shiftDay} from '../model';
 import {deadlineDay, type CalendarDues} from './DueDayItems';
+import {hideOverdue,isOverdueHidden} from './overdueDismissal';
+import {moveDueToDate} from './moveDueToDate';
 
 const control='flex min-h-11 items-center rounded-[8px] border border-[var(--control-edge)] px-3 text-label text-ink';
 
@@ -29,16 +31,13 @@ export default function OverdueBanner({dues,zone,projects=[],onRefresh}:{
  dues:CalendarDues;zone:string;projects?:readonly ProjectSummary[];onRefresh:()=>void;
 }){
  const {today,deadlines,topics}=overdueItems(dues,zone);
- const key='lemma.v6.overdue-hidden.'+today;
- const [hiddenKey,setHiddenKey]=useState(()=>{
-  try{return localStorage.getItem(key)==='1'?key:''}catch{return ''}
- });
+ const [hiddenDay,setHiddenDay]=useState(()=>isOverdueHidden(today)?today:'');
  const [rescheduling,setRescheduling]=useState<string|null>(null);
  const [newDate,setNewDate]=useState(shiftDay(today,1));
  const [busy,setBusy]=useState(false);
  const notify=useToast();
  const count=deadlines.length+topics.length;
- if(!count||hiddenKey===key)return null;
+ if(!count||hiddenDay===today)return null;
  const names=[...deadlines.map(row=>row.title),...topics.map(row=>row.title)];
  async function complete(row:DeadlineRecord){
   if(busy)return;setBusy(true);
@@ -58,7 +57,7 @@ export default function OverdueBanner({dues,zone,projects=[],onRefresh}:{
   setBusy(true);
   const before=row.due;
   try{
-   const receipt=await getDeadlineApi().updateDeadline(row.id,row.version,{due:{kind:'date',date:newDate}});
+   const receipt=await getDeadlineApi().updateDeadline(row.id,row.version,{due:moveDueToDate(before,newDate,zone)});
    setRescheduling(null);onRefresh();
    notify('Moved to '+formatDay(newDate,{zone}),{tone:'success',action:{label:'Undo',onClick:()=>{
     void getDeadlineApi().updateDeadline(row.id,receipt.record.version,{due:before}).then(onRefresh)
@@ -101,7 +100,7 @@ export default function OverdueBanner({dues,zone,projects=[],onRefresh}:{
      <Link to={'/practice#topic-'+row.id} className={control}>Practice now</Link>
     </li>)}
     <li><button type="button" className="min-h-11 text-label text-ink-2 underline"
-     onClick={()=>{try{localStorage.setItem(key,'1')}catch{/* keep local state */}setHiddenKey(key);}}>
+     onClick={()=>{hideOverdue(today);setHiddenDay(today);}}>
      Hide until tomorrow
     </button></li>
    </ul>

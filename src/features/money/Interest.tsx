@@ -1,3 +1,5 @@
+import { CheckTerms } from './terms/CheckTerms';
+import { isFlagOn } from '../../flags';
 import { CircleDollarSign } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -86,12 +88,14 @@ export function Interest({ account, snapshot }: { account: Account; snapshot: Mo
   const { hidden } = useMoneyPrivacy();
   const today = moneyViewDate(snapshot);
   const projectedKind = account.kind === 'ppf' || account.kind === 'epf' || account.kind === 'fd' ? account.kind : account.kind === 'bank' && account.liquidity === 'instant' ? 'savings' : null;
+  const checksTerms = isFlagOn('money') && isFlagOn('moneyTerms') && ['bank', 'fd', 'rd'].includes(account.kind);
   const evidence = useQuery({ queryKey: ['money', snapshot.mode === 'live' ? authOwner() : 'demo', 'accrual-inputs'],
-    queryFn: () => getMoneyApi().accrualInputs(), enabled: !!projectedKind, retry: false });
+    queryFn: () => getMoneyApi().accrualInputs(), enabled: checksTerms || !!projectedKind, retry: false });
   const accrued = evidence.data?.accounts.find(row => row.id === account.id);
   const covered = accrued?.kind === 'savings' && ledgerCovered(accrued);
   const sourced = useMemo(() => evidence.data && accrued ? sourceProjection(evidence.data, accrued) : null, [evidence.data, accrued]);
   const entries = snapshot.entries.filter(entry => entry.accountId === account.id && entry.kind === 'income' && entry.status === 'posted' && /\binterest\b/i.test(entry.merchantText));
+  if (checksTerms) return <CheckTerms account={account} snapshot={snapshot} data={evidence.data}/>;
   if (!projectedKind && !entries.length) return null;
   const displayed = result ?? sourced;
   async function calculate(event: FormEvent<HTMLFormElement>) {

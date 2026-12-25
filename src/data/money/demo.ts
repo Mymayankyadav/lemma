@@ -1,3 +1,4 @@
+import { applyLocalStock, localActivity, type LocalActivity } from './stockActivity';
 import type { Account, Entry, EntryPage, EntryQuery, EvaluateRequest, ImportBatch, ImportRequest, MoneyApi, MoneyCommand, MoneyReceipt, MoneyResource, MoneySnapshot, ProofCard, SavedDecisionOption, SupplyItem, SupplyObservation, TravelOutcome, TravelOutcomeContext } from './contract';
 import { buildMoneyPersona, emptyMoneySnapshot, MONEY_PERSONA_AS_OF } from './persona';
 import { civilDate, cleanMoneyText, makeMoneyCommand, minor, moneyFact, moneyToday } from './value';
@@ -84,6 +85,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   let investments = buildDemoInvestmentReport(state);
   let investmentImports: DemoInvestmentImportStore = { batches: [], sourceKeys: [] };
   let documents: (ReceiptPreview & { fileHash: string })[] = [];
+  let usage: Record<string, LocalActivity> = {};
   let supplyObservations: Record<string, SupplyObservation[]> = {};
   let savedOptions: SavedDecisionOption[] = [];
   let travelOutcomes: Record<string, TravelOutcome> = {};
@@ -96,7 +98,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   try {
     const saved = options.storage?.getItem(key);
     if (saved) {
-      const stored = JSON.parse(saved) as { state?: MoneySnapshot; investments?: InvestmentReport; investmentImports?: DemoInvestmentImportStore; documents?: typeof documents; supplyObservations?: typeof supplyObservations; savedOptions?: SavedDecisionOption[]; travelOutcomes?: typeof travelOutcomes; travelZones?: typeof travelZones; statedOrder?: typeof statedOrder; preferencesEnabled?: boolean; interestRules?: DemoInterestRule[]; sequence?: number; receipts?: [string, { fingerprint: string; receipt: MoneyReceipt }][] };
+      const stored = JSON.parse(saved) as { state?: MoneySnapshot; investments?: InvestmentReport; investmentImports?: DemoInvestmentImportStore; documents?: typeof documents; usage?: typeof usage; supplyObservations?: typeof supplyObservations; savedOptions?: SavedDecisionOption[]; travelOutcomes?: typeof travelOutcomes; travelZones?: typeof travelZones; statedOrder?: typeof statedOrder; preferencesEnabled?: boolean; interestRules?: DemoInterestRule[]; sequence?: number; receipts?: [string, { fingerprint: string; receipt: MoneyReceipt }][] };
       if (stored.state?.mode === 'demo' && stored.state.accounts && stored.state.settings) {
         const pristineForecast = state.forecast;
         const pristineCommitted = state.committed;
@@ -110,6 +112,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
         investments = stored.investments ?? buildDemoInvestmentReport(state);
         investmentImports = stored.investmentImports ?? { batches: [], sourceKeys: [] };
         documents = stored.documents ?? [];
+        usage = stored.usage ?? {};
         supplyObservations = stored.supplyObservations ?? {};
         savedOptions = stored.savedOptions ?? [];
         travelOutcomes = stored.travelOutcomes ?? {};
@@ -121,7 +124,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       }
     }
   } catch { /* A damaged demo store starts again; real account data is not involved. */ }
-  const save = () => { try { options.storage?.setItem(key, JSON.stringify({ state, investments, investmentImports, documents, supplyObservations, savedOptions, travelOutcomes, travelZones, statedOrder, preferencesEnabled, interestRules, sequence, receipts: [...receipts.entries()] })); } catch { /* Memory remains usable when storage is full or disabled. */ } };
+  const save = () => { try { options.storage?.setItem(key, JSON.stringify({ state, investments, investmentImports, documents, supplyObservations, usage, savedOptions, travelOutcomes, travelZones, statedOrder, preferencesEnabled, interestRules, sequence, receipts: [...receipts.entries()] })); } catch { /* Memory remains usable when storage is full or disabled. */ } };
   const now = () => new Date().toISOString();
   const account = (id: unknown) => state.accounts.find(row => row.id === id && !row.archived) ?? reject('Choose an active account');
   function travelInstant(day: string, minute: number, zone: string): number | null {
@@ -168,9 +171,11 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
     return supplyObservations[item.id] ?? [{ id: item.id, on: item.observedOn, source: 'reported',
       kind: item.levelState ? 'level' : 'count', quantity: item.quantity || '0', levelState: item.levelState }];
   }
-  function recordObservation(item: SupplyItem, observation: Omit<SupplyObservation, 'id'>): void {
-    supplyObservations[item.id] = [{ ...observation, id: crypto.randomUUID() }, ...observationHistory(item)]
-      .sort((first, second) => second.on.localeCompare(first.on)).slice(0, 24);
+  function recordObservation(item: SupplyItem, observation: Omit<SupplyObservation, 'id'>): string {
+    const id = crypto.randomUUID();
+    supplyObservations[item.id] = [{ ...observation, id }, ...observationHistory(item)]
+      .sort((first, second) => second.on.localeCompare(first.on));
+    return id;
   }
   function adjustStock(item: SupplyItem, delta: bigint): void {
     delete item.levelEstimate;
@@ -613,9 +618,27 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   }
   const api: MoneyApi = {
     mode: 'demo', async snapshot() { return structuredClone(state); },
+    async stockActivity(itemId, goals) {
+      const item = state.supplies.find(row => row.id === itemId && !row.archived);
+      const today = localWallParts(state.asOf, state.settings.timeZone).day;
+      return item ? structuredClone(localActivity(item, observationHistory(item), today, usage[item.id], goals)) : null;
+    },
+    async recordStock(itemId, expected, operationId, command) {
+      const item = state.supplies.find(row => row.id === itemId && !row.archived);
+      if (!item || item.version !== expected || !uuid.test(operationId)) return false;
+      const today = localWallParts(state.asOf, state.settings.timeZone).day;
+      const journal = usage[itemId] ?? { annotations: {} };
+      if (!applyLocalStock(item, journal, today, command, observationHistory(item),
+        (kind, quantity) => recordObservation(item, { on: today, kind, quantity: String(quantity), source: 'reported' }),
+        quantity => adjustStock(item, BigInt(Math.round(quantity * 1e10))))) return false;
+      usage[itemId] = journal;
+      state.watermark = `demo:${++sequence}`;
+      save();
+      return true;
+    },
     async supplyHistory(itemId) {
       const item = state.supplies.find(row => row.id === itemId && !row.archived);
-      return item ? structuredClone(observationHistory(item)) : [];
+      return item ? structuredClone(observationHistory(item).slice(0,24)) : [];
     },
     async savedDecisionOptions(kind) {
       return structuredClone(savedOptions.filter(row => !kind || (row.kind === 'route') === (kind === 'transport')));

@@ -3,6 +3,28 @@ import {FLAG_DEFAULTS,resolveFlags,isFlagOn,resolveEffectiveShell,currentEffecti
 import {setShellRoot} from '../../src/app/shellRoot'
 
 describe('feature flags',()=>{
+ it('OS-L109 keeps the new look off by default and in Beta, and on only where a permitted override asks',()=>{
+  expect(FLAG_DEFAULTS.lineLook).toBe(false)
+  expect(resolveFlags({allowOverrides:false,betaTesting:true}).lineLook).toBe(false)
+  expect(resolveFlags({allowOverrides:false,search:'?flags=lineLook'}).lineLook).toBe(false)
+  expect(resolveFlags({allowOverrides:true,search:'?flags=lineLook'}).lineLook).toBe(true)
+ })
+ it('OS-L103 defaults Money view proposals off except in beta and respects a disable',()=>{
+  expect(FLAG_DEFAULTS.moneyWidgetProposals).toBe(false)
+  expect(resolveFlags({allowOverrides:false,betaTesting:true}).moneyWidgetProposals).toBe(true)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyWidgetProposals'}).moneyWidgetProposals).toBe(false)
+ })
+ it('OS-L94 enables file intake for beta and honors an explicit disable',()=>{
+  expect(FLAG_DEFAULTS.fileIntake).toBe(false)
+  expect(resolveFlags({allowOverrides:false,betaTesting:true}).fileIntake).toBe(true)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-fileIntake'}).fileIntake).toBe(false)
+ })
+ it('OS-L85 enables the local action bar only for beta or permitted overrides',()=>{
+  expect(FLAG_DEFAULTS.actionBar).toBe(false)
+  expect(resolveFlags({allowOverrides:false,search:'?flags=actionBar'}).actionBar).toBe(false)
+  expect(resolveFlags({allowOverrides:false,betaTesting:true}).actionBar).toBe(true)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-actionBar'}).actionBar).toBe(false)
+ })
  it('OS-L50 keeps v8Look off in production, on in Beta, and honors permitted overrides',()=>{
   expect(FLAG_DEFAULTS.v8Look).toBe(false)
   expect(resolveFlags({allowOverrides:false,search:'?flags=v8Look',envFlags:'v8Look'}).v8Look).toBe(false)
@@ -12,12 +34,19 @@ describe('feature flags',()=>{
   expect(resolveFlags({allowOverrides:true,envFlags:'v8Look',search:'?flags=-v8Look'}).v8Look).toBe(false)
  })
  it('enables Build features for Beta devices and preserves explicit test overrides',()=>{
-  const money={money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true,universalSearch:true}
+  const beta={workflows:true,workflowHosts:true,habitGoals:true,customViews:true,tutorWidgets:true,money:true,moneyWorkspace:true,moneyTerms:true,moneyEvidence:true,actionBarAgents:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true,universalSearch:true,actionBar:true,fileIntake:true,moneyWidgetProposals:true}
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-moneyExecute'}))
-   .toEqual({...FLAG_DEFAULTS,...money,driveTasks:true,aiInbox:true,v8Look:true,v12Look:true,captureMenu:true,oauthConsent:true,reader:true,researchRuns:true,browserLinks:true,miniBrowser:true,phoneDataEntry:true,popOut:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
-  for(const name of Object.keys(money))expect(FLAG_DEFAULTS[name as keyof typeof money],name).toBe(false)
+   .toEqual({...FLAG_DEFAULTS,...beta,driveTasks:true,aiInbox:true,v8Look:true,v12Look:true,captureMenu:true,oauthConsent:true,reader:true,researchRuns:true,browserLinks:true,miniBrowser:true,phoneDataEntry:true,popOut:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
+  for(const name of Object.keys(beta))expect(FLAG_DEFAULTS[name as keyof typeof beta],name).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyExecute'}).moneyExecute).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyWorkspace'}).moneyWorkspace).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyTerms'}).moneyTerms).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyEvidence'}).moneyEvidence).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-actionBarAgents'}).actionBarAgents).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-customViews'}).customViews).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-tutorWidgets'}).tutorWidgets).toBe(false)
   expect(FLAG_DEFAULTS.captureMenu).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-habitGoals'}).habitGoals).toBe(false)
   expect(FLAG_DEFAULTS.driveTasks).toBe(false)
   expect(FLAG_DEFAULTS.osNav).toBe(false)
   expect(FLAG_DEFAULTS.lifeBriefing).toBe(false)
@@ -73,6 +102,19 @@ describe('feature flags',()=>{
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-aiInbox'}).aiInbox).toBe(true)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-aiInbox'}).aiInbox).toBe(false)
   expect(resolveFlags({allowOverrides:true,search:'?flags=aiInbox'}).aiInbox).toBe(true)
+ })
+ it('OS-L68 only enables workflows for Beta or a permitted override',()=>{
+  expect(FLAG_DEFAULTS.workflows).toBe(false)
+  expect(resolveFlags({allowOverrides:false,search:'?flags=workflows',envFlags:'workflows'}).workflows).toBe(false)
+  expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-workflows'}).workflows).toBe(true)
+  expect(resolveFlags({allowOverrides:true,search:'?flags=workflows'}).workflows).toBe(true)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-workflows'}).workflows).toBe(false)
+ })
+ it('OS-L71 enables host settings for Beta and keeps production overrides disabled',()=>{
+  expect(FLAG_DEFAULTS.workflowHosts).toBe(false)
+  expect(resolveFlags({allowOverrides:false,search:'?flags=workflowHosts'}).workflowHosts).toBe(false)
+  expect(resolveFlags({allowOverrides:false,betaTesting:true}).workflowHosts).toBe(true)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-workflowHosts'}).workflowHosts).toBe(false)
  })
  it('enables OS-L47 in Beta and requires a permitted override outside Beta',()=>{
   expect(FLAG_DEFAULTS.researchRuns).toBe(false)

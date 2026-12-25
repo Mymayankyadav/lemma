@@ -14,7 +14,9 @@ import { Amount, Grade, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateTe
 import { useMoneyAction } from './actions';
 import { MoneyDateChoices, formText, SelectField } from './forms';
 import { moneyViewDate, moneyDate, parseRupees } from './format';
-import { useMoneyImportFile } from './importFile';
+import { evidenceOn } from '../../data/money/evidence';
+import { ScreenshotChoices } from './evidence/Review';
+import { setMoneyImportFile, useMoneyImportFile } from './importFile';
 
 const imageType = /^(?:image\/(?:jpe?g|png|webp))$/;
 const maxBytes = 12 * 1024 * 1024;
@@ -94,13 +96,15 @@ export function Receipt({ snapshot, useSupplies }: { snapshot: MoneySnapshot; us
   const matching = preview ? snapshot.entries.filter(entry => entry.kind === 'expense' && entry.status === 'posted' && entry.amountMinor === -preview.totalMinor &&
     Math.abs(Date.parse(entry.valueOn) - Date.parse(preview.issuedOn)) <= 3 * 86_400_000) : [];
   return <div className="money-stack">
+    {!preview && image && evidenceOn() && <ScreenshotChoices file={image} origin="/money/receipt"
+      restore={() => setMoneyImportFile(image,'/money/receipt')}/>}
     {!preview && <form className="v7-card money-form" onSubmit={prove}>
       <Field label="Receipt photo" type="file" accept="image/jpeg,image/png,image/webp" optional onChange={event => {
         const file = event.target.files?.[0];
         if (file && (!imageType.test(file.type) || file.size > maxBytes)) { setImage(null); setError('Choose a JPEG, PNG or WebP image under 12 MB.'); }
         else { setImage(file ?? null); setError(''); }
       }}/>
-      {imageUrl && <img className="money-receipt-image" src={imageUrl} alt="Receipt photo selected for this entry"/>}
+      {imageUrl && (!hidden || !evidenceOn()) && <img className="money-receipt-image" src={imageUrl} alt="Receipt photo selected for this entry"/>}
       <div className="money-form-columns"><Field name="merchant" label="Merchant" maxLength={120} defaultValue={initialEntry && !hidden ? initialEntry.merchantText : ''} required/>
         <MoneyDateChoices today={today} name="issuedOn" label="Receipt date" max={today} defaultValue={initialEntry?.valueOn ?? today} required/></div>
       <fieldset className="money-form"><legend>Receipt lines</legend>{rows.map((id, index) => <div key={id} className="money-form money-receipt-line">

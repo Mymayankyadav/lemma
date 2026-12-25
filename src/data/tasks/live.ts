@@ -1,5 +1,7 @@
 // N24 live task adapter; all reads run under the browser client's owner RLS.
+import {authOwner,authGeneration} from '../authBoundary';
 import { LemmaError } from '../api';
+import { taskDetails, taskFilterKey, validTaskParts } from './contract';
 import type { NewTask, TaskApi, TaskDue, TaskPatch, TaskPriority, TaskQuery, TaskRecord, TaskStatus } from './contract';
 import type { StudyReceipt } from '../study/contract';
 
@@ -54,6 +56,10 @@ export function mapTask(row: Row): TaskRecord {
     estimateMinutes:row.estimate_minutes == null ? null : Number(row.estimate_minutes),
     priority:row.priority as TaskPriority,due:dueFromRow(row),
     position:Number(row.position),status:row.status as TaskStatus,
+    ...(validTaskParts(row.parts) ? {parts:row.parts} : {}),
+    ...(row.link !== undefined ? {link:row.link === null ? null : String(row.link)} : {}),
+    ...(row.file_id !== undefined ? {fileId:row.file_id === null ? null : String(row.file_id)} : {}),
+    ...(row.remind_at !== undefined ? {remindAt:row.remind_at === null ? null : String(row.remind_at)} : {}),
     completedAt:row.completed_at == null ? null : String(row.completed_at),
     version:Number(row.version),createdAt:String(row.created_at),updatedAt:String(row.updated_at),
   };
@@ -109,13 +115,13 @@ function patchColumns(patch: TaskPatch): Row {
   if(patch.due!==undefined) Object.assign(out,duePatch(patch.due));
   return out;
 }
-function normalize(query:TaskQuery):{limit:number;filter:TaskStatus[];cursor:Cursor|null} {
+function normalize(query:TaskQuery) {
   const limit=query.limit??20;
   if(!Number.isSafeInteger(limit)||limit<1||limit>50) fail('invalid','Task page size must be 1..50');
   const filter=query.status===undefined?['backlog','in_progress'] as TaskStatus[]:query.status;
   if(!Array.isArray(filter)||filter.some(s=>!statuses.includes(s))) fail('invalid','Invalid task status filter');
   const selected=[...new Set(filter)].sort();
-  const signature=selected.join(',');
+  const signature=taskFilterKey(selected,query.completedSince);
   let cursor:Cursor|null=null;
   if(query.cursor!=null) {
     try {
@@ -131,10 +137,10 @@ function normalize(query:TaskQuery):{limit:number;filter:TaskStatus[];cursor:Cur
       cursor=token;
     }catch { fail('invalid','Invalid or mismatched task cursor'); }
   }
-  return {limit,filter:selected,cursor};
+  return {limit,filter:selected,cursor,signature};
 }
-function makeCursor(row:TaskRecord,filter:TaskStatus[]):string {
-  const value:Cursor={v:1,f:filter.join(','),s:row.status,p:row.position,t:row.createdAt,i:row.id};
+function makeCursor(row:TaskRecord,signature:string):string {
+  const value:Cursor={v:1,f:signature,s:row.status,p:row.position,t:row.createdAt,i:row.id};
   return btoa(JSON.stringify(value)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
 function after(cursor:Cursor):string {
@@ -161,23 +167,27 @@ export function createLiveTaskApi():TaskApi {
     return row?mapTask(row):null;
   }
   async function write<T>(
-    operation:Operation,args:Row,resolve:(changed:Changed)=>Promise<T>,
+    operation:Operation,args:Row,resolve:(changed:Changed)=>Promise<T>,explicitId?:string,
+    command: 'task_command' | 'task_extra_command' = 'task_command',
   ):Promise<StudyReceipt<T>> {
     const base={schemaVersion:1,resource:'tasks',operation,...args};
-    const key=JSON.stringify(base);
-    const operationId=retryIds.get(key)??uuid();
+    const key=explicitId??JSON.stringify([command,base]);
+    const operationId=explicitId??retryIds.get(key)??uuid();
+    if(explicitId!==undefined&&!idPattern.test(explicitId))fail('invalid','Invalid operation identifier');
     const envelope={operationId,...base};
     let applied=false;
     try {
       const api=await client();
-      const response=unwrap<CommandReceipt>(await api.rpc('task_command',{p:envelope}));
+      const response=unwrap<Partial<CommandReceipt & Changed> & {currentVersion?:number}>(await api.rpc(command,{p:envelope}));
       if(response?.status==='conflict')
-        fail('conflict','Task version conflict (current '+(response.conflict?.currentVersion??'unknown')+')');
-      if(response?.status!=='ok'||!Array.isArray(response.changed)||response.changed.length!==1||
-        typeof response.changed[0].id!=='string'||!Number.isSafeInteger(response.changed[0].version))
-        fail('server','Invalid task_command receipt');
+        fail('conflict','Task version conflict (current '+(response.currentVersion??response.conflict?.currentVersion??'unknown')+')');
+      const changed=command==='task_command'?response?.changed:[response];
+      const item=Array.isArray(changed)&&changed.length===1?changed[0]:null;
+      if(response?.status!=='ok'||typeof item?.id!=='string'||typeof item.version!=='number'||!Number.isSafeInteger(item.version)||
+         (command==='task_extra_command' && (item.id!==(args.target as Row).id || item.version!==Number(args.expectedVersion)+1)))
+        return fail('server','Invalid task command receipt');
       applied=true;
-      const record=await resolve(response.changed[0]);
+      const record=await resolve({id:item.id,version:item.version});
       retryIds.delete(key);
       return {record,actionNo:Number.isSafeInteger(response.actionNo)?response.actionNo!:null};
     }catch(error) {
@@ -191,32 +201,61 @@ export function createLiveTaskApi():TaskApi {
   return {
     mode:'live',
     async listTasks(query:TaskQuery={}) {
-      const {limit,filter,cursor}=normalize(query);
+      const {limit,filter,cursor,signature}=normalize(query);
+      const {completedSince}=query;
       if(!filter.length) return {items:[],total:0,nextCursor:null};
       const api=await client();
       // Exact total across all matching rows, independent of this keyset page.
-      const counted=await api.from('tasks').select('id',{count:'exact',head:true}).in('status',filter);
+      const countQuery=api.from('tasks').select('id',{count:'exact',head:true}).in('status',filter);
+      if(completedSince!==undefined) countQuery.gte('completed_at',completedSince);
+      const counted=await countQuery;
       if(counted.error) throw mapError(counted.error);
       const total=counted.count;
       if(!Number.isSafeInteger(total)||total===null||total<0) fail('server','Task total unavailable');
       let q=api.from('tasks').select('*').in('status',filter);
+      if(completedSince!==undefined) q=q.gte('completed_at',completedSince);
       if(cursor) q=q.or(after(cursor));
       const rows=unwrap<Row[]>(await q.order('status',{ascending:true}).order('position',{ascending:true})
         .order('created_at',{ascending:true}).order('id',{ascending:true}).limit(limit+1));
       const items=rows.slice(0,limit).map(mapTask);
-      const nextCursor=rows.length>limit&&items.length?makeCursor(items[items.length-1],filter):null;
+      const nextCursor=rows.length>limit&&items.length?makeCursor(items[items.length-1],signature):null;
       return {items,total:total!,nextCursor};
     },
     getTask:readTask,
+    async createdTask(operationId) {
+      if(!idPattern.test(operationId))return fail('invalid','Invalid operation identifier');
+      const generation=authGeneration(),owner=authOwner();
+      if(!owner)throw new LemmaError('auth','Sign in to check your task');
+      const api=await client();
+      const row=unwrap<{result:CommandReceipt}|null>(await api.from('command_receipts').select('result')
+        .eq('user_id',owner).eq('resource','tasks').eq('operation_id',operationId).maybeSingle());
+      if(generation!==authGeneration())throw new LemmaError('auth','The account changed.');
+      if(!row)return null;
+      const change=row.result?.changed?.[0];
+      if(row.result?.status!=='ok'||!change||!idPattern.test(change.id))return fail('conflict','Check your task.');
+      return readTask(change.id);
+    },
     async createTask(input:NewTask) {
       const patch=patchColumns({...input,due:input.due??{kind:'none'}});
-      return write('create',{patch},async changed=>(await readTask(changed.id))??fail('not_found','Created task not found'));
+      return write('create',{patch},async changed=>(await readTask(changed.id))??fail('not_found','Created task not found'),input.operationId);
     },
-    async updateTask(key:string,expectedVersion:number,patch:TaskPatch) {
+    async updateTask(key:string,expectedVersion:number,patch:TaskPatch,options) {
       version(expectedVersion);
       const columns=patchColumns(patch);
       return write('update',{target:{id:key},expectedVersion,patch:columns},
-        async changed=>(await readTask(changed.id))??fail('not_found','Updated task not found'));
+        async changed=>(await readTask(changed.id))??fail('not_found','Updated task not found'),options?.operationId);
+    },
+    async updateTaskExtra(id, expectedVersion, patch) {
+      version(expectedVersion);
+      const {parts,link,fileId,remindAt}=taskDetails(patch);
+      if(!idPattern.test(id)||fileId!=null&&!idPattern.test(fileId)) return fail('invalid','Invalid task or file id');
+      const columns:Row={};
+      if(parts!==undefined) columns.parts=parts;
+      if(link!==undefined) columns.link=link;
+      if(fileId!==undefined) columns.file_id=fileId;
+      if(remindAt!==undefined) columns.remind_at=remindAt;
+      return write('update',{target:{id},expectedVersion,patch:columns},
+        async changed=>(await readTask(changed.id))??fail('not_found','Updated task not found'),undefined,'task_extra_command');
     },
     async restoreDeletedTask(task,actionNo) {
       if(!actionNo||!Number.isSafeInteger(actionNo)||actionNo<1)return fail('invalid','Missing task deletion receipt');

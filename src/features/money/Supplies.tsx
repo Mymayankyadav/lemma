@@ -17,6 +17,8 @@ import { SupplyRowGesture } from './SupplyRowGesture';
 import { SupplyHistory } from './SupplyHistory';
 import { DecisionVerdictBanner } from './DecisionVerdictBanner';
 import { shoppingVerdict } from './decisionVerdict';
+import { InventoryWidget, inventoryEnabled } from './workspace/stock/StockWidget';
+import { StockPanel } from './workspace/stock/StockPanel';
 import './assets.css';
 
 const quantityFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
@@ -170,6 +172,7 @@ export function Supplies({ snapshot, useFirst = false, combined = false }: { sna
   }
   return <div className="money-stack money-supplies">
     {!items.length && !(combined && useFirst) && <MoneyEmpty title="No supplies yet" action={<MoneyLink to="/money/supplies/add" primary><Plus aria-hidden="true"/>Track an item</MoneyLink>}>Start with groceries or supplies you regularly run out of.</MoneyEmpty>}
+    {useFirst && !!perishable.length && inventoryEnabled() && <InventoryWidget snapshot={snapshot} items={perishable}/>}
     {useFirst && !!perishable.length && <div className="v7-card money-list">{perishable.map(inventoryRow)}</div>}
     {useFirst && !perishable.length && (combined || items.length > 0) && <MoneyEmpty title="Nothing needs using soon">Items with an upcoming use-by date appear here.</MoneyEmpty>}
     {!useFirst && <><div className="money-two-columns">{areas.map(area => <MoneySection key={area} title={<PrivateText>{area}</PrivateText>}><div className="v7-card money-list">
@@ -234,15 +237,17 @@ export function SupplyDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: st
   const estimate = item.levelEstimate;
   return <div className="money-stack">
     <div className="v7-card money-stack"><div className="money-between"><h2 className="v7-card-title"><PrivateText>{item.label}</PrivateText></h2><SupplyStatus item={item} today={today}/></div>
-      {stockQuantity(item) && <p><PrivateText>{stockQuantity(item)}</PrivateText></p>}<Grade grade={item.grade} asOf={item.observedOn}/>
+      {!inventoryEnabled() && <>{stockQuantity(item) && <p><PrivateText>{stockQuantity(item)}</PrivateText></p>}<Grade grade={item.grade} asOf={item.observedOn}/>
       {estimate && <p className="money-meta">Estimated quantity <PrivateText>{`${formatQuantity(estimate.low)}–${formatQuantity(estimate.high)} ${item.unit}`}</PrivateText>.
         {estimate.runout.low !== null && estimate.runout.high !== null && <> Estimated time to run out <PrivateText>{`${formatQuantity(estimate.runout.low)}–${formatQuantity(estimate.runout.high)} days`}</PrivateText>.</>}
       </p>}
       {item.dailyRate > 0 && <p className="money-meta">Uses about <PrivateText>{`${formatQuantity(item.dailyRate)} ${item.unit}`}</PrivateText> per day.</p>}
       {item.expiresOn && <p className={useByNote(item, today) ? 'money-meta money-supply-urgent' : 'money-meta'}>{useByNote(item, today) ?? `Use by ${moneyDate(item.expiresOn)}`}</p>}
+      </>}
     </div>
+    {inventoryEnabled() && <StockPanel key={item.id} item={item} snapshot={snapshot}/>}
     <SupplyHistory item={item} today={today}/>
-    <div className="money-actions"><Button variant="primary" onClick={() => setEditing(true)}>Update stock</Button>
+    <div className="money-actions"><Button variant={inventoryEnabled() ? undefined : "primary"} onClick={() => setEditing(true)}>Update stock</Button>
       <Button onClick={() => setBought(true)}>Record purchase</Button></div>
     {editing && <StockSheet item={item} snapshot={snapshot} close={() => setEditing(false)}/>}
     {bought && <BoughtStockSheet item={item} snapshot={snapshot} close={() => setBought(false)}/>}

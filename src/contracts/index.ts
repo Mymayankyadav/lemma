@@ -57,6 +57,37 @@ export interface ActDeviceCommand {
   readonly args: ActDeviceArgs
 }
 
+export type ActionPickup = ActionPickupManual | ActionPickupScheduled | ActionPickupActive
+
+export interface ActionPickupActive {
+  readonly protocol_version: 3
+  readonly mode: "active"
+  readonly request_id: string
+}
+
+export interface ActionPickupManual {
+  readonly protocol_version: 3
+  readonly mode: "manual"
+  readonly request_id: string
+}
+
+export interface ActionPickupScheduled {
+  readonly protocol_version: 3
+  readonly mode: "scheduled"
+  readonly request_id: string
+  readonly next_at: string
+}
+
+export interface ActionProposal {
+  readonly protocol_version: 3
+  readonly request_id: string
+  readonly revision: number
+  readonly epoch: number
+  readonly candidate_ref: string
+  readonly kind: string
+  readonly result_ref: string
+}
+
 export interface AppointmentStatus {
   readonly kind: "appointment_status"
   readonly ref: string
@@ -99,6 +130,7 @@ export interface BrowserAttached {
 
 export interface BrowserBackV3 {
   readonly kind: "back"
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserBatchDone {
@@ -130,18 +162,21 @@ export interface BrowserCheckV3 {
   readonly kind: "check"
   readonly target_ref: OpaqueRef
   readonly checked: boolean
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserClick {
   readonly kind: "click"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserClickV3 {
   readonly kind: "click"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserDocumentChoice {
@@ -180,6 +215,7 @@ export interface BrowserDragV3 {
   readonly from_y: number
   readonly to_x: number
   readonly to_y: number
+  readonly progress?: BrowserStepProgress
 }
 
 export type BrowserFillKindV3 = "code" | "password"
@@ -189,6 +225,7 @@ export interface BrowserFillText {
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
   readonly text: string
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserFillTextV3 {
@@ -196,15 +233,56 @@ export interface BrowserFillTextV3 {
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
   readonly text: string
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserForwardV3 {
   readonly kind: "forward"
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserGoV3 {
   readonly kind: "go"
   readonly url: string
+  readonly progress?: BrowserStepProgress
+}
+
+export type BrowserGuideBoxV2 = BrowserGuideLemmaV2 | BrowserGuideYouV2 | BrowserGuideEmptyV2
+
+export interface BrowserGuideEmptyV2 {
+  readonly element_id: BrowserViewElementIdV2
+  readonly from: "empty"
+  readonly title: BrowserGuideTitleV2
+  readonly text: BrowserGuideTextV2
+  readonly link?: CompanionLinkV2
+}
+
+export interface BrowserGuideLemmaV2 {
+  readonly element_id: BrowserViewElementIdV2
+  readonly from: "lemma"
+  readonly title: BrowserGuideTitleV2
+  readonly text: BrowserGuideTextV2
+  readonly words: BrowserGuideWordsV2
+  readonly link?: CompanionLinkV2
+}
+
+export type BrowserGuideTextV2 = string
+
+export type BrowserGuideTitleV2 = string
+
+export interface BrowserGuideV2 {
+  readonly kind: "guide"
+  readonly boxes: ReadonlyArray<BrowserGuideBoxV2>
+}
+
+export type BrowserGuideWordsV2 = string
+
+export interface BrowserGuideYouV2 {
+  readonly element_id: BrowserViewElementIdV2
+  readonly from: "you"
+  readonly title: BrowserGuideTitleV2
+  readonly text: BrowserGuideTextV2
+  readonly link?: CompanionLinkV2
 }
 
 export interface BrowserHistory {
@@ -224,18 +302,21 @@ export interface BrowserKeyV3 {
   readonly kind: "key"
   readonly key: string
   readonly repeat?: number
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserNavigate {
   readonly kind: "navigate"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserNavigateV3 {
   readonly kind: "navigate"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserNextInput {
@@ -269,6 +350,7 @@ export type BrowserReadResult = BrowserAttached | BrowserSnapshot | BrowserTabs 
 
 export interface BrowserReloadV3 {
   readonly kind: "reload"
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserResultPageV3 {
@@ -338,6 +420,7 @@ export interface BrowserScroll {
   readonly kind: "scroll"
   readonly direction: ScrollDirection
   readonly viewport_steps: number
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserScrollAtV3 {
@@ -347,6 +430,7 @@ export interface BrowserScrollAtV3 {
   readonly y: number
   readonly dx: number
   readonly dy: number
+  readonly progress?: BrowserStepProgress
 }
 
 export type BrowserScrollDirectionV3 = "up" | "down"
@@ -355,6 +439,7 @@ export interface BrowserScrollV3 {
   readonly kind: "scroll"
   readonly direction: BrowserScrollDirectionV3
   readonly viewport_steps: number
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserSecureFillArgsV2 {
@@ -379,6 +464,7 @@ export interface BrowserSelect {
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
   readonly option_ref: OpaqueRef
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserSelectV3 {
@@ -386,6 +472,7 @@ export interface BrowserSelectV3 {
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
   readonly option_ref: OpaqueRef
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserSnapshot {
@@ -450,12 +537,21 @@ export interface BrowserStepApprovalProofV2 {
   readonly signature_der_base64: string
 }
 
+export type BrowserStepLine = string
+
 export type BrowserStepOutcome = BrowserStepApplied | BrowserStepRefused | BrowserStepPaused | BrowserStepStale
 
 export interface BrowserStepPaused {
   readonly outcome: "paused"
   readonly step_index: number
   readonly reason: PolicyError
+}
+
+export interface BrowserStepProgress {
+  readonly step: number
+  readonly total: number
+  readonly title: BrowserStepTitle
+  readonly line: BrowserStepLine
 }
 
 export interface BrowserStepRefused {
@@ -469,6 +565,8 @@ export interface BrowserStepStale {
   readonly step_index: number
   readonly target_ref: OpaqueRef
 }
+
+export type BrowserStepTitle = string
 
 export type BrowserStepV3 = BrowserClickV3 | BrowserNavigateV3 | BrowserFillTextV3 | BrowserSelectV3 | BrowserScrollV3 | BrowserSecureFillV3 | BrowserCheckV3 | BrowserGoV3 | BrowserBackV3 | BrowserForwardV3 | BrowserReloadV3 | BrowserTabOpenV3 | BrowserTabSwitchV3 | BrowserTabCloseV3 | BrowserKeyV3 | BrowserTypeFocusedV3 | BrowserWaitV3 | BrowserTapV3 | BrowserDragV3 | BrowserScrollAtV3
 
@@ -496,6 +594,7 @@ export interface BrowserTabArgumentsV2 {
 export interface BrowserTabCloseV3 {
   readonly kind: "tab_close"
   readonly tab: string
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserTabDoneV2 {
@@ -511,6 +610,7 @@ export interface BrowserTabHandedOverV2 {
 export interface BrowserTabOpenV3 {
   readonly kind: "tab_open"
   readonly url: string
+  readonly progress?: BrowserStepProgress
 }
 
 export type BrowserTabOperationV2 = OpenBrowserTabV2 | SelectBrowserTabV2 | CloseBrowserTabV2
@@ -539,6 +639,7 @@ export interface BrowserTabRefusedV2 {
 export interface BrowserTabSwitchV3 {
   readonly kind: "tab_switch"
   readonly tab: string
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserTabWaitingV2 {
@@ -562,6 +663,7 @@ export interface BrowserTapV3 {
   readonly x: number
   readonly y: number
   readonly count: number
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserTargetChoiceV3 {
@@ -589,6 +691,7 @@ export type BrowserTriStateV3 = boolean | "mixed"
 export interface BrowserTypeFocusedV3 {
   readonly kind: "type_focused"
   readonly text: string
+  readonly progress?: BrowserStepProgress
 }
 
 export interface BrowserViewAnnotateV2 {
@@ -696,7 +799,7 @@ export interface BrowserViewSecureFieldRefusalV2 {
   readonly code: "secure_field"
 }
 
-export type BrowserViewStepV2 = BrowserViewSayV2 | BrowserViewAnnotateV2 | BrowserViewClearMarksV2 | BrowserViewOverlayV2 | BrowserViewScrollToV2 | BrowserViewAskOwnerV2
+export type BrowserViewStepV2 = BrowserViewSayV2 | BrowserViewAnnotateV2 | BrowserViewClearMarksV2 | BrowserViewOverlayV2 | BrowserViewScrollToV2 | BrowserViewAskOwnerV2 | BrowserGuideV2
 
 export interface BrowserViewportV3 {
   readonly width: number
@@ -708,6 +811,7 @@ export interface BrowserViewportV3 {
 export interface BrowserWaitV3 {
   readonly kind: "wait"
   readonly ms: number
+  readonly progress?: BrowserStepProgress
 }
 
 export interface CloseBrowserTabV2 {
@@ -1178,6 +1282,32 @@ export interface FixedSiteRule {
   readonly decision: "blocked"
 }
 
+export type HabitMeasureAggregation = "total" | "observation"
+
+export type HabitMeasureCoverage = "complete" | "partial" | "stale" | "unavailable" | "denied" | "hidden"
+
+export interface HabitMeasureDescriptor {
+  readonly protocol_version: 3
+  readonly version: 1
+  readonly measure_id: HabitMeasureId
+  readonly unit: HabitMeasureUnit
+  readonly aggregation: HabitMeasureAggregation
+  readonly windows: ReadonlyArray<HabitMeasureWindow>
+  readonly required_grant: HabitMeasureGrantKind
+  readonly sensitivity: HabitMeasureSensitivity
+  readonly coverage: HabitMeasureCoverage
+}
+
+export type HabitMeasureGrantKind = "owner" | "local" | "foreground"
+
+export type HabitMeasureId = "money.expense" | "study.completed" | "focus.seconds" | "manual.checkins" | "time.logs" | "device.app_seconds" | "device.location_match" | "site.visits" | "site.active_seconds"
+
+export type HabitMeasureSensitivity = "private" | "money" | "device" | "site"
+
+export type HabitMeasureUnit = "minor_inr" | "count" | "seconds" | "boolean"
+
+export type HabitMeasureWindow = "day" | "week" | "rolling" | "once"
+
 export type HandoffTurnStateV2 = "open" | "claimed" | "answered" | "expired"
 
 export interface HandoffTurnV2 {
@@ -1336,6 +1466,28 @@ export interface MediaInfoV2 {
 
 export type MediaSaveSiteDecisionV2 = "blocked" | "ask-every-time" | "allow"
 
+export type MoneyMeasureCoverage = "complete" | "partial" | "stale" | "unavailable" | "denied" | "hidden"
+
+export type MoneyMeasureExclusion = "investments" | "deposits" | "pending" | "transfers" | "reversals" | "unverified" | "unpriced" | "unobserved" | "expected_income" | "uncredited_interest"
+
+export interface MoneyMeasureStamp {
+  readonly protocol_version: 3
+  readonly version: 1
+  readonly measure_id: MoneyWidgetMeasureId
+  readonly alias: string
+  readonly unit: MoneyMeasureUnit
+  readonly start_on: string
+  readonly end_on: string
+  readonly zone: string
+  readonly as_of: string
+  readonly coverage: MoneyMeasureCoverage
+  readonly exclusions: ReadonlyArray<MoneyMeasureExclusion>
+}
+
+export type MoneyMeasureUnit = "minor_inr" | "count"
+
+export type MoneyWidgetMeasureId = "money.expense" | "money.available" | "money.portfolio" | "money.unrealised" | "money.maturity" | "money.interest" | "money.estimate" | "money.stock" | "money.goal"
+
 export type NextDeviceArgs = Readonly<Record<PropertyKey, never>>
 
 export interface NextDeviceCommand {
@@ -1424,14 +1576,324 @@ export interface OwnerCaptureVideoV2 {
   readonly captions: ReadonlyArray<OwnerCaptureCaptionV2>
 }
 
+export type OwnerMessagePlace = "today" | "tutor" | "life" | "web"
+
 export interface OwnerMessageV2 {
   readonly text: string
   readonly capture_ids: ReadonlyArray<WireUuid>
   readonly answer_to?: WireUuid
   readonly tabs?: CompanionTabListV2
+  readonly place?: OwnerMessagePlace
 }
 
 export type PlainProjectionText = string
+
+export type PlanActivePolicy = "skip" | "keep_one"
+
+export interface PlanAssignment {
+  readonly assignment_id: PlanId
+  readonly mode: "read_only"
+  readonly alias: PlanId
+  readonly inputs: ReadonlyArray<PlanBinding>
+  readonly output: PlanPort
+  readonly timeout_ms: number
+}
+
+export interface PlanBinding {
+  readonly name: PlanId
+  readonly value_type: PlanType
+  readonly unit: PlanUnit
+  readonly source: PlanSource
+}
+
+export interface PlanBlock {
+  readonly nodes: ReadonlyArray<PlanNode>
+}
+
+export interface PlanBranch {
+  readonly kind: "branch"
+  readonly node_id: PlanId
+  readonly effect: "none"
+  readonly predicate: PlanPredicate
+  readonly then_block: PlanBlock
+  readonly else_block: PlanBlock
+}
+
+export interface PlanBudgets {
+  readonly steps: number
+  readonly loop_passes: number
+  readonly agent_calls: number
+  readonly read_retries: number
+  readonly repairs_per_failure: number
+  readonly reads: number
+  readonly captures: number
+  readonly approvals: number
+  readonly writes: number
+  readonly notifications: number
+  readonly deadline_ms: number
+}
+
+export interface PlanCalendarTrigger {
+  readonly kind: "calendar"
+  readonly zone: string
+  readonly weekdays: ReadonlyArray<number>
+  readonly minute_of_day: number
+  readonly latest_minute: number
+  readonly active: PlanActivePolicy
+  readonly missed: PlanMissedPolicy
+}
+
+export type PlanComparison = "is_true" | "is_false" | "eq" | "ne" | "lt" | "le" | "gt" | "ge"
+
+export interface PlanConsult {
+  readonly kind: "consult"
+  readonly node_id: PlanId
+  readonly effect: "consult"
+  readonly alias: PlanId
+  readonly inputs: ReadonlyArray<PlanBinding>
+  readonly outputs: ReadonlyArray<PlanPort>
+  readonly timeout_ms: number
+  readonly on_timeout: PlanPolicy
+}
+
+export interface PlanEnd {
+  readonly kind: "end"
+  readonly node_id: PlanId
+  readonly effect: "none"
+  readonly outputs: ReadonlyArray<PlanBinding>
+}
+
+export interface PlanEventTrigger {
+  readonly kind: "approved_event"
+  readonly alias: PlanId
+  readonly active: PlanActivePolicy
+  readonly missed: PlanMissedPolicy
+}
+
+export interface PlanFixed {
+  readonly kind: "fixed"
+  readonly count: number
+}
+
+export type PlanGoalTransition = "met" | "missed"
+
+export interface PlanGoalTrigger {
+  readonly kind: "goal"
+  readonly alias: PlanId
+  readonly transition: PlanGoalTransition
+  readonly active: PlanActivePolicy
+  readonly missed: PlanMissedPolicy
+}
+
+export interface PlanGroup {
+  readonly kind: "group"
+  readonly node_id: PlanId
+  readonly effect: "read"
+  readonly alias: PlanId
+  readonly what: PlanGroupWhat
+  readonly word?: string
+  readonly changed_only: boolean
+  readonly until: PlanGroupUntil
+  readonly if_missing: PlanGroupMissing
+  readonly afterwards: PlanGroupAfterwards
+}
+
+export type PlanGroupAfterwards = "close" | "keep"
+
+export type PlanGroupMissing = "skip" | "stop"
+
+export type PlanGroupUntil = "all" | "changed"
+
+export type PlanGroupWhat = "date" | "price" | "word" | "changes"
+
+export type PlanId = string
+
+export interface PlanInputRef {
+  readonly kind: "input"
+  readonly port: PlanId
+}
+
+export interface PlanIterationRef {
+  readonly kind: "iteration"
+  readonly node_id: PlanId
+}
+
+export type PlanLimitPolicy = "continue" | "pause" | "fail"
+
+export interface PlanManualTrigger {
+  readonly kind: "manual"
+}
+
+export type PlanMissedPolicy = "skip" | "keep_one"
+
+export type PlanNode = PlanStart | PlanObserve | PlanGroup | PlanTransform | PlanBranch | PlanRepeat | PlanWait | PlanConsult | PlanParallel | PlanStage | PlanRequestApproval | PlanWrite | PlanNotify | PlanEnd
+
+export interface PlanNotify {
+  readonly kind: "notify"
+  readonly node_id: PlanId
+  readonly effect: "notify"
+  readonly message: PlanSource
+}
+
+export interface PlanObserve {
+  readonly kind: "observe"
+  readonly node_id: PlanId
+  readonly effect: PlanReadEffect
+  readonly alias: PlanId
+  readonly outputs: ReadonlyArray<PlanPort>
+  readonly retries: number
+}
+
+export type PlanOperation = "read" | "capture" | "consult" | "stage" | "approval" | "write" | "notify"
+
+export interface PlanOutputRef {
+  readonly kind: "output"
+  readonly node_id: PlanId
+  readonly port: PlanId
+}
+
+export interface PlanParallel {
+  readonly kind: "parallel"
+  readonly node_id: PlanId
+  readonly effect: "consult"
+  readonly assignments: ReadonlyArray<PlanAssignment>
+  readonly join: "all"
+  readonly timeout_ms: number
+  readonly on_timeout: PlanPolicy
+}
+
+export type PlanPolicy = "pause" | "fail"
+
+export interface PlanPort {
+  readonly name: PlanId
+  readonly value_type: PlanType
+  readonly unit: PlanUnit
+}
+
+export interface PlanPredicate {
+  readonly left: PlanSource
+  readonly compare: PlanComparison
+  readonly right?: PlanSource
+  readonly on_unknown: PlanUnknownPolicy
+}
+
+export type PlanReadEffect = "read" | "capture"
+
+export interface PlanRepeat {
+  readonly kind: "repeat"
+  readonly node_id: PlanId
+  readonly effect: "none"
+  readonly rule: PlanRepeatRule
+  readonly body: PlanBlock
+  readonly max_passes: number
+  readonly deadline_ms: number
+  readonly interval_ms: number
+  readonly on_limit: PlanLimitPolicy
+}
+
+export type PlanRepeatRule = PlanFixed | PlanWhile
+
+export interface PlanRequestApproval {
+  readonly kind: "request_approval"
+  readonly node_id: PlanId
+  readonly effect: "approval"
+  readonly staged_by: PlanId
+  readonly on_denied: PlanPolicy
+  readonly timeout_ms: number
+  readonly on_timeout: PlanPolicy
+}
+
+export interface PlanResource {
+  readonly alias: PlanId
+  readonly kind: PlanResourceKind
+  readonly version: number
+  readonly grant_ref: PlanId
+  readonly ports: ReadonlyArray<PlanPort>
+}
+
+export type PlanResourceKind = "tab" | "tab_group" | "file" | "workspace" | "signal" | "agent" | "approved_event" | "goal"
+
+export interface PlanRevision {
+  readonly protocol_version: 3
+  readonly plan_version: 1
+  readonly plan_id: PlanId
+  readonly revision: number
+  readonly input_schema: ReadonlyArray<PlanPort>
+  readonly trigger: PlanTrigger
+  readonly resources: ReadonlyArray<PlanResource>
+  readonly root: PlanBlock
+  readonly permitted_operations: ReadonlyArray<PlanOperation>
+  readonly output_schema: ReadonlyArray<PlanPort>
+  readonly budgets: PlanBudgets
+  readonly on_missing: PlanPolicy
+  readonly on_failure: PlanPolicy
+}
+
+export type PlanSignal = "time" | "value_change" | "page_ready" | "resource" | "owner" | "agent"
+
+export type PlanSource = PlanInputRef | PlanOutputRef | PlanIterationRef
+
+export interface PlanStage {
+  readonly kind: "stage"
+  readonly node_id: PlanId
+  readonly effect: "stage"
+  readonly alias: PlanId
+  readonly document: PlanSource
+  readonly expected_version: number
+}
+
+export interface PlanStart {
+  readonly kind: "start"
+  readonly node_id: PlanId
+  readonly effect: "none"
+}
+
+export interface PlanTransform {
+  readonly kind: "transform"
+  readonly node_id: PlanId
+  readonly effect: "none"
+  readonly operation: PlanTransformKind
+  readonly inputs: ReadonlyArray<PlanBinding>
+  readonly output: PlanPort
+}
+
+export type PlanTransformKind = "map_fields" | "filter" | "combine" | "format_document"
+
+export type PlanTrigger = PlanManualTrigger | PlanCalendarTrigger | PlanEventTrigger | PlanGoalTrigger
+
+export type PlanType = "boolean" | "number" | "text" | "record" | "table" | "document" | "capture"
+
+export type PlanUnit = "none" | "count" | "seconds" | "milliseconds" | "minutes" | "minor_inr" | "percent" | "meters" | "degrees"
+
+export type PlanUnknownPolicy = "pause" | "fail" | "otherwise"
+
+export interface PlanWait {
+  readonly kind: "wait"
+  readonly node_id: PlanId
+  readonly effect: "wait"
+  readonly signal: PlanSignal
+  readonly alias?: PlanId
+  readonly timeout_ms: number
+  readonly on_timeout: PlanWaitPolicy
+}
+
+export type PlanWaitPolicy = "continue" | "pause" | "fail"
+
+export interface PlanWhile {
+  readonly kind: "while"
+  readonly predicate: PlanPredicate
+  readonly next_left?: PlanSource
+}
+
+export interface PlanWrite {
+  readonly kind: "write"
+  readonly node_id: PlanId
+  readonly effect: "write"
+  readonly alias: PlanId
+  readonly expected_version: number
+  readonly staged_by: PlanId
+  readonly approved_by: PlanId
+}
 
 export type PolicyError = "denied" | "unsupported" | "stale_ref" | "offline" | "expired" | "owner_required" | "invalid_request"
 
@@ -1936,6 +2398,16 @@ export interface ScopedSiteRule {
 
 export type ScrollDirection = "up" | "down"
 
+export interface SearchWidgetPlacement {
+  readonly protocol_version: 3
+  readonly version: 1
+  readonly placement: "search.result"
+  readonly slot: string
+  readonly id: string
+  readonly revision: number
+  readonly digest: string
+}
+
 export type SecurityAssess = SecurityAssessmentOutcome | SecurityFactRequest
 
 export interface SecurityAssessmentOutcome {
@@ -2329,3 +2801,45 @@ export interface VisibleLookupSource {
 }
 
 export type WireUuid = string
+
+export interface WorkflowAdvance {
+  readonly protocol_version: 3
+  readonly run_id: string
+  readonly binding_id: string
+  readonly revision: number
+  readonly epoch: number
+  readonly expected_version: number
+  readonly lease_id: string
+  readonly event_id: string
+  readonly checkpoint: WorkflowCheckpoint
+  readonly requests: ReadonlyArray<WorkflowRequest>
+  readonly receipts: ReadonlyArray<WorkflowReceipt>
+}
+
+export interface WorkflowCheckpoint {
+  readonly state: WorkflowState
+  readonly node_id: string
+  readonly loop_path: ReadonlyArray<number>
+  readonly steps: number
+  readonly value_ref: string
+}
+
+export type WorkflowOperation = "read" | "capture" | "consult" | "stage" | "write" | "approval" | "notify" | "transform" | "wait"
+
+export interface WorkflowReceipt {
+  readonly delivery_id: string
+  readonly result_ref: string
+}
+
+export interface WorkflowRequest {
+  readonly node_id: string
+  readonly loop_path: ReadonlyArray<number>
+  readonly ordinal: number
+  readonly attempt: number
+  readonly operation: WorkflowOperation
+  readonly input_ref: string
+  readonly delay_ms: number
+  readonly ttl_ms: number
+}
+
+export type WorkflowState = "running" | "waiting" | "needs_owner" | "pending" | "paused" | "needs_reconciliation" | "done" | "failed" | "expired"

@@ -9,12 +9,13 @@ import {denyReasons,ownerReasons} from './security-route.ts';
 import {validBinding} from './decisions.ts';
 import {eventBody,ownerAnswer,phoneEvents} from './events.ts';
 import {driveRpc} from './records.ts';
+import {workflowArgs,workflowPhone} from './workflow-phone.ts';
 import {driveRef,isDriveRef} from './refs.ts';
 import {mintWorkspaceUpload,type WorkspaceUploadConfig} from './workspace-upload.ts';
 
 const operations:Record<string,string[]>={
   'drive-decision-v1':['approve','deny'],
-  'drive-participant-v1':['confirm','decline','revoke','grant_scope'],
+  'drive-participant-v1':['confirm','decline','revoke','grant_scope','revoke_file_read'],
   'security-appointment-v1':['confirm','decline','revoke','replace'],
   'security-case-release-v1':['release','handle_myself'],
 };
@@ -74,14 +75,19 @@ export async function verifyOwnerStatement(domain:string,statement:SignedInput) 
   const body=parse(statement.json);
   if (!body || !Object.hasOwn(operations,domain) || body.domain!==domain ||
     !keys(body,['domain','device_id','enrollment_id','key_id','statement_id','task','expires_at','action',...revisionFields,
-      ...(body.action==='grant_scope'?['scope']:[])]) ||
+      ...(body.action==='grant_scope'||body.action==='revoke_file_read'?['scope']:[]),
+      ...('candidate_digest' in body && domain==='drive-decision-v1'?['candidate_digest']:[])]) ||
+    ('candidate_digest' in body && (typeof body.candidate_digest!=='string' || !hex.test(body.candidate_digest))) ||
     (body.action==='grant_scope' && !validScope(body.scope)) ||
+    (body.action==='revoke_file_read' && (!validScope(body.scope) || !isObject(body.scope) ||
+      body.scope.resource!=='file' || body.scope.access!=='read')) ||
     typeof body.action!=='string' || !operations[domain].includes(body.action) ||
     !id(body.enrollment_id) || !isDriveRef(body.task) || !validRevision(body)) return null;
   return await authenticate(domain,statement,body,true) ? body : null;
 }
 
 function deviceArgs(op:string,args:JsonObject):JsonObject|null {
+  if (op.startsWith('workflow_')) return workflowArgs(op,args)?args:null;
   switch(op) {
     case 'create':
       return keys(args,['title','goal'],['brief']) && bounded(args.title,80) && bounded(args.goal,500) &&
@@ -177,7 +183,9 @@ export async function applyDriveStatement(input:SignedInput,approval:boolean,con
     if (typeof body.domain!=='string') return null;
     const statement=await verifyOwnerStatement(body.domain,input);
     if (!statement) return null;
-    return driveRpc(db,body.domain.startsWith('security-')?'drive_security_apply':'drive_owner_apply',
+    const fileRead = body.domain === 'drive-participant-v1' && isObject(body.scope) &&
+      body.scope.resource === 'file' && body.scope.access === 'read';
+    return driveRpc(db,fileRead?'drive_helper_file':body.domain.startsWith('security-')?'drive_security_apply':'drive_owner_apply',
       {...caller,p_statement:statement},signal);
   }
   if (typeof body.op!=='string' || !isObject(body.args) ||
@@ -192,6 +200,7 @@ export async function applyDriveStatement(input:SignedInput,approval:boolean,con
     domain:transport,device_id:body.device_id,key_id:key,statement_id:body.statement_id,expires_at:body.expires_at,
     action:body.op,task:body.task,...(execution?args:{args}),
   }};
+  if (body.op.startsWith('workflow_')) return workflowPhone(db,request,signal);
   if (body.op==='read_by_claim') return claimFile(input,request,config?.baseUrl);
   const operation=execution?'drive_phone_execution':body.op==='invite'?'drive_phone_workers':'drive_phone_action';
   const result=await driveRpc(db,operation,request,signal);

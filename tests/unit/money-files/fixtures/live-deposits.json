@@ -1,0 +1,743 @@
+{
+ "snapshot": {
+  "asOf": "2026-12-22T10:39:19.622+00:00",
+  "mode": "live",
+  "goals": [],
+  "payees": [],
+  "series": [],
+  "totals": {
+   "holds": [],
+   "repaid": [
+    {
+     "accountId": "00000000-0000-4000-8000-000000000001",
+     "amountMinor": 0
+    },
+    {
+     "accountId": "00000000-0000-4000-8000-000000000002",
+     "amountMinor": 0
+    }
+   ],
+   "deposits": [],
+   "portfolio": {
+    "asOf": null,
+    "stale": false,
+    "holdings": 0,
+    "costMinor": null,
+    "valueMinor": null
+   }
+  },
+  "entries": [
+   {
+    "id": "00000000-0000-4000-8000-000000000003",
+    "kind": "opening",
+    "grade": "reported",
+    "splits": [],
+    "status": "posted",
+    "entryNo": 2,
+    "valueOn": "2026-12-12",
+    "version": 1,
+    "currency": "INR",
+    "noteText": "",
+    "postings": [
+     {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "bucket": null,
+      "entryId": "00000000-0000-4000-8000-000000000003",
+      "currency": "INR",
+      "accountId": "00000000-0000-4000-8000-000000000002",
+      "amountMinor": 300000
+     },
+     {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "bucket": null,
+      "entryId": "00000000-0000-4000-8000-000000000003",
+      "currency": "INR",
+      "accountId": null,
+      "amountMinor": -300000
+     }
+    ],
+    "accountId": "00000000-0000-4000-8000-000000000002",
+    "createdAt": "2026-12-22T10:39:19.51+00:00",
+    "categoryId": null,
+    "amountMinor": 300000,
+    "merchantText": "",
+    "importBatchId": null,
+    "reversesEntryId": null,
+    "classificationId": null,
+    "classificationVersion": null
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000006",
+    "kind": "opening",
+    "grade": "reported",
+    "splits": [],
+    "status": "posted",
+    "entryNo": 3,
+    "valueOn": "2026-12-12",
+    "version": 1,
+    "currency": "INR",
+    "noteText": "",
+    "postings": [
+     {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "bucket": null,
+      "entryId": "00000000-0000-4000-8000-000000000006",
+      "currency": "INR",
+      "accountId": "00000000-0000-4000-8000-000000000008",
+      "amountMinor": 1000000
+     },
+     {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "bucket": null,
+      "entryId": "00000000-0000-4000-8000-000000000006",
+      "currency": "INR",
+      "accountId": null,
+      "amountMinor": -1000000
+     }
+    ],
+    "accountId": "00000000-0000-4000-8000-000000000008",
+    "createdAt": "2026-12-22T10:39:19.53+00:00",
+    "categoryId": null,
+    "amountMinor": 1000000,
+    "merchantText": "",
+    "importBatchId": null,
+    "reversesEntryId": null,
+    "classificationId": null,
+    "classificationVersion": null
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000010",
+    "kind": "opening",
+    "grade": "reported",
+    "splits": [],
+    "status": "posted",
+    "entryNo": 1,
+    "valueOn": "2026-12-12",
+    "version": 1,
+    "currency": "INR",
+    "noteText": "",
+    "postings": [
+     {
+      "id": "00000000-0000-4000-8000-000000000011",
+      "bucket": null,
+      "entryId": "00000000-0000-4000-8000-000000000010",
+      "currency": "INR",
+      "accountId": "00000000-0000-4000-8000-000000000001",
+      "amountMinor": 2500000
+     },
+     {
+      "id": "00000000-0000-4000-8000-000000000012",
+      "bucket": null,
+      "entryId": "00000000-0000-4000-8000-000000000010",
+      "currency": "INR",
+      "accountId": null,
+      "amountMinor": -2500000
+     }
+    ],
+    "accountId": "00000000-0000-4000-8000-000000000001",
+    "createdAt": "2026-12-22T10:39:19.422+00:00",
+    "categoryId": null,
+    "amountMinor": 2500000,
+    "merchantText": "",
+    "importBatchId": null,
+    "reversesEntryId": null,
+    "classificationId": null,
+    "classificationVersion": null
+   }
+  ],
+  "imports": [],
+  "notices": [],
+  "accounts": [
+   {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "asOf": "2026-12-22T10:39:19.422+00:00",
+    "kind": "fd",
+    "mask": null,
+    "grade": "reported",
+    "label": "Lake deposit",
+    "dueDay": null,
+    "version": 1,
+    "archived": false,
+    "coverage": "manual",
+    "currency": "INR",
+    "liquidity": "locked",
+    "balanceMinor": 2500000,
+    "statementDay": null,
+    "balanceSource": "ledger",
+    "availableMinor": 2500000,
+    "statementThrough": null,
+    "includeInAvailable": false,
+    "balanceIncludesManual": true,
+    "balanceIncludesEntries": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "asOf": "2026-12-22T10:39:19.51+00:00",
+    "kind": "rd",
+    "mask": null,
+    "grade": "reported",
+    "label": "Lake monthly",
+    "dueDay": null,
+    "version": 1,
+    "archived": false,
+    "coverage": "manual",
+    "currency": "INR",
+    "liquidity": "locked",
+    "balanceMinor": 300000,
+    "statementDay": null,
+    "balanceSource": "ledger",
+    "availableMinor": 300000,
+    "statementThrough": null,
+    "includeInAvailable": false,
+    "balanceIncludesManual": true,
+    "balanceIncludesEntries": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000008",
+    "asOf": "2026-12-22T10:39:19.53+00:00",
+    "kind": "bank",
+    "mask": null,
+    "grade": "reported",
+    "label": "Lake savings",
+    "dueDay": null,
+    "version": 1,
+    "archived": false,
+    "coverage": "manual",
+    "currency": "INR",
+    "liquidity": "instant",
+    "balanceMinor": 1000000,
+    "statementDay": null,
+    "balanceSource": "ledger",
+    "availableMinor": 1000000,
+    "statementThrough": null,
+    "includeInAvailable": true,
+    "balanceIncludesManual": true,
+    "balanceIncludesEntries": true
+   }
+  ],
+  "evidence": [],
+  "forecast": null,
+  "holdings": [],
+  "policies": [],
+  "settings": {
+   "engine": "simple",
+   "version": 1,
+   "currency": "INR",
+   "timeZone": "Asia/Kolkata",
+   "certainty": 95,
+   "reviewDay": null,
+   "blurAmounts": true,
+   "hideOnToday": false,
+   "horizonDays": 7,
+   "reserveMinor": 0,
+   "intakeEnabled": false,
+   "retentionYears": 8,
+   "remindersEnabled": false,
+   "upiDailyCapMinor": 2500000,
+   "upiHandoffCapMinor": 1000000,
+   "countExpectedIncome": true
+  },
+  "spending": {
+   "on": "2026-12-22",
+   "monthMinor": null,
+   "todayMinor": null,
+   "sevenDayMinor": null
+  },
+  "supplies": [],
+  "wishlist": [],
+  "decisions": [],
+  "envelopes": [],
+  "proposals": [],
+  "watermark": "wm:322b54fca1b8a6ae948ebba6e900d0cd46c444a411f9225a4e488599fc4781cc",
+  "categories": [
+   {
+    "id": "00000000-0000-4000-8000-000000000013",
+    "key": "transport.cab",
+    "label": "Auto & cab",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000014",
+    "key": "fees.bank_fees",
+    "label": "Bank fees",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000015",
+    "key": "study.books",
+    "label": "Books",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000016",
+    "key": "transport.bus",
+    "label": "Bus",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000017",
+    "key": "personal.care",
+    "label": "Care",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000018",
+    "key": "food.chai",
+    "label": "Chai & snacks",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000019",
+    "key": "personal.clothes",
+    "label": "Clothes",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000020",
+    "key": "study.courses",
+    "label": "Courses",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000021",
+    "key": "food.delivery",
+    "label": "Delivery",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000022",
+    "key": "income.dividends",
+    "label": "Dividends",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000023",
+    "key": "health.doctor",
+    "label": "Doctor",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000024",
+    "key": "food.eating_out",
+    "label": "Eating out",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000025",
+    "key": "home.electricity",
+    "label": "Electricity",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000026",
+    "key": "study.exam_fees",
+    "label": "Exam fees",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000027",
+    "key": "fees",
+    "label": "Fees & charges",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000028",
+    "key": "food",
+    "label": "Food",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000029",
+    "key": "fees.forex_markup",
+    "label": "Forex markup",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000030",
+    "key": "income.freelance",
+    "label": "Freelance",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000031",
+    "key": "transport.fuel",
+    "label": "Fuel",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000032",
+    "key": "fun",
+    "label": "Fun",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000033",
+    "key": "home.gas",
+    "label": "Gas / LPG",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000034",
+    "key": "income.gifts",
+    "label": "Gifts",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000035",
+    "key": "family",
+    "label": "Gifts & family",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000036",
+    "key": "giving",
+    "label": "Giving",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000037",
+    "key": "food.groceries",
+    "label": "Groceries",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000038",
+    "key": "health",
+    "label": "Health",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000039",
+    "key": "fun.hobbies",
+    "label": "Hobbies",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000040",
+    "key": "home",
+    "label": "Home",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000041",
+    "key": "insurance",
+    "label": "Insurance",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000042",
+    "key": "income.interest",
+    "label": "Interest",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000043",
+    "key": "home.internet",
+    "label": "Internet",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000044",
+    "key": "fees.late_fees",
+    "label": "Late fees",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000045",
+    "key": "home.maintenance",
+    "label": "Maintenance",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000046",
+    "key": "health.medicines",
+    "label": "Medicines",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000047",
+    "key": "other",
+    "label": "Other",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000048",
+    "key": "income.other",
+    "label": "Other income",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000049",
+    "key": "fun.outings",
+    "label": "Outings",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000050",
+    "key": "transport.parking",
+    "label": "Parking & tolls",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000051",
+    "key": "personal",
+    "label": "Personal",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000052",
+    "key": "phone",
+    "label": "Phone",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000053",
+    "key": "income.capital_gains",
+    "label": "Realised capital gains",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000054",
+    "key": "home.rent",
+    "label": "Rent",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000055",
+    "key": "income.salary",
+    "label": "Salary or stipend",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000056",
+    "key": "fees.stamp_duty",
+    "label": "Stamp duty",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000057",
+    "key": "study.stationery",
+    "label": "Stationery",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000058",
+    "key": "study",
+    "label": "Study",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000059",
+    "key": "fun.subscriptions",
+    "label": "Subscriptions",
+    "essential": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000060",
+    "key": "taxes",
+    "label": "Taxes",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000061",
+    "key": "health.tests",
+    "label": "Tests",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000062",
+    "key": "transport.rail",
+    "label": "Train & metro",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000063",
+    "key": "transport",
+    "label": "Transport",
+    "essential": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000064",
+    "key": "home.water",
+    "label": "Water",
+    "essential": true
+   }
+  ],
+  "connections": [],
+  "experiments": [],
+  "investPlans": [],
+  "obligations": [],
+  "safeToSpend": null,
+  "availableNow": {
+   "asOf": "2026-12-22T10:39:19.53+00:00",
+   "unit": "INR_minor",
+   "basis": [
+    "account:00000000-0000-4000-8000-000000000008"
+   ],
+   "grade": "reported",
+   "value": 1000000
+  },
+  "reservations": [],
+  "shoppingList": [],
+  "categoryRules": [],
+  "investTargets": null,
+  "investmentValue": {
+   "asOf": "2026-12-22T10:39:19.622+00:00",
+   "unit": "INR_minor",
+   "basis": [
+    "portfolio-holdings"
+   ],
+   "grade": "missing",
+   "value": null
+  }
+ },
+ "inputs": {
+  "rates": [],
+  "asOfOn": "2026-12-22",
+  "fromOn": "2025-04-01",
+  "accounts": [
+   {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "asOf": "2026-12-22T10:39:19.422+00:00",
+    "kind": "fd",
+    "grade": "reported",
+    "label": "Lake deposit",
+    "terms": null,
+    "posted": [],
+    "credits": [],
+    "openedOn": "2026-12-12",
+    "movements": [
+     {
+      "on": "2026-12-12",
+      "amountMinor": 2500000
+     }
+    ],
+    "epfPassbook": null,
+    "balanceMinor": 2500000,
+    "openingMinor": 0,
+    "movementsComplete": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "asOf": "2026-12-22T10:39:19.51+00:00",
+    "kind": "rd",
+    "grade": "reported",
+    "label": "Lake monthly",
+    "terms": null,
+    "posted": [],
+    "credits": [],
+    "openedOn": "2026-12-12",
+    "movements": [
+     {
+      "on": "2026-12-12",
+      "amountMinor": 300000
+     }
+    ],
+    "epfPassbook": null,
+    "balanceMinor": 300000,
+    "openingMinor": 0,
+    "movementsComplete": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000008",
+    "asOf": "2026-12-22T10:39:19.53+00:00",
+    "kind": "savings",
+    "grade": "reported",
+    "label": "Lake savings",
+    "terms": null,
+    "posted": [],
+    "credits": [],
+    "openedOn": "2026-12-12",
+    "movements": [
+     {
+      "on": "2026-12-12",
+      "amountMinor": 1000000
+     }
+    ],
+    "epfPassbook": null,
+    "balanceMinor": 1000000,
+    "openingMinor": 0,
+    "movementsComplete": true
+   }
+  ]
+ },
+ "saved": {
+  "rates": [],
+  "asOfOn": "2026-12-22",
+  "fromOn": "2025-04-01",
+  "accounts": [
+   {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "asOf": "2026-12-22T10:39:19.422+00:00",
+    "kind": "fd",
+    "grade": "reported",
+    "label": "Lake deposit",
+    "terms": {
+     "id": "00000000-0000-4000-8000-000000000065",
+     "version": 1,
+     "dayCount": "actual_365",
+     "startedOn": "2026-12-12",
+     "annualRate": "0.0730000000",
+     "maturityOn": "2027-12-12",
+     "compounding": "quarterly",
+     "principalMinor": 2500000
+    },
+    "posted": [],
+    "credits": [],
+    "openedOn": "2026-12-12",
+    "movements": [
+     {
+      "on": "2026-12-12",
+      "amountMinor": 2500000
+     }
+    ],
+    "epfPassbook": null,
+    "balanceMinor": 2500000,
+    "openingMinor": 0,
+    "movementsComplete": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "asOf": "2026-12-22T10:39:19.51+00:00",
+    "kind": "rd",
+    "grade": "reported",
+    "label": "Lake monthly",
+    "terms": null,
+    "posted": [],
+    "credits": [],
+    "openedOn": "2026-12-12",
+    "movements": [
+     {
+      "on": "2026-12-12",
+      "amountMinor": 300000
+     }
+    ],
+    "epfPassbook": null,
+    "balanceMinor": 300000,
+    "openingMinor": 0,
+    "movementsComplete": true
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000008",
+    "asOf": "2026-12-22T10:39:19.53+00:00",
+    "kind": "savings",
+    "grade": "reported",
+    "label": "Lake savings",
+    "terms": null,
+    "posted": [],
+    "credits": [],
+    "openedOn": "2026-12-12",
+    "movements": [
+     {
+      "on": "2026-12-12",
+      "amountMinor": 1000000
+     }
+    ],
+    "epfPassbook": null,
+    "balanceMinor": 1000000,
+    "openingMinor": 0,
+    "movementsComplete": true
+   }
+  ]
+ }
+}

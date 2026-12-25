@@ -1,8 +1,9 @@
 import {lazy,Suspense,useState,type ComponentType} from 'react';
-import {useLoaderData,useRevalidator,type RouteObject} from 'react-router';
+import {useLoaderData,useLocation,useRevalidator,type LoaderFunctionArgs,type RouteObject} from 'react-router';
 import RouteError,{RouteErrorScreen,RouteFallback} from './RouteError';
 import {surfaceBetaEnabled} from './surfaceBeta';
 import {isFlagOn} from '../flags';
+import {linePageFor} from './line/pages';
 
 type RouteModule={default:ComponentType};
 type RouteChunk={read:()=>Promise<RouteModule>;peek?:()=>RouteModule|undefined};
@@ -37,7 +38,13 @@ export function lazyRoute(path:string,chunk:RouteChunk,prepare?:()=>Promise<unkn
   try{return {default:await load()};}
   catch{return {default:RetryRoute};}
  });
+ // OS-L109: a page of the new look takes the route (or one section of it) when its area has registered one.
  function Screen(){
+  const {search}=useLocation(),line=linePageFor(path,search);
+  if(!line)return <OwnScreen/>;
+  return <Suspense key={line.key} fallback={<RouteFallback/>}><line.Page/></Suspense>;
+ }
+ function OwnScreen(){
   const result=useLoaderData<LoadResult>();
   // Keep a mounted screen stable when the navigation preference changes.
   const [Body]=useState<ComponentType>(()=>ready()??LazyBody);
@@ -46,9 +53,14 @@ export function lazyRoute(path:string,chunk:RouteChunk,prepare?:()=>Promise<unkn
  }
  // The loader holds the current screen while a cold destination paints its preview.
  return {path,errorElement:<RouteError/>,Component:Screen,
-  loader:():LoadResult|Promise<LoadResult>=>!isFlagOn('v7Shell')||surfaceBetaEnabled()
-   ?load().then(()=>null,()=>failed)
-   :null};
+  loader:(args?:Partial<LoaderFunctionArgs>):LoadResult|Promise<LoadResult>=>{
+   const line=linePageFor(path,args?.request?new URL(args.request.url).search:'');
+   // Its own error boundary shows a chunk that did not load; the route's Retry then reads it again.
+   if(line)return line.chunk.read().then(()=>null,()=>null);
+   return !isFlagOn('v7Shell')||surfaceBetaEnabled()
+    ?load().then(()=>null,()=>failed)
+    :null;
+  }};
 }
 
 export function eagerRoute(path:string,Component:ComponentType):RouteObject{

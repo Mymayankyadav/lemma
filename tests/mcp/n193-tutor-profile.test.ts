@@ -139,3 +139,28 @@ Deno.test('bearer grants deliver authorized images in answer order through get_t
  assert.equal(queries,3,'only pending authorized turns query files')
  assert.equal(followupReads,2,'only successful pending reads acknowledge follow-ups')
 })
+
+Deno.test('a bearer reply can propose an exact widget without making text depend on validation',async()=>{
+ const ref={id:'slope',revision:1,digest:'b'.repeat(64),fallback:'The slope is 4.'}
+ const reply={turnId:crypto.randomUUID(),operationId:crypto.randomUUID(),claimId:crypto.randomUUID(),
+  messageId:crypto.randomUUID(),generation:1,expectedVersion:2,body:ref.fallback+' What is next?'}
+ const names:string[]=[]
+ const db:Db={
+  from(){throw Error('No direct reads')},
+  async rpc(name,args={}){
+   if(name==='tutor_grant_active')return {data:true,error:null}
+   names.push(name)
+   assert.deepEqual(args.p_command,{...reply,operation:'reply'})
+   assert.equal(typeof args.p_token_hash,'string')
+   assert.deepEqual(args.p_widget,name==='tutor_widget_command'?ref:undefined)
+   return {data:{status:'completed'},error:null}
+  },
+ }
+ for(const widgetRef of [ref,{...ref,digest:'bad'},'pasted']){
+  const response=await message(await request(db,'8'.repeat(64),'tools/call',{
+   name:'submit_tutor_reply',arguments:{...reply,widgetRef},
+  }))
+  assert.equal(JSON.parse(response.result.content[0].text).status,'completed')
+ }
+ assert.deepEqual(names,['tutor_widget_command','tutor_grant_command','tutor_grant_command'])
+})

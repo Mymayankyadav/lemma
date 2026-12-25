@@ -2,12 +2,13 @@
 // conversion belongs to N58.2.3's single command, never two browser writes.
 import {ThoughtError,type NewThought,type ParkedThought,type ThoughtApi,
   type ThoughtPatch,type ThoughtQuery,type ThoughtStatus} from './contract';
+import {demoNotePage} from '../notePaging';
 import {thoughtTransition,validateNewThought,validateThoughtPatch} from './model';
 import type {NewTask} from '../tasks/contract';
-import {createDemoTaskApi} from '../tasks/demo';
+import {demoStartsEmpty} from '../tasks/demoStart';
+import {createDemoTaskApi,demoTaskKey,removeConvertedDemoTask} from '../tasks/demo';
 
 const KEY='lemma.v6.demo.parked-thoughts.v1';
-const TASK_KEY='lemma.v6.demo.tasks.v1';
 const converting=new Set<string>();
 const STATUS:readonly ThoughtStatus[]=['open','dismissed','converted'];
 type Snapshot={schema:1;thoughts:ParkedThought[]};
@@ -132,6 +133,7 @@ export function createDemoThoughtApi():ThoughtApi{
  };
  return {
   mode:'demo',
+  async listRecentThoughts(query){return demoNotePage('parked_thoughts',current().thoughts,row=>row.text,query);},
   async listThoughts(q={}){
    const {statuses,limit,cursor}=queryOptions(q);
    const ordered=current().thoughts.filter(t=>statuses.includes(t.status)).sort(compare);
@@ -147,9 +149,14 @@ export function createDemoThoughtApi():ThoughtApi{
   },
   async createThought(input:NewThought){
    const n=validateNewThought(input);
+   const prior=n.operationId&&current().thoughts.find(row=>row.id===n.operationId);
+   if(prior){
+    if(prior.text!==n.text||prior.studyEntryId!==(n.studyEntryId??null))fail('conflict','The parked thought has changed');
+    return receipt(prior);
+   }
    const now=new Date().toISOString();
    const row:ParkedThought={
-    id:newId(),text:n.text,studyEntryId:n.studyEntryId??null,
+    id:n.operationId??newId(),text:n.text,studyEntryId:n.studyEntryId??null,
     status:'open',destinationKind:null,destinationId:null,resolvedAt:null,
     version:1,createdAt:now,updatedAt:now,
    };
@@ -194,10 +201,11 @@ export function createDemoThoughtApi():ThoughtApi{
    // On ANY failure roll both sessionStorage snapshots back; never return a
    // resolved thought without a corresponding real demo TaskApi record.
    const beforeThought=sessionStorage.getItem(KEY);
-   const beforeTasks=sessionStorage.getItem(TASK_KEY);
+   const firstUse=demoStartsEmpty(),taskKey=demoTaskKey(firstUse);
+   const beforeTasks=sessionStorage.getItem(taskKey);
    converting.add(id);
    try{
-    const taskApi=createDemoTaskApi();
+    const taskApi=createDemoTaskApi(firstUse);
     const real=(await taskApi.createTask(input)).record;
     const now=new Date().toISOString();
     const row:ParkedThought={...t,
@@ -206,11 +214,11 @@ export function createDemoThoughtApi():ThoughtApi{
     replace(row);
     const actual=sessionStorage.getItem(KEY);
     const linked=actual?JSON.parse(actual) as Snapshot:null;
-    const taskStored=sessionStorage.getItem(TASK_KEY);
+    const taskStored=sessionStorage.getItem(taskKey);
     if(!linked||!linked.thoughts.some(x=>x.id===id&&x.status==='converted'&&
        x.destinationId===real.id)||!taskStored)
       throw new Error('Atomic demo conversion persistence failed');
-    const reloaded=await createDemoTaskApi().getTask(real.id);
+    const reloaded=await createDemoTaskApi(firstUse).getTask(real.id);
     if(!reloaded||reloaded.version!==real.version)
       throw new Error('Atomic demo conversion task not durable');
     return receipt({thought:row,task:real});
@@ -218,12 +226,29 @@ export function createDemoThoughtApi():ThoughtApi{
     try{
      if(beforeThought===null)sessionStorage.removeItem(KEY);
      else sessionStorage.setItem(KEY,beforeThought);
-     if(beforeTasks===null)sessionStorage.removeItem(TASK_KEY);
-     else sessionStorage.setItem(TASK_KEY,beforeTasks);
+     if(beforeTasks===null)sessionStorage.removeItem(taskKey);
+     else sessionStorage.setItem(taskKey,beforeTasks);
      snapshot=readStorage()??seed();
     }catch{throw new Error('Atomic conversion rollback failed; retry after reloading')}
     throw error;
    }finally{converting.delete(id);}
   },
  };
+}
+
+/** Reverse precisely the converted pair. Neither snapshot is carried across
+ * the time between showing the receipt and the owner's Undo. */
+export function undoDemoThoughtTask(id:string,version:number,taskId:string,taskVersion:number) {
+ const saved=readStorage(),thought=saved?.thoughts.find(row=>row.id===id);
+ if(!saved || !thought || converting.has(id) || thought.version!==version ||
+   thought.status!=='converted' || thought.destinationId!==taskId) throw Error('The thought changed.');
+ const restoreTask=removeConvertedDemoTask(taskId,taskVersion);
+ const reopened:ParkedThought={...thought,status:'open',destinationKind:null,destinationId:null,
+   resolvedAt:null,version:version+1,updatedAt:new Date().toISOString()};
+ writeStorage({...saved,thoughts:saved.thoughts.map(row=>row.id===id?reopened:row)});
+ const row=readStorage()?.thoughts.find(item=>item.id===id);
+ if(row?.version!==reopened.version || row.status!=='open') {
+   restoreTask();
+   throw Error('Could not reopen the thought.');
+ }
 }

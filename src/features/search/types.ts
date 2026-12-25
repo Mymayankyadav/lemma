@@ -1,4 +1,4 @@
-import type { MoneySnapshot } from '../../data/money/contract';
+import type { MoneySnapshot, Obligation } from '../../data/money/contract';
 import type { CommandPreview } from './commands/types';
 
 export type SearchScope = 'all' | 'web' | 'study' | 'life' | 'lemma' | 'money' | 'browser' | 'tabs' | 'ask';
@@ -48,6 +48,8 @@ export interface MoneySearchAccess {
   locked: boolean;
   hidden?: boolean;
   snapshot?: MoneySnapshot;
+  /** Every current bill, when the snapshot's own list is full and may leave some out. */
+  bills?: readonly Obligation[];
   invest?: boolean;
   supplies?: boolean;
   chat?: boolean;
@@ -58,6 +60,8 @@ export interface SearchOptions {
   session: string;
   money?: MoneySearchAccess;
   providers?: readonly SearchProvider[];
+  /** The action bar adds the owner's cached paths to the owner-scoped index results until the owner submits the query. */
+  onDevicePaths?: readonly Pick<import('../../data/types').ProjectSummary, 'id'|'slug'|'title'|'subject'|'system'|'deletion'|'status'>[];
   webFirst?: boolean;
   deferExternal?: boolean;
   privateMoneyHint?: boolean;

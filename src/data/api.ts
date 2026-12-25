@@ -23,6 +23,7 @@ export interface NoteStatusGuard {
  ownerId:string|null
  generation:number
  expectedStatus:NoteStatus
+ expectedVersion?:number
 }
 export type NoteCommentGuard=Pick<NoteStatusGuard,'noteId'|'ownerId'|'generation'>
 /** N223: Today is one study day (Progress fetched seven and showed a week's tutor sessions as today's). */
@@ -226,6 +227,12 @@ export interface LemmaApi {
  mergeConcept(id:string,expectedVersion:number,keepId:string,keepVersion:number):Promise<AtlasMutationResult>
  /** Read non-undone reviews for the FSRS optimizer. */
  getReviewLog(): Promise<ReviewLogEntry[]>
+ /** Only the live, non-undone grade receipts linked to a durable run. */
+ getRunReviewGrades(ids: readonly number[]): Promise<Pick<InsightData['reviews'][number], 'rating' | 'durationMs'>[]>
+ /** Median of positive answer times up to ten minutes in the owner's study window. */
+ getMedianAnswerMs(start: string, end: string): Promise<number | null>
+ /** Exact count of non-undone reviews from start (inclusive) to end (exclusive). */
+ getReviewCountInRange(start:string,end:string): Promise<number>
  /** Read raw insight rows for the selected period. */
  getInsightData(days: InsightDays): Promise<InsightData>
  /** Export every owner record from registered undo tables, with a count and schema manifest.

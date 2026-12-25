@@ -1,3 +1,4 @@
+import {invalidateTutorWidgets,tutorThreadWidgets,withoutTutorWidgets} from './widgets'
 import {liveClient} from '../live/client'
 import {supabaseUrl} from '../env'
 import {tutorConnectorGrantHash} from '../../../supabase/functions/_shared/tutor-connector'
@@ -91,6 +92,11 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
   const removed=removedMessages()
   const flags=scope.readOnly?{canSubmit:false,canConnect:false}:{}
   return {...thread,...flags,turns:withTutorMessageDeletions(thread.turns,removed)}
+ }
+ async function confirmed(thread:TutorThreadView) {
+  const resolved=await tutorThreadWidgets(scope,usable(thread))
+  active()
+  return usable(resolved)
  }
  function readTime(value:string){
   const fraction=/\.(\d+)(?:Z|[+-]\d{2}:?\d{2})$/.exec(value)?.[1]??''
@@ -230,7 +236,7 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
    active()
    const saved=cached()
    if(!saved?.head||!Array.isArray(saved.turns)||!Array.isArray(saved.recoveredDrafts))return
-   return {...usable(saved),canSubmit:false,canConnect:false}
+   return {...usable(withoutTutorWidgets(saved)),canSubmit:false,canConnect:false}
   },
   async resume(before,reconcile=false,connectorUrl){
    active()
@@ -242,16 +248,16 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
      if(!response.status || response.status>=500)throw new TypeError('Tutor is offline.')
      throw new Error('Could not open the saved tutor thread.')
     }
-    return response.data as TutorThreadView
+    return withoutTutorWidgets(response.data as TutorThreadView)
    }
    let thread:TutorThreadView
    try {thread=await read(before)}
    catch (error){
     active()
-    if(before===undefined && error instanceof TypeError)return usable(offlineState())
+    if(before===undefined && error instanceof TypeError)return usable(withoutTutorWidgets(offlineState()))
     throw error
    }
-   if(before!==undefined)return usable(thread)
+   if(before!==undefined)return confirmed(thread)
    const previous=cached()
    const reconciled:NonNullable<TutorThreadView['reconciled']>[number][]=[]
    let connectorDelivery:ConnectorDelivery|undefined
@@ -291,7 +297,7 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
    }
    if(typeof navigator!=='undefined'&&navigator.locks)await navigator.locks.request(cacheKey,remember)
    else remember()
-   return {...usable(thread),outbox:outbox(),reconciled,...(connectorDelivery?{connectorDelivery}:{})}
+   return {...await confirmed(thread),outbox:outbox(),reconciled,...(connectorDelivery?{connectorDelivery}:{})}
   },
   async submit(id,draft,sequence){
    const {status}=await dispatch(start(id,draft,sequence),true)
@@ -383,6 +389,7 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
    const {data,error}=await client.rpc(tutorRpcName('tutor_delete_messages'),{...target,p_messages:messages})
    active()
    if(error||data!==true)throw new Error('Could not confirm the message deletion. Try again.')
+   invalidateTutorWidgets(scope,messages)
    for(const message of messages)acknowledgedRemovals.add(tutorMessageKey(message))
    try {writeTutorLocal(scope,removedKey,JSON.stringify([...removedMessages()]))}catch{active()}
   },

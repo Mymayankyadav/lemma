@@ -28,6 +28,11 @@ const inline = browserContractSchemas([command,result,steps,common,lookup,secure
 
 const commandSchema = inline(command as unknown as Contract,command.$id);
 const resultSchema = inline(result as unknown as Contract,result.$id);
+export const progressInput = inline(common.$defs.BrowserStepProgress as unknown as InputSchema,common.$id);
+function validProgress(p: unknown) {
+  return isObject(p) && matchesInput(progressInput,p) && Number(p.step) <= Number(p.total) &&
+    typeof p.title === 'string' && !!p.title.trim() && typeof p.line === 'string' && !!p.line.trim();
+}
 const stepSchema = inline(steps as unknown as Contract,steps.$id);
 export const browserSecureFillInput = inline(secureFill as unknown as Contract,secureFill.$id);
 const secureFillStepSchema = inline(secureFill.$defs.PhoneStep as unknown as InputSchema,secureFill.$id);
@@ -191,9 +196,12 @@ export function phonePayload(schema: unknown, document: string) {
       'payload' in wire ? siteAccessSnapshotSemantics(wire.payload) :
         'installed' in wire ? siteAccessSnapshotSemantics(wire) : true));
 }
-export const validDeviceCommand = (wire: unknown) => matchesInput(commandSchema,wire) ||
+export const validDeviceCommand = (wire: unknown) =>
+  !(isObject(wire) && wire.kind === 'act' && isObject(wire.args) && Array.isArray(wire.args.steps) &&
+    wire.args.steps.some(s => isObject(s) && 'progress' in s && !validProgress(s.progress))) &&
+  (matchesInput(commandSchema,wire) ||
   matchesInput(extendedActSchema,wire) || matchesInput(paymentAuthoritySchema,wire) ||
-  isBrowserViewCommand(wire) || isBrowserMediaCommand(wire) || validV3DeviceCommand(wire);
+  isBrowserViewCommand(wire) || isBrowserMediaCommand(wire) || validV3DeviceCommand(wire));
 const validSiteRefusal = phonePayload(siteAccessRequest.$defs.BrowserRefused,siteAccessRequest.$id);
 export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wire) || validSiteRefusal(wire) ||
   isBrowserSafetyResult(wire) || isBrowserPaymentCompletion(wire) || isViewResult(wire) || isMediaResult(wire) || validBrowserV3Result(wire);
@@ -388,10 +396,13 @@ function translateBrowserArgs(op:string,args:JsonObject): JsonObject | null {
     case 'act': {
       if (!Array.isArray(args.steps) || args.steps.length < 1 || args.steps.length > 5) return null;
       const translatedSteps = [];
-      for (const step of args.steps) {
-        if (!isObject(step)) return null;
+      for (const input of args.steps) {
+        if (!isObject(input)) return null;
+        const {progress,...step} = input;
+        if ('progress' in input && (!validProgress(progress) || 'kind' in step || 'secure_fill' in step)) return null;
+        const extra = progress === undefined ? {} : {progress};
         const newStep = translateBrowserV3Step(step);
-        if (newStep) {translatedSteps.push(newStep);continue;}
+        if (newStep) {translatedSteps.push({...newStep,...extra});continue;}
         let translated;
         if ('kind' in step) {
           if (!validBrowserViewStep(step)) return null;
@@ -414,7 +425,7 @@ function translateBrowserArgs(op:string,args:JsonObject): JsonObject | null {
           translated = {kind:'scroll',direction:step.scroll,viewport_steps:1};
         } else return null;
         if (!matchesInput(stepSchema,translated)) return null;
-        translatedSteps.push(translated);
+        translatedSteps.push({...translated,...extra});
       }
       if (translatedSteps.some(validBrowserViewStep) && !translatedSteps.every(validBrowserViewStep)) return null;
       if (!companionBatchSemantics(translatedSteps)) return null;
