@@ -135,6 +135,32 @@ jobs:
           if [[ -f supabase/functions/reader-import/index.ts ]]; then
             supabase functions deploy reader-import --no-verify-jwt
           fi
+      # OS-L112: line-wake starts the Owner's saved assistant task for a signed-in user. The handler checks the app
+      # session itself (like life-sync), so the gateway's JWT check is off. It reads the server-only secret
+      # LINE_WAKE_KEY, set in the Supabase dashboard, never in the repo. Skipped until the function exists on main.
+      - name: Deploy line-wake function
+        if: steps.credentials.outputs.ready == 'true'
+        run: |
+          if [[ -f supabase/functions/line-wake/index.ts ]]; then
+            supabase functions deploy line-wake --no-verify-jwt
+          fi
+      # Study plan, Library 7: free-scan serves a signed-in user's own sources. The handler checks the app session
+      # itself for every operation (like reader-import), so the gateway's JWT check is off. Skipped until the function
+      # exists on main.
+      - name: Deploy free-scan function
+        if: steps.credentials.outputs.ready == 'true'
+        run: |
+          if [[ -f supabase/functions/free-scan/index.ts ]]; then
+            supabase functions deploy free-scan --no-verify-jwt
+          fi
+      # Study plan, Library 8: reader-content serves a signed-in user's own sources. The handler checks the app session
+      # itself (like reader-import), so the gateway's JWT check is off. Skipped until the function exists on main.
+      - name: Deploy reader-content function
+        if: steps.credentials.outputs.ready == 'true'
+        run: |
+          if [[ -f supabase/functions/reader-content/index.ts ]]; then
+            supabase functions deploy reader-content --no-verify-jwt
+          fi
       - name: Set up Node.js for MCP smoke
         if: steps.deploy_mcp.outputs.deployed == 'true'
         uses: actions/setup-node@v4
